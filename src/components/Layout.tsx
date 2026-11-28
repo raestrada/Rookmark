@@ -1,0 +1,129 @@
+import { NavLink, Outlet } from 'react-router-dom'
+import {
+  BarChart3,
+  BookOpen,
+  ChevronDown,
+  Heart,
+  Home,
+  Languages,
+  Moon,
+  Settings,
+  Sun,
+  Upload
+} from 'lucide-react'
+import { useIntl } from 'react-intl'
+import { useLocale, LOCALES } from '../contexts/LocaleContext'
+import { useTheme } from '../contexts/ThemeContext'
+import { asset } from '../lib/assets'
+import { cx } from '../lib/utils'
+
+const navItems = [
+  { to: '/', label: 'nav.home', icon: Home, end: true },
+  { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
+  { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
+  { to: '/following', label: 'nav.following', icon: Heart },
+  { to: '/settings', label: 'nav.settings', icon: Settings }
+]
+
+export function Layout() {
+  const intl = useIntl()
+  const { locale, setLocale } = useLocale()
+  const { theme, setTheme } = useTheme()
+
+  const toggleTheme = () => {
+    setTheme(theme === 'dark' ? 'light' : theme === 'light' ? 'system' : 'dark')
+  }
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <NavLink to="/" className="brand" aria-label="Rookmark">
+          <img className="brand__mark" src={asset('icons/rookmark-mark.png')} alt="" />
+          <span>
+            <strong>Rookmark</strong>
+            <small>{intl.formatMessage({ id: 'brand.tagline' })}</small>
+          </span>
+        </NavLink>
+
+        <nav className="side-nav" aria-label={intl.formatMessage({ id: 'nav.home' })}>
+          {navItems.map(({ to, label, icon: Icon, end }) => (
+            <NavLink key={to} to={to} end={end} className={({ isActive }) => cx('side-nav__link', isActive && 'is-active')}>
+              <Icon size={19} strokeWidth={1.9} />
+              <span>{intl.formatMessage({ id: label })}</span>
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="sidebar__footer">
+          <div className="sidebar__privacy">
+            <span className="privacy-dot" />
+            <span>
+              <strong>{intl.formatMessage({ id: 'common.localOnly' })}</strong>
+              <small>{intl.formatMessage({ id: 'footer.local' })}</small>
+            </span>
+          </div>
+          <div className="sidebar__controls">
+            <label className="language-select">
+              <Languages size={17} aria-hidden="true" />
+              <select
+                aria-label={intl.formatMessage({ id: 'settings.language' })}
+                value={locale}
+                onChange={(event) => setLocale(event.target.value)}
+              >
+                {LOCALES.map((item) => (
+                  <option key={item.code} value={item.code}>
+                    {item.native}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={14} className="select-chevron" />
+            </label>
+            <button className="icon-button" onClick={toggleTheme} title={intl.formatMessage({ id: 'settings.theme' })}>
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <div className="app-body">
+        <header className="mobile-header">
+          <NavLink to="/" className="mobile-brand">
+            <img src={asset('icons/rookmark-mark.png')} alt="" />
+            <strong>Rookmark</strong>
+          </NavLink>
+          <div className="mobile-header__actions">
+            <NavLink to="/tournaments?import=1" className="icon-button" aria-label={intl.formatMessage({ id: 'common.import' })}>
+              <Upload size={19} />
+            </NavLink>
+            <button className="icon-button" onClick={toggleTheme} aria-label={intl.formatMessage({ id: 'settings.theme' })}>
+              {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
+            </button>
+            <label className="mobile-lang">
+              <span className="sr-only">{intl.formatMessage({ id: 'settings.language' })}</span>
+              <select value={locale} onChange={(event) => setLocale(event.target.value)}>
+                {LOCALES.map((item) => (
+                  <option key={item.code} value={item.code}>
+                    {item.code}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </header>
+
+        <main className="main">
+          <Outlet />
+        </main>
+      </div>
+
+      <nav className="bottom-nav" aria-label="Rookmark">
+        {navItems.map(({ to, label, icon: Icon, end }) => (
+          <NavLink key={to} to={to} end={end} className={({ isActive }) => cx('bottom-nav__link', isActive && 'is-active')}>
+            <Icon size={20} strokeWidth={1.9} />
+            <span>{intl.formatMessage({ id: label })}</span>
+          </NavLink>
+        ))}
+      </nav>
+    </div>
+  )
+}

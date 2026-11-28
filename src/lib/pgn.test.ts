@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { buildReplay, parsePgnGames, splitPgnText } from './pgn'
+
+const GAME_ONE = `[Event "Demo One"]
+[Site "Local"]
+[Date "2026.01.02"]
+[Round "1"]
+[White "Player A"]
+[Black "Player B"]
+[Result "1-0"]
+
+1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0`
+
+const GAME_TWO = `[Event "Demo Two"]
+[Site "Local"]
+[Date "2026.01.03"]
+[Round "1"]
+[White "Player C"]
+[Black "Player D"]
+[Result "0-1"]
+
+1. f3 e5 2. g4 Qh4# 0-1`
+
+describe('PGN parsing', () => {
+  it('splits a multi-game file', () => {
+    expect(splitPgnText(`${GAME_ONE}\n\n${GAME_TWO}`)).toHaveLength(2)
+  })
+
+  it('parses headers and games', () => {
+    const { games, errors } = parsePgnGames(`${GAME_ONE}\n\n${GAME_TWO}`)
+    expect(errors).toEqual([])
+    expect(games).toHaveLength(2)
+    expect(games[0]).toMatchObject({
+      event: 'Demo One',
+      white: 'Player A',
+      black: 'Player B',
+      result: '1-0',
+      date: '2026-01-02'
+    })
+  })
+
+  it('builds every position including start and mate', () => {
+    const replay = buildReplay(GAME_ONE)
+    expect(replay.moves.map((move) => move.san)).toEqual(['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6', 'Qxf7#'])
+    expect(replay.positions).toHaveLength(8)
+    expect(replay.positions[7]).toContain(' b ')
+  })
+
+  it('rejects invalid chess instead of silently importing it', () => {
+    const invalid = GAME_ONE.replace('1. e4 e5', '1. e4 e5 2. Ke3')
+    const parsed = parsePgnGames(invalid)
+    expect(parsed.games).toHaveLength(0)
+    expect(parsed.errors.length).toBeGreaterThan(0)
+  })
+})

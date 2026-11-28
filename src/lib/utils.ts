@@ -1,0 +1,94 @@
+export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+
+export function normalizeName(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLocaleLowerCase('en')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
+export function hashString(value: string): string {
+  let hash = 2166136261
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(36)
+}
+
+export function playerId(fideId: string | null, name: string, federation: string | null, birthYear: number | null): string {
+  if (fideId) return `fide-${fideId}`
+  return `local-${hashString(`${normalizeName(name)}|${federation ?? ''}|${birthYear ?? ''}`)}`
+}
+
+export function parseIntOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value)
+  const match = String(value).replace(/\s/g, '').match(/-?\d+/)
+  if (!match) return null
+  const parsed = Number(match[0])
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+export function parseFloatOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  let text = String(value).trim().replace(/\s/g, '')
+  if (!text) return null
+  text = text.replace('½', '.5').replace(/^\./, '0.').replace(',', '.')
+  const match = text.match(/-?\d+(?:\.\d+)?/)
+  if (!match) return null
+  const parsed = Number(match[0])
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+export function cleanText(value: unknown): string | null {
+  if (value === null || value === undefined) return null
+  const text = String(value).replace(/\s+/g, ' ').trim()
+  return text || null
+}
+
+export function extractYear(value: unknown): number | null {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.getUTCFullYear()
+  if (typeof value === 'number' && value > 1800 && value < 2200) return Math.trunc(value)
+  const match = String(value ?? '').match(/\b(18|19|20|21)\d{2}\b/)
+  return match ? Number(match[0]) : null
+}
+
+export function formatScore(points: number | null): string {
+  if (points === null) return '—'
+  return Number.isInteger(points) ? String(points) : points.toFixed(1).replace('.0', '').replace('.5', '½')
+}
+
+export function formatDate(value: string | null, locale: string): string {
+  if (!value) return '—'
+  const year = value.match(/\b(18|19|20|21)\d{2}\b/)?.[0]
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00`) : null
+  if (!date || Number.isNaN(date.getTime())) return year ?? value
+  return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(date)
+}
+
+export function formatNumber(value: number | null, locale: string): string {
+  if (value === null) return '—'
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+export function cx(...values: Array<string | false | null | undefined>): string {
+  return values.filter(Boolean).join(' ')
+}
+
+export function safeExternalUrl(value: string | null | undefined): string | null {
+  if (!value?.trim()) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
+  } catch {
+    return null
+  }
+}

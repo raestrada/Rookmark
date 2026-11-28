@@ -1,0 +1,155 @@
+export interface Tournament {
+  id: string
+  name: string
+  sourceUrl: string | null
+  federation: string | null
+  dateText: string | null
+  year: number | null
+  importedAt: string
+  filename: string | null
+  playersCount: number
+  isDemo: boolean
+}
+
+export interface Player {
+  id: string
+  fideId: string | null
+  name: string
+  normalizedName: string
+  federation: string | null
+  title: string | null
+  sex: string | null
+  birthYear: number | null
+  club: string | null
+}
+
+export interface TournamentPlayer extends Player {
+  tournamentId: string
+  rank: number | null
+  ratingUsed: number | null
+  fideRating: number | null
+  nationalRating: number | null
+  points: number | null
+  performance: number | null
+  board: number | null
+  age: number | null
+  rawJson: string | null
+}
+
+export interface Game {
+  id: string
+  tournamentId: string | null
+  white: string
+  black: string
+  event: string | null
+  site: string | null
+  date: string | null
+  result: string
+  round: string | null
+  pgn: string
+  source: string
+  lichessId: string | null
+  importedAt: string
+}
+
+export interface FollowedPlayer extends Player {
+  note: string | null
+  followedAt: string
+  tournamentsCount: number
+  averageScore: number | null
+  latestTournament: string | null
+}
+
+export interface ImportMetadata {
+  name?: string
+  dateText?: string
+  sourceUrl?: string
+  year?: number
+}
+
+export interface ParsedPlayer {
+  name: string
+  fideId: string | null
+  federation: string | null
+  title: string | null
+  sex: string | null
+  birthYear: number | null
+  club: string | null
+  rank: number | null
+  ratingUsed: number | null
+  fideRating: number | null
+  nationalRating: number | null
+  points: number | null
+  performance: number | null
+  board: number | null
+  raw: Record<string, unknown>
+}
+
+export interface ParsedTournament {
+  name: string
+  federation: string | null
+  players: ParsedPlayer[]
+  sheetNames: string[]
+  warnings: string[]
+}
+
+export interface ParsedGame {
+  id: string
+  white: string
+  black: string
+  event: string | null
+  site: string | null
+  date: string | null
+  round: string | null
+  result: string
+  pgn: string
+  source: string
+  lichessId: string | null
+}
+
+export interface PlayerFilters {
+  query: string
+  minAge: string
+  maxAge: string
+  minFide: string
+  maxFide: string
+  minNational: string
+  maxNational: string
+  federation: string
+  title: string
+  followedOnly: boolean
+  unratedOnly: boolean
+}
+
+export interface EngineLine {
+  multipv: number
+  depth: number
+  scoreType: 'cp' | 'mate'
+  score: number
+  pv: string[]
+  wdl?: [number, number, number]
+}
+
+export interface EngineEvaluation {
+  depth: number
+  bestMove: string | null
+  lines: EngineLine[]
+  ponder?: string | null
+}
+
+export interface MoveAnalysis {
+  ply: number
+  moveNumber: number
+  color: 'w' | 'b'
+  san: string
+  uci: string
+  fenBefore: string
+  fenAfter: string
+  scoreBeforeWhite: number
+  scoreAfterWhite: number | null
+  bestMoveUci: string | null
+  bestMoveSan: string | null
+  centipawnLoss: number | null
+  winPercentDrop: number | null
+  classification: 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder' | 'unknown'
+}

@@ -1,0 +1,260 @@
+import * as XLSX from 'xlsx'
+import type { ImportMetadata, ParsedPlayer, ParsedTournament } from '../types'
+import {
+  cleanText,
+  extractYear,
+  normalizeName,
+  parseFloatOrNull,
+  parseIntOrNull,
+  playerId
+} from './utils'
+
+type Field =
+  | 'name'
+  | 'fideId'
+  | 'federation'
+  | 'title'
+  | 'sex'
+  | 'birthYear'
+  | 'club'
+  | 'rank'
+  | 'ratingUsed'
+  | 'fideRating'
+  | 'nationalRating'
+  | 'points'
+  | 'performance'
+  | 'board'
+
+const ALIASES: Record<Field, string[]> = {
+  name: [
+    'name', 'player', 'player name', 'nombre', 'nome', 'nome do jogador', 'joueur', 'nom',
+    'spieler', 'name des spielers', 'игрок', 'имя', '选手', '選手', '名前', 'اللاعب', 'الاسم',
+    'nombre del jugador', 'nom du joueur', 'nama pemain', 'nama'
+  ],
+  fideId: [
+    'fideid', 'fide id', 'fide-id', 'fide no', 'id fide', 'id. fide', 'fide', 'fide number',
+    'fide nr', 'fide no.', 'número fide', 'numero fide', 'identifiant fide', 'fide-id.'
+  ],
+  federation: [
+    'fed', 'fed.', 'federation', 'federación', 'federacao', 'federação', 'fédération',
+    'verband', 'land', 'country', 'país', 'pais', 'nation', 'nazione', 'фед', 'страна'
+  ],
+  title: [
+    'title', 'tit', 'tit.', 'título', 'titulo', 'titre', 'titel', 'титул', '称号', 'タイトル', 'اللقب'
+  ],
+  sex: [
+    'sex', 'sx', 'sexo', 'geschlecht', 'genre', 'm/f', 'пол', '性别', '性別', 'الجنس'
+  ],
+  birthYear: [
+    'brth', 'birth', 'birth year', 'born', 'b-day', 'bday', 'year of birth', 'año nac',
+    'ano nac', 'año de nacimiento', 'naissance', 'année de naissance', 'geb', 'geburtsjahr',
+    'год рождения', '出生年', '生年', 'سنة الميلاد'
+  ],
+  club: [
+    'club', 'club/city', 'club city', 'club/ciudad', 'club/ville', 'verein', 'equipe', 'équipe',
+    'team', 'city', 'ciudad', 'clube', 'club/cidade', 'клуб', 'город', '俱乐部', '城市', 'النادي', 'المدينة'
+  ],
+  rank: [
+    'rank', 'rk', 'rk.', 'rk', 'rango', 'clasificación', 'clasificacion', 'classificação',
+    'classement', 'platz', 'rang', 'место', '排名', '順位', 'الترتيب', 'pos', 'pos.', 'position'
+  ],
+  ratingUsed: [
+    'rtg', 'rtg.', 'rating', 'elo', 'rtng', 'rating used', 'elo usado', 'classement elo',
+    'wertung', 'рейтинг', '等级分', 'レーティング', 'التصنيف'
+  ],
+  fideRating: [
+    'rtgi', 'rtg i', 'fide rtg', 'fide rating', 'fide elo', 'elo fide', 'rtg fide', 'rating fide',
+    'standard rating', 'fide-elo', 'fide elo rating', 'elo fide standard'
+  ],
+  nationalRating: [
+    'rtgn', 'rtg n', 'national rtg', 'national rating', 'national elo', 'elo nacional',
+    'rtg nacional', 'rating nacional', 'classement national', 'nationales elo', 'национальный рейтинг'
+  ],
+  points: [
+    'pts', 'pts.', 'points', 'puntos', 'pontos', 'score', 'punkte', 'pkte', 'pkt', 'очки',
+    '积分', '得点', 'النقاط', 'total'
+  ],
+  performance: [
+    'rp', 'rp.', 'perf', 'perf.', 'performance', 'performance rating', 'rtg perf', 'desempeño',
+    'desempenho', 'performance elo', 'ergebnis', 'перф', '表现分', 'パフォーマンス', 'الأداء'
+  ],
+  board: [
+    'bo', 'bo.', 'board', 'brd', 'tablero', 'tab.', 'tableau', 'brett', 'доска', '台', 'طاولة'
+  ]
+}
+
+function normalizeHeader(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLocaleLowerCase('en')
+    .replace(/[()[\]{}]/g, ' ')
+    .replace(/[^\p{L}\p{N}/.-]+/gu, ' ')
+    .replace(/\s*\/\s*/g, '/')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+const ALIAS_LOOKUP = new Map<string, Field>()
+for (const [field, values] of Object.entries(ALIASES) as Array<[Field, string[]]>) {
+  for (const value of values) ALIAS_LOOKUP.set(normalizeHeader(value), field)
+}
+
+function findHeaderRow(rows: unknown[][]): { index: number; columns: Map<number, Field> } | null {
+  const limit = Math.min(rows.length, 60)
+  for (let index = 0; index < limit; index += 1) {
+    const columns = new Map<number, Field>()
+    const used = new Set<Field>()
+    rows[index].forEach((cell, cellIndex) => {
+      const field = ALIAS_LOOKUP.get(normalizeHeader(cell))
+      if (field && !used.has(field)) {
+        columns.set(cellIndex, field)
+        used.add(field)
+      }
+    })
+    if (used.has('name') && (used.has('fideId') || used.has('federation') || used.has('ratingUsed') || used.has('points') || used.has('rank'))) {
+      return { index, columns }
+    }
+  }
+  return null
+}
+
+function parsePlayerRow(row: unknown[], columns: Map<number, Field>): ParsedPlayer | null {
+  const values: Partial<Record<Field, unknown>> = {}
+  for (const [index, field] of columns) values[field] = row[index]
+
+  const name = cleanText(values.name)
+  if (!name || name.length < 2) return null
+  const normalized = normalizeName(name)
+  if (!normalized || ['name', 'player', 'nombre', 'nome'].includes(normalized)) return null
+  if (/^\d+$/.test(normalized)) return null
+
+  const federationRaw = cleanText(values.federation)
+  const federation = federationRaw
+    ? federationRaw.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || null
+    : null
+  const title = cleanText(values.title)?.toUpperCase().replace(/[^A-Z]/g, '') || null
+  const sexRaw = cleanText(values.sex)?.toLowerCase()
+  const sex = sexRaw?.startsWith('f') || sexRaw === 'w' ? 'F' : sexRaw?.startsWith('m') ? 'M' : null
+  const birthYear = extractYear(values.birthYear)
+
+  return {
+    name,
+    fideId: cleanText(values.fideId)?.replace(/\.0$/, '') ?? null,
+    federation,
+    title,
+    sex,
+    birthYear,
+    club: cleanText(values.club),
+    rank: parseIntOrNull(values.rank),
+    ratingUsed: parseIntOrNull(values.ratingUsed),
+    fideRating: parseIntOrNull(values.fideRating),
+    nationalRating: parseIntOrNull(values.nationalRating),
+    points: parseFloatOrNull(values.points),
+    performance: parseIntOrNull(values.performance),
+    board: parseIntOrNull(values.board),
+    raw: Object.fromEntries(
+      [...columns.entries()].map(([index, field]) => [field, values[field] ?? null])
+    ) as Record<string, unknown>
+  }
+}
+
+export function mergeTournamentPlayers(players: ParsedPlayer[]): ParsedPlayer[] {
+  const groups = new Map<string, ParsedPlayer[]>()
+  for (const player of players) {
+    const key = normalizeName(player.name)
+    const list = groups.get(key) ?? []
+    list.push(player)
+    groups.set(key, list)
+  }
+  const merged: ParsedPlayer[] = []
+  for (const group of groups.values()) {
+    const identified = group.filter((player) => player.fideId)
+    const unidentified = group.filter((player) => !player.fideId)
+    const birthYears = new Set(group.map((player) => player.birthYear).filter((year): year is number => year !== null))
+    if (identified.length <= 1 && birthYears.size <= 1) {
+      merged.push(group.reduce((accumulator, player) => mergePlayer(accumulator, player)))
+    } else if (identified.length <= 1) {
+      const groupedByYear = new Map<string, ParsedPlayer[]>()
+      for (const player of group) {
+        const key = String(player.birthYear ?? 'unknown')
+        groupedByYear.set(key, [...(groupedByYear.get(key) ?? []), player])
+      }
+      for (const sameYear of groupedByYear.values()) {
+        merged.push(sameYear.reduce((accumulator, player) => mergePlayer(accumulator, player)))
+      }
+    } else {
+      merged.push(...identified)
+      merged.push(...unidentified)
+    }
+  }
+  return merged
+}
+
+function mergePlayer(existing: ParsedPlayer, incoming: ParsedPlayer): ParsedPlayer {
+  const merged: ParsedPlayer = { ...existing }
+  for (const key of Object.keys(incoming) as Array<keyof ParsedPlayer>) {
+    if (key === 'raw') continue
+    const value = incoming[key]
+    if (value !== null && value !== undefined && (merged[key] === null || merged[key] === undefined)) {
+      // TypeScript cannot narrow the assignment across the generic key safely.
+      ;(merged as unknown as Record<string, unknown>)[key] = value
+    }
+  }
+  if (incoming.rank !== null && (existing.rank === null || incoming.rank > existing.rank)) merged.rank = incoming.rank
+  merged.raw = { ...existing.raw, ...incoming.raw }
+  return merged
+}
+
+export function parseSpreadsheetBuffer(buffer: ArrayBuffer, metadata: ImportMetadata = {}): ParsedTournament {
+  const workbook = XLSX.read(buffer, { type: 'array', cellDates: true })
+  const byPlayer = new Map<string, ParsedPlayer>()
+  const warnings: string[] = []
+  let bestFederation: string | null = null
+  const federationCounts = new Map<string, number>()
+
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName]
+    if (!sheet) continue
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: null,
+      raw: true,
+      blankrows: false
+    })
+    const header = findHeaderRow(rows)
+    if (!header) continue
+
+    let rowsAdded = 0
+    for (let rowIndex = header.index + 1; rowIndex < rows.length; rowIndex += 1) {
+      const player = parsePlayerRow(rows[rowIndex], header.columns)
+      if (!player) continue
+      rowsAdded += 1
+      const id = playerId(player.fideId, player.name, player.federation, player.birthYear)
+      const previous = byPlayer.get(id)
+      byPlayer.set(id, previous ? mergePlayer(previous, player) : player)
+      if (player.federation) {
+        federationCounts.set(player.federation, (federationCounts.get(player.federation) ?? 0) + 1)
+      }
+    }
+    if (rowsAdded === 0) warnings.push(sheetName)
+  }
+
+  for (const [federation, count] of federationCounts) {
+    if (!bestFederation || count > (federationCounts.get(bestFederation) ?? 0)) bestFederation = federation
+  }
+
+  const fallback = metadata.name?.trim() || 'Imported tournament'
+  return {
+    name: fallback,
+    federation: bestFederation,
+    players: mergeTournamentPlayers([...byPlayer.values()]).sort((a, b) => (a.rank ?? 99999) - (b.rank ?? 99999)),
+    sheetNames: workbook.SheetNames,
+    warnings
+  }
+}
+
+export async function parseSpreadsheetFile(file: File, metadata: ImportMetadata = {}): Promise<ParsedTournament> {
+  const buffer = await file.arrayBuffer()
+  return parseSpreadsheetBuffer(buffer, metadata)
+}

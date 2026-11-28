@@ -1,0 +1,554 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Activity,
+  AlertTriangle,
+  ArrowDown,
+  ChevronFirst,
+  ChevronLast,
+  ChevronLeft,
+  ChevronRight,
+  CircleSlash2,
+  Clipboard,
+  Download,
+  ExternalLink,
+  Gauge,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  Square,
+  TriangleAlert,
+  Zap
+} from 'lucide-react'
+import { useIntl } from 'react-intl'
+import type { EngineEvaluation, Game, MoveAnalysis } from '../types'
+import { buildReplay } from '../lib/pgn'
+import { useLocale } from '../contexts/LocaleContext'
+import { formatDate, formatNumber } from '../lib/utils'
+import { StockfishEngine } from '../engine/stockfish'
+import {
+  analyzeFullGame,
+  evaluationWhite,
+  formatEvaluation,
+  type FullGameAnalysis
+} from '../engine/analysis'
+import { findLichessMasterGame, type LichessMasterMatch } from '../lib/lichess'
+import { Chessboard, EvaluationBar } from './Chessboard'
+import { useToast } from '../contexts/ToastContext'
+
+interface AnalysisWorkspaceProps {
+  game: Game
+  onDelete: () => void
+}
+
+const DEPTHS = { quick: 8, standard: 12, deep: 16 } as const
+
+function classificationIcon(classification: MoveAnalysis['classification']) {
+  if (classification === 'blunder') return <ShieldAlert size={14} />
+  if (classification === 'mistake') return <AlertTriangle size={14} />
+  if (classification === 'inaccuracy') return <TriangleAlert size={14} />
+  if (classification === 'best') return <Sparkles size={14} />
+  return <Activity size={14} />
+}
+
+function classificationLabel(classification: MoveAnalysis['classification']): string {
+  return `analysis.class.${classification}`
+}
+
+export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
+  const intl = useIntl()
+  const { locale } = useLocale()
+  const { showToast } = useToast()
+  const engineRef = useRef<StockfishEngine | null>(null)
+  const stopRef = useRef(false)
+  const [engineState, setEngineState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [currentPly, setCurrentPly] = useState(0)
+  const [evaluation, setEvaluation] = useState<{ fen: string; data: EngineEvaluation } | null>(null)
+  const [evalBusy, setEvalBusy] = useState(false)
+  const [depthKey, setDepthKey] = useState<keyof typeof DEPTHS>('standard')
+  const [analysis, setAnalysis] = useState<FullGameAnalysis | null>(null)
+  const [analyzing, setAnalyzing] = useState(false)
+  const [progress, setProgress] = useState({ current: 0, total: 1 })
+  const [masterState, setMasterState] = useState<'idle' | 'searching' | 'none' | 'found'>('idle')
+  const [masterMatch, setMasterMatch] = useState<LichessMasterMatch | null>(null)
+
+  const replayResult = useMemo(() => {
+    try {
+      return { replay: buildReplay(game.pgn), error: null as string | null }
+    } catch (error) {
+      return { replay: null, error: error instanceof Error ? error.message : 'Invalid PGN' }
+    }
+  }, [game.pgn])
+  const replay = replayResult.replay
+  const depth = DEPTHS[depthKey]
+
+  const currentFen = replay?.positions[currentPly] ?? ''
+  const currentMove = currentPly > 0 ? replay?.moves[currentPly - 1] : null
+  const currentMoveAnalysis = currentPly > 0 ? analysis?.moves[currentPly - 1] : null
+  const shownEvaluation = evaluation?.fen === currentFen ? evaluation.data : null
+  const currentLine = shownEvaluation?.lines[0] ?? null
+  const whiteScore = shownEvaluation && currentFen ? evaluationWhite(shownEvaluation, currentFen) : 0
+  const bestMoveUci = shownEvaluation?.bestMove ?? null
+  const bestMove = bestMoveUci
+    ? { from: bestMoveUci.slice(0, 2), to: bestMoveUci.slice(2, 4) }
+    : null
+
+  useEffect(() => {
+    let active = true
+    const engine = new StockfishEngine()
+    engineRef.current = engine
+    engine
+      .init()
+      .then(() => {
+        if (active) setEngineState('ready')
+      })
+      .catch((error) => {
+        if (!active) return
+        console.error(error)
+        setEngineState('error')
+      })
+    return () => {
+      active = false
+      engine.destroy()
+      engineRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    if (engineState !== 'ready' || !currentFen) return
+    let active = true
+    setEvalBusy(true)
+    const timer = window.setTimeout(() => {
+      engineRef.current
+        ?.evaluate(currentFen, depth)
+        .then((data) => {
+          if (active) setEvaluation({ fen: currentFen, data })
+        })
+        .catch((error) => {
+          if (active && String(error?.message) !== 'analysis-stopped') console.warn(error)
+        })
+        .finally(() => {
+          if (active) setEvalBusy(false)
+        })
+    }, 250)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [engineState, currentFen, depth])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!replay) return
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+      if (event.key === 'ArrowLeft') setCurrentPly((value) => Math.max(0, value - 1))
+      if (event.key === 'ArrowRight') setCurrentPly((value) => Math.min(replay.moves.length, value + 1))
+      if (event.key === 'Home') setCurrentPly(0)
+      if (event.key === 'End') setCurrentPly(replay.moves.length)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [replay])
+
+  const copyPgn = async () => {
+    await navigator.clipboard.writeText(game.pgn)
+    showToast(intl.formatMessage({ id: 'common.copied' }), 'success')
+  }
+
+  const downloadPgn = () => {
+    const blob = new Blob([game.pgn], { type: 'application/x-chess-pgn' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `${game.white} - ${game.black}.pgn`.replace(/[\\/:*?"<>|]+/g, '-')
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const runAnalysis = async () => {
+    if (!replay || !engineRef.current) return
+    setAnalyzing(true)
+    setAnalysis(null)
+    stopRef.current = false
+    setProgress({ current: 0, total: replay.positions.length })
+    try {
+      const result = await analyzeFullGame(
+        engineRef.current,
+        replay,
+        depth,
+        (current, total) => setProgress({ current, total }),
+        () => stopRef.current
+      )
+      setAnalysis(result)
+      showToast(intl.formatMessage({ id: 'analysis.complete' }), 'success')
+    } catch (error) {
+      if (String((error as Error)?.message) !== 'analysis-stopped') {
+        console.error(error)
+        showToast(intl.formatMessage({ id: 'errors.engineFailed' }), 'error')
+      }
+    } finally {
+      setAnalyzing(false)
+    }
+  }
+
+  const stopAnalysis = () => {
+    stopRef.current = true
+    engineRef.current?.stop()
+    setAnalyzing(false)
+  }
+
+  const lookupMasters = async () => {
+    if (!replay) return
+    setMasterState('searching')
+    setMasterMatch(null)
+    try {
+      const match = await findLichessMasterGame(replay)
+      setMasterMatch(match)
+      setMasterState(match ? 'found' : 'none')
+    } catch {
+      setMasterState('none')
+    }
+  }
+
+  const activeMove = currentPly > 0 ? replay?.moves[currentPly - 1] : null
+  const lastMove = activeMove ? { from: activeMove.from, to: activeMove.to } : null
+  const graphMoves = analysis?.moves ?? []
+  const graphPoints = graphMoves.map((move, index) => {
+    const score = Math.max(-600, Math.min(600, move.scoreBeforeWhite))
+    return `${(index / Math.max(1, graphMoves.length - 1)) * 600},${50 - (score / 600) * 42}`
+  })
+
+  if (replayResult.error || !replay) {
+    return (
+      <div className="empty-state">
+        <CircleSlash2 size={28} />
+        <h2>{intl.formatMessage({ id: 'common.error' })}</h2>
+        <p>{replayResult.error}</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="analysis-workspace">
+      <header className="game-header">
+        <div>
+          <span className="kicker">
+            {game.event ?? intl.formatMessage({ id: 'analysis.title' })} · {game.date ? formatDate(game.date, locale) : '—'}
+          </span>
+          <h1>
+            {game.white} <span className="vs">vs</span> {game.black}
+          </h1>
+          <div className="meta-row">
+            <span>{game.result}</span>
+            {game.round ? <span>{intl.formatMessage({ id: 'analysis.round' })} {game.round}</span> : null}
+            <span>
+              {game.source === 'lichess'
+                ? 'Lichess'
+                : game.source === 'demo-public-domain'
+                  ? intl.formatMessage({ id: 'analysis.publicDomain' })
+                  : 'PGN'}
+            </span>
+          </div>
+        </div>
+        <div className="game-header__actions">
+          {game.lichessId ? (
+            <a className="button button--ghost button--sm" href={`https://lichess.org/${game.lichessId}`} target="_blank" rel="noreferrer">
+              {intl.formatMessage({ id: 'analysis.openLichess' })} <ExternalLink size={14} />
+            </a>
+          ) : null}
+          <button className="icon-button" onClick={copyPgn} title={intl.formatMessage({ id: 'analysis.copyPgn' })}>
+            <Clipboard size={17} />
+          </button>
+          <button className="icon-button" onClick={downloadPgn} title={intl.formatMessage({ id: 'analysis.downloadPgn' })}>
+            <Download size={17} />
+          </button>
+          <button className="icon-button icon-button--danger" onClick={onDelete} title={intl.formatMessage({ id: 'analysis.deleteGame' })}>
+            <Square size={16} />
+          </button>
+        </div>
+      </header>
+
+      <div className="analysis-layout">
+        <section className="board-column">
+          <div className="board-and-eval">
+            <EvaluationBar scoreWhite={whiteScore} label={formatEvaluation(whiteScore)} />
+            <Chessboard
+              fen={currentFen}
+              lastMove={lastMove}
+              bestMove={activeMove ? null : bestMove}
+              orientation={currentPly > 0 && replay.moves[currentPly - 1]?.color === 'b' ? 'black' : 'white'}
+            />
+          </div>
+          <div className="move-controls">
+            <button className="icon-button" onClick={() => setCurrentPly(0)} aria-label={intl.formatMessage({ id: 'common.back' })}>
+              <ChevronFirst size={18} />
+            </button>
+            <button className="icon-button" onClick={() => setCurrentPly((value) => Math.max(0, value - 1))} aria-label={intl.formatMessage({ id: 'common.back' })}>
+              <ChevronLeft size={18} />
+            </button>
+            <span className="ply-counter">
+              {currentPly} / {replay.moves.length}
+            </span>
+            <button
+              className="icon-button"
+              onClick={() => setCurrentPly((value) => Math.min(replay.moves.length, value + 1))}
+              aria-label={intl.formatMessage({ id: 'analysis.moves' })}
+            >
+              <ChevronRight size={18} />
+            </button>
+            <button
+              className="icon-button"
+              onClick={() => setCurrentPly(replay.moves.length)}
+              aria-label={intl.formatMessage({ id: 'analysis.moves' })}
+            >
+              <ChevronLast size={18} />
+            </button>
+          </div>
+
+          <div className="engine-status-row">
+            <span className={`engine-dot engine-dot--${engineState}`} />
+            <span>
+              {engineState === 'ready'
+                ? intl.formatMessage({ id: 'analysis.engineReady' })
+                : engineState === 'error'
+                  ? intl.formatMessage({ id: 'analysis.engineError' })
+                  : intl.formatMessage({ id: 'analysis.engineLoading' })}
+            </span>
+            <span className="engine-name">Stockfish WASM</span>
+          </div>
+
+          <div className="eval-card">
+            <div className="eval-card__head">
+              <span>
+                <Gauge size={16} /> {intl.formatMessage({ id: 'analysis.evaluation' })}
+              </span>
+              <strong>{evalBusy ? '…' : formatEvaluation(whiteScore)}</strong>
+            </div>
+            <div className="eval-lines">
+              <div className="eval-line">
+                <span>{intl.formatMessage({ id: 'analysis.bestMove' })}</span>
+                <strong>{bestMoveUci ? `${bestMoveUci.slice(0, 2)}–${bestMoveUci.slice(2, 4)}` : '—'}</strong>
+              </div>
+              <div className="principal-variation">
+                {currentLine?.pv.slice(0, 10).join(' ') ?? intl.formatMessage({ id: 'analysis.analysisIntro' })}
+              </div>
+            </div>
+            <div className="eval-card__controls">
+              <label className="depth-select">
+                <span>{intl.formatMessage({ id: 'analysis.depth' })}</span>
+                <select value={depthKey} onChange={(event) => setDepthKey(event.target.value as keyof typeof DEPTHS)}>
+                  <option value="quick">{intl.formatMessage({ id: 'analysis.quick' })} · 8</option>
+                  <option value="standard">{intl.formatMessage({ id: 'analysis.standard' })} · 12</option>
+                  <option value="deep">{intl.formatMessage({ id: 'analysis.deep' })} · 16</option>
+                </select>
+              </label>
+              <button
+                className="button button--outline button--sm"
+                onClick={() => {
+                  if (!engineRef.current) return
+                  setEvalBusy(true)
+                  engineRef.current
+                    .evaluate(currentFen, depth)
+                    .then((data) => setEvaluation({ fen: currentFen, data }))
+                    .catch(() => undefined)
+                    .finally(() => setEvalBusy(false))
+                }}
+                disabled={engineState !== 'ready' || evalBusy}
+              >
+                <Zap size={14} /> {intl.formatMessage({ id: 'analysis.evaluate' })}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="analysis-panel">
+          {currentMoveAnalysis ? (
+            <div className={`move-verdict move-verdict--${currentMoveAnalysis.classification}`}>
+              <div className="move-verdict__icon">{classificationIcon(currentMoveAnalysis.classification)}</div>
+              <div>
+                <span>{intl.formatMessage({ id: classificationLabel(currentMoveAnalysis.classification) })}</span>
+                <strong>
+                  {currentMoveAnalysis.moveNumber}
+                  {currentMoveAnalysis.color === 'w' ? '.' : '…'} {currentMoveAnalysis.san}
+                </strong>
+                {currentMoveAnalysis.bestMoveSan && currentMoveAnalysis.classification !== 'best' ? (
+                  <small>
+                    {intl.formatMessage({ id: 'analysis.bestMove' })}: {currentMoveAnalysis.bestMoveSan}
+                  </small>
+                ) : null}
+              </div>
+              <div className="move-verdict__loss">
+                −{(currentMoveAnalysis.centipawnLoss ?? 0) / 100}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="analysis-action-card">
+            <div>
+              <span className="kicker">{intl.formatMessage({ id: 'analysis.localEngine' })}</span>
+              <h2>{intl.formatMessage({ id: 'analysis.analyze' })}</h2>
+              <p>{intl.formatMessage({ id: 'analysis.analysisIntro' })}</p>
+            </div>
+            <div className="analysis-action-card__controls">
+              {analyzing ? (
+                <>
+                  <div className="progress-track">
+                    <span style={{ width: `${(progress.current / Math.max(1, progress.total)) * 100}%` }} />
+                  </div>
+                  <p className="progress-label">
+                    {intl.formatMessage(
+                      { id: 'analysis.analyzing' },
+                      { current: progress.current, total: progress.total }
+                    )}
+                  </p>
+                  <button className="button button--outline" onClick={stopAnalysis}>
+                    <Square size={15} /> {intl.formatMessage({ id: 'analysis.stop' })}
+                  </button>
+                </>
+              ) : (
+                <button className="button button--primary" onClick={runAnalysis} disabled={engineState !== 'ready'}>
+                  <Zap size={17} /> {intl.formatMessage({ id: 'analysis.analyze' })}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {analysis ? (
+            <>
+              <div className="accuracy-grid">
+                {[
+                  {
+                    label: 'analysis.accuracyWhite',
+                    accuracy: analysis.whiteAccuracy,
+                    acpl: analysis.whiteAcpl,
+                    blunders: analysis.whiteBlunders,
+                    mistakes: analysis.whiteMistakes,
+                    inaccuracies: analysis.whiteInaccuracies
+                  },
+                  {
+                    label: 'analysis.accuracyBlack',
+                    accuracy: analysis.blackAccuracy,
+                    acpl: analysis.blackAcpl,
+                    blunders: analysis.blackBlunders,
+                    mistakes: analysis.blackMistakes,
+                    inaccuracies: analysis.blackInaccuracies
+                  }
+                ].map((item) => (
+                  <article className="accuracy-card" key={item.label}>
+                    <span>{intl.formatMessage({ id: item.label })}</span>
+                    <strong>{formatNumber(item.accuracy, locale)}%</strong>
+                    <div className="accuracy-meta">
+                      <span>{formatNumber(item.acpl, locale)} CP</span>
+                      <span className="mistake-chip">{item.blunders} ✕</span>
+                      <span>{item.mistakes} !?</span>
+                      <span>{item.inaccuracies} ?!</span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              <div className="eval-graph">
+                <div className="eval-graph__labels">
+                  <span>+6</span>
+                  <span>0</span>
+                  <span>−6</span>
+                </div>
+                <svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
+                  <line x1="0" y1="50" x2="600" y2="50" className="graph-mid" />
+                  <polyline points={graphPoints.join(' ')} className="graph-line" />
+                  <polygon points={`0,50 ${graphPoints.join(' ')} 600,50`} className="graph-fill" />
+                </svg>
+              </div>
+
+              {analysis.keyMoment ? (
+                <button
+                  className="key-moment"
+                  onClick={() => setCurrentPly(analysis.keyMoment?.ply ?? 0)}
+                >
+                  <span className="key-moment__icon">
+                    <ShieldAlert size={18} />
+                  </span>
+                  <span>
+                    <small>{intl.formatMessage({ id: 'analysis.keyMoment' })}</small>
+                    <strong>
+                      {analysis.keyMoment.moveNumber}
+                      {analysis.keyMoment.color === 'w' ? '.' : '…'} {analysis.keyMoment.san}
+                    </strong>
+                  </span>
+                  <span className="key-moment__loss">−{(analysis.keyMoment.centipawnLoss ?? 0) / 100}</span>
+                </button>
+              ) : null}
+
+              <div className="analysis-move-list">
+                {analysis.moves.map((move) => (
+                  <button
+                    key={move.ply}
+                    className={`analysis-move analysis-move--${move.classification} ${currentPly === move.ply ? 'is-current' : ''}`}
+                    onClick={() => setCurrentPly(move.ply)}
+                    title={intl.formatMessage({ id: classificationLabel(move.classification) })}
+                  >
+                    <span className="analysis-move__number">
+                      {move.color === 'w' ? `${move.moveNumber}.` : ''}
+                    </span>
+                    <span>{move.san}</span>
+                    {move.classification !== 'good' ? classificationIcon(move.classification) : null}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : null}
+
+          <div className="lichess-card">
+            <div>
+              <span className="kicker">Lichess</span>
+              <h3>{intl.formatMessage({ id: 'analysis.masterLookup' })}</h3>
+              <p>
+                {masterState === 'found'
+                  ? intl.formatMessage({ id: 'analysis.masterFound' })
+                  : masterState === 'none'
+                    ? intl.formatMessage({ id: 'analysis.masterNoMatch' })
+                    : intl.formatMessage({ id: 'analysis.masterIntro' })}
+              </p>
+            </div>
+            {masterState === 'searching' ? (
+              <span className="inline-loading">{intl.formatMessage({ id: 'analysis.searching' })}</span>
+            ) : masterMatch ? (
+              <a className="button button--primary button--sm" href={masterMatch.url} target="_blank" rel="noreferrer">
+                <ExternalLink size={14} /> {intl.formatMessage({ id: 'analysis.openLichess' })}
+              </a>
+            ) : (
+              <button className="button button--outline button--sm" onClick={lookupMasters}>
+                <Search size={14} /> {intl.formatMessage({ id: 'analysis.checkLichess' })}
+              </button>
+            )}
+          </div>
+
+          <div className="move-table">
+            <div className="move-table__head">
+              <span>{intl.formatMessage({ id: 'analysis.moves' })}</span>
+              <span>{intl.formatMessage({ id: 'analysis.evaluation' })}</span>
+            </div>
+            {replay.moves.map((move, index) => {
+              const analyzed = analysis?.moves[index]
+              return (
+                <button
+                  key={`${move.uci}-${index}`}
+                  className={`move-row ${currentPly === index + 1 ? 'is-current' : ''}`}
+                  onClick={() => setCurrentPly(index + 1)}
+                >
+                  <span>
+                    {move.color === 'w' ? `${Math.floor(index / 2) + 1}.` : ''} {move.san}
+                  </span>
+                  <span>
+                    {analyzed
+                      ? `${analyzed.scoreBeforeWhite >= 0 ? '+' : ''}${(analyzed.scoreBeforeWhite / 100).toFixed(2)}`
+                      : '—'}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      </div>
+    </div>
+  )
+}

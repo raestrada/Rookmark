@@ -1,0 +1,35 @@
+# Third-party notices
+
+Rookmark includes or links the following open-source components. Their licenses apply to those components independently of Rookmark's GPLv3-or-later license.
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| Stockfish Multi-Variant | 2019-08-15 build | GPL-3.0 | https://github.com/ddugovic/Stockfish |
+| stockfish.js WASM build | Niklas Fiekas build | GPL-3.0 | https://github.com/niklasf/stockfish.js |
+| chess.js | 1.4.0 | BSD-2-Clause | https://github.com/jhlywa/chess.js |
+| sql.js | 1.17.0 | MIT | https://github.com/sql-js/sql.js |
+| SQLite | via sql.js | Public Domain | https://sqlite.org |
+| SheetJS Community Edition (`xlsx`) | 0.18.5 | Apache-2.0 | https://github.com/SheetJS/sheetjs |
+| React / React DOM | 19.3.1 | MIT | https://github.com/facebook/react |
+| React Router | 7.18.7 | MIT | https://github.com/remix-run/react-router |
+| React Intl / FormatJS | 12.2.2 | MIT | https://github.com/formatjs/formatjs |
+| Vite | 8.4.0 | MIT | https://github.com/vitejs/vite |
+| Vite PWA | 2.0.0 | MIT | https://github.com/vite-pwa/vite-plugin-pwa |
+| Workbox | via vite-plugin-pwa | MIT | https://github.com/GoogleChrome/workbox |
+| Lucide | 1.83.0 | ISC | https://github.com/lucide-icons/lucide |
+| Manrope Variable | 5.3.0 | OFL-1.1 | https://github.com/sharanda/manrope |
+| Fraunces Variable | 5.3.0 | OFL-1.1 | https://github.com/undercasetype/Fraunces |
+
+## Stockfish
+
+Rookmark distributes an unmodified Stockfish WASM engine build from the stockfish.js project. The surrounding worker wrapper and interface are part of Rookmark.
+
+Stockfish is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+Stockfish is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+The complete Rookmark source is published in this repository to satisfy the GPL's corresponding source requirements. The Stockfish source and build instructions are available at the links above.
+
+## Generated artwork
+
+The Rookmark name, brand mark and hero artwork in `art-source/` and the optimized variants in `public/` were created for this project using the Antigravity CLI image-generation workflow. They are distributed with the project under GPLv3-or-later alongside the application code.

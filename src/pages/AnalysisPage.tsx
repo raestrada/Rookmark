@@ -1,0 +1,336 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  ClipboardPaste,
+  ExternalLink,
+  FileUp,
+  Library,
+  Link2,
+  Plus,
+  Search,
+  Sparkles,
+  Upload
+} from 'lucide-react'
+import { useIntl } from 'react-intl'
+import { useSearchParams } from 'react-router-dom'
+import { useDatabase } from '../contexts/DatabaseContext'
+import { useLocale } from '../contexts/LocaleContext'
+import { useToast } from '../contexts/ToastContext'
+import type { Game, ParsedGame } from '../types'
+import { parsePgnGames } from '../lib/pgn'
+import { fetchLichessGame } from '../lib/lichess'
+import { formatDate } from '../lib/utils'
+import { Modal } from '../components/Modal'
+import { AnalysisWorkspace } from '../components/AnalysisWorkspace'
+
+type ModalKind = 'paste' | 'upload' | 'lichess' | null
+
+export function AnalysisPage() {
+  const intl = useIntl()
+  const { locale } = useLocale()
+  const { db, revision, refresh } = useDatabase()
+  const { showToast } = useToast()
+  const [params, setParams] = useSearchParams()
+  const selectedId = params.get('game')
+  const [game, setGame] = useState<Game | null>(null)
+  const [games, setGames] = useState<Game[]>([])
+  const [query, setQuery] = useState('')
+  const [modal, setModal] = useState<ModalKind>(null)
+  const [pgnText, setPgnText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [lichessUrl, setLichessUrl] = useState('')
+  const [lichessUser, setLichessUser] = useState('')
+  const uploadRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    setGames(db.listGames())
+    setGame(selectedId ? db.getGame(selectedId) : null)
+  }, [db, selectedId, revision])
+
+  const filteredGames = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase()
+    if (!normalized) return games
+    return games.filter((item) =>
+      `${item.white} ${item.black} ${item.event ?? ''} ${item.date ?? ''}`.toLocaleLowerCase().includes(normalized)
+    )
+  }, [games, query])
+
+  const closeModal = () => {
+    if (busy) return
+    setModal(null)
+    setError(null)
+    setPgnText('')
+  }
+
+  const openGame = (id: string) => {
+    setGame(db.getGame(id))
+    setParams({ game: id })
+  }
+
+  const saveImportedPgn = async (text: string, source: string, lichessId: string | null = null, single?: ParsedGame) => {
+    let parsedGames = single ? [single] : parsePgnGames(text, source, lichessId).games
+    if (!parsedGames.length) throw new Error('empty')
+    for (const parsed of parsedGames) await db.saveGame(parsed)
+    refresh()
+    showToast(intl.formatMessage({ id: 'analysis.pgnImported' }), 'success')
+    openGame(parsedGames[0].id)
+    return parsedGames.length
+  }
+
+  const importPasted = async () => {
+    if (!pgnText.trim()) return
+    setBusy(true)
+    setError(null)
+    try {
+      await saveImportedPgn(pgnText, 'pgn')
+      closeModal()
+    } catch (reason) {
+      console.error(reason)
+      setError(intl.formatMessage({ id: 'errors.parseFailed' }))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const importUploaded = async (file: File | undefined) => {
+    if (!file) return
+    setBusy(true)
+    setError(null)
+    try {
+      await saveImportedPgn(await file.text(), 'pgn')
+      closeModal()
+    } catch (reason) {
+      console.error(reason)
+      setError(intl.formatMessage({ id: 'errors.parseFailed' }))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const loadLichessUrl = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const { game: lichessGame } = await fetchLichessGame(lichessUrl)
+      await saveImportedPgn(lichessGame.pgn, 'lichess', lichessGame.lichessId, lichessGame)
+      closeModal()
+    } catch (reason) {
+      const message = (reason as Error)?.message
+      setError(
+        intl.formatMessage({
+          id: message === 'invalid-lichess' ? 'errors.invalidLichess' : message === 'lichess-not-found' ? 'errors.noGames' : 'errors.fetchFailed'
+        })
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const deleteGame = async () => {
+    if (!game) return
+    if (!window.confirm(intl.formatMessage({ id: 'analysis.deleteGame' }) + '?')) return
+    await db.deleteGame(game.id)
+    refresh()
+    setGame(null)
+    setParams({})
+  }
+
+  return (
+    <div className="page">
+      {!game ? (
+        <>
+          <header className="page-header">
+            <div>
+              <span className="kicker">
+                <Sparkles size={13} /> Stockfish WASM
+              </span>
+              <h1>{intl.formatMessage({ id: 'analysis.title' })}</h1>
+              <p>{intl.formatMessage({ id: 'analysis.subtitle' })}</p>
+            </div>
+          </header>
+
+          <section className="analysis-launch-grid">
+            <button className="launch-card" onClick={() => setModal('paste')}>
+              <span className="launch-card__icon"><ClipboardPaste size={23} /></span>
+              <strong>{intl.formatMessage({ id: 'analysis.paste' })}</strong>
+              <span>{intl.formatMessage({ id: 'analysis.emptyCopy' })}</span>
+            </button>
+            <button className="launch-card" onClick={() => setModal('upload')}>
+              <span className="launch-card__icon"><FileUp size={23} /></span>
+              <strong>{intl.formatMessage({ id: 'analysis.upload' })}</strong>
+              <span>PGN · {intl.formatMessage({ id: 'common.localOnly' })}</span>
+            </button>
+            <button className="launch-card launch-card--accent" onClick={() => setModal('lichess')}>
+              <span className="launch-card__icon"><Link2 size={23} /></span>
+              <strong>{intl.formatMessage({ id: 'analysis.fromLichess' })}</strong>
+              <span>lichess.org</span>
+            </button>
+          </section>
+
+          <section className="library-section">
+            <div className="section-heading">
+              <div>
+                <span className="kicker">{intl.formatMessage({ id: 'analysis.library' })}</span>
+                <h2>{intl.formatMessage({ id: 'analysis.savedGames' })}</h2>
+              </div>
+              <span className="result-count">{games.length}</span>
+            </div>
+
+            <div className="toolbar">
+              <label className="search-field">
+                <Search size={18} />
+                <input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={intl.formatMessage({ id: 'analysis.searchLocal' })}
+                />
+              </label>
+            </div>
+
+            {filteredGames.length ? (
+              <div className="game-library">
+                {filteredGames.map((savedGame) => (
+                  <button className="game-library__row" key={savedGame.id} onClick={() => openGame(savedGame.id)}>
+                    <div className="game-library__players">
+                      <span className="game-side-dot game-side-dot--white" />
+                      <strong>{savedGame.white}</strong>
+                      <span className="vs">vs</span>
+                      <strong>{savedGame.black}</strong>
+                    </div>
+                    <div className="game-library__meta">
+                      <span>{savedGame.event ?? 'PGN'}</span>
+                      <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
+                      <span className="soft-badge">{savedGame.result}</span>
+                      {savedGame.lichessId ? <span className="soft-badge">Lichess</span> : null}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state empty-state--compact">
+                <Library size={28} />
+                <p>{games.length ? intl.formatMessage({ id: 'analysis.noGames' }) : intl.formatMessage({ id: 'analysis.noSaved' })}</p>
+                <button className="button button--primary" onClick={() => setModal('paste')}>
+                  <Plus size={16} /> {intl.formatMessage({ id: 'analysis.paste' })}
+                </button>
+              </div>
+            )}
+          </section>
+        </>
+      ) : (
+        <>
+          <button className="back-link" onClick={() => setParams({})}>
+            <ArrowLeft size={16} />
+            {intl.formatMessage({ id: 'analysis.library' })}
+          </button>
+          <AnalysisWorkspace game={game} onDelete={deleteGame} />
+        </>
+      )}
+
+      <Modal
+        open={modal === 'paste'}
+        title={intl.formatMessage({ id: 'analysis.paste' })}
+        onClose={closeModal}
+        closeLabel={intl.formatMessage({ id: 'common.close' })}
+        footer={
+          <>
+            <button className="button button--ghost" onClick={closeModal} disabled={busy}>
+              {intl.formatMessage({ id: 'common.cancel' })}
+            </button>
+            <button className="button button--primary" onClick={importPasted} disabled={busy || !pgnText.trim()}>
+              {busy ? intl.formatMessage({ id: 'common.loading' }) : intl.formatMessage({ id: 'analysis.load' })}
+            </button>
+          </>
+        }
+      >
+        <textarea
+          className="pgn-textarea"
+          value={pgnText}
+          onChange={(event) => setPgnText(event.target.value)}
+          placeholder={'[Event "My tournament"]\n[White "Player A"]\n[Black "Player B"]\n\n1. e4 e5 2. Nf3 Nc6 …'}
+          rows={14}
+          spellCheck={false}
+        />
+        {error ? <div className="inline-alert inline-alert--error">{error}</div> : null}
+        <p className="privacy-note">{intl.formatMessage({ id: 'analysis.localEngine' })}</p>
+      </Modal>
+
+      <Modal
+        open={modal === 'upload'}
+        title={intl.formatMessage({ id: 'analysis.upload' })}
+        onClose={closeModal}
+        closeLabel={intl.formatMessage({ id: 'common.close' })}
+      >
+        <button className="drop-zone" onClick={() => uploadRef.current?.click()} type="button">
+          <Upload size={28} />
+          <strong>{intl.formatMessage({ id: 'import.dropTitle' })}</strong>
+          <span>PGN</span>
+          <input
+            ref={uploadRef}
+            hidden
+            type="file"
+            accept=".pgn,application/x-chess-pgn,text/plain"
+            onChange={(event) => importUploaded(event.target.files?.[0])}
+          />
+        </button>
+        {error ? <div className="inline-alert inline-alert--error">{error}</div> : null}
+      </Modal>
+
+      <Modal
+        open={modal === 'lichess'}
+        title={intl.formatMessage({ id: 'analysis.fromLichess' })}
+        onClose={closeModal}
+        closeLabel={intl.formatMessage({ id: 'common.close' })}
+        wide
+      >
+        <div className="lichess-import-grid">
+          <div>
+            <label className="field">
+              <span>{intl.formatMessage({ id: 'analysis.gameUrl' })}</span>
+              <div className="inline-field">
+                <input
+                  value={lichessUrl}
+                  onChange={(event) => setLichessUrl(event.target.value)}
+                  placeholder="https://lichess.org/abcdefgh"
+                  inputMode="url"
+                />
+                <button className="button button--primary button--sm" onClick={loadLichessUrl} disabled={busy || !lichessUrl.trim()}>
+                  {intl.formatMessage({ id: 'analysis.fetch' })}
+                </button>
+              </div>
+            </label>
+            <div className="or-divider"><span>—</span></div>
+            <label className="field">
+              <span>{intl.formatMessage({ id: 'analysis.username' })}</span>
+              <div className="inline-field">
+                <input
+                  value={lichessUser}
+                  onChange={(event) => setLichessUser(event.target.value)}
+                  placeholder="username"
+                  autoCapitalize="none"
+                />
+                <a
+                  className={`button button--outline button--sm ${!lichessUser.trim() ? 'is-disabled' : ''}`}
+                  href={lichessUser.trim() ? `https://lichess.org/@/${encodeURIComponent(lichessUser.trim().replace(/^@/, ''))}` : undefined}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-disabled={!lichessUser.trim()}
+                  onClick={(event) => !lichessUser.trim() && event.preventDefault()}
+                >
+                  {intl.formatMessage({ id: 'analysis.openProfile' })} <ExternalLink size={14} />
+                </a>
+              </div>
+            </label>
+          </div>
+          <div className="lichess-results">
+            <span className="filter-label">{intl.formatMessage({ id: 'analysis.username' })}</span>
+            <p className="muted lichess-help">{intl.formatMessage({ id: 'analysis.profileHelp' })}</p>
+          </div>
+        </div>
+        {error ? <div className="inline-alert inline-alert--error">{error}</div> : null}
+        <p className="privacy-note">{intl.formatMessage({ id: 'settings.privacyCopy' })}</p>
+      </Modal>
+    </div>
+  )
+}

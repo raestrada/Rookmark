@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest'
+import * as XLSX from 'xlsx'
+import { parseSpreadsheetBuffer } from './spreadsheet'
+
+function workbookBuffer(sheets: Record<string, unknown[][]>): ArrayBuffer {
+  const workbook = XLSX.utils.book_new()
+  for (const [name, rows] of Object.entries(sheets)) {
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), name)
+  }
+  const output = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
+  return output
+}
+
+describe('parseSpreadsheetBuffer', () => {
+  it('merges a Spanish ranking sheet with a starting list and fills missing fields', () => {
+    const buffer = workbookBuffer({
+      Clasificación: [
+        ['Rk.', 'Nombre', 'Rtg', 'FED', 'Pts.'],
+        [1, 'Lucía Valdés', 2440, 'ESP', '7,5'],
+        [2, 'Mateus Ferreira', 2590, 'BRA', 7]
+      ],
+      'Ranking inicial': [
+        ['No.', 'Name', 'FideID', 'RtgI', 'RtgN', 'Brth'],
+        [1, 'Lucía Valdés', '99999999', 2440, 2360, 2001],
+        [2, 'Mateus Ferreira', '99999998', 2590, 2510, 1998]
+      ]
+    })
+
+    const parsed = parseSpreadsheetBuffer(buffer, { name: 'Demo Open' })
+    expect(parsed.players).toHaveLength(2)
+    expect(parsed.federation).toBe('ESP')
+    const lucia = parsed.players[0]
+    expect(lucia.name).toBe('Lucía Valdés')
+    expect(lucia.fideId).toBe('99999999')
+    expect(lucia.fideRating).toBe(2440)
+    expect(lucia.nationalRating).toBe(2360)
+    expect(lucia.birthYear).toBe(2001)
+    expect(lucia.points).toBe(7.5)
+    expect(lucia.rank).toBe(1)
+  })
+
+  it('recognizes English aliases and ignores non-player sheets', () => {
+    const buffer = workbookBuffer({
+      Info: [['Tournament'], ['Demo Open']],
+      Players: [
+        ['Rank', 'Name', 'FIDE ID', 'FIDE Elo', 'National Elo', 'Birth year', 'Club / city', 'Points'],
+        [1, 'Demo Player', '1234567', 2300, 2200, 2005, 'Demo Club', 6.5]
+      ]
+    })
+    const parsed = parseSpreadsheetBuffer(buffer, { name: 'English Open' })
+    expect(parsed.players).toHaveLength(1)
+    expect(parsed.players[0]).toMatchObject({
+      name: 'Demo Player',
+      fideId: '1234567',
+      fideRating: 2300,
+      nationalRating: 2200,
+      birthYear: 2005,
+      club: 'Demo Club',
+      points: 6.5
+    })
+  })
+
+  it('returns no players for an unrelated spreadsheet', () => {
+    const buffer = workbookBuffer({ Sheet1: [['foo', 'bar'], [1, 2]] })
+    expect(parseSpreadsheetBuffer(buffer).players).toHaveLength(0)
+  })
+
+  it('does not merge two different players who share a name', () => {
+    const buffer = workbookBuffer({
+      Players: [
+        ['No.', 'Name', 'FideID', 'FED', 'RtgI'],
+        [1, 'Alex Demo', '1111111', 'ESP', 2200],
+        [2, 'Alex Demo', '2222222', 'ESP', 2100]
+      ]
+    })
+    expect(parseSpreadsheetBuffer(buffer).players).toHaveLength(2)
+  })
+})
