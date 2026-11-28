@@ -190,6 +190,8 @@
   "analysis.round": "Ronde",
   "analysis.recentLichess": "Parties publiques récentes",
   "analysis.pgnImported": "Partie enregistrée en local.",
+  "analysis.duplicatesSkipped": "{count, plural, one {Cette partie était déjà dans votre bibliothèque. La copie existante a été ouverte.} other {# parties étaient déjà dans votre bibliothèque. Les copies existantes ont été conservées.}}",
+  "analysis.duplicatesCleaned": "{count, plural, one {# partie en double a été retirée de la bibliothèque.} other {# parties en double ont été retirées de la bibliothèque.}}",
   "analysis.noGames": "Aucune partie trouvée pour ce joueur.",
   "analysis.analysisIntro": "Lancez une revue locale complète pour calculer la précision, la perte en centipions et les tournants décisifs.",
   "analysis.class.best": "Meilleur coup",

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { RookmarkDatabase } from '../db/database'
 import { useIntl } from 'react-intl'
+import { useToast } from './ToastContext'
 
 interface DatabaseContextValue {
   db: RookmarkDatabase
@@ -12,6 +13,7 @@ const DatabaseContext = createContext<DatabaseContextValue | null>(null)
 
 export function DatabaseProvider({ children }: { children: ReactNode }) {
   const intl = useIntl()
+  const { showToast } = useToast()
   const [db, setDb] = useState<RookmarkDatabase | null>(null)
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState(false)
@@ -22,6 +24,13 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
       .then((instance) => {
         if (!active) return
         setDb(instance)
+        if (instance.dedupeRemoved > 0) {
+          showToast(
+            intl.formatMessage({ id: 'analysis.duplicatesCleaned' }, { count: instance.dedupeRemoved }),
+            'info'
+          )
+          instance.dedupeRemoved = 0
+        }
         if (navigator.storage?.persist) {
           navigator.storage.persist().catch(() => undefined)
         }
@@ -33,7 +42,7 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false
     }
-  }, [])
+  }, [intl, showToast])
 
   const refresh = useCallback(() => setRevision((value) => value + 1), [])
   const value = useMemo(() => (db ? { db, revision, refresh } : null), [db, revision, refresh])

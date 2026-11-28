@@ -18,6 +18,9 @@ No account. No application server. No remote database. No scraping service.
 - Follow players across imported tournaments.
 - Store everything in a real SQLite database persisted inside the browser.
 - Import PGN files or pasted PGN, including multi-game files.
+- Detect duplicate games across sources by player names and full move sequence, even when PGN headers, comments or clocks differ.
+- Clean existing duplicates automatically and notify before opening the preserved copy.
+- Delete saved games from the analysis library or from the open game.
 - Load public Lichess games by URL/ID or from a broadcast round game link, with a direct link to any player's Lichess profile.
 - Play back a game on a responsive board with move navigation and keyboard shortcuts.
 - Run Stockfish WASM locally, evaluate positions and analyze a full game.

@@ -2555,22 +2555,46 @@ h3 {
 .game-library__row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 15px;
+  gap: 6px;
   min-height: 58px;
   padding: 9px 3px;
-  border: 0;
   border-bottom: 1px solid var(--line-soft);
-  background: transparent;
-  text-align: start;
 }
 
 .game-library__row:last-child {
   border-bottom: 0;
 }
 
+.game-library__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+}
+
 .game-library__row:hover .game-library__players strong {
   color: var(--accent-strong);
+}
+
+.game-library__delete {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-color: transparent;
+  background: transparent;
+  opacity: 0.58;
+}
+
+.game-library__delete:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+  opacity: 1;
 }
 
 .game-library__players {
@@ -4241,15 +4265,25 @@ h3 {
   }
   .game-library__row {
     align-items: flex-start;
-    flex-direction: column;
+    flex-direction: row;
     gap: 5px;
     padding: 11px 3px;
+  }
+  .game-library__main {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
   }
   .game-library__players {
     width: 100%;
   }
   .game-library__meta {
     padding-inline-start: 15px;
+  }
+  .game-library__delete {
+    width: 28px;
+    height: 28px;
+    margin-top: 1px;
   }
   .field-grid,
   .lichess-import-grid {

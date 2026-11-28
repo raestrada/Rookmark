@@ -190,6 +190,8 @@
   "analysis.round": "Ronda",
   "analysis.recentLichess": "Partidas públicas recientes",
   "analysis.pgnImported": "Partida guardada localmente.",
+  "analysis.duplicatesSkipped": "{count, plural, one {Esta partida ya estaba en tu biblioteca. Se abrió la copia existente.} other {# partidas ya estaban en tu biblioteca. Se conservaron las copias existentes.}}",
+  "analysis.duplicatesCleaned": "{count, plural, one {Se eliminó # partida duplicada de la biblioteca.} other {Se eliminaron # partidas duplicadas de la biblioteca.}}",
   "analysis.noGames": "No se encontraron partidas para ese jugador.",
   "analysis.analysisIntro": "Ejecuta una revisión local completa para calcular precisión, pérdida de centipeones y los momentos decisivos.",
   "analysis.class.best": "Mejor jugada",

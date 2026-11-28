@@ -190,6 +190,8 @@
   "analysis.round": "轮次",
   "analysis.recentLichess": "最近的公开对局",
   "analysis.pgnImported": "对局已保存到本地。",
+  "analysis.duplicatesSkipped": "{count, plural, other {# 盘对局已在你的对局库中。已保留现有副本。}}",
+  "analysis.duplicatesCleaned": "{count, plural, other {已从对局库移除 # 盘重复对局。}}",
   "analysis.noGames": "未找到该棋手的对局。",
   "analysis.analysisIntro": "运行完整的本地复盘，计算准确率、厘兵损失和决定性转折点。",
   "analysis.class.best": "最佳着法",

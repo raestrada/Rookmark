@@ -190,6 +190,8 @@
   "analysis.round": "ラウンド",
   "analysis.recentLichess": "最近の公開対局",
   "analysis.pgnImported": "対局をローカルに保存しました。",
+  "analysis.duplicatesSkipped": "{count, plural, other {# 局はすでにライブラリにありました。既存のコピーを保持しました。}}",
+  "analysis.duplicatesCleaned": "{count, plural, other {ライブラリから重複した # 局を削除しました。}}",
   "analysis.noGames": "その選手の対局は見つかりませんでした。",
   "analysis.analysisIntro": "ローカルで全体を復習し、精度、センチポーン損失、決定的な転換点を算出します。",
   "analysis.class.best": "最善手",

@@ -12,6 +12,7 @@ import type {
   TournamentSnapshot
 } from '../types'
 import { hashString, normalizeName, playerId } from '../lib/utils'
+import { gameIdentityKey } from '../lib/pgn'
 
 const IDB_NAME = 'rookmark-local'
 const IDB_STORE = 'sqlite'
@@ -89,6 +90,7 @@ interface GameRow {
   source: string
   lichess_id: string | null
   lichess_url: string | null
+  identity_key: string | null
   imported_at: string
 }
 
@@ -192,9 +194,11 @@ CREATE TABLE IF NOT EXISTS games (
   source TEXT NOT NULL,
   lichess_id TEXT,
   lichess_url TEXT,
+  identity_key TEXT,
   imported_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_games_tournament ON games(tournament_id);
+CREATE INDEX IF NOT EXISTS idx_games_identity ON games(identity_key);
 CREATE INDEX IF NOT EXISTS idx_games_names ON games(white, black);
 CREATE TABLE IF NOT EXISTS follows (
   player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
@@ -335,8 +339,14 @@ export interface DatabaseStats {
   following: number
 }
 
+export interface SaveGameResult {
+  id: string
+  duplicate: boolean
+}
+
 export class RookmarkDatabase {
   private static openPromise: Promise<RookmarkDatabase> | null = null
+  dedupeRemoved = 0
 
   private constructor(private readonly db: Database) {}
 
@@ -361,8 +371,15 @@ export class RookmarkDatabase {
       ensureColumn(service.db, 'tournaments', 'source_key', 'TEXT')
       ensureColumn(service.db, 'tournament_players', 'snapshot_round', 'INTEGER')
       ensureColumn(service.db, 'games', 'lichess_url', 'TEXT')
+      ensureColumn(service.db, 'games', 'identity_key', 'TEXT')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_tournaments_source_key ON tournaments(source_key)')
-      service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '3')`)
+      service.db.run('CREATE INDEX IF NOT EXISTS idx_games_identity ON games(identity_key)')
+      const missingIdentities =
+        service.one<{ count: number }>(`SELECT COUNT(*) AS count FROM games WHERE identity_key IS NULL`)?.count ?? 0
+      if (missingIdentities > 0) {
+        service.dedupeRemoved = await service.dedupeExistingGames()
+      }
+      service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '4')`)
       await service.persist()
       return service
     })()
@@ -513,16 +530,87 @@ export class RookmarkDatabase {
     return row ? asGame(row) : null
   }
 
-  async saveGame(game: ParsedGame, tournamentId: string | null = null): Promise<string> {
+  async dedupeExistingGames(): Promise<number> {
+    const games = this.query<GameRow>(`SELECT * FROM games ORDER BY imported_at`)
+    if (!games.length) return 0
+    const groups = new Map<string, GameRow[]>()
+    for (const game of games) {
+      let identity: string
+      try {
+        identity = game.identity_key || gameIdentityKey(game.pgn)
+      } catch {
+        identity = `legacy-${game.id}`
+      }
+      const list = groups.get(identity) ?? []
+      list.push(game)
+      groups.set(identity, list)
+    }
+
+    let removed = 0
+    for (const [identity, group] of groups) {
+      const keeper = [...group].sort((a, b) => {
+        const score = (row: GameRow) =>
+          (row.lichess_url ? 4 : 0) + (row.source === 'lichess' ? 2 : 0) + Math.min(row.pgn.length / 100_000, 1)
+        return score(b) - score(a)
+      })[0]
+      const lichess = group.find((row) => row.lichess_url || row.lichess_id)
+      this.db.run(
+        `UPDATE games SET identity_key = ?, source = ?, lichess_id = COALESCE(?, lichess_id),
+         lichess_url = COALESCE(?, lichess_url) WHERE id = ?`,
+        [
+          identity,
+          group.some((row) => row.source === 'lichess') ? 'lichess' : keeper.source,
+          lichess?.lichess_id ?? null,
+          lichess?.lichess_url ?? null,
+          keeper.id
+        ]
+      )
+      for (const duplicate of group) {
+        if (duplicate.id === keeper.id) continue
+        this.db.run(`DELETE FROM games WHERE id = ?`, [duplicate.id])
+        removed += 1
+      }
+    }
+    return removed
+  }
+
+  async saveGame(game: ParsedGame, tournamentId: string | null = null): Promise<SaveGameResult> {
+    let identityKey: string
+    try {
+      identityKey = gameIdentityKey(game.pgn)
+    } catch {
+      identityKey = hashString(game.pgn.replace(/\s+/g, ' '))
+    }
+    const existing = this.one<GameRow>(
+      `SELECT * FROM games WHERE identity_key = ? ORDER BY imported_at LIMIT 1`,
+      [identityKey]
+    )
+    if (existing) {
+      this.db.run(
+        `UPDATE games SET
+           lichess_id = COALESCE(?, lichess_id),
+           lichess_url = COALESCE(?, lichess_url),
+           source = CASE WHEN ? = 'lichess' THEN 'lichess' ELSE source END
+         WHERE id = ?`,
+        [game.lichessId, game.lichessUrl, game.source, existing.id]
+      )
+      await this.persist()
+      return { id: existing.id, duplicate: true }
+    }
+
+    const id = `game-${identityKey}`
     this.db.run(
-      `INSERT INTO games(id, tournament_id, white, black, event, site, date, result, round, pgn, source, lichess_id, lichess_url, imported_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO games(
+         id, tournament_id, white, black, event, site, date, result, round, pgn, source,
+         lichess_id, lichess_url, identity_key, imported_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          tournament_id = excluded.tournament_id,
-         lichess_id = excluded.lichess_id,
-         lichess_url = COALESCE(excluded.lichess_url, games.lichess_url)`,
+         lichess_id = COALESCE(excluded.lichess_id, games.lichess_id),
+         lichess_url = COALESCE(excluded.lichess_url, games.lichess_url),
+         identity_key = excluded.identity_key`,
       [
-        game.id,
+        id,
         tournamentId,
         game.white,
         game.black,
@@ -535,11 +623,12 @@ export class RookmarkDatabase {
         game.source,
         game.lichessId,
         game.lichessUrl,
+        identityKey,
         new Date().toISOString()
       ]
     )
     await this.persist()
-    return game.id
+    return { id, duplicate: false }
   }
 
   async deleteGame(id: string): Promise<void> {

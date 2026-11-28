@@ -190,6 +190,8 @@
   "analysis.round": "राउंड",
   "analysis.recentLichess": "हाल के सार्वजनिक गेम",
   "analysis.pgnImported": "गेम स्थानीय रूप से सहेजा गया।",
+  "analysis.duplicatesSkipped": "{count, plural, one {यह गेम पहले से आपकी लाइब्रेरी में था। मौजूदा प्रति खोली गई।} other {# गेम पहले से आपकी लाइब्रेरी में थे। मौजूदा प्रतियाँ रखी गईं।}}",
+  "analysis.duplicatesCleaned": "{count, plural, one {# डुप्लिकेट गेम लाइब्रेरी से हटाया गया।} other {# डुप्लिकेट गेम लाइब्रेरी से हटाए गए।}}",
   "analysis.noGames": "उस खिलाड़ी के लिए कोई गेम नहीं मिला।",
   "analysis.analysisIntro": "सटीकता, सेंटीपॉन हानि और निर्णायक मोड़ निकालने के लिए पूरा स्थानीय समीक्षा चलाएँ।",
   "analysis.class.best": "सर्वश्रेष्ठ चाल",

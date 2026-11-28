@@ -190,6 +190,8 @@
   "analysis.round": "Babak",
   "analysis.recentLichess": "Partai publik terbaru",
   "analysis.pgnImported": "Partai disimpan secara lokal.",
+  "analysis.duplicatesSkipped": "{count, plural, other {# partai sudah ada di pustaka Anda. Salinan yang ada tetap disimpan.}}",
+  "analysis.duplicatesCleaned": "{count, plural, other {# partai duplikat dihapus dari pustaka.}}",
   "analysis.noGames": "Tidak ada partai ditemukan untuk pemain itu.",
   "analysis.analysisIntro": "Jalankan tinjauan lokal penuh untuk menghitung akurasi, kehilangan sentipion, dan titik balik yang menentukan.",
   "analysis.class.best": "Langkah terbaik",

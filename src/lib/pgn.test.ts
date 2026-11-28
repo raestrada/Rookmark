@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildReplay, parsePgnGames, splitPgnText } from './pgn'
+import { buildReplay, gameIdentityKey, parsePgnGames, splitPgnText } from './pgn'
 
 const GAME_ONE = `[Event "Demo One"]
 [Site "Local"]
@@ -56,6 +56,15 @@ describe('PGN parsing', () => {
     expect(replay.moves.map((move) => move.san)).toEqual(['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6', 'Qxf7#'])
     expect(replay.positions).toHaveLength(8)
     expect(replay.positions[7]).toContain(' b ')
+  })
+
+  it('deduplicates the same game imported with different PGN metadata and clock comments', () => {
+    const plain = GAME_ONE
+    const enriched = GAME_ONE
+      .replace('[Site "Local"]', '[Site "https://lichess.org/broadcast/demo/round-1/UhqU6xUT/1jjw7sMm"]')
+      .replace('1. e4 e5', '1. e4 { [%clk 1:00:00] } e5 { [%clk 1:00:00] }')
+      .replace('[Result "1-0"]', '[Result "1-0"]\n[GameURL "https://lichess.org/broadcast/demo/round-1/UhqU6xUT/1jjw7sMm"]')
+    expect(gameIdentityKey(enriched)).toBe(gameIdentityKey(plain))
   })
 
   it('rejects invalid chess instead of silently importing it', () => {

@@ -190,6 +190,8 @@
   "analysis.round": "Runde",
   "analysis.recentLichess": "Letzte öffentliche Partien",
   "analysis.pgnImported": "Partie lokal gespeichert.",
+  "analysis.duplicatesSkipped": "{count, plural, one {Diese Partie war bereits in deiner Bibliothek. Die vorhandene Kopie wurde geöffnet.} other {# Partien waren bereits in deiner Bibliothek. Die vorhandenen Kopien wurden behalten.}}",
+  "analysis.duplicatesCleaned": "{count, plural, one {# doppelte Partie wurde aus der Bibliothek entfernt.} other {# doppelte Partien wurden aus der Bibliothek entfernt.}}",
   "analysis.noGames": "Für diesen Spieler wurden keine Partien gefunden.",
   "analysis.analysisIntro": "Starte eine vollständige lokale Prüfung, um Genauigkeit, Centibauern-Verlust und die entscheidenden Wendepunkte zu berechnen.",
   "analysis.class.best": "Bester Zug",

@@ -127,6 +127,12 @@ export function buildReplay(pgn: string): GameReplay {
   }
 }
 
+export function gameIdentityKey(pgn: string): string {
+  const replay = buildReplay(pgn)
+  const moves = replay.moves.map((move) => move.uci).join(' ')
+  return hashString(`${normalizeName(replay.white)}|${normalizeName(replay.black)}|${moves}`)
+}
+
 export function gameMatchesPlayer(game: ParsedGame, query: string): boolean {
   const normalized = normalizeName(query)
   if (!normalized) return true

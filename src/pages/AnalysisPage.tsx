@@ -9,6 +9,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Trash2,
   Upload
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
@@ -71,11 +72,25 @@ export function AnalysisPage() {
   const saveImportedPgn = async (text: string, source: string, lichessId: string | null = null, single?: ParsedGame) => {
     let parsedGames = single ? [single] : parsePgnGames(text, source, lichessId).games
     if (!parsedGames.length) throw new Error('empty')
-    for (const parsed of parsedGames) await db.saveGame(parsed)
+    let firstId: string | null = null
+    let duplicates = 0
+    let added = 0
+    for (const parsed of parsedGames) {
+      const result = await db.saveGame(parsed)
+      if (result.duplicate) duplicates += 1
+      else added += 1
+      if (!firstId) firstId = result.id
+    }
     refresh()
-    showToast(intl.formatMessage({ id: 'analysis.pgnImported' }), 'success')
-    openGame(parsedGames[0].id)
-    return parsedGames.length
+    if (added > 0) showToast(intl.formatMessage({ id: 'analysis.pgnImported' }), 'success')
+    if (duplicates > 0) {
+      showToast(
+        intl.formatMessage({ id: 'analysis.duplicatesSkipped' }, { count: duplicates }),
+        'info'
+      )
+    }
+    if (firstId) openGame(firstId)
+    return added
   }
 
   const importPasted = async () => {
@@ -141,6 +156,12 @@ export function AnalysisPage() {
     setParams({})
   }
 
+  const deleteSavedGame = async (savedGame: Game) => {
+    if (!window.confirm(intl.formatMessage({ id: 'analysis.deleteGame' }) + '?')) return
+    await db.deleteGame(savedGame.id)
+    refresh()
+  }
+
   return (
     <div className="page">
       {!game ? (
@@ -196,20 +217,30 @@ export function AnalysisPage() {
             {filteredGames.length ? (
               <div className="game-library">
                 {filteredGames.map((savedGame) => (
-                  <button className="game-library__row" key={savedGame.id} onClick={() => openGame(savedGame.id)}>
-                    <div className="game-library__players">
-                      <span className="game-side-dot game-side-dot--white" />
-                      <strong>{savedGame.white}</strong>
-                      <span className="vs">vs</span>
-                      <strong>{savedGame.black}</strong>
-                    </div>
-                    <div className="game-library__meta">
-                      <span>{savedGame.event ?? 'PGN'}</span>
-                      <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
-                      <span className="soft-badge">{savedGame.result}</span>
-                      {savedGame.lichessId ? <span className="soft-badge">Lichess</span> : null}
-                    </div>
-                  </button>
+                  <div className="game-library__row" key={savedGame.id}>
+                    <button className="game-library__main" onClick={() => openGame(savedGame.id)}>
+                      <div className="game-library__players">
+                        <span className="game-side-dot game-side-dot--white" />
+                        <strong>{savedGame.white}</strong>
+                        <span className="vs">vs</span>
+                        <strong>{savedGame.black}</strong>
+                      </div>
+                      <div className="game-library__meta">
+                        <span>{savedGame.event ?? 'PGN'}</span>
+                        <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
+                        <span className="soft-badge">{savedGame.result}</span>
+                        {savedGame.lichessId ? <span className="soft-badge">Lichess</span> : null}
+                      </div>
+                    </button>
+                    <button
+                      className="icon-button game-library__delete"
+                      onClick={() => deleteSavedGame(savedGame)}
+                      aria-label={intl.formatMessage({ id: 'analysis.deleteGame' })}
+                      title={intl.formatMessage({ id: 'analysis.deleteGame' })}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
                 ))}
               </div>
             ) : (

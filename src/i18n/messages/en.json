@@ -190,6 +190,8 @@
   "analysis.round": "Round",
   "analysis.recentLichess": "Recent public games",
   "analysis.pgnImported": "Game saved locally.",
+  "analysis.duplicatesSkipped": "{count, plural, one {This game was already in your library. The existing copy was opened.} other {# games were already in your library. Existing copies were kept.}}",
+  "analysis.duplicatesCleaned": "{count, plural, one {# duplicate game was removed from the library.} other {# duplicate games were removed from the library.}}",
   "analysis.noGames": "No games found for that player.",
   "analysis.analysisIntro": "Run a full local review to calculate accuracy, centipawn loss and the decisive turning points.",
   "analysis.class.best": "Best move",
