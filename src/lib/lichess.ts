@@ -11,24 +11,87 @@ export interface LichessMasterMatch {
   year?: number
 }
 
-export function extractLichessGameId(input: string): string | null {
+type LichessTarget =
+  | { kind: 'game'; gameId: string; url: string }
+  | { kind: 'broadcast'; roundId: string; gameId: string; url: string }
+
+export function parseLichessTarget(input: string): LichessTarget | null {
   const trimmed = input.trim()
-  if (/^[A-Za-z0-9]{8,12}$/.test(trimmed)) return trimmed
-  const match = trimmed.match(/lichess\.org\/(?:game\/export\/|game\/|broadcast\/[^/]+\/[^/]+\/)?([A-Za-z0-9]{8,12})/)
-  return match?.[1] ?? null
+  if (/^[A-Za-z0-9]{8,12}$/.test(trimmed)) {
+    return { kind: 'game', gameId: trimmed, url: `https://lichess.org/${trimmed}` }
+  }
+  try {
+    const url = new URL(trimmed)
+    if (!/(^|\.)lichess\.org$/i.test(url.hostname)) return null
+    const segments = url.pathname.split('/').filter(Boolean)
+    if (segments[0] === 'broadcast' && segments.length >= 5) {
+      const gameId = segments.at(-1) ?? ''
+      const roundId = segments.at(-2) ?? ''
+      if (/^[A-Za-z0-9]{8,12}$/.test(gameId) && /^[A-Za-z0-9]{8,12}$/.test(roundId)) {
+        return { kind: 'broadcast', roundId, gameId, url: `${url.origin}${url.pathname}` }
+      }
+      return null
+    }
+    if (segments[0] === 'game' && segments[1] === 'export' && segments[2]) {
+      return { kind: 'game', gameId: segments[2], url: `${url.origin}/${segments[2]}` }
+    }
+    if (segments[0] === 'game' && segments[1]) {
+      return { kind: 'game', gameId: segments[1], url: `${url.origin}/${segments[1]}` }
+    }
+    if (segments.length === 1 && /^[A-Za-z0-9]{8,12}$/.test(segments[0])) {
+      return { kind: 'game', gameId: segments[0], url: `${url.origin}/${segments[0]}` }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+export function extractLichessGameId(input: string): string | null {
+  return parseLichessTarget(input)?.gameId ?? null
 }
 
 export async function fetchLichessGame(input: string): Promise<{ game: ParsedGame; errors: string[] }> {
-  const id = extractLichessGameId(input)
-  if (!id) throw new Error('invalid-lichess')
-  const response = await fetch(`https://lichess.org/game/export/${id}?clocks=false&evals=false`, {
-    headers: { Accept: 'application/x-chess-pgn' }
-  })
+  const target = parseLichessTarget(input)
+  if (!target) throw new Error('invalid-lichess')
+
+  if (target.kind === 'broadcast') {
+    const response = await fetch(
+      `https://lichess.org/api/broadcast/round/${target.roundId}.pgn`,
+      { headers: { Accept: 'application/x-chess-pgn' } }
+    )
+    if (!response.ok) throw new Error('lichess-not-found')
+    const pgn = await response.text()
+    const { games, errors } = parsePgnGames(pgn, 'lichess')
+    const game = games.find(
+      (candidate) =>
+        candidate.lichessId === target.gameId ||
+        candidate.lichessUrl?.endsWith(`/${target.gameId}`)
+    )
+    if (!game) throw new Error('lichess-game-not-found')
+    return {
+      game: {
+        ...game,
+        lichessId: target.gameId,
+        lichessUrl: target.url,
+        source: 'lichess'
+      },
+      errors
+    }
+  }
+
+  const response = await fetch(
+    `https://lichess.org/game/export/${target.gameId}?clocks=false&evals=false`,
+    { headers: { Accept: 'application/x-chess-pgn' } }
+  )
   if (!response.ok) throw new Error('lichess-not-found')
   const pgn = await response.text()
-  const { games, errors } = parsePgnGames(pgn, 'lichess', id)
+  const { games, errors } = parsePgnGames(pgn, 'lichess', target.gameId)
   if (!games[0]) throw new Error('invalid-pgn')
-  return { game: { ...games[0], lichessId: id, source: 'lichess' }, errors }
+  return {
+    game: { ...games[0], lichessId: target.gameId, lichessUrl: target.url, source: 'lichess' },
+    errors
+  }
 }
 
 function namesMatch(pgn: string, white: string, black: string): boolean {

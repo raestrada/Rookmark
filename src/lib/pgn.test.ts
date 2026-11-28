@@ -39,6 +39,18 @@ describe('PGN parsing', () => {
     })
   })
 
+  it('keeps the original Lichess broadcast URL from a round PGN', () => {
+    const broadcastPgn = GAME_ONE.replace(
+      '[Site "Local"]',
+      '[Site "Talca, Chile"]\n[BroadcastURL "https://lichess.org/broadcast/she-plays-2026/round-2/UhqU6xUT"]\n[GameURL "https://lichess.org/broadcast/she-plays-2026/round-2/UhqU6xUT/1jjw7sMm"]'
+    )
+    const { games } = parsePgnGames(broadcastPgn, 'lichess')
+    expect(games[0]).toMatchObject({
+      lichessId: '1jjw7sMm',
+      lichessUrl: 'https://lichess.org/broadcast/she-plays-2026/round-2/UhqU6xUT/1jjw7sMm'
+    })
+  })
+
   it('builds every position including start and mate', () => {
     const replay = buildReplay(GAME_ONE)
     expect(replay.moves.map((move) => move.san)).toEqual(['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6', 'Qxf7#'])

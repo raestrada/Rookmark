@@ -18,7 +18,7 @@ No account. No application server. No remote database. No scraping service.
 - Follow players across imported tournaments.
 - Store everything in a real SQLite database persisted inside the browser.
 - Import PGN files or pasted PGN, including multi-game files.
-- Load public Lichess games by URL/ID, with a direct link to any player's Lichess profile.
+- Load public Lichess games by URL/ID or from a broadcast round game link, with a direct link to any player's Lichess profile.
 - Play back a game on a responsive board with move navigation and keyboard shortcuts.
 - Run Stockfish WASM locally, evaluate positions and analyze a full game.
 - Calculate accuracy, average centipawn loss, blunders, mistakes, inaccuracies and the key turning point.
@@ -109,7 +109,7 @@ Age is approximate when the source only contains a birth year. It is calculated 
 
 Chess-Results over-the-board games are not globally indexed by player on Lichess. Rookmark therefore offers:
 
-1. Direct import from a known Lichess game URL or ID.
+1. Direct import from a known Lichess game URL/ID or a Lichess broadcast game URL. For broadcasts, Rookmark fetches the round PGN once, identifies the requested game by its `GameURL` header and keeps the original broadcast link.
 2. A direct link to a player's public Lichess profile. Lichess requires a custom identifying `User-Agent` for its game-list API, which a static browser application cannot set; Rookmark does not route around that policy with a proxy.
 3. A best-effort masters lookup using the exact move sequence. A match is only shown after verifying the complete move list. Not finding a match does **not** mean the game is absent from Lichess.
 

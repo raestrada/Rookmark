@@ -88,6 +88,7 @@ interface GameRow {
   pgn: string
   source: string
   lichess_id: string | null
+  lichess_url: string | null
   imported_at: string
 }
 
@@ -190,6 +191,7 @@ CREATE TABLE IF NOT EXISTS games (
   pgn TEXT NOT NULL,
   source TEXT NOT NULL,
   lichess_id TEXT,
+  lichess_url TEXT,
   imported_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_games_tournament ON games(tournament_id);
@@ -321,6 +323,7 @@ function asGame(row: GameRow): Game {
     pgn: row.pgn,
     source: row.source,
     lichessId: row.lichess_id,
+    lichessUrl: row.lichess_url,
     importedAt: row.imported_at
   }
 }
@@ -357,8 +360,9 @@ export class RookmarkDatabase {
       ensureColumn(service.db, 'tournaments', 'last_source_update', 'TEXT')
       ensureColumn(service.db, 'tournaments', 'source_key', 'TEXT')
       ensureColumn(service.db, 'tournament_players', 'snapshot_round', 'INTEGER')
+      ensureColumn(service.db, 'games', 'lichess_url', 'TEXT')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_tournaments_source_key ON tournaments(source_key)')
-      service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '2')`)
+      service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '3')`)
       await service.persist()
       return service
     })()
@@ -511,9 +515,12 @@ export class RookmarkDatabase {
 
   async saveGame(game: ParsedGame, tournamentId: string | null = null): Promise<string> {
     this.db.run(
-      `INSERT INTO games(id, tournament_id, white, black, event, site, date, result, round, pgn, source, lichess_id, imported_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET tournament_id = excluded.tournament_id, lichess_id = excluded.lichess_id`,
+      `INSERT INTO games(id, tournament_id, white, black, event, site, date, result, round, pgn, source, lichess_id, lichess_url, imported_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         tournament_id = excluded.tournament_id,
+         lichess_id = excluded.lichess_id,
+         lichess_url = COALESCE(excluded.lichess_url, games.lichess_url)`,
       [
         game.id,
         tournamentId,
@@ -527,6 +534,7 @@ export class RookmarkDatabase {
         game.pgn,
         game.source,
         game.lichessId,
+        game.lichessUrl,
         new Date().toISOString()
       ]
     )

@@ -253,8 +253,13 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
           </div>
         </div>
         <div className="game-header__actions">
-          {game.lichessId ? (
-            <a className="button button--ghost button--sm" href={`https://lichess.org/${game.lichessId}`} target="_blank" rel="noreferrer">
+          {game.lichessUrl || game.lichessId ? (
+            <a
+              className="button button--ghost button--sm"
+              href={game.lichessUrl ?? `https://lichess.org/${game.lichessId}`}
+              target="_blank"
+              rel="noreferrer"
+            >
               {intl.formatMessage({ id: 'analysis.openLichess' })} <ExternalLink size={14} />
             </a>
           ) : null}

@@ -63,20 +63,25 @@ export function parsePgnGames(
       const normalized = chunk.replace(/\s+/g, ' ')
       const white = header(headers, 'White') ?? 'White'
       const black = header(headers, 'Black') ?? 'Black'
+      const gameUrl = header(headers, 'GameURL')
+      const site = header(headers, 'Site')
+      const lichessUrl = gameUrl?.startsWith('https://lichess.org/')
+        ? gameUrl
+        : site?.match(/https:\/\/lichess\.org\/(?:game\/export\/)?[A-Za-z0-9]{8,12}$/)?.[0] ?? null
+      const urlId = lichessUrl?.match(/\/([A-Za-z0-9]{8,12})\/?$/)?.[1] ?? null
       games.push({
         id: `game-${hashString(normalized)}`,
         white,
         black,
         event: header(headers, 'Event'),
-        site: header(headers, 'Site'),
+        site,
         date: header(headers, 'Date')?.replace(/\./g, '-') ?? null,
         round: header(headers, 'Round'),
         result: header(headers, 'Result') ?? '*',
         pgn: chunk,
         source,
-        lichessId:
-          lichessId ??
-          (header(headers, 'Site')?.match(/lichess\.org\/([A-Za-z0-9]{8,12})/)?.[1] ?? null)
+        lichessId: lichessId ?? urlId,
+        lichessUrl
       })
     } catch (error) {
       errors.push(error instanceof Error ? error.message : 'Invalid PGN')

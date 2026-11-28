@@ -67,6 +67,7 @@ export interface Game {
   pgn: string
   source: string
   lichessId: string | null
+  lichessUrl: string | null
   importedAt: string
 }
 
@@ -133,6 +134,7 @@ export interface ParsedGame {
   pgn: string
   source: string
   lichessId: string | null
+  lichessUrl: string | null
 }
 
 export interface PlayerFilters {

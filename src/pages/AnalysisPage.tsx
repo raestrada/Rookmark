@@ -119,7 +119,12 @@ export function AnalysisPage() {
       const message = (reason as Error)?.message
       setError(
         intl.formatMessage({
-          id: message === 'invalid-lichess' ? 'errors.invalidLichess' : message === 'lichess-not-found' ? 'errors.noGames' : 'errors.fetchFailed'
+          id:
+            message === 'invalid-lichess'
+              ? 'errors.invalidLichess'
+              : message === 'lichess-not-found' || message === 'lichess-game-not-found'
+                ? 'errors.noGames'
+                : 'errors.fetchFailed'
         })
       )
     } finally {
