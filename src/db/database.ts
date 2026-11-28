@@ -11,6 +11,7 @@ import type {
   TournamentPlayer,
   TournamentSnapshot
 } from '../types'
+import type { FullGameAnalysis } from '../engine/analysis'
 import { hashString, normalizeName, playerId } from '../lib/utils'
 import { gameIdentityKey } from '../lib/pgn'
 
@@ -199,6 +200,19 @@ CREATE TABLE IF NOT EXISTS games (
 );
 CREATE INDEX IF NOT EXISTS idx_games_tournament ON games(tournament_id);
 CREATE INDEX IF NOT EXISTS idx_games_names ON games(white, black);
+CREATE TABLE IF NOT EXISTS game_analyses (
+  game_id TEXT PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+  depth INTEGER NOT NULL,
+  analysis_json TEXT NOT NULL,
+  analyzed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS game_player_links (
+  game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (game_id, player_id)
+);
+CREATE INDEX IF NOT EXISTS idx_game_links_player ON game_player_links(player_id);
 CREATE TABLE IF NOT EXISTS follows (
   player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
   note TEXT,
@@ -657,6 +671,73 @@ export class RookmarkDatabase {
     await this.persist()
   }
 
+  getGameAnalysis(gameId: string): { depth: number; analyzedAt: string; analysis: FullGameAnalysis } | null {
+    const row = this.one<{ depth: number; analyzed_at: string; analysis_json: string }>(
+      `SELECT depth, analyzed_at, analysis_json FROM game_analyses WHERE game_id = ?`,
+      [gameId]
+    )
+    if (!row) return null
+    try {
+      const analysis = JSON.parse(row.analysis_json) as FullGameAnalysis
+      if (!Array.isArray(analysis.moves)) return null
+      return { depth: row.depth, analyzedAt: row.analyzed_at, analysis }
+    } catch {
+      return null
+    }
+  }
+
+  async saveGameAnalysis(gameId: string, depth: number, analysis: FullGameAnalysis): Promise<void> {
+    this.db.run(
+      `INSERT OR REPLACE INTO game_analyses(game_id, depth, analysis_json, analyzed_at)
+       VALUES (?, ?, ?, ?)`,
+      [gameId, depth, JSON.stringify(analysis), new Date().toISOString()]
+    )
+    await this.persist()
+  }
+
+  linkedPlayerIds(gameId: string): Set<string> {
+    return new Set(
+      this.query<{ player_id: string }>(`SELECT player_id FROM game_player_links WHERE game_id = ?`, [gameId]).map(
+        (row) => row.player_id
+      )
+    )
+  }
+
+  async toggleGamePlayerLink(gameId: string, playerIdValue: string): Promise<boolean> {
+    const linked = Boolean(
+      this.one(`SELECT 1 FROM game_player_links WHERE game_id = ? AND player_id = ?`, [gameId, playerIdValue])
+    )
+    if (linked) {
+      this.db.run(`DELETE FROM game_player_links WHERE game_id = ? AND player_id = ?`, [gameId, playerIdValue])
+    } else {
+      this.db.run(`INSERT INTO game_player_links(game_id, player_id, created_at) VALUES (?, ?, ?)`, [
+        gameId,
+        playerIdValue,
+        new Date().toISOString()
+      ])
+    }
+    await this.persist()
+    return !linked
+  }
+
+  gamesForFollowedPlayers(limit = 12): Array<Game & { linkedPlayerName: string; linkedPlayerId: string }> {
+    const rows = this.query<GameRow & { linked_player_name: string; linked_player_id: string }>(
+      `SELECT g.*, p.name AS linked_player_name, p.id AS linked_player_id
+       FROM game_player_links l
+       JOIN games g ON g.id = l.game_id
+       JOIN follows f ON f.player_id = l.player_id
+       JOIN players p ON p.id = l.player_id
+       ORDER BY COALESCE(g.date, g.imported_at) DESC, g.imported_at DESC
+       LIMIT ?`,
+      [limit]
+    )
+    return rows.map((row) => ({
+      ...asGame(row),
+      linkedPlayerName: row.linked_player_name,
+      linkedPlayerId: row.linked_player_id
+    }))
+  }
+
   async importTournament(
     parsed: ParsedTournament,
     options: {
@@ -903,7 +984,7 @@ export class RookmarkDatabase {
 
   async clearAllData(): Promise<void> {
     this.db.exec(
-      `DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM players; DELETE FROM saved_filters;`
+      `DELETE FROM game_player_links; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM players; DELETE FROM saved_filters;`
     )
     await this.persist()
   }

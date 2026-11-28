@@ -1,20 +1,24 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Heart, Search, Trophy, UsersRound } from 'lucide-react'
+import { ArrowRight, Heart, Link2, Search, Trophy, UsersRound } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
-import type { FollowedPlayer } from '../types'
-import { formatNumber } from '../lib/utils'
+import type { FollowedPlayer, Game } from '../types'
+import { formatDate, formatNumber } from '../lib/utils'
+
+type LinkedGame = Game & { linkedPlayerName: string; linkedPlayerId: string }
 
 export function FollowingPage() {
   const intl = useIntl()
   const { locale } = useLocale()
   const { db, revision, refresh } = useDatabase()
   const [players, setPlayers] = useState<FollowedPlayer[]>([])
+  const [linkedGames, setLinkedGames] = useState<LinkedGame[]>([])
 
   useEffect(() => {
     setPlayers(db.listFollowing())
+    setLinkedGames(db.gamesForFollowedPlayers())
   }, [db, revision])
 
   const unfollow = async (id: string) => {
@@ -73,6 +77,7 @@ export function FollowingPage() {
         </div>
       ) : (
         <div className="empty-state">
+
           <div className="empty-state__icon">
             <Search size={27} />
           </div>
@@ -83,6 +88,49 @@ export function FollowingPage() {
           </Link>
         </div>
       )}
+
+      {players.length ? (
+        <section className="library-section linked-games-section">
+          <div className="section-heading">
+            <div>
+              <span className="kicker">
+                <Link2 size={13} /> {intl.formatMessage({ id: 'following.linkedGames' })}
+              </span>
+              <h2>{intl.formatMessage({ id: 'following.linkedGames' })}</h2>
+            </div>
+            <span className="result-count">{linkedGames.length}</span>
+          </div>
+          {linkedGames.length ? (
+            <div className="linked-games-list">
+              {linkedGames.map((savedGame) => (
+                <Link
+                  to={`/analysis?game=${savedGame.id}`}
+                  className="linked-game-row"
+                  key={`${savedGame.id}-${savedGame.linkedPlayerId}`}
+                >
+                  <div className="game-library__players">
+                    <span className="game-side-dot game-side-dot--white" />
+                    <strong>{savedGame.white}</strong>
+                    <span className="vs">vs</span>
+                    <strong>{savedGame.black}</strong>
+                  </div>
+                  <div className="game-library__meta">
+                    <span className="linked-player-tag">
+                      <Heart size={11} fill="currentColor" /> {savedGame.linkedPlayerName}
+                    </span>
+                    <span>{savedGame.event ?? 'PGN'}</span>
+                    <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
+                    <span className="soft-badge">{savedGame.result}</span>
+                    <ArrowRight size={14} />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <p className="empty-copy">{intl.formatMessage({ id: 'following.noneLinked' })}</p>
+          )}
+        </section>
+      ) : null}
     </div>
   )
 }

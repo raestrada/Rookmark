@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatEvaluation, lineToCentipawns, uciToSan } from './analysis'
+import { formatEvaluation, lineToCentipawns, uciToSan, uciVariationToSan } from './analysis'
 import { START_FEN } from '../lib/utils'
 
 describe('engine analysis helpers', () => {
@@ -19,5 +19,14 @@ describe('engine analysis helpers', () => {
     expect(uciToSan(START_FEN, 'e2e4')).toBe('e4')
     expect(uciToSan(START_FEN, 'g1f3')).toBe('Nf3')
     expect(uciToSan(START_FEN, 'e2e5')).toBeNull()
+  })
+
+  it('converts a complete principal variation to SAN', () => {
+    expect(uciVariationToSan(START_FEN, ['e2e4', 'e7e5', 'g1f3', 'b8c6'])).toEqual([
+      'e4',
+      'e5',
+      'Nf3',
+      'Nc6'
+    ])
   })
 })

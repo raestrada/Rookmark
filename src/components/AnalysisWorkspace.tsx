@@ -9,9 +9,11 @@ import {
   ChevronRight,
   CircleSlash2,
   Clipboard,
+  Database,
   Download,
   ExternalLink,
   Gauge,
+  Link2,
   Search,
   ShieldAlert,
   Sparkles,
@@ -20,7 +22,7 @@ import {
   Zap
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
-import type { EngineEvaluation, Game, MoveAnalysis } from '../types'
+import type { EngineEvaluation, FollowedPlayer, Game, MoveAnalysis } from '../types'
 import { buildReplay } from '../lib/pgn'
 import { useLocale } from '../contexts/LocaleContext'
 import { formatDate, formatNumber } from '../lib/utils'
@@ -29,11 +31,16 @@ import {
   analyzeFullGame,
   evaluationWhite,
   formatEvaluation,
+  lineToWhite,
+  uciToSan,
+  uciVariationToSan,
   type FullGameAnalysis
 } from '../engine/analysis'
 import { findLichessMasterGame, type LichessMasterMatch } from '../lib/lichess'
 import { Chessboard, EvaluationBar } from './Chessboard'
 import { AnalysisProgress } from './AnalysisProgress'
+import { Modal } from './Modal'
+import { useDatabase } from '../contexts/DatabaseContext'
 import { useToast } from '../contexts/ToastContext'
 
 interface AnalysisWorkspaceProps {
@@ -58,6 +65,7 @@ function classificationLabel(classification: MoveAnalysis['classification']): st
 export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const intl = useIntl()
   const { locale } = useLocale()
+  const { db, refresh, revision } = useDatabase()
   const { showToast } = useToast()
   const engineRef = useRef<StockfishEngine | null>(null)
   const stopRef = useRef(false)
@@ -67,11 +75,15 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const [evalBusy, setEvalBusy] = useState(false)
   const [depthKey, setDepthKey] = useState<keyof typeof DEPTHS>('standard')
   const [analysis, setAnalysis] = useState<FullGameAnalysis | null>(null)
+  const [analysisMeta, setAnalysisMeta] = useState<{ depth: number; analyzedAt: string } | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
   const [analysisStartedAt, setAnalysisStartedAt] = useState(0)
   const [progress, setProgress] = useState({ current: 0, total: 1 })
   const [masterState, setMasterState] = useState<'idle' | 'searching' | 'none' | 'found'>('idle')
   const [masterMatch, setMasterMatch] = useState<LichessMasterMatch | null>(null)
+  const [linkOpen, setLinkOpen] = useState(false)
+  const [following, setFollowing] = useState<FollowedPlayer[]>([])
+  const [linkedIds, setLinkedIds] = useState<Set<string>>(new Set())
 
   const replayResult = useMemo(() => {
     try {
@@ -83,13 +95,30 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const replay = replayResult.replay
   const depth = DEPTHS[depthKey]
 
+  useEffect(() => {
+    const cached = db.getGameAnalysis(game.id)
+    setAnalysis(cached?.analysis ?? null)
+    setAnalysisMeta(cached ? { depth: cached.depth, analyzedAt: cached.analyzedAt } : null)
+    setCurrentPly(0)
+    setEvaluation(null)
+    setMasterState('idle')
+    setMasterMatch(null)
+    setAnalyzing(false)
+  }, [db, game.id])
+
+  useEffect(() => {
+    setFollowing(db.listFollowing())
+    setLinkedIds(db.linkedPlayerIds(game.id))
+  }, [db, game.id, revision])
+
   const currentFen = replay?.positions[currentPly] ?? ''
   const currentMove = currentPly > 0 ? replay?.moves[currentPly - 1] : null
   const currentMoveAnalysis = currentPly > 0 ? analysis?.moves[currentPly - 1] : null
   const shownEvaluation = evaluation?.fen === currentFen ? evaluation.data : null
-  const currentLine = shownEvaluation?.lines[0] ?? null
+  const engineLines = shownEvaluation?.lines.slice(0, 3) ?? []
   const whiteScore = shownEvaluation && currentFen ? evaluationWhite(shownEvaluation, currentFen) : 0
   const bestMoveUci = shownEvaluation?.bestMove ?? null
+  const bestMoveSan = uciToSan(currentFen, bestMoveUci)
   const bestMove = bestMoveUci
     ? { from: bestMoveUci.slice(0, 2), to: bestMoveUci.slice(2, 4) }
     : null
@@ -181,7 +210,15 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
         (current, total) => setProgress({ current, total }),
         () => stopRef.current
       )
+      const analyzedAt = new Date().toISOString()
       setAnalysis(result)
+      setAnalysisMeta({ depth, analyzedAt })
+      try {
+        await db.saveGameAnalysis(game.id, depth, result)
+      } catch (error) {
+        console.error(error)
+        showToast(intl.formatMessage({ id: 'analysis.cacheFailed' }), 'error')
+      }
       showToast(intl.formatMessage({ id: 'analysis.complete' }), 'success')
     } catch (error) {
       if (String((error as Error)?.message) !== 'analysis-stopped') {
@@ -198,6 +235,14 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     engineRef.current?.stop()
     setAnalyzing(false)
   }
+
+  const togglePlayerLink = async (playerId: string) => {
+    await db.toggleGamePlayerLink(game.id, playerId)
+    setLinkedIds(db.linkedPlayerIds(game.id))
+    refresh()
+  }
+
+  const linkedNames = following.filter((player) => linkedIds.has(player.id)).map((player) => player.name)
 
   const lookupMasters = async () => {
     if (!replay) return
@@ -250,9 +295,20 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                   ? intl.formatMessage({ id: 'analysis.publicDomain' })
                   : 'PGN'}
             </span>
+            {linkedNames.length ? (
+              <span title={linkedNames.join(', ')}>
+                {intl.formatMessage({ id: 'analysis.linkedPlayers' })}: {linkedNames.join(', ')}
+              </span>
+            ) : null}
           </div>
         </div>
         <div className="game-header__actions">
+          <button className="button button--outline button--sm" onClick={() => setLinkOpen(true)}>
+            <Link2 size={14} />
+            {linkedIds.size
+              ? `${intl.formatMessage({ id: 'analysis.linkedPlayers' })} (${linkedIds.size})`
+              : intl.formatMessage({ id: 'analysis.linkPlayer' })}
+          </button>
           {game.lichessUrl || game.lichessId ? (
             <a
               className="button button--ghost button--sm"
@@ -279,12 +335,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
         <section className="board-column">
           <div className="board-and-eval">
             <EvaluationBar scoreWhite={whiteScore} label={formatEvaluation(whiteScore)} />
-            <Chessboard
-              fen={currentFen}
-              lastMove={lastMove}
-              bestMove={activeMove ? null : bestMove}
-              orientation={currentPly > 0 && replay.moves[currentPly - 1]?.color === 'b' ? 'black' : 'white'}
-            />
+            <Chessboard fen={currentFen} lastMove={lastMove} bestMove={bestMove} />
           </div>
           <div className="move-controls">
             <button className="icon-button" onClick={() => setCurrentPly(0)} aria-label={intl.formatMessage({ id: 'common.back' })}>
@@ -334,11 +385,30 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             <div className="eval-lines">
               <div className="eval-line">
                 <span>{intl.formatMessage({ id: 'analysis.bestMove' })}</span>
-                <strong>{bestMoveUci ? `${bestMoveUci.slice(0, 2)}–${bestMoveUci.slice(2, 4)}` : '—'}</strong>
+                <strong>{bestMoveSan ?? '—'}</strong>
               </div>
-              <div className="principal-variation">
-                {currentLine?.pv.slice(0, 10).join(' ') ?? intl.formatMessage({ id: 'analysis.analysisIntro' })}
-              </div>
+              {engineLines.length ? (
+                <div className="engine-lines">
+                  {engineLines.map((line) => {
+                    const sanLine = uciVariationToSan(currentFen, line.pv)
+                    return (
+                      <div className="engine-line" key={line.multipv}>
+                        <span className="engine-line__score">
+                          {formatEvaluation(lineToWhite(line, currentFen))}
+                        </span>
+                        <span className="engine-line__pv">
+                          {sanLine.length ? sanLine.join(' ') : '—'}
+                          <small>D{line.depth}</small>
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="principal-variation">
+                  {intl.formatMessage({ id: 'analysis.analysisIntro' })}
+                </div>
+              )}
             </div>
             <div className="eval-card__controls">
               <label className="depth-select">
@@ -393,8 +463,16 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
           <div className="analysis-action-card">
             <div>
               <span className="kicker">{intl.formatMessage({ id: 'analysis.localEngine' })}</span>
-              <h2>{intl.formatMessage({ id: 'analysis.analyze' })}</h2>
+              <h2>
+                {intl.formatMessage({ id: analysisMeta ? 'analysis.analyzeAgain' : 'analysis.analyze' })}
+              </h2>
               <p>{intl.formatMessage({ id: 'analysis.analysisIntro' })}</p>
+              {analysisMeta ? (
+                <p className="analysis-cache-note">
+                  <Database size={13} />
+                  {intl.formatMessage({ id: 'analysis.cachedAnalysis' }, { depth: analysisMeta.depth })}
+                </p>
+              ) : null}
             </div>
             <div className="analysis-action-card__controls">
               {analyzing ? (
@@ -414,7 +492,8 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                 </>
               ) : (
                 <button className="button button--primary" onClick={runAnalysis} disabled={engineState !== 'ready'}>
-                  <Zap size={17} /> {intl.formatMessage({ id: 'analysis.analyze' })}
+                  <Zap size={17} />
+                  {intl.formatMessage({ id: analysisMeta ? 'analysis.analyzeAgain' : 'analysis.analyze' })}
                 </button>
               )}
             </div>
@@ -572,6 +651,46 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
         startedAt={analysisStartedAt}
         onCancel={stopAnalysis}
       />
+
+      <Modal
+        open={linkOpen}
+        title={intl.formatMessage({ id: 'analysis.linkPlayer' })}
+        onClose={() => setLinkOpen(false)}
+        closeLabel={intl.formatMessage({ id: 'common.close' })}
+      >
+        <p className="modal-intro">{intl.formatMessage({ id: 'analysis.linkPlayerHelp' })}</p>
+        {following.length ? (
+          <div className="linked-player-list">
+            {following.map((player) => {
+              const linked = linkedIds.has(player.id)
+              return (
+                <button
+                  type="button"
+                  key={player.id}
+                  className={`linked-player-option ${linked ? 'is-linked' : ''}`}
+                  onClick={() => togglePlayerLink(player.id)}
+                >
+                  <span className="player-avatar player-avatar--small">{player.name.slice(0, 1)}</span>
+                  <span className="linked-player-option__body">
+                    <strong>{player.name}</strong>
+                    <small>
+                      {player.federation ?? '—'}
+                      {player.title ? ` · ${player.title}` : ''}
+                    </small>
+                  </span>
+                  <span className="linked-player-option__action">
+                    {intl.formatMessage({ id: linked ? 'analysis.linked' : 'analysis.link' })}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="empty-state empty-state--compact">
+            <p>{intl.formatMessage({ id: 'following.empty' })}</p>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }

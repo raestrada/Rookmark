@@ -23,7 +23,9 @@ No account. No application server. No remote database. No scraping service.
 - Delete saved games from the analysis library or from the open game.
 - Load public Lichess games by URL/ID or from a broadcast round game link, with a direct link to any player's Lichess profile.
 - Play back a game on a responsive board with move navigation and keyboard shortcuts.
-- Run Stockfish WASM locally, evaluate positions and analyze a full game.
+- Run Stockfish WASM locally, evaluate positions, show three principal variations in SAN and analyze a full game.
+- Save completed game analyses in SQLite so reopening a game restores the report immediately.
+- Link games to followed players and show those games on the Following page.
 - Calculate accuracy, average centipawn loss, blunders, mistakes, inaccuracies and the key turning point.
 - Attempt a verified move-for-move match against the Lichess OTB masters database.
 - Install as a PWA and reopen the app offline.
@@ -147,6 +149,7 @@ public/
 - Cross-device sync is intentionally absent. Use the SQLite backup.
 - Player identity relies on FIDE ID where available and falls back to normalized name metadata. Manual aliases are a future feature.
 - The bundled Stockfish is an older single-threaded build. It is reliable on static hosting but not as fast as current multi-threaded Stockfish.
+- The board uses the open-source Lichess cburnett piece set, attributed in `public/pieces/LICENSE.md`.
 - Lichess masters matching covers top OTB games only and is best-effort.
 - The app does not fetch or publish Chess-Results data.
 

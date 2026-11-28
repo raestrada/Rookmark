@@ -17,6 +17,7 @@ Rookmark includes or links the following open-source components. Their licenses 
 | Vite PWA | 2.0.0 | MIT | https://github.com/vite-pwa/vite-plugin-pwa |
 | Workbox | via vite-plugin-pwa | MIT | https://github.com/GoogleChrome/workbox |
 | Lucide | 1.83.0 | ISC | https://github.com/lucide-icons/lucide |
+| cburnett chess pieces | Lichess set | CC BY-SA 3.0 | https://github.com/lichess-org/lila/tree/master/public/piece/cburnett |
 | Manrope Variable | 5.3.0 | OFL-1.1 | https://github.com/sharanda/manrope |
 | Fraunces Variable | 5.3.0 | OFL-1.1 | https://github.com/undercasetype/Fraunces |
 
@@ -29,6 +30,10 @@ Stockfish is free software: you can redistribute it and/or modify it under the t
 Stockfish is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
 The complete Rookmark source is published in this repository to satisfy the GPL's corresponding source requirements. The Stockfish source and build instructions are available at the links above.
+
+## Chess piece artwork
+
+The SVG pieces in `public/pieces/` are the cburnett set created by **Colin M. L. Burnett**, sourced from the Lichess open-source repository and reused from the Martina project. They are distributed under **Creative Commons Attribution-ShareAlike 3.0 Unported**. They are unmodified apart from being copied into this application. Attribution is retained here and in `public/pieces/LICENSE.md`.
 
 ## Generated artwork
 

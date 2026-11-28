@@ -2294,6 +2294,41 @@ h3 {
   font-size: 8.5px;
 }
 
+.linked-games-section {
+  margin-top: -8px;
+}
+
+.linked-games-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.linked-game-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  min-height: 54px;
+  padding: 8px 3px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.linked-game-row:last-child {
+  border-bottom: 0;
+}
+
+.linked-game-row:hover .game-library__players strong {
+  color: var(--accent-strong);
+}
+
+.linked-player-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent-strong) !important;
+  font-weight: 700;
+}
+
 /* ---------- Settings ---------- */
 
 .settings-page {
@@ -2756,6 +2791,8 @@ h3 {
 
 .game-header__actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
 }
@@ -2864,21 +2901,16 @@ h3 {
 .piece {
   position: relative;
   z-index: 1;
-  font-family: var(--font-chess);
-  font-size: clamp(28px, 5vw, 55px);
-  line-height: 1;
+  width: 88%;
+  height: 88%;
+  object-fit: contain;
   transform: translateY(-1%);
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.16));
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.22));
 }
 
-.piece--white {
-  color: #fffdf6;
-  text-shadow: 0 0 1px #1f312a, 0 0 1px #1f312a, 0 1px 2px rgba(0, 0, 0, 0.4);
-}
-
-.piece--black {
-  color: #1c2722;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.18);
+.analysis-progress__board .piece {
+  width: 88%;
+  height: 88%;
 }
 
 .coord {
@@ -3043,6 +3075,50 @@ h3 {
   line-height: 1.55;
 }
 
+.engine-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 7px;
+}
+
+.engine-line {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 7px;
+  align-items: start;
+  padding-top: 5px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.engine-line:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.engine-line__score {
+  color: var(--accent-strong);
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  font-size: 9px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.engine-line__pv {
+  color: var(--ink-soft);
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  font-size: 9px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.engine-line__pv small {
+  margin-inline-start: 6px;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 7.5px;
+}
+
 .eval-card__controls {
   display: flex;
   align-items: center;
@@ -3102,6 +3178,79 @@ h3 {
   line-height: 1.55;
   margin-top: 6px;
   max-width: 390px;
+}
+
+.analysis-cache-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--success) !important;
+  font-size: 9px !important;
+  font-weight: 700;
+}
+
+.linked-player-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.linked-player-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  text-align: start;
+  transition: 140ms ease;
+}
+
+.linked-player-option:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.linked-player-option.is-linked {
+  border-color: color-mix(in srgb, var(--success) 35%, var(--line));
+  background: color-mix(in srgb, var(--success) 7%, var(--surface));
+}
+
+.linked-player-option__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.linked-player-option__body strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.linked-player-option__body small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.linked-player-option__action {
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.linked-player-option.is-linked .linked-player-option__action {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 30%, var(--line));
 }
 
 .analysis-action-card__controls {
@@ -3512,9 +3661,7 @@ h3 {
   pointer-events: none;
 }
 
-.analysis-progress__board .piece {
-  font-size: clamp(23px, 3vw, 40px);
-}
+
 
 .analysis-progress__board .board-flip {
   display: none;

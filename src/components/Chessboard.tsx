@@ -3,22 +3,8 @@ import { Chess } from 'chess.js'
 import { FlipVertical2 } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { useLocale } from '../contexts/LocaleContext'
+import { asset } from '../lib/assets'
 import { cx } from '../lib/utils'
-
-const GLYPHS: Record<string, string> = {
-  wp: '♙',
-  wn: '♘',
-  wb: '♗',
-  wr: '♖',
-  wq: '♕',
-  wk: '♔',
-  bp: '♟',
-  bn: '♞',
-  bb: '♝',
-  br: '♜',
-  bq: '♛',
-  bk: '♚'
-}
 
 interface ChessboardProps {
   fen: string
@@ -77,9 +63,12 @@ export function Chessboard({ fen, lastMove, bestMove, orientation = 'white' }: C
                 {displayRankIndex === 7 ? <span className="coord coord--file">{file}</span> : null}
                 {displayFileIndex === 0 ? <span className="coord coord--rank">{rank}</span> : null}
                 {piece ? (
-                  <span className={cx('piece', piece.color === 'w' ? 'piece--white' : 'piece--black')}>
-                    {GLYPHS[`${piece.color}${piece.type}`]}
-                  </span>
+                  <img
+                    className="piece"
+                    src={asset(`pieces/${piece.color}${piece.type.toUpperCase()}.svg`)}
+                    alt=""
+                    draggable={false}
+                  />
                 ) : null}
               </div>
             )

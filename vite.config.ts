@@ -5,7 +5,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 export default defineConfig({
   base: './',
   build: {
-    chunkSizeWarningLimit: 600
+    chunkSizeWarningLimit: 650
   },
   plugins: [
     react(),

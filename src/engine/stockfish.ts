@@ -48,7 +48,7 @@ export class StockfishEngine {
         if (line === 'uciok') {
           uciReady = true
           this.worker?.postMessage('setoption name UCI_AnalyseMode value true')
-          this.worker?.postMessage('setoption name MultiPV value 1')
+          this.worker?.postMessage('setoption name MultiPV value 3')
           this.worker?.postMessage('isready')
         } else if (line === 'readyok' && uciReady) {
           window.clearTimeout(this.initTimer ?? timeout)

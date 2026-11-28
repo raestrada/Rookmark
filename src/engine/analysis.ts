@@ -26,11 +26,34 @@ export function lineToCentipawns(line: EngineLine): number {
   return 0
 }
 
+export function lineToWhite(line: EngineLine, fen: string): number {
+  const turn = fen.split(' ')[1] === 'b' ? -1 : 1
+  return lineToCentipawns(line) * turn
+}
+
 export function evaluationWhite(evaluation: EngineEvaluation, fen: string): number {
   const line = evaluation.lines[0]
   if (!line) return 0
-  const turn = fen.split(' ')[1] === 'b' ? -1 : 1
-  return lineToCentipawns(line) * turn
+  return lineToWhite(line, fen)
+}
+
+export function uciVariationToSan(fen: string, pv: string[], limit = 12): string[] {
+  const chess = new Chess(fen)
+  const moves: string[] = []
+  for (const uci of pv.slice(0, limit)) {
+    try {
+      const move = chess.move({
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        ...(uci[4] ? { promotion: uci[4] } : {})
+      })
+      if (!move) break
+      moves.push(move.san)
+    } catch {
+      break
+    }
+  }
+  return moves
 }
 
 export function formatEvaluation(cpWhite: number): string {
