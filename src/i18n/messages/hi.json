@@ -193,6 +193,8 @@
   "analysis.deleteGame": "गेम हटाएँ",
   "analysis.white": "सफ़ेद",
   "analysis.black": "काला",
+  "analysis.levelPosition": "बराबरी की स्थिति",
+  "analysis.evalPerspective": "मूल्यांकन हमेशा सफ़ेद के दृष्टिकोण से दिखाया जाता है: धनात्मक मान सफ़ेद के पक्ष में और ऋणात्मक मान काले के पक्ष में होते हैं।",
   "analysis.result": "परिणाम",
   "analysis.event": "आयोजन",
   "analysis.round": "राउंड",

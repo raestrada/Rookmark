@@ -193,6 +193,8 @@
   "analysis.deleteGame": "Retirer la partie",
   "analysis.white": "Blancs",
   "analysis.black": "Noirs",
+  "analysis.levelPosition": "Position équilibrée",
+  "analysis.evalPerspective": "L'évaluation est toujours affichée du point de vue des Blancs : les valeurs positives favorisent les Blancs, les valeurs négatives favorisent les Noirs.",
   "analysis.result": "Résultat",
   "analysis.event": "Événement",
   "analysis.round": "Ronde",

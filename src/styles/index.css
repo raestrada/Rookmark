@@ -2822,7 +2822,7 @@ h3 {
 
 .eval-bar {
   position: relative;
-  flex: 0 0 30px;
+  flex: 0 0 36px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -2832,12 +2832,29 @@ h3 {
   border: 1px solid rgba(0, 0, 0, 0.18);
 }
 
+.eval-bar::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset-inline: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(247, 241, 226, 0.65);
+  box-shadow: 0 0 0 1px rgba(7, 18, 14, 0.28);
+  pointer-events: none;
+}
+
 .eval-bar__white {
   position: absolute;
   inset-inline: 0;
   bottom: 0;
   background: var(--cream);
   transition: height 350ms ease;
+}
+
+.eval-bar--flipped .eval-bar__white {
+  top: 0;
+  bottom: auto;
 }
 
 .eval-bar span {
@@ -3096,6 +3113,37 @@ h3 {
   font-size: 20px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+
+.eval-card__head em {
+  color: var(--ink-soft);
+  font-size: 8px;
+  font-style: normal;
+  letter-spacing: 0.04em;
+}
+
+.eval-card__score {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.eval-card__score::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: transparent;
+}
+
+.eval-card__score.is-white::before {
+  background: #fffdf7;
+  box-shadow: 0 0 0 1px rgba(23, 42, 36, 0.18);
+}
+
+.eval-card__score.is-black::before {
+  background: var(--forest);
 }
 
 .eval-lines {
@@ -4809,7 +4857,7 @@ h3 {
     font-size: clamp(25px, 9vw, 44px);
   }
   .eval-bar {
-    flex-basis: 23px;
+    flex-basis: 27px;
   }
   .eval-bar span {
     font-size: 7px;

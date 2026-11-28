@@ -193,6 +193,8 @@
   "analysis.deleteGame": "移除对局",
   "analysis.white": "白方",
   "analysis.black": "黑方",
+  "analysis.levelPosition": "均势局面",
+  "analysis.evalPerspective": "评估始终以白方视角显示：正值有利于白方，负值有利于黑方。",
   "analysis.result": "结果",
   "analysis.event": "赛事",
   "analysis.round": "轮次",

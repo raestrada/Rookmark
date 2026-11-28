@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   analyzeFullGame,
+  evaluationBarPercent,
   formatEvaluation,
   lineToCentipawns,
   MOVE_NOTATION,
@@ -23,6 +24,15 @@ describe('engine analysis helpers', () => {
     expect(formatEvaluation(125)).toBe('+1.25')
     expect(formatEvaluation(-40)).toBe('−0.40')
     expect(formatEvaluation(9980)).toBe('+M1')
+  })
+
+  it('maps evaluations to a White-perspective bar', () => {
+    expect(evaluationBarPercent(0)).toBe(50)
+    expect(evaluationBarPercent(100)).toBeGreaterThan(50)
+    expect(evaluationBarPercent(-100)).toBeLessThan(50)
+    expect(evaluationBarPercent(500)).toBeGreaterThan(evaluationBarPercent(300))
+    expect(evaluationBarPercent(9_980)).toBe(99)
+    expect(evaluationBarPercent(-10_010)).toBe(1)
   })
 
   it('converts an engine move to SAN', () => {

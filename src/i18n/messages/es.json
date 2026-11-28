@@ -193,6 +193,8 @@
   "analysis.deleteGame": "Eliminar partida",
   "analysis.white": "Blancas",
   "analysis.black": "Negras",
+  "analysis.levelPosition": "Posición igualada",
+  "analysis.evalPerspective": "La evaluación se muestra siempre desde la perspectiva de las blancas: los valores positivos favorecen a las blancas y los negativos, a las negras.",
   "analysis.result": "Resultado",
   "analysis.event": "Evento",
   "analysis.round": "Ronda",

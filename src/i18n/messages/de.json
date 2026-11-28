@@ -193,6 +193,8 @@
   "analysis.deleteGame": "Partie entfernen",
   "analysis.white": "Weiß",
   "analysis.black": "Schwarz",
+  "analysis.levelPosition": "Ausgeglichene Stellung",
+  "analysis.evalPerspective": "Die Bewertung wird immer aus Sicht von Weiß angezeigt: Positive Werte sprechen für Weiß, negative für Schwarz.",
   "analysis.result": "Ergebnis",
   "analysis.event": "Veranstaltung",
   "analysis.round": "Runde",

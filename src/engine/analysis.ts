@@ -79,6 +79,20 @@ export function formatEvaluation(cpWhite: number): string {
   return `${cpWhite >= 0 ? '+' : '−'}${(Math.abs(cpWhite) / 100).toFixed(2)}`
 }
 
+/**
+ * Share of the vertical evaluation bar occupied by White, from 0 to 100.
+ * Uses a square-root scale capped at 20 pawns so ordinary advantages move the
+ * bar clearly while completely lost positions still saturate at the ends.
+ * Always measured from White's point of view; a flipped board only changes
+ * which end of the bar is drawn at the bottom.
+ */
+export function evaluationBarPercent(cpWhite: number): number {
+  if (Math.abs(cpWhite) >= 9_000) return cpWhite > 0 ? 99 : 1
+  const curved = Math.sqrt(Math.min(Math.abs(cpWhite), 2_000) / 2_000)
+  const share = 48 * curved
+  return Math.max(2, Math.min(98, 50 + (cpWhite >= 0 ? share : -share)))
+}
+
 export function uciToSan(fen: string, uci: string | null): string | null {
   if (!uci) return null
   try {

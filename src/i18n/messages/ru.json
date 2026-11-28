@@ -193,6 +193,8 @@
   "analysis.deleteGame": "Удалить партию",
   "analysis.white": "Белые",
   "analysis.black": "Чёрные",
+  "analysis.levelPosition": "Равная позиция",
+  "analysis.evalPerspective": "Оценка всегда показывается с точки зрения белых: положительные значения в пользу белых, отрицательные — в пользу чёрных.",
   "analysis.result": "Результат",
   "analysis.event": "Турнир",
   "analysis.round": "Тур",

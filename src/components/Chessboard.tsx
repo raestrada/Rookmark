@@ -4,6 +4,7 @@ import { FlipVertical2 } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { useLocale } from '../contexts/LocaleContext'
 import { asset } from '../lib/assets'
+import { evaluationBarPercent } from '../engine/analysis'
 import { cx } from '../lib/utils'
 
 interface ChessboardProps {
@@ -11,15 +12,30 @@ interface ChessboardProps {
   lastMove?: { from: string; to: string } | null
   bestMove?: { from: string; to: string } | null
   orientation?: 'white' | 'black'
+  onOrientationChange?: (orientation: 'white' | 'black') => void
   annotation?: { square: string; glyph: string; tone: string } | null
 }
 
-export function Chessboard({ fen, lastMove, bestMove, orientation = 'white', annotation }: ChessboardProps) {
+export function Chessboard({
+  fen,
+  lastMove,
+  bestMove,
+  orientation = 'white',
+  onOrientationChange,
+  annotation
+}: ChessboardProps) {
   const intl = useIntl()
   const { dir } = useLocale()
-  const [flipped, setFlipped] = useState(orientation === 'black')
+  const [internalFlipped, setInternalFlipped] = useState(orientation === 'black')
+  const flipped = onOrientationChange ? orientation === 'black' : internalFlipped
 
-  useEffect(() => setFlipped(orientation === 'black'), [orientation])
+  useEffect(() => setInternalFlipped(orientation === 'black'), [orientation])
+
+  const flipBoard = () => {
+    const next = flipped ? 'white' : 'black'
+    if (onOrientationChange) onOrientationChange(next)
+    else setInternalFlipped(next === 'black')
+  }
 
   let board: ReturnType<Chess['board']>
   try {
@@ -87,7 +103,7 @@ export function Chessboard({ fen, lastMove, bestMove, orientation = 'white', ann
       <button
         type="button"
         className="board-flip"
-        onClick={() => setFlipped((value) => !value)}
+        onClick={flipBoard}
         aria-label={intl.formatMessage({ id: 'analysis.flipBoard' })}
       >
         <FlipVertical2 size={16} />
@@ -96,15 +112,22 @@ export function Chessboard({ fen, lastMove, bestMove, orientation = 'white', ann
   )
 }
 
-export function EvaluationBar({ scoreWhite, label }: { scoreWhite: number; label: string }) {
-  const whitePercent =
-    Math.abs(scoreWhite) >= 9_000
-      ? scoreWhite > 0
-        ? 99
-        : 1
-      : Math.max(2, Math.min(98, 50 + 50 * (2 / (1 + Math.exp(-scoreWhite / 420)) - 1)))
+export function EvaluationBar({
+  scoreWhite,
+  label,
+  orientation = 'white'
+}: {
+  scoreWhite: number
+  label: string
+  orientation?: 'white' | 'black'
+}) {
+  const whitePercent = evaluationBarPercent(scoreWhite)
   return (
-    <div className="eval-bar" aria-label={label}>
+    <div
+      className={cx('eval-bar', orientation === 'black' && 'eval-bar--flipped')}
+      aria-label={label}
+      title={label}
+    >
       <div className="eval-bar__white" style={{ height: `${whitePercent}%` }} />
       <span>{label}</span>
     </div>

@@ -193,6 +193,8 @@
   "analysis.deleteGame": "Remove game",
   "analysis.white": "White",
   "analysis.black": "Black",
+  "analysis.levelPosition": "Level position",
+  "analysis.evalPerspective": "Evaluation is always shown from White's perspective: positive values favour White, negative values favour Black.",
   "analysis.result": "Result",
   "analysis.event": "Event",
   "analysis.round": "Round",

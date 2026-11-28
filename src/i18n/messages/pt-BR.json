@@ -193,6 +193,8 @@
   "analysis.deleteGame": "Remover partida",
   "analysis.white": "Brancas",
   "analysis.black": "Pretas",
+  "analysis.levelPosition": "Posição equilibrada",
+  "analysis.evalPerspective": "A avaliação é sempre exibida do ponto de vista das brancas: valores positivos favorecem as brancas, valores negativos favorecem as pretas.",
   "analysis.result": "Resultado",
   "analysis.event": "Evento",
   "analysis.round": "Rodada",

@@ -25,7 +25,7 @@ import { useIntl } from 'react-intl'
 import type { EngineEvaluation, FollowedPlayer, Game, MoveAnalysis } from '../types'
 import { buildReplay } from '../lib/pgn'
 import { useLocale } from '../contexts/LocaleContext'
-import { formatDate, formatNumber } from '../lib/utils'
+import { cx, formatDate, formatNumber } from '../lib/utils'
 import { StockfishEngine } from '../engine/stockfish'
 import {
   analyzeFullGame,
@@ -72,6 +72,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const stopRef = useRef(false)
   const [engineState, setEngineState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [currentPly, setCurrentPly] = useState(0)
+  const [boardOrientation, setBoardOrientation] = useState<'white' | 'black'>('white')
   const [evaluation, setEvaluation] = useState<{ fen: string; data: EngineEvaluation } | null>(null)
   const [evalBusy, setEvalBusy] = useState(false)
   const [depthKey, setDepthKey] = useState<keyof typeof DEPTHS>('standard')
@@ -102,6 +103,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     setAnalysis(cached?.analysis ?? null)
     setAnalysisMeta(cached ? { depth: cached.depth, analyzedAt: cached.analyzedAt } : null)
     setCurrentPly(0)
+    setBoardOrientation('white')
     setEvaluation(null)
     setMasterState('idle')
     setMasterMatch(null)
@@ -128,13 +130,22 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
         }
       : null
   const shownEvaluation = evaluation?.fen === currentFen ? evaluation.data : null
+  const lastEvaluatedScore = evaluation ? evaluationWhite(evaluation.data, evaluation.fen) : 0
+  const whiteScore =
+    shownEvaluation && currentFen ? evaluationWhite(shownEvaluation, currentFen) : lastEvaluatedScore
   const engineLines = shownEvaluation?.lines.slice(0, 3) ?? []
-  const whiteScore = shownEvaluation && currentFen ? evaluationWhite(shownEvaluation, currentFen) : 0
   const bestMoveUci = shownEvaluation?.bestMove ?? null
   const bestMoveSan = uciToSan(currentFen, bestMoveUci)
   const bestMove = bestMoveUci
     ? { from: bestMoveUci.slice(0, 2), to: bestMoveUci.slice(2, 4) }
     : null
+  const advantageSide = !shownEvaluation || evalBusy
+    ? null
+    : whiteScore > 30
+      ? 'white'
+      : whiteScore < -30
+        ? 'black'
+        : 'level'
 
   useEffect(() => {
     let active = true
@@ -276,7 +287,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const lastMove = activeMove ? { from: activeMove.from, to: activeMove.to } : null
   const graphMoves = analysis?.moves ?? []
   const graphPoints = graphMoves.map((move, index) => {
-    const score = Math.max(-600, Math.min(600, move.scoreBeforeWhite))
+    const score = Math.max(-600, Math.min(600, move.scoreAfterWhite ?? move.scoreBeforeWhite))
     return `${(index / Math.max(1, graphMoves.length - 1)) * 600},${50 - (score / 600) * 42}`
   })
 
@@ -349,12 +360,18 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       <div className="analysis-layout">
         <section className="board-column">
           <div className="board-and-eval">
-            <EvaluationBar scoreWhite={whiteScore} label={formatEvaluation(whiteScore)} />
+            <EvaluationBar
+              scoreWhite={whiteScore}
+              label={evalBusy ? '…' : formatEvaluation(whiteScore)}
+              orientation={boardOrientation}
+            />
             <Chessboard
               fen={currentFen}
               lastMove={lastMove}
               bestMove={bestMove}
               annotation={boardAnnotation}
+              orientation={boardOrientation}
+              onOrientationChange={setBoardOrientation}
             />
           </div>
           <div className="move-controls">
@@ -399,8 +416,30 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             <div className="eval-card__head">
               <span>
                 <Gauge size={16} /> {intl.formatMessage({ id: 'analysis.evaluation' })}
+                {advantageSide ? (
+                  <em>
+                    ·{' '}
+                    {intl.formatMessage({
+                      id:
+                        advantageSide === 'white'
+                          ? 'analysis.white'
+                          : advantageSide === 'black'
+                            ? 'analysis.black'
+                            : 'analysis.levelPosition'
+                    })}
+                  </em>
+                ) : null}
               </span>
-              <strong>{evalBusy ? '…' : formatEvaluation(whiteScore)}</strong>
+              <strong
+                className={cx(
+                  'eval-card__score',
+                  advantageSide === 'white' && 'is-white',
+                  advantageSide === 'black' && 'is-black'
+                )}
+                title={intl.formatMessage({ id: 'analysis.evalPerspective' })}
+              >
+                {evalBusy ? '…' : formatEvaluation(whiteScore)}
+              </strong>
             </div>
             <div className="eval-lines">
               <div className="eval-line">
@@ -632,7 +671,10 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
           <div className="move-table">
             <div className="move-table__head">
               <span>{intl.formatMessage({ id: 'analysis.moves' })}</span>
-              <span>{intl.formatMessage({ id: 'analysis.evaluation' })}</span>
+              <span>
+                {intl.formatMessage({ id: 'analysis.evaluation' })} ·{' '}
+                {intl.formatMessage({ id: 'analysis.white' })}
+              </span>
             </div>
             {replay.moves.map((move, index) => {
               const analyzed = analysis?.moves[index]
@@ -647,7 +689,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                   </span>
                   <span>
                     {analyzed
-                      ? `${analyzed.scoreBeforeWhite >= 0 ? '+' : ''}${(analyzed.scoreBeforeWhite / 100).toFixed(2)}`
+                      ? formatEvaluation(analyzed.scoreAfterWhite ?? analyzed.scoreBeforeWhite)
                       : '—'}
                   </span>
                 </button>

@@ -193,6 +193,8 @@
   "analysis.deleteGame": "対局を削除",
   "analysis.white": "白",
   "analysis.black": "黒",
+  "analysis.levelPosition": "互角の局面",
+  "analysis.evalPerspective": "評価は常に白の視点で表示されます。正の値は白に有利、負の値は黒に有利です。",
   "analysis.result": "結果",
   "analysis.event": "大会",
   "analysis.round": "ラウンド",

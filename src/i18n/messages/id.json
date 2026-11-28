@@ -193,6 +193,8 @@
   "analysis.deleteGame": "Hapus partai",
   "analysis.white": "Putih",
   "analysis.black": "Hitam",
+  "analysis.levelPosition": "Posisi seimbang",
+  "analysis.evalPerspective": "Evaluasi selalu ditampilkan dari sudut pandang Putih: nilai positif menguntungkan Putih, nilai negatif menguntungkan Hitam.",
   "analysis.result": "Hasil",
   "analysis.event": "Acara",
   "analysis.round": "Babak",

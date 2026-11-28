@@ -193,6 +193,8 @@
   "analysis.deleteGame": "إزالة المباراة",
   "analysis.white": "الأبيض",
   "analysis.black": "الأسود",
+  "analysis.levelPosition": "وضع متكافئ",
+  "analysis.evalPerspective": "يُعرض التقييم دائمًا من منظور الأبيض: القيم الموجبة في صالح الأبيض، والقيم السالبة في صالح الأسود.",
   "analysis.result": "النتيجة",
   "analysis.event": "البطولة",
   "analysis.round": "الجولة",
