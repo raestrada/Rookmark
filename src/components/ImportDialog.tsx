@@ -29,6 +29,10 @@ interface FilePreview {
   isChessResults: boolean
   dateText: string | null
   sourceUrl: string | null
+  round: number | null
+  totalRounds: number | null
+  isFinal: boolean
+  snapshotType: string | null
 }
 
 export function ImportDialog({ open, onClose }: ImportDialogProps) {
@@ -55,6 +59,22 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
     previews.flatMap((preview) => (preview.sourceUrl ? [preview.sourceUrl] : []))
   )
   const mixedTournaments = tournamentNames.size > 1 || tournamentSources.size > 1
+  const finalDetected = previews.some((preview) => preview.isFinal)
+  const latestRound = previews.reduce((latest, preview) => Math.max(latest, preview.round ?? -1), -1)
+  const detectedTotalRounds = previews.reduce((total, preview) => Math.max(total, preview.totalRounds ?? 0), 0)
+
+  const snapshotLabel = (preview: FilePreview | undefined): string | null => {
+    if (!preview) return null
+    if (preview.snapshotType === 'details') return intl.formatMessage({ id: 'import.fileDetails' })
+    if (preview.isFinal) return intl.formatMessage({ id: 'import.finalRanking' })
+    if (preview.round === 0) return intl.formatMessage({ id: 'import.startingList' })
+    if (preview.round !== null) {
+      return detectedTotalRounds
+        ? intl.formatMessage({ id: 'import.roundOf' }, { round: preview.round, total: detectedTotalRounds })
+        : intl.formatMessage({ id: 'import.roundSnapshot' }, { round: preview.round })
+    }
+    return null
+  }
 
   const reset = () => {
     previewToken.current += 1
@@ -97,7 +117,11 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
         detectedName: null,
         isChessResults: false,
         dateText: null,
-        sourceUrl: null
+        sourceUrl: null,
+        round: null,
+        totalRounds: null,
+        isFinal: false,
+        snapshotType: null
       }))
     )
     const stem = combined[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
@@ -114,7 +138,11 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
               detectedName: parsed.detectedName ?? null,
               isChessResults: Boolean(parsed.isChessResults),
               dateText: parsed.dateText ?? null,
-              sourceUrl: parsed.sourceUrl ?? null
+              sourceUrl: parsed.sourceUrl ?? null,
+              round: parsed.round ?? null,
+              totalRounds: parsed.totalRounds ?? null,
+              isFinal: Boolean(parsed.isFinal),
+              snapshotType: parsed.snapshotType ?? null
             })
           } catch {
             results.push({
@@ -123,7 +151,11 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
               detectedName: null,
               isChessResults: false,
               dateText: null,
-              sourceUrl: null
+              sourceUrl: null,
+              round: null,
+              totalRounds: null,
+              isFinal: false,
+              snapshotType: null
             })
           }
         }
@@ -157,7 +189,7 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
     setError(null)
     try {
       const stem = files[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
-      const { mergeTournamentPlayers, parseSpreadsheetFile } = await import('../lib/spreadsheet')
+      const { parseSpreadsheetFile } = await import('../lib/spreadsheet')
       const parsedFiles = []
       for (const file of files) {
         parsedFiles.push(await parseSpreadsheetFile(file, { name: '', dateText }))
@@ -169,52 +201,57 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
         parsedFiles.flatMap((parsed) => (parsed.sourceUrl ? [parsed.sourceUrl] : []))
       )
       if (detectedNames.size > 1 || detectedSources.size > 1) throw new Error('mixed-tournaments')
-      const sourceMetadata = parsedFiles.find((parsed) => parsed.detectedName || parsed.sourceUrl || parsed.dateText)
+
+      const nameMetadata = parsedFiles.find((parsed) => parsed.detectedName)
+      const dateMetadata = parsedFiles.find((parsed) => parsed.dateText)
+      const sourceMetadata = parsedFiles.find((parsed) => parsed.sourceUrl || parsed.sourceKey)
+      const federation =
+        parsedFiles.find((parsed) => parsed.federation)?.federation ?? null
+      const sourceKey = parsedFiles.find((parsed) => parsed.sourceKey)?.sourceKey ?? null
+      const maxTotalRounds = parsedFiles.reduce((max, parsed) => Math.max(max, parsed.totalRounds ?? 0), 0)
       const nameIsStillAutomatic = !name.trim() || name.trim() === stem
       const resolvedName =
-        (nameIsStillAutomatic ? sourceMetadata?.detectedName : name.trim()) ||
+        (nameIsStillAutomatic ? nameMetadata?.detectedName : name.trim()) ||
         name.trim() ||
-        sourceMetadata?.detectedName ||
+        nameMetadata?.detectedName ||
         stem
-      const resolvedDate = dateText.trim() || sourceMetadata?.dateText || ''
+      const resolvedDate = dateText.trim() || dateMetadata?.dateText || ''
       const resolvedSource = safeExternalUrl(sourceUrl) ?? safeExternalUrl(sourceMetadata?.sourceUrl) ?? ''
-      const players = mergeTournamentPlayers(parsedFiles.flatMap((parsed) => parsed.players)).sort(
-        (a, b) => (a.rank ?? 99999) - (b.rank ?? 99999)
-      )
-      if (!players.length) {
-        if (sourceMetadata?.isChessResults) {
-          if (sourceMetadata.detectedName) setName(sourceMetadata.detectedName)
-          if (sourceMetadata.dateText) setDateText(sourceMetadata.dateText)
-          if (sourceMetadata.sourceUrl) setSourceUrl(sourceMetadata.sourceUrl)
+
+      const playerFiles = parsedFiles
+        .map((parsed, index) => ({ parsed, file: files[index] }))
+        .filter((entry) => entry.parsed.players.length > 0)
+        .sort((a, b) => (a.parsed.round ?? 999) - (b.parsed.round ?? 999))
+
+      if (!playerFiles.length) {
+        if (sourceMetadata?.isChessResults || nameMetadata?.isChessResults) {
+          if (nameMetadata?.detectedName) setName(nameMetadata.detectedName)
+          if (dateMetadata?.dateText) setDateText(dateMetadata.dateText)
+          if (sourceMetadata?.sourceUrl) setSourceUrl(sourceMetadata.sourceUrl)
           throw new Error('metadata-only')
         }
         throw new Error('empty')
       }
-      const federationCounts = new Map<string, number>()
-      for (const player of players) {
-        if (player.federation) federationCounts.set(player.federation, (federationCounts.get(player.federation) ?? 0) + 1)
+
+      let tournamentId: string | null = null
+      for (const entry of playerFiles) {
+        tournamentId = await db.importTournament(
+          { ...entry.parsed, federation: entry.parsed.federation ?? federation },
+          {
+            name: resolvedName,
+            dateText: resolvedDate,
+            sourceUrl: resolvedSource,
+            filename: entry.file.name,
+            sourceKey: sourceKey ?? undefined,
+            round: entry.parsed.round ?? null,
+            totalRounds: maxTotalRounds || entry.parsed.totalRounds || null,
+            isFinal: Boolean(entry.parsed.isFinal),
+            lastSourceUpdate: entry.parsed.lastSourceUpdate ?? null,
+            snapshotType: entry.parsed.snapshotType ?? null
+          }
+        )
       }
-      const federation =
-        [...federationCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ??
-        sourceMetadata?.federation ??
-        null
-      const parsed = {
-        name: resolvedName,
-        federation,
-        players,
-        sheetNames: parsedFiles.flatMap((item) => item.sheetNames),
-        warnings: parsedFiles.flatMap((item) => item.warnings),
-        detectedName: sourceMetadata?.detectedName ?? null,
-        dateText: resolvedDate,
-        sourceUrl: resolvedSource,
-        isChessResults: parsedFiles.some((item) => item.isChessResults)
-      }
-      const tournamentId = await db.importTournament(parsed, {
-        name: resolvedName,
-        dateText: resolvedDate,
-        sourceUrl: resolvedSource,
-        filename: files.map((file) => file.name).join(', ')
-      })
+      if (!tournamentId) throw new Error('empty')
       refresh()
       showToast(intl.formatMessage({ id: 'import.success' }), 'success')
       reset()
@@ -362,7 +399,10 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
                       {preview.detectedName}
                     </small>
                   ) : null}
-                  <small>{(file.size / 1024).toFixed(1)} KB</small>
+                  <small>
+                    {snapshotLabel(preview) ? <>{snapshotLabel(preview)} · </> : null}
+                    {(file.size / 1024).toFixed(1)} KB
+                  </small>
                 </span>
                 <span className="import-file__badge">
                   {!preview || preview.status === 'loading'
@@ -392,6 +432,21 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
         <div className="inline-alert inline-alert--warning">
           <AlertTriangle size={16} />
           <span>{intl.formatMessage({ id: 'errors.mixedTournaments' })}</span>
+        </div>
+      ) : null}
+      {!previewing && !mixedTournaments && totalPlayers > 0 && !error ? (
+        <div className={`import-status ${finalDetected ? 'is-final' : 'is-partial'}`}>
+          {finalDetected ? <CheckCircle2 size={17} /> : <Info size={17} />}
+          <span>
+            {finalDetected
+              ? intl.formatMessage({ id: 'import.finalDetected' })
+              : latestRound > 0
+                ? intl.formatMessage(
+                    { id: detectedTotalRounds ? 'import.notFinalNotice' : 'import.notFinalNoRound' },
+                    { round: latestRound, total: detectedTotalRounds }
+                  )
+                : intl.formatMessage({ id: 'import.startingNotice' })}
+          </span>
         </div>
       ) : null}
       {error ? <div className="inline-alert inline-alert--error">{error}</div> : null}

@@ -82,8 +82,48 @@ describe('parseSpreadsheetBuffer', () => {
       fideId: '1234567',
       federation: 'CHI',
       ratingUsed: 2230,
-      club: 'Club Demo'
+      club: 'Club Demo',
+      rank: 1
     })
+    expect(parsed.round).toBe(0)
+    expect(parsed.isFinal).toBe(false)
+    expect(parsed.snapshotType).toBe('starting')
+  })
+
+  it('recognizes a non-final round snapshot and last update', () => {
+    const buffer = workbookBuffer({
+      Sheet1: [
+        ['From the Tournament-Database of Chess-Results https://chess-results.com'],
+        ['Torneo Demo'],
+        ['Last update 07.11.2026 18:00:30'],
+        ['Ranking list after 3 Rounds'],
+        ['Rk.', 'Name', 'FED', 'Rtg', 'Pts.'],
+        [1, 'PEREZ DEMO, Matias', 'CHI', 2230, 3]
+      ]
+    })
+    const parsed = parseSpreadsheetBuffer(buffer)
+    expect(parsed.players).toHaveLength(1)
+    expect(parsed.round).toBe(3)
+    expect(parsed.isFinal).toBe(false)
+    expect(parsed.lastSourceUpdate).toBe('07.11.2026 18:00:30')
+  })
+
+  it('recognizes a final ranking snapshot', () => {
+    const buffer = workbookBuffer({
+      Sheet1: [
+        ['From the Tournament-Database of Chess-Results https://chess-results.com'],
+        ['Torneo Demo'],
+        ['Last update 07.11.2026 18:00:30'],
+        ['Final Ranking after 7 Rounds'],
+        ['Rk.', 'Name', 'FED', 'Rtg', 'Pts.'],
+        [1, 'PEREZ DEMO, Matias', 'CHI', 2230, 6]
+      ]
+    })
+    const parsed = parseSpreadsheetBuffer(buffer)
+    expect(parsed.round).toBe(7)
+    expect(parsed.totalRounds).toBe(7)
+    expect(parsed.isFinal).toBe(true)
+    expect(parsed.snapshotType).toBe('final')
   })
 
   it('does not merge two different players who share a name', () => {

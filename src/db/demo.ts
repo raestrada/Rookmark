@@ -135,7 +135,13 @@ export async function seedDemoData(db: RookmarkDatabase): Promise<number> {
       name: tournament.name,
       dateText: tournament.date,
       filename: 'rookmark-demo',
-      isDemo: true
+      isDemo: true,
+      sourceKey: `demo:${tournament.name}`,
+      round: 7,
+      totalRounds: 7,
+      isFinal: true,
+      lastSourceUpdate: tournament.date,
+      snapshotType: 'final'
     })
     if (index === 0) firstTournamentId = id
   }

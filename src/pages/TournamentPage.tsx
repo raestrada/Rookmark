@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
+  CheckCircle2,
+  Clock3,
   ExternalLink,
   Heart,
   MapPin,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -15,7 +18,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import type { Tournament, TournamentPlayer } from '../types'
+import type { Tournament, TournamentPlayer, TournamentSnapshot } from '../types'
 import { formatDate, formatNumber, formatScore, safeExternalUrl } from '../lib/utils'
 import {
   EMPTY_FILTERS,
@@ -23,6 +26,7 @@ import {
   filterPlayers
 } from '../components/PlayerFiltersPanel'
 import { PlayerDrawer } from '../components/PlayerDrawer'
+import { ImportDialog } from '../components/ImportDialog'
 
 type SortKey = 'rank' | 'name' | 'rating' | 'fide' | 'national' | 'age' | 'points'
 
@@ -35,17 +39,20 @@ export function TournamentPage() {
   const { showToast } = useToast()
   const [tournament, setTournament] = useState<Tournament | null>(null)
   const [players, setPlayers] = useState<TournamentPlayer[]>([])
+  const [snapshots, setSnapshots] = useState<TournamentSnapshot[]>([])
   const [followed, setFollowed] = useState<Set<string>>(new Set())
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [sortKey, setSortKey] = useState<SortKey>('rank')
   const [sortAsc, setSortAsc] = useState(true)
   const [mobileFilters, setMobileFilters] = useState(false)
   const [selected, setSelected] = useState<TournamentPlayer | null>(null)
+  const [updateOpen, setUpdateOpen] = useState(false)
 
   useEffect(() => {
     if (!id) return
     setTournament(db.getTournament(id))
     setPlayers(db.getTournamentPlayers(id))
+    setSnapshots(db.listSnapshots(id))
     setFollowed(db.followedIds())
   }, [db, id, revision])
 
@@ -101,6 +108,15 @@ export function TournamentPage() {
   }
 
   const sourceUrl = safeExternalUrl(tournament?.sourceUrl)
+  const uniqueSnapshots = snapshots.filter(
+    (snapshot, index, all) =>
+      all.findIndex(
+        (candidate) =>
+          candidate.round === snapshot.round &&
+          candidate.isFinal === snapshot.isFinal &&
+          candidate.snapshotType === snapshot.snapshotType
+      ) === index
+  )
 
   if (!tournament) {
     return (
@@ -127,6 +143,10 @@ export function TournamentPage() {
         <div className="tournament-hero__body">
           <div className="title-row">
             <span className="kicker">{intl.formatMessage({ id: 'tournament.standings' })}</span>
+            <span className={`snapshot-status ${tournament.isFinal ? 'is-final' : 'is-partial'}`}>
+              {tournament.isFinal ? <CheckCircle2 size={12} /> : <Clock3 size={12} />}
+              {intl.formatMessage({ id: tournament.isFinal ? 'tournament.final' : 'tournament.notFinal' })}
+            </span>
             {tournament.isDemo ? <span className="soft-badge">{intl.formatMessage({ id: 'tournament.demoBadge' })}</span> : null}
           </div>
           <h1>{tournament.name}</h1>
@@ -134,17 +154,71 @@ export function TournamentPage() {
             <span>{formatDate(tournament.dateText, locale)}</span>
             <span>{tournament.federation ?? '—'}</span>
             <span>{intl.formatMessage({ id: 'common.playersCount' }, { count: tournament.playersCount })}</span>
+            {tournament.currentRound !== null && tournament.currentRound > 0 ? (
+              <span>
+                {intl.formatMessage({ id: 'analysis.round' })} {tournament.currentRound}
+                {tournament.totalRounds ? ` / ${tournament.totalRounds}` : ''}
+              </span>
+            ) : null}
             {sourceUrl ? (
               <a href={sourceUrl} target="_blank" rel="noreferrer">
                 {intl.formatMessage({ id: 'common.source' })} <ExternalLink size={13} />
               </a>
             ) : null}
           </div>
+          {tournament.lastSourceUpdate ? (
+            <p className="source-update">
+              <Clock3 size={12} /> {tournament.lastSourceUpdate}
+            </p>
+          ) : null}
         </div>
-        <button className="icon-button icon-button--danger" onClick={removeTournament} title={intl.formatMessage({ id: 'tournament.remove' })}>
-          <Trash2 size={18} />
-        </button>
+        <div className="tournament-hero__actions">
+          <button className="button button--outline button--sm" onClick={() => setUpdateOpen(true)}>
+            <RefreshCw size={15} />
+            {intl.formatMessage({ id: 'tournament.updateData' })}
+          </button>
+          <button className="icon-button icon-button--danger" onClick={removeTournament} title={intl.formatMessage({ id: 'tournament.remove' })}>
+            <Trash2 size={18} />
+          </button>
+        </div>
       </header>
+
+      {!tournament.isFinal ? (
+        <div className="inline-alert inline-alert--warning tournament-partial">
+          <Clock3 size={16} />
+          <span>
+            {tournament.currentRound !== null && tournament.currentRound > 0 && tournament.totalRounds
+              ? intl.formatMessage(
+                  { id: 'tournament.partialNotice' },
+                  { round: tournament.currentRound, total: tournament.totalRounds }
+                )
+              : intl.formatMessage({ id: 'tournament.partialNoRound' })}
+          </span>
+        </div>
+      ) : null}
+
+      {uniqueSnapshots.length ? (
+        <div className="snapshot-strip">
+          <span className="filter-label">{intl.formatMessage({ id: 'tournament.snapshots' })}</span>
+          <div className="snapshot-chips">
+            {uniqueSnapshots.map((snapshot) => (
+              <span
+                className={`snapshot-chip ${snapshot.isFinal ? 'is-final' : snapshot.round === 0 ? 'is-starting' : ''}`}
+                key={snapshot.id}
+                title={snapshot.lastSourceUpdate ?? snapshot.importedAt}
+              >
+                {snapshot.isFinal
+                  ? intl.formatMessage({ id: 'tournament.final' })
+                  : snapshot.round === 0
+                    ? intl.formatMessage({ id: 'tournament.startingList' })
+                    : snapshot.round !== null
+                      ? intl.formatMessage({ id: 'import.roundSnapshot' }, { round: snapshot.round })
+                      : intl.formatMessage({ id: 'common.unknown' })}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <p className="data-notice">
         <Sparkles size={15} /> {intl.formatMessage({ id: 'tournament.dataNotice' })}
@@ -324,6 +398,7 @@ export function TournamentPage() {
         onClose={() => setSelected(null)}
         onToggleFollow={toggleFollow}
       />
+      <ImportDialog open={updateOpen} onClose={() => setUpdateOpen(false)} />
     </div>
   )
 }

@@ -140,6 +140,9 @@ export function DashboardPage() {
                     <div className="title-row">
                       <strong>{tournament.name}</strong>
                       {tournament.isDemo ? <span className="soft-badge">{intl.formatMessage({ id: 'tournament.demoBadge' })}</span> : null}
+                      <span className={`snapshot-status ${tournament.isFinal ? 'is-final' : 'is-partial'}`}>
+                        {intl.formatMessage({ id: tournament.isFinal ? 'tournament.final' : 'tournament.notFinal' })}
+                      </span>
                     </div>
                     <span>
                       {formatDate(tournament.dateText, locale)} ·{' '}

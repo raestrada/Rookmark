@@ -55,8 +55,9 @@ const ALIASES: Record<Field, string[]> = {
     'team', 'city', 'ciudad', 'clube', 'club/cidade', 'клуб', 'город', '俱乐部', '城市', 'النادي', 'المدينة'
   ],
   rank: [
-    'rank', 'rk', 'rk.', 'rk', 'rango', 'clasificación', 'clasificacion', 'classificação',
-    'classement', 'platz', 'rang', 'место', '排名', '順位', 'الترتيب', 'pos', 'pos.', 'position'
+    'rank', 'rk', 'rk.', 'rango', 'clasificación', 'clasificacion', 'classificação',
+    'classement', 'platz', 'rang', 'место', '排名', '順位', 'الترتيب', 'pos', 'pos.', 'position',
+    'no', 'no.', 'nº', 'n°'
   ],
   ratingUsed: [
     'rtg', 'rtg.', 'rating', 'elo', 'rtng', 'rating used', 'elo usado', 'classement elo',
@@ -225,7 +226,13 @@ interface ChessResultsMetadata {
   federation: string | null
   dateText: string | null
   sourceUrl: string | null
+  sourceKey: string | null
   isChessResults: boolean
+  round: number | null
+  totalRounds: number | null
+  isFinal: boolean
+  lastSourceUpdate: string | null
+  snapshotType: ParsedTournament['snapshotType']
 }
 
 function extractChessResultsMetadata(workbook: XLSX.WorkBook): ChessResultsMetadata {
@@ -271,8 +278,48 @@ function extractChessResultsMetadata(workbook: XLSX.WorkBook): ChessResultsMetad
     : dateLine?.replace(/^Date\s*:\s*/i, '').trim() || null
   const urlLine = lines.find((line) => /chess-results\.com\/tnr\d+\.aspx/i.test(line))
   const sourceUrl = urlLine?.match(/https?:\/\/chess-results\.com\/tnr\d+\.aspx[^\s]*/i)?.[0]?.replace(/&amp;/g, '&') ?? null
+  const tournamentNumber = sourceUrl?.match(/tnr(\d+)\.aspx/i)?.[1] ?? null
+  const sourceKey = tournamentNumber ? `chess-results-tnr-${tournamentNumber}` : null
+  const totalRoundsLine = lines.find((line) => /^Number of rounds\s*:/i.test(line))
+  const declaredRounds = parseIntOrNull(totalRoundsLine?.match(/:\s*(\d+)/)?.[1])
+  const lastUpdate = lines.find((line) => /^Last update\s+/i.test(line))?.replace(/^Last update\s+/i, '').trim() ?? null
+  const snapshotLine = lines.find(
+    (line) =>
+      /^Starting rank/i.test(line) ||
+      /Final Ranking/i.test(line) ||
+      /^Ranking(?: list)? after\b/i.test(line) ||
+      /^(?:Board[- ])?Pairings?.{0,20}\bRound\b/i.test(line)
+  )
+  const isFinal = Boolean(snapshotLine && /Final Ranking/i.test(snapshotLine))
+  let round: number | null = null
+  if (snapshotLine && /^Starting rank/i.test(snapshotLine)) round = 0
+  else if (snapshotLine) round = parseIntOrNull(snapshotLine.match(/\b(?:after|round)\s+(\d+)/i)?.[1])
+  const totalRounds = declaredRounds ?? (isFinal ? round : null)
+  const snapshotType: ParsedTournament['snapshotType'] = !snapshotLine
+    ? isChessResults
+      ? 'details'
+      : 'unknown'
+    : isFinal
+      ? 'final'
+      : /^Starting rank/i.test(snapshotLine)
+        ? 'starting'
+        : /^Ranking/i.test(snapshotLine)
+          ? 'ranking'
+          : 'pairings'
 
-  return { name, federation, dateText, sourceUrl, isChessResults }
+  return {
+    name,
+    federation,
+    dateText,
+    sourceUrl,
+    sourceKey,
+    isChessResults,
+    round,
+    totalRounds,
+    isFinal,
+    lastSourceUpdate: lastUpdate,
+    snapshotType
+  }
 }
 
 export function parseSpreadsheetBuffer(buffer: ArrayBuffer, metadata: ImportMetadata = {}): ParsedTournament {
@@ -325,7 +372,13 @@ export function parseSpreadsheetBuffer(buffer: ArrayBuffer, metadata: ImportMeta
     detectedName,
     dateText: sourceMetadata.dateText,
     sourceUrl: sourceMetadata.sourceUrl,
-    isChessResults: sourceMetadata.isChessResults
+    sourceKey: sourceMetadata.sourceKey,
+    isChessResults: sourceMetadata.isChessResults,
+    round: sourceMetadata.round,
+    totalRounds: sourceMetadata.totalRounds,
+    isFinal: sourceMetadata.isFinal,
+    lastSourceUpdate: sourceMetadata.lastSourceUpdate,
+    snapshotType: sourceMetadata.snapshotType
   }
 }
 

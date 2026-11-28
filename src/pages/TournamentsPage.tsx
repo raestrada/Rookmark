@@ -91,14 +91,24 @@ export function TournamentsPage() {
             <Link to={`/tournament/${tournament.id}`} className="tournament-card" key={tournament.id}>
               <div className="tournament-card__top">
                 <div className="fed-monogram fed-monogram--large">{tournament.federation ?? '♜'}</div>
-                {tournament.isDemo ? <span className="soft-badge">{intl.formatMessage({ id: 'tournament.demoBadge' })}</span> : null}
+                <div className="title-row">
+                  <span className={`snapshot-status ${tournament.isFinal ? 'is-final' : 'is-partial'}`}>
+                    {intl.formatMessage({ id: tournament.isFinal ? 'tournament.final' : 'tournament.notFinal' })}
+                  </span>
+                  {tournament.isDemo ? <span className="soft-badge">{intl.formatMessage({ id: 'tournament.demoBadge' })}</span> : null}
+                </div>
               </div>
               <div>
                 <h2>{tournament.name}</h2>
                 <p>{formatDate(tournament.dateText, locale)}</p>
               </div>
               <div className="tournament-card__foot">
-                <span>{intl.formatMessage({ id: 'common.playersCount' }, { count: tournament.playersCount })}</span>
+                <span>
+                  {intl.formatMessage({ id: 'common.playersCount' }, { count: tournament.playersCount })}
+                  {tournament.currentRound !== null && tournament.currentRound > 0
+                    ? ` · ${intl.formatMessage({ id: 'analysis.round' })} ${tournament.currentRound}${tournament.totalRounds ? `/${tournament.totalRounds}` : ''}`
+                    : ''}
+                </span>
                 <ArrowRight size={17} />
               </div>
             </Link>

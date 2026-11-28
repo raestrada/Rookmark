@@ -8,7 +8,8 @@ import type {
   Player,
   PlayerFilters,
   Tournament,
-  TournamentPlayer
+  TournamentPlayer,
+  TournamentSnapshot
 } from '../types'
 import { hashString, normalizeName, playerId } from '../lib/utils'
 
@@ -27,6 +28,12 @@ interface TournamentRow {
   filename: string | null
   players_count: number
   is_demo: number
+  current_round: number | null
+  total_rounds: number | null
+  is_final: number
+  last_source_update: string | null
+  source_key: string | null
+  snapshots_count: number
 }
 
 interface PlayerRow {
@@ -84,6 +91,32 @@ interface GameRow {
   imported_at: string
 }
 
+interface SnapshotRow {
+  id: string
+  tournament_id: string
+  round: number | null
+  is_final: number
+  snapshot_type: string | null
+  last_source_update: string | null
+  filename: string | null
+  players_count: number
+  imported_at: string
+}
+
+interface ExistingTournamentPlayerRow {
+  player_id: string
+  rank: number | null
+  rating_used: number | null
+  fide_rating: number | null
+  national_rating: number | null
+  points: number | null
+  performance: number | null
+  board: number | null
+  age: number | null
+  raw_json: string | null
+  snapshot_round: number | null
+}
+
 const SCHEMA = `
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -97,7 +130,12 @@ CREATE TABLE IF NOT EXISTS tournaments (
   imported_at TEXT NOT NULL,
   filename TEXT,
   players_count INTEGER NOT NULL DEFAULT 0,
-  is_demo INTEGER NOT NULL DEFAULT 0
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  current_round INTEGER,
+  total_rounds INTEGER,
+  is_final INTEGER NOT NULL DEFAULT 0,
+  last_source_update TEXT,
+  source_key TEXT
 );
 CREATE TABLE IF NOT EXISTS players (
   id TEXT PRIMARY KEY,
@@ -124,8 +162,21 @@ CREATE TABLE IF NOT EXISTS tournament_players (
   board INTEGER,
   age INTEGER,
   raw_json TEXT,
+  snapshot_round INTEGER,
   PRIMARY KEY (tournament_id, player_id)
 );
+CREATE TABLE IF NOT EXISTS tournament_snapshots (
+  id TEXT PRIMARY KEY,
+  tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+  round INTEGER,
+  is_final INTEGER NOT NULL DEFAULT 0,
+  snapshot_type TEXT,
+  last_source_update TEXT,
+  filename TEXT,
+  players_count INTEGER NOT NULL DEFAULT 0,
+  imported_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_snapshots_tournament ON tournament_snapshots(tournament_id);
 CREATE TABLE IF NOT EXISTS games (
   id TEXT PRIMARY KEY,
   tournament_id TEXT REFERENCES tournaments(id) ON DELETE SET NULL,
@@ -202,8 +253,34 @@ function asTournament(row: TournamentRow): Tournament {
     importedAt: row.imported_at,
     filename: row.filename,
     playersCount: row.players_count,
-    isDemo: Boolean(row.is_demo)
+    isDemo: Boolean(row.is_demo),
+    currentRound: row.current_round,
+    totalRounds: row.total_rounds,
+    isFinal: Boolean(row.is_final),
+    lastSourceUpdate: row.last_source_update,
+    sourceKey: row.source_key,
+    snapshotsCount: row.snapshots_count ?? 0
   }
+}
+
+function asSnapshot(row: SnapshotRow): TournamentSnapshot {
+  return {
+    id: row.id,
+    tournamentId: row.tournament_id,
+    round: row.round,
+    isFinal: Boolean(row.is_final),
+    snapshotType: row.snapshot_type,
+    lastSourceUpdate: row.last_source_update,
+    filename: row.filename,
+    playersCount: row.players_count,
+    importedAt: row.imported_at
+  }
+}
+
+function ensureColumn(db: Database, table: string, column: string, declaration: string): void {
+  const result = db.exec(`PRAGMA table_info(${table})`)
+  const columns = new Set<string>((result[0]?.values ?? []).map((row) => String(row[1])))
+  if (!columns.has(column)) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${declaration}`)
 }
 
 function asTournamentPlayer(row: PlayerRow): TournamentPlayer {
@@ -274,7 +351,14 @@ export class RookmarkDatabase {
       const sqlite = bytes ? new SQL.Database(bytes) : new SQL.Database()
       const service = new RookmarkDatabase(sqlite)
       service.db.exec(SCHEMA)
-      service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '1')`)
+      ensureColumn(service.db, 'tournaments', 'current_round', 'INTEGER')
+      ensureColumn(service.db, 'tournaments', 'total_rounds', 'INTEGER')
+      ensureColumn(service.db, 'tournaments', 'is_final', 'INTEGER NOT NULL DEFAULT 0')
+      ensureColumn(service.db, 'tournaments', 'last_source_update', 'TEXT')
+      ensureColumn(service.db, 'tournaments', 'source_key', 'TEXT')
+      ensureColumn(service.db, 'tournament_players', 'snapshot_round', 'INTEGER')
+      service.db.run('CREATE INDEX IF NOT EXISTS idx_tournaments_source_key ON tournaments(source_key)')
+      service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '2')`)
       await service.persist()
       return service
     })()
@@ -318,12 +402,27 @@ export class RookmarkDatabase {
   }
 
   listTournaments(): Tournament[] {
-    return this.query<TournamentRow>(`SELECT * FROM tournaments ORDER BY imported_at DESC`).map(asTournament)
+    return this.query<TournamentRow>(
+      `SELECT t.*, (SELECT COUNT(*) FROM tournament_snapshots s WHERE s.tournament_id = t.id) AS snapshots_count
+       FROM tournaments t ORDER BY t.imported_at DESC`
+    ).map(asTournament)
   }
 
   getTournament(id: string): Tournament | null {
-    const row = this.one<TournamentRow>(`SELECT * FROM tournaments WHERE id = ?`, [id])
+    const row = this.one<TournamentRow>(
+      `SELECT t.*, (SELECT COUNT(*) FROM tournament_snapshots s WHERE s.tournament_id = t.id) AS snapshots_count
+       FROM tournaments t WHERE t.id = ?`,
+      [id]
+    )
     return row ? asTournament(row) : null
+  }
+
+  listSnapshots(tournamentId: string): TournamentSnapshot[] {
+    return this.query<SnapshotRow>(
+      `SELECT * FROM tournament_snapshots WHERE tournament_id = ?
+       ORDER BY COALESCE(round, -1), is_final, imported_at`,
+      [tournamentId]
+    ).map(asSnapshot)
   }
 
   getTournamentPlayers(tournamentId: string): TournamentPlayer[] {
@@ -448,40 +547,120 @@ export class RookmarkDatabase {
       dateText?: string
       filename?: string
       isDemo?: boolean
+      sourceKey?: string
+      round?: number | null
+      totalRounds?: number | null
+      isFinal?: boolean
+      lastSourceUpdate?: string | null
+      snapshotType?: string | null
     }
   ): Promise<string> {
-    const year = options.dateText?.match(/\b(19|20|21)\d{2}\b/)?.[0]
-    const id = `trn-${hashString(
-      `${options.name}|${options.dateText ?? ''}|${options.sourceUrl ?? ''}|${parsed.federation ?? ''}`
-    )}`
+    const yearText = options.dateText?.match(/\b(19|20|21)\d{2}\b/)?.[0]
+    const year = yearText ? Number(yearText) : null
+    const normalizedName = normalizeName(options.name)
+    const federation = parsed.federation ?? null
+    const incomingRound = options.round ?? parsed.round ?? null
+    const incomingIsFinal = options.isFinal ?? parsed.isFinal ?? false
+    const incomingTotalRounds = options.totalRounds ?? parsed.totalRounds ?? null
+    const incomingLastSourceUpdate = options.lastSourceUpdate ?? parsed.lastSourceUpdate ?? null
+    const normalizedKey = `name:${normalizedName}|year:${year ?? ''}|fed:${federation ?? ''}`
+    const providedSourceKey = options.sourceKey ?? parsed.sourceKey ?? null
+    const sourceKey = providedSourceKey ?? normalizedKey
+    const existingRows = this.query<TournamentRow>(
+      `SELECT t.*, (SELECT COUNT(*) FROM tournament_snapshots s WHERE s.tournament_id = t.id) AS snapshots_count
+       FROM tournaments t`
+    )
+    const existing =
+      existingRows.find((row) => row.source_key === sourceKey) ??
+      existingRows.find(
+        (row) =>
+          normalizeName(row.name) === normalizedName &&
+          (year === null || row.year === null || row.year === year) &&
+          (!federation || !row.federation || row.federation === federation)
+      )
+    const stableSourceKey = providedSourceKey ?? existing?.source_key ?? sourceKey
+    const id = existing?.id ?? `trn-${hashString(stableSourceKey)}`
+    const previousRound = existing?.current_round ?? null
+    const currentRound =
+      incomingRound === null ? previousRound : Math.max(incomingRound, previousRound ?? -1)
+    const totalRounds =
+      Math.max(existing?.total_rounds ?? 0, incomingTotalRounds ?? 0, incomingIsFinal ? incomingRound ?? 0 : 0) || null
+    const isFinal = Boolean(existing?.is_final) || incomingIsFinal
+    const lastSourceUpdate =
+      incomingRound === null || previousRound === null || incomingRound >= previousRound
+        ? incomingLastSourceUpdate ?? existing?.last_source_update ?? null
+        : existing?.last_source_update ?? null
     const importedAt = new Date().toISOString()
+    const sourceUrl = options.sourceUrl || existing?.source_url || null
+    const dateText = options.dateText || existing?.date_text || null
 
     this.db.run('BEGIN TRANSACTION')
     try {
       this.db.run(
-        `INSERT INTO tournaments(id, name, source_url, federation, date_text, year, imported_at, filename, players_count, is_demo)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO tournaments(
+           id, name, source_url, federation, date_text, year, imported_at, filename, players_count,
+           is_demo, current_round, total_rounds, is_final, last_source_update, source_key
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
-           name=excluded.name, source_url=excluded.source_url, federation=excluded.federation,
-           date_text=excluded.date_text, year=excluded.year, imported_at=excluded.imported_at,
-           filename=excluded.filename, players_count=excluded.players_count, is_demo=excluded.is_demo`,
+           name=excluded.name,
+           source_url=COALESCE(excluded.source_url, tournaments.source_url),
+           federation=COALESCE(excluded.federation, tournaments.federation),
+           date_text=COALESCE(excluded.date_text, tournaments.date_text),
+           year=COALESCE(excluded.year, tournaments.year),
+           imported_at=excluded.imported_at,
+           filename=excluded.filename,
+           is_demo=MAX(tournaments.is_demo, excluded.is_demo),
+           current_round=excluded.current_round,
+           total_rounds=COALESCE(excluded.total_rounds, tournaments.total_rounds),
+           is_final=MAX(tournaments.is_final, excluded.is_final),
+           last_source_update=COALESCE(excluded.last_source_update, tournaments.last_source_update),
+           source_key=excluded.source_key`,
         [
           id,
           options.name,
-          options.sourceUrl || null,
-          parsed.federation,
-          options.dateText || null,
-          year ? Number(year) : null,
+          sourceUrl,
+          federation,
+          dateText,
+          year,
           importedAt,
           options.filename ?? null,
-          parsed.players.length,
-          options.isDemo ? 1 : 0
+          options.isDemo ? 1 : 0,
+          currentRound,
+          totalRounds,
+          isFinal ? 1 : 0,
+          lastSourceUpdate,
+          stableSourceKey
         ]
       )
-      this.db.run(`DELETE FROM tournament_players WHERE tournament_id = ?`, [id])
+
+      const existingPlayerRows = this.query<ExistingTournamentPlayerRow>(
+        `SELECT tp.player_id, tp.rank, tp.rating_used, tp.fide_rating, tp.national_rating,
+                tp.points, tp.performance, tp.board, tp.age, tp.raw_json, tp.snapshot_round
+         FROM tournament_players tp WHERE tp.tournament_id = ?`,
+        [id]
+      )
+      const existingPlayers = new Map(existingPlayerRows.map((row) => [row.player_id, row]))
+      const identities = this.query<{ player_id: string; normalized_name: string; federation: string | null; name: string }>(
+        `SELECT tp.player_id, p.normalized_name, p.federation, p.name
+         FROM tournament_players tp JOIN players p ON p.id = tp.player_id
+         WHERE tp.tournament_id = ?`,
+        [id]
+      )
+      const byName = new Map<string, Array<{ playerId: string; federation: string | null }>>()
+      for (const identity of identities) {
+        const list = byName.get(identity.normalized_name) ?? []
+        list.push({ playerId: identity.player_id, federation: identity.federation })
+        byName.set(identity.normalized_name, list)
+      }
 
       for (const player of parsed.players) {
-        const idForPlayer = playerId(player.fideId, player.name, player.federation, player.birthYear)
+        const normalizedPlayerName = normalizeName(player.name)
+        const namedCandidates = byName.get(normalizedPlayerName) ?? []
+        const namedMatch =
+          namedCandidates.find((candidate) => candidate.federation === player.federation) ??
+          (namedCandidates.length === 1 ? namedCandidates[0] : undefined)
+        const computedId = playerId(player.fideId, player.name, player.federation, player.birthYear)
+        const idForPlayer = namedMatch?.playerId ?? computedId
         this.db.run(
           `INSERT INTO players(id, fide_id, name, normalized_name, federation, title, sex, birth_year, club)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -497,7 +676,7 @@ export class RookmarkDatabase {
             idForPlayer,
             player.fideId,
             player.name,
-            normalizeName(player.name),
+            normalizedPlayerName,
             player.federation,
             player.title,
             player.sex,
@@ -505,27 +684,90 @@ export class RookmarkDatabase {
             player.club
           ]
         )
-        const age = year && player.birthYear ? Number(year) - player.birthYear : null
+
+        const previous = existingPlayers.get(idForPlayer)
+        const previousPriority = previous?.snapshot_round ?? -1
+        const incomingPriority = incomingRound ?? Number.MAX_SAFE_INTEGER
+        const isNewer = incomingPriority >= previousPriority
+        const pick = <T>(incomingValue: T | null, previousValue: T | null): T | null =>
+          isNewer ? incomingValue ?? previousValue : previousValue ?? incomingValue
+        const ageFromBirth = year && player.birthYear ? year - player.birthYear : null
+        const age = ageFromBirth ?? previous?.age ?? null
+        const snapshotRound = isNewer
+          ? incomingRound ?? previous?.snapshot_round ?? null
+          : previous?.snapshot_round ?? null
         this.db.run(
-          `INSERT OR REPLACE INTO tournament_players(
+          `INSERT INTO tournament_players(
             tournament_id, player_id, rank, rating_used, fide_rating, national_rating,
-            points, performance, board, age, raw_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            points, performance, board, age, raw_json, snapshot_round
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(tournament_id, player_id) DO UPDATE SET
+            rank=excluded.rank, rating_used=excluded.rating_used, fide_rating=excluded.fide_rating,
+            national_rating=excluded.national_rating, points=excluded.points,
+            performance=excluded.performance, board=excluded.board, age=excluded.age,
+            raw_json=excluded.raw_json, snapshot_round=excluded.snapshot_round`,
           [
             id,
             idForPlayer,
-            player.rank,
-            player.ratingUsed,
-            player.fideRating,
-            player.nationalRating,
-            player.points,
-            player.performance,
-            player.board,
+            pick(player.rank, previous?.rank ?? null),
+            pick(player.ratingUsed, previous?.rating_used ?? null),
+            pick(player.fideRating, previous?.fide_rating ?? null),
+            pick(player.nationalRating, previous?.national_rating ?? null),
+            pick(player.points, previous?.points ?? null),
+            pick(player.performance, previous?.performance ?? null),
+            pick(player.board, previous?.board ?? null),
             age,
-            JSON.stringify(player.raw)
+            isNewer ? JSON.stringify(player.raw) : previous?.raw_json ?? JSON.stringify(player.raw),
+            snapshotRound
+          ]
+        )
+        existingPlayers.set(idForPlayer, {
+          player_id: idForPlayer,
+          rank: pick(player.rank, previous?.rank ?? null),
+          rating_used: pick(player.ratingUsed, previous?.rating_used ?? null),
+          fide_rating: pick(player.fideRating, previous?.fide_rating ?? null),
+          national_rating: pick(player.nationalRating, previous?.national_rating ?? null),
+          points: pick(player.points, previous?.points ?? null),
+          performance: pick(player.performance, previous?.performance ?? null),
+          board: pick(player.board, previous?.board ?? null),
+          age,
+          raw_json: isNewer ? JSON.stringify(player.raw) : previous?.raw_json ?? JSON.stringify(player.raw),
+          snapshot_round: snapshotRound
+        })
+        if (!namedMatch) {
+          const list = byName.get(normalizedPlayerName) ?? []
+          list.push({ playerId: idForPlayer, federation: player.federation })
+          byName.set(normalizedPlayerName, list)
+        }
+      }
+
+      if (parsed.players.length) {
+        const snapshotId = `snap-${hashString(
+          `${id}|${incomingRound ?? 'unknown'}|${incomingIsFinal ? 1 : 0}|${options.snapshotType ?? parsed.snapshotType ?? ''}|${incomingLastSourceUpdate ?? ''}|${options.filename ?? ''}`
+        )}`
+        this.db.run(
+          `INSERT OR REPLACE INTO tournament_snapshots(
+             id, tournament_id, round, is_final, snapshot_type, last_source_update, filename, players_count, imported_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            snapshotId,
+            id,
+            incomingRound,
+            incomingIsFinal ? 1 : 0,
+            options.snapshotType ?? parsed.snapshotType ?? null,
+            incomingLastSourceUpdate,
+            options.filename ?? null,
+            parsed.players.length,
+            importedAt
           ]
         )
       }
+
+      const count = this.one<{ count: number }>(
+        `SELECT COUNT(*) AS count FROM tournament_players WHERE tournament_id = ?`,
+        [id]
+      )?.count
+      this.db.run(`UPDATE tournaments SET players_count = ? WHERE id = ?`, [count ?? 0, id])
       this.db.run('COMMIT')
       await this.persist()
       return id
@@ -543,7 +785,7 @@ export class RookmarkDatabase {
 
   async clearAllData(): Promise<void> {
     this.db.exec(
-      `DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM players; DELETE FROM saved_filters;`
+      `DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM players; DELETE FROM saved_filters;`
     )
     await this.persist()
   }
@@ -559,7 +801,8 @@ export class RookmarkDatabase {
 
   tournamentsForPlayer(playerIdValue: string): Tournament[] {
     const rows = this.query<TournamentRow>(
-      `SELECT t.* FROM tournaments t
+      `SELECT t.*, (SELECT COUNT(*) FROM tournament_snapshots s WHERE s.tournament_id = t.id) AS snapshots_count
+       FROM tournaments t
        JOIN tournament_players tp ON tp.tournament_id = t.id
        WHERE tp.player_id = ?
        ORDER BY t.imported_at DESC`,

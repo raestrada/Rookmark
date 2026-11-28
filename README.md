@@ -11,6 +11,8 @@ No account. No application server. No remote database. No scraping service.
 ## What works in v0.1
 
 - Import XLSX, XLS or CSV tournament lists with multilingual column detection.
+- Add later round snapshots to the same tournament without duplicating players.
+- Detect starting lists, intermediate rankings and final rankings, with round and completeness status.
 - Normalize players, FIDE IDs, federation, title, birth year, FIDE rating, national rating, score, performance and rank.
 - Filter by name, age, FIDE Elo, national Elo, federation, title, followed players and rating availability.
 - Follow players across imported tournaments.
@@ -84,6 +86,8 @@ Vite uses a relative base so the app works at `https://<user>.github.io/Rookmark
 One import produces one tournament. You can select multiple XLSX/CSV files for the same event; their player lists are merged. Rookmark scans up to the first 60 rows of each sheet for a recognizable player table and supports aliases in English, Spanish, Portuguese, French, German and several additional languages.
 
 The import dialog previews every selected file and labels it as a **player list**, **tournament information** or **no player table**. Chess-Results tournament-details exports are used to recover the name, date, federation and source URL; combine that file with the ranking or starting-list export to import the players. A details-only file produces an actionable explanation instead of a generic parse error.
+
+Chess-Results exports are snapshots. Rookmark detects `Starting rank`, `Ranking list after N Rounds` and `Final Ranking after N Rounds`. Each file is merged into the same tournament using the source key, tournament name, federation and year. This means you can import a starting list now and add round rankings or the final ranking later from **Update data**. The database keeps the most recent values for each player, preserves information such as FIDE IDs and birth years from other snapshots, and records which snapshots have been imported. The tournament header clearly shows **Final** or **Not final**, the current round and the imported snapshots.
 
 Typical Chess-Results-style columns supported:
 

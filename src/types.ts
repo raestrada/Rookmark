@@ -9,6 +9,24 @@ export interface Tournament {
   filename: string | null
   playersCount: number
   isDemo: boolean
+  currentRound: number | null
+  totalRounds: number | null
+  isFinal: boolean
+  lastSourceUpdate: string | null
+  sourceKey: string | null
+  snapshotsCount: number
+}
+
+export interface TournamentSnapshot {
+  id: string
+  tournamentId: string
+  round: number | null
+  isFinal: boolean
+  snapshotType: string | null
+  lastSourceUpdate: string | null
+  filename: string | null
+  playersCount: number
+  importedAt: string
 }
 
 export interface Player {
@@ -94,7 +112,13 @@ export interface ParsedTournament {
   detectedName?: string | null
   dateText?: string | null
   sourceUrl?: string | null
+  sourceKey?: string | null
   isChessResults?: boolean
+  round?: number | null
+  totalRounds?: number | null
+  isFinal?: boolean
+  lastSourceUpdate?: string | null
+  snapshotType?: 'starting' | 'ranking' | 'pairings' | 'final' | 'details' | 'unknown'
 }
 
 export interface ParsedGame {

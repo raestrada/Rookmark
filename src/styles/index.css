@@ -1182,6 +1182,10 @@ h3 {
   align-items: flex-start;
 }
 
+.tournament-card__top .title-row {
+  justify-content: flex-end;
+}
+
 .tournament-card h2 {
   font-size: 22px;
   line-height: 1.1;
@@ -1604,6 +1608,38 @@ h3 {
   margin-top: 1px;
 }
 
+.import-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.import-status svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.import-status.is-final {
+  border-color: color-mix(in srgb, var(--success) 28%, var(--line));
+  background: color-mix(in srgb, var(--success) 7%, var(--surface));
+}
+
+.import-status.is-final svg {
+  color: var(--success);
+}
+
+.import-status.is-partial svg {
+  color: #a07318;
+}
+
 .inline-loading {
   color: var(--muted);
   font-size: 11px;
@@ -1658,6 +1694,92 @@ h3 {
 .tournament-hero__body {
   min-width: 0;
   flex: 1;
+}
+
+.tournament-hero__actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+}
+
+.snapshot-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 21px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.snapshot-status.is-final {
+  border: 1px solid color-mix(in srgb, var(--success) 30%, var(--line));
+  background: color-mix(in srgb, var(--success) 9%, var(--surface));
+  color: var(--success);
+}
+
+.snapshot-status.is-partial {
+  border: 1px solid color-mix(in srgb, var(--gold) 42%, var(--line));
+  background: color-mix(in srgb, var(--gold) 12%, var(--surface));
+  color: #9a701a;
+}
+
+.source-update {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.tournament-partial {
+  margin-top: -10px;
+}
+
+.snapshot-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: -14px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface);
+}
+
+.snapshot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.snapshot-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 23px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.snapshot-chip.is-starting {
+  color: var(--muted);
+}
+
+.snapshot-chip.is-final {
+  border-color: color-mix(in srgb, var(--success) 35%, var(--line));
+  background: color-mix(in srgb, var(--success) 8%, var(--surface));
+  color: var(--success);
 }
 
 .tournament-hero h1 {
@@ -3955,8 +4077,30 @@ h3 {
   }
   .tournament-hero {
     align-items: flex-start;
+    flex-wrap: wrap;
     padding: 15px;
     gap: 11px;
+  }
+  .tournament-hero__actions {
+    flex-direction: row;
+    width: 100%;
+    justify-content: flex-end;
+    margin-top: 4px;
+  }
+  .tournament-hero__actions .button {
+    width: auto;
+    min-height: 32px;
+    padding-inline: 10px;
+    font-size: 10px;
+  }
+  .snapshot-strip {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: -8px;
+  }
+  .source-update {
+    font-size: 8.5px;
   }
   .tournament-hero__monogram {
     width: 55px;
