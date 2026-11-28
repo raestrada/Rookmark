@@ -64,10 +64,19 @@ export function formatScore(points: number | null): string {
 
 export function formatDate(value: string | null, locale: string): string {
   if (!value) return '—'
+  const formatter = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' })
+  const parts = value.split(/\s+to\s+/i)
+  if (parts.length === 2 && /^\d{4}-\d{2}-\d{2}$/.test(parts[0]) && /^\d{4}-\d{2}-\d{2}$/.test(parts[1])) {
+    const start = new Date(`${parts[0]}T12:00:00`)
+    const end = new Date(`${parts[1]}T12:00:00`)
+    if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
+      return `${formatter.format(start)} – ${formatter.format(end)}`
+    }
+  }
   const year = value.match(/\b(18|19|20|21)\d{2}\b/)?.[0]
   const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00`) : null
   if (!date || Number.isNaN(date.getTime())) return year ?? value
-  return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(date)
+  return formatter.format(date)
 }
 
 export function formatNumber(value: number | null, locale: string): string {

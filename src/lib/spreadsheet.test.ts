@@ -65,6 +65,27 @@ describe('parseSpreadsheetBuffer', () => {
     expect(parseSpreadsheetBuffer(buffer).players).toHaveLength(0)
   })
 
+  it('reads Chess-Results starting lists where the title column has no header', () => {
+    const buffer = workbookBuffer({
+      Sheet1: [
+        ['From the Tournament-Database of Chess-Results https://chess-results.com'],
+        ['Torneo Demo'],
+        ['Starting rank'],
+        ['No.', null, 'Name', 'FideID', 'FED', 'Rtg', 'Club/City'],
+        [1, 'IM', 'PEREZ DEMO, Matias', '1234567', 'CHI', 2230, 'Club Demo']
+      ]
+    })
+    const parsed = parseSpreadsheetBuffer(buffer)
+    expect(parsed.players[0]).toMatchObject({
+      name: 'PEREZ DEMO, Matias',
+      title: 'IM',
+      fideId: '1234567',
+      federation: 'CHI',
+      ratingUsed: 2230,
+      club: 'Club Demo'
+    })
+  })
+
   it('does not merge two different players who share a name', () => {
     const buffer = workbookBuffer({
       Players: [

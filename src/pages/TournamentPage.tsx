@@ -24,7 +24,7 @@ import {
 } from '../components/PlayerFiltersPanel'
 import { PlayerDrawer } from '../components/PlayerDrawer'
 
-type SortKey = 'rank' | 'name' | 'fide' | 'national' | 'age' | 'points'
+type SortKey = 'rank' | 'name' | 'rating' | 'fide' | 'national' | 'age' | 'points'
 
 export function TournamentPage() {
   const intl = useIntl()
@@ -55,6 +55,8 @@ export function TournamentPage() {
       switch (sortKey) {
         case 'name':
           return player.name
+        case 'rating':
+          return player.ratingUsed ?? -1
         case 'fide':
           return player.fideRating ?? -1
         case 'national':
@@ -187,6 +189,7 @@ export function TournamentPage() {
               >
                 <option value="rank">{intl.formatMessage({ id: 'tournament.rank' })}</option>
                 <option value="name">{intl.formatMessage({ id: 'common.player' })}</option>
+                <option value="rating">{intl.formatMessage({ id: 'tournament.rating' })}</option>
                 <option value="fide">{intl.formatMessage({ id: 'tournament.eloFide' })}</option>
                 <option value="national">{intl.formatMessage({ id: 'tournament.eloNational' })}</option>
                 <option value="age">{intl.formatMessage({ id: 'tournament.age' })}</option>
@@ -210,6 +213,9 @@ export function TournamentPage() {
                       <th>{intl.formatMessage({ id: 'common.federation' })}</th>
                       <th>
                         <button onClick={() => toggleSort('age')}>{intl.formatMessage({ id: 'tournament.age' })}</button>
+                      </th>
+                      <th>
+                        <button onClick={() => toggleSort('rating')}>{intl.formatMessage({ id: 'tournament.rating' })}</button>
                       </th>
                       <th>
                         <button onClick={() => toggleSort('fide')}>{intl.formatMessage({ id: 'tournament.eloFide' })}</button>
@@ -245,6 +251,7 @@ export function TournamentPage() {
                         </td>
                         <td><span className="fed-badge">{player.federation ?? '—'}</span></td>
                         <td>{player.age ?? '—'}</td>
+                        <td>{formatNumber(player.ratingUsed, locale)}</td>
                         <td>{formatNumber(player.fideRating, locale)}</td>
                         <td>{formatNumber(player.nationalRating, locale)}</td>
                         <td><strong>{formatScore(player.points)}</strong></td>
@@ -281,7 +288,8 @@ export function TournamentPage() {
                     </button>
                     <div className="mobile-player-card__stats">
                       <span>
-                        {intl.formatMessage({ id: 'tournament.eloFide' })} <strong>{formatNumber(player.fideRating, locale)}</strong>
+                        {intl.formatMessage({ id: 'tournament.rating' })}{' '}
+                        <strong>{formatNumber(player.ratingUsed ?? player.fideRating, locale)}</strong>
                       </span>
                       <span>
                         {intl.formatMessage({ id: 'tournament.age' })} <strong>{player.age ?? '—'}</strong>

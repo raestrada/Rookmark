@@ -9,6 +9,9 @@ coverage
 playwright-report
 test-results
 *.tsbuildinfo
+examples/*:Zone.Identifier
+examples/*.xlsx
+!examples/chessResultsList_init.xlsx
 .env
 .env.*
 !.env.example

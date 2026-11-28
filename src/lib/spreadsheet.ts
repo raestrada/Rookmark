@@ -100,7 +100,10 @@ for (const [field, values] of Object.entries(ALIASES) as Array<[Field, string[]]
   for (const value of values) ALIAS_LOOKUP.set(normalizeHeader(value), field)
 }
 
-function findHeaderRow(rows: unknown[][]): { index: number; columns: Map<number, Field> } | null {
+function findHeaderRow(
+  rows: unknown[][],
+  chessResultsFormat = false
+): { index: number; columns: Map<number, Field> } | null {
   const limit = Math.min(rows.length, 60)
   for (let index = 0; index < limit; index += 1) {
     const columns = new Map<number, Field>()
@@ -113,6 +116,17 @@ function findHeaderRow(rows: unknown[][]): { index: number; columns: Map<number,
       }
     })
     if (used.has('name') && (used.has('fideId') || used.has('federation') || used.has('ratingUsed') || used.has('points') || used.has('rank'))) {
+      const nameIndex = [...columns.entries()].find(([, field]) => field === 'name')?.[0]
+      if (
+        chessResultsFormat &&
+        nameIndex !== undefined &&
+        nameIndex > 0 &&
+        !columns.has(nameIndex - 1) &&
+        !normalizeHeader(rows[index][nameIndex - 1])
+      ) {
+        columns.set(nameIndex - 1, 'title')
+        used.add('title')
+      }
       return { index, columns }
     }
   }
@@ -206,12 +220,68 @@ function mergePlayer(existing: ParsedPlayer, incoming: ParsedPlayer): ParsedPlay
   return merged
 }
 
+interface ChessResultsMetadata {
+  name: string | null
+  federation: string | null
+  dateText: string | null
+  sourceUrl: string | null
+  isChessResults: boolean
+}
+
+function extractChessResultsMetadata(workbook: XLSX.WorkBook): ChessResultsMetadata {
+  const lines: string[] = []
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName]
+    if (!sheet) continue
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+      header: 1,
+      defval: null,
+      raw: true,
+      blankrows: false
+    })
+    for (const row of rows.slice(0, 40)) {
+      const first = cleanText(row[0])
+      if (first) lines.push(first)
+    }
+  }
+
+  const marker = lines.findIndex((line) => line.startsWith('From the Tournament-Database of Chess-Results'))
+  const isChessResults = marker >= 0
+  let name: string | null = null
+  if (marker >= 0) {
+    for (const line of lines.slice(marker + 1, marker + 5)) {
+      if (
+        line.length > 2 &&
+        !/^(organizer|federation|tournament director|chief arbiter|arbiter|time control|location|number of rounds|tournament type|rating calculation|fide-event-id|date|last update|player info|you find all details)/i.test(
+          line
+        )
+      ) {
+        name = line
+        break
+      }
+    }
+  }
+
+  const federationLine = lines.find((line) => /^Federation\s*:/i.test(line))
+  const federation = federationLine?.match(/\(([^)]+)\)/)?.[1]?.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() ?? null
+  const dateLine = lines.find((line) => /^Date\s*:/i.test(line))
+  const dateMatches = dateLine?.match(/\d{4}[/.]\d{1,2}[/.]\d{1,2}/g) ?? []
+  const dateText = dateMatches.length
+    ? dateMatches.map((value) => value.replace(/[/.]/g, '-')).slice(0, 2).join(' to ')
+    : dateLine?.replace(/^Date\s*:\s*/i, '').trim() || null
+  const urlLine = lines.find((line) => /chess-results\.com\/tnr\d+\.aspx/i.test(line))
+  const sourceUrl = urlLine?.match(/https?:\/\/chess-results\.com\/tnr\d+\.aspx[^\s]*/i)?.[0]?.replace(/&amp;/g, '&') ?? null
+
+  return { name, federation, dateText, sourceUrl, isChessResults }
+}
+
 export function parseSpreadsheetBuffer(buffer: ArrayBuffer, metadata: ImportMetadata = {}): ParsedTournament {
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: true })
   const byPlayer = new Map<string, ParsedPlayer>()
   const warnings: string[] = []
   let bestFederation: string | null = null
   const federationCounts = new Map<string, number>()
+  const sourceMetadata = extractChessResultsMetadata(workbook)
 
   for (const sheetName of workbook.SheetNames) {
     const sheet = workbook.Sheets[sheetName]
@@ -222,7 +292,7 @@ export function parseSpreadsheetBuffer(buffer: ArrayBuffer, metadata: ImportMeta
       raw: true,
       blankrows: false
     })
-    const header = findHeaderRow(rows)
+    const header = findHeaderRow(rows, sourceMetadata.isChessResults)
     if (!header) continue
 
     let rowsAdded = 0
@@ -244,13 +314,18 @@ export function parseSpreadsheetBuffer(buffer: ArrayBuffer, metadata: ImportMeta
     if (!bestFederation || count > (federationCounts.get(bestFederation) ?? 0)) bestFederation = federation
   }
 
-  const fallback = metadata.name?.trim() || 'Imported tournament'
+  const detectedName = sourceMetadata.name
+  const fallback = metadata.name?.trim() || detectedName || 'Imported tournament'
   return {
     name: fallback,
-    federation: bestFederation,
+    federation: bestFederation ?? sourceMetadata.federation,
     players: mergeTournamentPlayers([...byPlayer.values()]).sort((a, b) => (a.rank ?? 99999) - (b.rank ?? 99999)),
     sheetNames: workbook.SheetNames,
-    warnings
+    warnings,
+    detectedName,
+    dateText: sourceMetadata.dateText,
+    sourceUrl: sourceMetadata.sourceUrl,
+    isChessResults: sourceMetadata.isChessResults
   }
 }
 

@@ -91,6 +91,10 @@ export interface ParsedTournament {
   players: ParsedPlayer[]
   sheetNames: string[]
   warnings: string[]
+  detectedName?: string | null
+  dateText?: string | null
+  sourceUrl?: string | null
+  isChessResults?: boolean
 }
 
 export interface ParsedGame {
@@ -115,6 +119,8 @@ export interface PlayerFilters {
   maxFide: string
   minNational: string
   maxNational: string
+  minRating: string
+  maxRating: string
   federation: string
   title: string
   followedOnly: boolean

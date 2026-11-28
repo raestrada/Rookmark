@@ -83,6 +83,8 @@ Vite uses a relative base so the app works at `https://<user>.github.io/Rookmark
 
 One import produces one tournament. You can select multiple XLSX/CSV files for the same event; their player lists are merged. Rookmark scans up to the first 60 rows of each sheet for a recognizable player table and supports aliases in English, Spanish, Portuguese, French, German and several additional languages.
 
+The import dialog previews every selected file and labels it as a **player list**, **tournament information** or **no player table**. Chess-Results tournament-details exports are used to recover the name, date, federation and source URL; combine that file with the ranking or starting-list export to import the players. A details-only file produces an actionable explanation instead of a generic parse error.
+
 Typical Chess-Results-style columns supported:
 
 - `No.`, `Rk.`, `Rank`

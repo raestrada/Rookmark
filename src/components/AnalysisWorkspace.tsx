@@ -33,6 +33,7 @@ import {
 } from '../engine/analysis'
 import { findLichessMasterGame, type LichessMasterMatch } from '../lib/lichess'
 import { Chessboard, EvaluationBar } from './Chessboard'
+import { AnalysisProgress } from './AnalysisProgress'
 import { useToast } from '../contexts/ToastContext'
 
 interface AnalysisWorkspaceProps {
@@ -67,6 +68,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const [depthKey, setDepthKey] = useState<keyof typeof DEPTHS>('standard')
   const [analysis, setAnalysis] = useState<FullGameAnalysis | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
+  const [analysisStartedAt, setAnalysisStartedAt] = useState(0)
   const [progress, setProgress] = useState({ current: 0, total: 1 })
   const [masterState, setMasterState] = useState<'idle' | 'searching' | 'none' | 'found'>('idle')
   const [masterMatch, setMasterMatch] = useState<LichessMasterMatch | null>(null)
@@ -167,6 +169,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const runAnalysis = async () => {
     if (!replay || !engineRef.current) return
     setAnalyzing(true)
+    setAnalysisStartedAt(Date.now())
     setAnalysis(null)
     stopRef.current = false
     setProgress({ current: 0, total: replay.positions.length })
@@ -549,6 +552,21 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
           </div>
         </section>
       </div>
+
+      <AnalysisProgress
+        open={analyzing}
+        fen={replay.positions[Math.min(progress.current, replay.positions.length - 1)] ?? replay.startFen}
+        move={
+          progress.current > 0
+            ? replay.moves[Math.min(progress.current, replay.moves.length) - 1] ?? null
+            : null
+        }
+        current={progress.current}
+        total={progress.total}
+        depth={depth}
+        startedAt={analysisStartedAt}
+        onCancel={stopAnalysis}
+      />
     </div>
   )
 }

@@ -18,6 +18,8 @@ export const EMPTY_FILTERS: PlayerFilters = {
   maxFide: '',
   minNational: '',
   maxNational: '',
+  minRating: '',
+  maxRating: '',
   federation: '',
   title: '',
   followedOnly: false,
@@ -75,6 +77,27 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
             placeholder={intl.formatMessage({ id: 'tournament.to' })}
             value={filters.maxAge}
             onChange={(event) => update('maxAge', event.target.value)}
+          />
+        </div>
+      </div>
+
+      <div className="filter-group">
+        <span className="filter-label">{intl.formatMessage({ id: 'tournament.rating' })}</span>
+        <div className="range-row">
+          <input
+            type="number"
+            inputMode="numeric"
+            placeholder="0"
+            value={filters.minRating}
+            onChange={(event) => update('minRating', event.target.value)}
+          />
+          <span>—</span>
+          <input
+            type="number"
+            inputMode="numeric"
+            placeholder="3000"
+            value={filters.maxRating}
+            onChange={(event) => update('maxRating', event.target.value)}
           />
         </div>
       </div>
@@ -190,6 +213,8 @@ export function filterPlayers(
   const maxFide = number(filters.maxFide)
   const minNational = number(filters.minNational)
   const maxNational = number(filters.maxNational)
+  const minRating = number(filters.minRating)
+  const maxRating = number(filters.maxRating)
 
   return players.filter((player) => {
     if (query && !`${player.name} ${player.club ?? ''} ${player.federation ?? ''}`.toLocaleLowerCase().includes(query)) return false
@@ -199,6 +224,8 @@ export function filterPlayers(
     if (maxFide !== null && (player.fideRating === null || player.fideRating > maxFide)) return false
     if (minNational !== null && (player.nationalRating === null || player.nationalRating < minNational)) return false
     if (maxNational !== null && (player.nationalRating === null || player.nationalRating > maxNational)) return false
+    if (minRating !== null && (player.ratingUsed === null || player.ratingUsed < minRating)) return false
+    if (maxRating !== null && (player.ratingUsed === null || player.ratingUsed > maxRating)) return false
     if (filters.federation && player.federation !== filters.federation) return false
     if (filters.title && player.title !== filters.title) return false
     if (filters.followedOnly && !followed.has(player.id)) return false
