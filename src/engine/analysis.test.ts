@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { formatEvaluation, lineToCentipawns, uciToSan, uciVariationToSan } from './analysis'
+import {
+  analyzeFullGame,
+  formatEvaluation,
+  lineToCentipawns,
+  MOVE_NOTATION,
+  uciToSan,
+  uciVariationToSan
+} from './analysis'
+import type { EngineEvaluation } from '../types'
+import type { StockfishEngine } from './stockfish'
+import { buildReplay } from '../lib/pgn'
 import { START_FEN } from '../lib/utils'
 
 describe('engine analysis helpers', () => {
@@ -28,5 +38,39 @@ describe('engine analysis helpers', () => {
       'Nf3',
       'Nc6'
     ])
+  })
+
+  it('uses standard annotation glyphs for every classification', () => {
+    expect(MOVE_NOTATION.best).toBe('!')
+    expect(MOVE_NOTATION.inaccuracy).toBe('?!')
+    expect(MOVE_NOTATION.mistake).toBe('?')
+    expect(MOVE_NOTATION.blunder).toBe('??')
+  })
+
+  it('reports each move as soon as it is classified', async () => {
+    const replay = buildReplay('1. e4 e5 2. Nf3')
+    const evaluations: EngineEvaluation[] = [
+      { depth: 8, lines: [{ multipv: 1, depth: 8, scoreType: 'cp', score: 18, pv: [] }], bestMove: 'e2e4' },
+      { depth: 8, lines: [{ multipv: 1, depth: 8, scoreType: 'cp', score: -12, pv: [] }], bestMove: 'e7e5' },
+      { depth: 8, lines: [{ multipv: 1, depth: 8, scoreType: 'cp', score: 16, pv: [] }], bestMove: 'g1f3' },
+      { depth: 8, lines: [{ multipv: 1, depth: 8, scoreType: 'cp', score: -20, pv: [] }], bestMove: 'b8c6' }
+    ]
+    let cursor = 0
+    const fakeEngine = {
+      evaluate: async () => evaluations[cursor++]
+    } as unknown as StockfishEngine
+    const reported: string[] = []
+
+    const result = await analyzeFullGame(
+      fakeEngine,
+      replay,
+      8,
+      () => undefined,
+      () => false,
+      (move) => reported.push(move.san)
+    )
+
+    expect(reported).toEqual(['e4', 'e5', 'Nf3'])
+    expect(result.moves).toHaveLength(replay.moves.length)
   })
 })

@@ -24,6 +24,7 @@ No account. No application server. No remote database. No scraping service.
 - Load public Lichess games by URL/ID or from a broadcast round game link, with a direct link to any player's Lichess profile.
 - Play back a game on a responsive board with move navigation and keyboard shortcuts.
 - Run Stockfish WASM locally, evaluate positions, show three principal variations in SAN and analyze a full game.
+- Annotate the board live while the review runs using standard chess notation (`!`, `=`, `?!`, `?`, `??`) instead of gamified ratings.
 - Save completed game analyses in SQLite so reopening a game restores the report immediately.
 - Link games to followed players and show those games on the Following page.
 - Calculate accuracy, average centipawn loss, blunders, mistakes, inaccuracies and the key turning point.

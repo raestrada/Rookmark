@@ -19,6 +19,21 @@ export interface FullGameAnalysis {
   depth: number
 }
 
+export type MoveClassification = MoveAnalysis['classification']
+
+/**
+ * Standard chess annotation glyphs. Kept textual on purpose: coaches and
+ * strong players read `!`, `?!`, `?` and `??` faster than any icon set.
+ */
+export const MOVE_NOTATION: Record<MoveClassification, string> = {
+  best: '!',
+  good: '=',
+  inaccuracy: '?!',
+  mistake: '?',
+  blunder: '??',
+  unknown: '·'
+}
+
 export function lineToCentipawns(line: EngineLine): number {
   if (line.scoreType === 'cp') return line.score
   if (line.score > 0) return 10_000 - Math.min(line.score, 100) * 10
@@ -101,67 +116,76 @@ function classify(drop: number, best: boolean): MoveAnalysis['classification'] {
   return 'good'
 }
 
+function buildMoveAnalysis(
+  replay: GameReplay,
+  evaluations: Array<{ score: number; bestMove: string | null }>,
+  index: number
+): MoveAnalysis {
+  const move = replay.moves[index]
+  const before = evaluations[index]
+  const after = evaluations[index + 1]
+  const fenBefore = replay.positions[index]
+  const scoreBeforeWhite = before?.score ?? 0
+  const scoreAfterWhite = after?.score ?? null
+  const rawLoss =
+    scoreAfterWhite === null
+      ? 0
+      : move.color === 'w'
+        ? scoreBeforeWhite - scoreAfterWhite
+        : scoreAfterWhite - scoreBeforeWhite
+  const centipawnLoss = Math.max(0, Math.min(2_000, Math.round(rawLoss)))
+  const winPercentDrop =
+    scoreAfterWhite === null
+      ? null
+      : Math.max(
+          0,
+          Math.min(
+            100,
+            moverWinPercent(scoreBeforeWhite, move.color) - moverWinPercent(scoreAfterWhite, move.color)
+          )
+        )
+  const best = Boolean(before?.bestMove && before.bestMove === move.uci)
+  return {
+    ply: index + 1,
+    moveNumber: Math.floor(index / 2) + 1,
+    color: move.color,
+    san: move.san,
+    uci: move.uci,
+    fenBefore,
+    fenAfter: move.after,
+    scoreBeforeWhite,
+    scoreAfterWhite,
+    bestMoveUci: before?.bestMove ?? null,
+    bestMoveSan: uciToSan(fenBefore, before?.bestMove ?? null),
+    centipawnLoss,
+    winPercentDrop,
+    classification: classify(winPercentDrop ?? 0, best)
+  }
+}
+
 export async function analyzeFullGame(
   engine: StockfishEngine,
   replay: GameReplay,
   depth: number,
   onProgress: (current: number, total: number) => void,
-  shouldStop: () => boolean
+  shouldStop: () => boolean,
+  onMoveClassified?: (move: MoveAnalysis) => void
 ): Promise<FullGameAnalysis> {
   const evaluations: Array<{ score: number; bestMove: string | null }> = []
   const total = replay.positions.length
 
   for (let index = 0; index < total; index += 1) {
     if (shouldStop()) throw new Error('analysis-stopped')
-    onProgress(index + 1, total)
     const evaluation = await engine.evaluate(replay.positions[index], depth)
     evaluations.push({
       score: evaluationWhite(evaluation, replay.positions[index]),
       bestMove: evaluation.bestMove
     })
+    if (index > 0) onMoveClassified?.(buildMoveAnalysis(replay, evaluations, index - 1))
+    onProgress(index + 1, total)
   }
 
-  const moves: MoveAnalysis[] = replay.moves.map((move, index) => {
-    const before = evaluations[index]
-    const after = evaluations[index + 1]
-    const fenBefore = replay.positions[index]
-    const scoreBeforeWhite = before?.score ?? 0
-    const scoreAfterWhite = after?.score ?? null
-    const rawLoss =
-      scoreAfterWhite === null
-        ? 0
-        : move.color === 'w'
-          ? scoreBeforeWhite - scoreAfterWhite
-          : scoreAfterWhite - scoreBeforeWhite
-    const centipawnLoss = Math.max(0, Math.min(2_000, Math.round(rawLoss)))
-    const winPercentDrop =
-      scoreAfterWhite === null
-        ? null
-        : Math.max(
-            0,
-            Math.min(
-              100,
-              moverWinPercent(scoreBeforeWhite, move.color) - moverWinPercent(scoreAfterWhite, move.color)
-            )
-          )
-    const best = Boolean(before?.bestMove && before.bestMove === move.uci)
-    return {
-      ply: index + 1,
-      moveNumber: Math.floor(index / 2) + 1,
-      color: move.color,
-      san: move.san,
-      uci: move.uci,
-      fenBefore,
-      fenAfter: move.after,
-      scoreBeforeWhite,
-      scoreAfterWhite,
-      bestMoveUci: before?.bestMove ?? null,
-      bestMoveSan: uciToSan(fenBefore, before?.bestMove ?? null),
-      centipawnLoss,
-      winPercentDrop,
-      classification: classify(winPercentDrop ?? 0, best)
-    }
-  })
+  const moves: MoveAnalysis[] = replay.moves.map((_, index) => buildMoveAnalysis(replay, evaluations, index))
 
   const group = (color: 'w' | 'b') => moves.filter((move) => move.color === color)
   const ACPL = (color: 'w' | 'b') => {

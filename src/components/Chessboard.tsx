@@ -11,9 +11,10 @@ interface ChessboardProps {
   lastMove?: { from: string; to: string } | null
   bestMove?: { from: string; to: string } | null
   orientation?: 'white' | 'black'
+  annotation?: { square: string; glyph: string; tone: string } | null
 }
 
-export function Chessboard({ fen, lastMove, bestMove, orientation = 'white' }: ChessboardProps) {
+export function Chessboard({ fen, lastMove, bestMove, orientation = 'white', annotation }: ChessboardProps) {
   const intl = useIntl()
   const { dir } = useLocale()
   const [flipped, setFlipped] = useState(orientation === 'black')
@@ -69,6 +70,14 @@ export function Chessboard({ fen, lastMove, bestMove, orientation = 'white' }: C
                     alt=""
                     draggable={false}
                   />
+                ) : null}
+                {annotation?.square === square && annotation.glyph ? (
+                  <span
+                    className={cx('square__notation', `square__notation--${annotation.tone}`)}
+                    aria-hidden="true"
+                  >
+                    {annotation.glyph}
+                  </span>
                 ) : null}
               </div>
             )

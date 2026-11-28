@@ -2,8 +2,10 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { Cpu, Square } from 'lucide-react'
 import { useIntl } from 'react-intl'
+import type { MoveAnalysis } from '../types'
 import type { ReplayMove } from '../lib/pgn'
 import { asset } from '../lib/assets'
+import { MOVE_NOTATION } from '../engine/analysis'
 import { Chessboard } from './Chessboard'
 
 interface AnalysisProgressProps {
@@ -14,8 +16,17 @@ interface AnalysisProgressProps {
   total: number
   depth: number
   startedAt: number
+  liveMoves?: MoveAnalysis[]
   onCancel: () => void
 }
+
+const NOTATION_ORDER: MoveAnalysis['classification'][] = [
+  'best',
+  'good',
+  'inaccuracy',
+  'mistake',
+  'blunder'
+]
 
 export function AnalysisProgress({
   open,
@@ -25,6 +36,7 @@ export function AnalysisProgress({
   total,
   depth,
   startedAt,
+  liveMoves = [],
   onCancel
 }: AnalysisProgressProps) {
   const intl = useIntl()
@@ -33,6 +45,15 @@ export function AnalysisProgress({
   const [elapsed, setElapsed] = useState(0)
   const percent = total ? Math.min(100, Math.round((current / total) * 100)) : 0
   const finishing = current >= total
+  const lastReviewed = liveMoves.length ? liveMoves[liveMoves.length - 1] : null
+  const annotation =
+    lastReviewed && lastReviewed.fenAfter === fen && MOVE_NOTATION[lastReviewed.classification]
+      ? {
+          square: lastReviewed.uci.slice(2, 4),
+          glyph: MOVE_NOTATION[lastReviewed.classification],
+          tone: lastReviewed.classification
+        }
+      : null
 
   useEffect(() => {
     onCancelRef.current = onCancel
@@ -73,7 +94,11 @@ export function AnalysisProgress({
 
         <div className="analysis-progress__body">
           <div className="analysis-progress__board">
-            <Chessboard fen={fen} lastMove={move ? { from: move.from, to: move.to } : null} />
+            <Chessboard
+              fen={fen}
+              lastMove={move ? { from: move.from, to: move.to } : null}
+              annotation={annotation}
+            />
             <span className="analysis-progress__scan" aria-hidden="true" />
           </div>
 
@@ -105,11 +130,6 @@ export function AnalysisProgress({
                   {intl.formatMessage({ id: 'analysis.depth' })} <b>{depth}</b>
                 </span>
                 <span>{elapsed}s</span>
-                {move ? (
-                  <span>
-                    {move.color === 'w' ? `${Math.ceil(current / 2)}.` : '…'} <b>{move.san}</b>
-                  </span>
-                ) : null}
               </div>
             </div>
 
@@ -117,6 +137,71 @@ export function AnalysisProgress({
               <Square size={14} />
               {intl.formatMessage({ id: 'analysis.stop' })}
             </button>
+          </div>
+
+          <div className="analysis-progress__live">
+            <div className="live-review__head">
+              <span className="kicker">{intl.formatMessage({ id: 'analysis.liveReview' })}</span>
+              <div className="live-review__counts">
+                {NOTATION_ORDER.map((classification) => {
+                  const count = liveMoves.filter((reviewed) => reviewed.classification === classification).length
+                  return (
+                    <span
+                      className={`live-review__count live-review__count--${classification}`}
+                      key={classification}
+                    >
+                      <b>{MOVE_NOTATION[classification]}</b> {count}
+                    </span>
+                  )
+                })}
+              </div>
+            </div>
+            {lastReviewed ? (
+              <div className="live-review__body">
+                <div
+                  className={`live-review__latest live-review__latest--${lastReviewed.classification}`}
+                  aria-live="polite"
+                >
+                  <span className="live-review__move">
+                    {lastReviewed.moveNumber}
+                    {lastReviewed.color === 'w' ? '.' : '…'} {lastReviewed.san}
+                  </span>
+                  <span className="live-review__mark">{MOVE_NOTATION[lastReviewed.classification]}</span>
+                  <span className="live-review__label">
+                    {intl.formatMessage({ id: `analysis.class.${lastReviewed.classification}` })}
+                  </span>
+                  {lastReviewed.centipawnLoss &&
+                  lastReviewed.classification !== 'best' &&
+                  lastReviewed.classification !== 'good' ? (
+                    <span
+                      className="live-review__loss"
+                      title={intl.formatMessage({ id: 'analysis.liveLoss' })}
+                    >
+                      −{(lastReviewed.centipawnLoss / 100).toFixed(2)}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="live-review__ticker">
+                  {liveMoves.slice(-9).map((reviewed) => (
+                    <span
+                      className={`live-review__chip live-review__chip--${reviewed.classification}`}
+                      key={reviewed.ply}
+                    >
+                      <small>
+                        {reviewed.moveNumber}
+                        {reviewed.color === 'w' ? '.' : '…'}
+                      </small>
+                      {reviewed.san}
+                      <b>{MOVE_NOTATION[reviewed.classification]}</b>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="live-review__waiting">
+                {intl.formatMessage({ id: 'analysis.liveReviewEmpty' })}
+              </p>
+            )}
           </div>
         </div>
       </div>

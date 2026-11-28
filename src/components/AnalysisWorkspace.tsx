@@ -32,6 +32,7 @@ import {
   evaluationWhite,
   formatEvaluation,
   lineToWhite,
+  MOVE_NOTATION,
   uciToSan,
   uciVariationToSan,
   type FullGameAnalysis
@@ -79,6 +80,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const [analyzing, setAnalyzing] = useState(false)
   const [analysisStartedAt, setAnalysisStartedAt] = useState(0)
   const [progress, setProgress] = useState({ current: 0, total: 1 })
+  const [liveMoves, setLiveMoves] = useState<MoveAnalysis[]>([])
   const [masterState, setMasterState] = useState<'idle' | 'searching' | 'none' | 'found'>('idle')
   const [masterMatch, setMasterMatch] = useState<LichessMasterMatch | null>(null)
   const [linkOpen, setLinkOpen] = useState(false)
@@ -104,6 +106,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     setMasterState('idle')
     setMasterMatch(null)
     setAnalyzing(false)
+    setLiveMoves([])
   }, [db, game.id])
 
   useEffect(() => {
@@ -114,6 +117,16 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const currentFen = replay?.positions[currentPly] ?? ''
   const currentMove = currentPly > 0 ? replay?.moves[currentPly - 1] : null
   const currentMoveAnalysis = currentPly > 0 ? analysis?.moves[currentPly - 1] : null
+  const boardAnnotation =
+    currentMoveAnalysis &&
+    currentMoveAnalysis.classification !== 'good' &&
+    currentMoveAnalysis.classification !== 'unknown'
+      ? {
+          square: currentMoveAnalysis.uci.slice(2, 4),
+          glyph: MOVE_NOTATION[currentMoveAnalysis.classification],
+          tone: currentMoveAnalysis.classification
+        }
+      : null
   const shownEvaluation = evaluation?.fen === currentFen ? evaluation.data : null
   const engineLines = shownEvaluation?.lines.slice(0, 3) ?? []
   const whiteScore = shownEvaluation && currentFen ? evaluationWhite(shownEvaluation, currentFen) : 0
@@ -202,13 +215,15 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     setAnalysis(null)
     stopRef.current = false
     setProgress({ current: 0, total: replay.positions.length })
+    setLiveMoves([])
     try {
       const result = await analyzeFullGame(
         engineRef.current,
         replay,
         depth,
         (current, total) => setProgress({ current, total }),
-        () => stopRef.current
+        () => stopRef.current,
+        (classified) => setLiveMoves((reviewed) => [...reviewed, classified])
       )
       const analyzedAt = new Date().toISOString()
       setAnalysis(result)
@@ -335,7 +350,12 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
         <section className="board-column">
           <div className="board-and-eval">
             <EvaluationBar scoreWhite={whiteScore} label={formatEvaluation(whiteScore)} />
-            <Chessboard fen={currentFen} lastMove={lastMove} bestMove={bestMove} />
+            <Chessboard
+              fen={currentFen}
+              lastMove={lastMove}
+              bestMove={bestMove}
+              annotation={boardAnnotation}
+            />
           </div>
           <div className="move-controls">
             <button className="icon-button" onClick={() => setCurrentPly(0)} aria-label={intl.formatMessage({ id: 'common.back' })}>
@@ -639,16 +659,17 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
 
       <AnalysisProgress
         open={analyzing}
-        fen={replay.positions[Math.min(progress.current, replay.positions.length - 1)] ?? replay.startFen}
-        move={
-          progress.current > 0
-            ? replay.moves[Math.min(progress.current, replay.moves.length) - 1] ?? null
-            : null
+        fen={
+          replay.positions[
+            Math.max(0, Math.min(progress.current - 1, replay.positions.length - 1))
+          ] ?? replay.startFen
         }
+        move={progress.current >= 2 ? replay.moves[progress.current - 2] ?? null : null}
         current={progress.current}
         total={progress.total}
         depth={depth}
         startedAt={analysisStartedAt}
+        liveMoves={liveMoves}
         onCancel={stopAnalysis}
       />
 

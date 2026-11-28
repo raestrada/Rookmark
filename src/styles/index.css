@@ -2913,6 +2913,53 @@ h3 {
   height: 88%;
 }
 
+.square__notation {
+  position: absolute;
+  z-index: 3;
+  top: 2px;
+  right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+  background: #4d6b5b;
+  color: #fffdf8;
+  font-family: var(--font-sans);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+  animation: notation-pop 240ms cubic-bezier(0.2, 0.9, 0.2, 1.2);
+}
+
+@keyframes notation-pop {
+  from { opacity: 0; transform: scale(0.55); }
+}
+
+.square__notation--best { background: #256b4c; }
+.square__notation--good { background: #4d6b5b; }
+.square__notation--inaccuracy { background: #96661a; }
+.square__notation--mistake { background: #a54d22; }
+.square__notation--blunder { background: #8e2c2c; }
+.square__notation--unknown { background: #57625c; }
+
+@media (max-width: 760px) {
+  .square__notation {
+    top: 1px;
+    right: 1px;
+    min-width: 13px;
+    height: 13px;
+    padding: 0 2px;
+    font-size: 7.5px;
+  }
+}
+
 .coord {
   position: absolute;
   z-index: 2;
@@ -3777,6 +3824,147 @@ h3 {
   color: var(--ink);
 }
 
+.analysis-progress__live {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.live-review__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.live-review__counts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.live-review__count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-review__count b {
+  font-family: var(--font-sans);
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.live-review__count--best b { color: var(--success); }
+.live-review__count--inaccuracy b { color: #b57b1f; }
+.live-review__count--mistake b { color: var(--accent-strong); }
+.live-review__count--blunder b { color: var(--danger); }
+
+.live-review__body {
+  margin-top: 12px;
+}
+
+.live-review__latest {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-soft);
+}
+
+.live-review__latest--best { border-left-color: var(--success); }
+.live-review__latest--good { border-left-color: #6d8a79; }
+.live-review__latest--inaccuracy { border-left-color: #b57b1f; }
+.live-review__latest--mistake { border-left-color: var(--accent-strong); }
+.live-review__latest--blunder { border-left-color: var(--danger); }
+
+.live-review__move {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.live-review__mark {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.live-review__latest--best .live-review__mark { color: var(--success); }
+.live-review__latest--inaccuracy .live-review__mark { color: #b57b1f; }
+.live-review__latest--mistake .live-review__mark { color: var(--accent-strong); }
+.live-review__latest--blunder .live-review__mark { color: var(--danger); }
+
+.live-review__label {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.live-review__loss {
+  margin-left: auto;
+  color: var(--danger);
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-review__ticker {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+
+.live-review__chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 3px 6px;
+  border: 1px solid var(--line-soft);
+  border-radius: 5px;
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-review__chip small {
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.live-review__chip b {
+  font-weight: 800;
+}
+
+.live-review__chip--best b { color: var(--success); }
+.live-review__chip--inaccuracy b { color: #b57b1f; }
+.live-review__chip--mistake b { color: var(--accent-strong); }
+.live-review__chip--blunder b { color: var(--danger); }
+
+.live-review__waiting {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
 .analysis-progress__cancel {
   width: 100%;
 }
@@ -3791,53 +3979,133 @@ h3 {
     width: 100%;
     max-height: 95vh;
     border-radius: 22px 22px 0 0;
-    padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+    padding: 16px 14px calc(16px + env(safe-area-inset-bottom));
   }
 
   .analysis-progress__head {
-    gap: 10px;
-    padding-bottom: 15px;
+    gap: 9px;
+    padding-bottom: 11px;
   }
 
   .analysis-progress__head img {
-    width: 42px;
-    height: 42px;
-    border-radius: 11px;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
   }
 
   .analysis-progress__head h2 {
-    font-size: 2rem;
+    font-size: 1.65rem;
+    line-height: 1.08;
   }
 
   .analysis-progress__head p {
-    font-size: 10px;
+    margin-top: 5px;
+    font-size: 9px;
+    line-height: 1.45;
   }
 
   .analysis-progress__body {
     grid-template-columns: 1fr;
-    gap: 18px;
-    padding-top: 18px;
+    gap: 11px;
+    padding-top: 12px;
   }
 
   .analysis-progress__board {
-    max-width: 285px;
+    max-width: 232px;
   }
 
   .analysis-progress__metrics {
-    gap: 13px;
+    gap: 9px;
   }
 
   .progress-ring {
-    width: 122px;
-    height: 122px;
+    width: 96px;
+    height: 96px;
   }
 
   .progress-ring strong {
-    font-size: 28px;
+    font-size: 24px;
+  }
+
+  .progress-ring span {
+    font-size: 8px;
   }
 
   .progress-ring::before {
-    inset: 7px;
+    inset: 6px;
+  }
+
+  .analysis-progress__copy > strong {
+    min-height: 30px;
+    font-size: 12px;
+  }
+
+  .analysis-progress__copy .progress-track {
+    margin-top: 7px;
+  }
+
+  .progress-chips {
+    margin-top: 8px;
+  }
+
+  .analysis-progress__cancel {
+    min-height: 38px;
+    padding-block: 8px;
+  }
+
+  .analysis-progress__live {
+    padding-top: 11px;
+  }
+
+  .live-review__head {
+    gap: 7px;
+  }
+
+  .live-review__count {
+    gap: 3px;
+    padding: 2px 5px;
+    font-size: 8px;
+  }
+
+  .live-review__count b {
+    font-size: 8px;
+  }
+
+  .live-review__body {
+    margin-top: 8px;
+  }
+
+  .live-review__latest {
+    gap: 6px;
+    padding: 7px 9px;
+  }
+
+  .live-review__move {
+    font-size: 13px;
+  }
+
+  .live-review__label {
+    font-size: 9px;
+  }
+
+  .live-review__loss {
+    font-size: 9px;
+  }
+
+  .live-review__ticker {
+    flex-wrap: nowrap;
+    margin-top: 7px;
+    padding-bottom: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .live-review__ticker::-webkit-scrollbar {
+    display: none;
+  }
+
+  .live-review__chip {
+    flex: 0 0 auto;
   }
 }
 
