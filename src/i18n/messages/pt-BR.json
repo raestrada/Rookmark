@@ -243,6 +243,8 @@
   "errors.invalidLichess": "Informe uma URL de partida do Lichess válida ou um ID de oito caracteres.",
   "errors.noGames": "Nenhuma partida pública foi encontrada.",
   "errors.dbFailed": "Não foi possível abrir o banco local.",
+  "errors.dbRecovery": "Não foi possível abrir seu banco de dados atual. Baixe uma cópia primeiro e depois redefina o banco local se quiser começar do zero. A redefinição não apaga o backup baixado.",
+  "errors.dbResetFailed": "Não foi possível redefinir o banco local. Recarregue a página e tente novamente.",
   "errors.backupFailed": "Não foi possível restaurar o backup.",
   "errors.importFailed": "Não foi possível importar o torneio.",
   "errors.engineFailed": "O motor local parou inesperadamente.",

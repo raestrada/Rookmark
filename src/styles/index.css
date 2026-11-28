@@ -3770,8 +3770,38 @@ h3 {
 }
 
 .app-status p {
-  max-width: 450px;
+  max-width: 500px;
   font-size: 12px;
+  line-height: 1.65;
+}
+
+.app-status--error {
+  background:
+    radial-gradient(600px 400px at 50% 20%, rgba(237, 121, 93, 0.09), transparent 70%),
+    var(--bg);
+}
+
+.app-status__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+@media (max-width: 560px) {
+  .app-status {
+    padding: 22px;
+  }
+
+  .app-status__actions {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .app-status__actions .button {
+    width: 100%;
+  }
 }
 
 .spinner {

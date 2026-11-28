@@ -243,6 +243,8 @@
   "errors.invalidLichess": "Introduce una URL válida de Lichess o un ID de ocho caracteres.",
   "errors.noGames": "No se encontraron partidas públicas.",
   "errors.dbFailed": "No se pudo abrir la base de datos local.",
+  "errors.dbRecovery": "No fue posible abrir la base existente. Descarga primero una copia y luego reinicia la base local si quieres empezar de cero. Reiniciar no elimina la copia descargada.",
+  "errors.dbResetFailed": "No se pudo reiniciar la base local. Recarga la página e inténtalo de nuevo.",
   "errors.backupFailed": "No se pudo restaurar la copia.",
   "errors.importFailed": "No se pudo importar el torneo.",
   "errors.engineFailed": "El motor local se detuvo inesperadamente.",

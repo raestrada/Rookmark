@@ -243,6 +243,8 @@
   "errors.invalidLichess": "Masukkan URL partai Lichess yang valid atau ID partai delapan karakter.",
   "errors.noGames": "Tidak ada partai publik yang ditemukan.",
   "errors.dbFailed": "Database lokal tidak dapat dibuka.",
+  "errors.dbRecovery": "Database Anda yang ada tidak dapat dibuka. Unduh salinannya terlebih dahulu, lalu reset database lokal jika ingin memulai dari awal. Reset tidak menghapus cadangan yang telah diunduh.",
+  "errors.dbResetFailed": "Database lokal tidak dapat direset. Muat ulang halaman dan coba lagi.",
   "errors.backupFailed": "Cadangan tidak dapat dipulihkan.",
   "errors.importFailed": "Turnamen tidak dapat diimpor.",
   "errors.engineFailed": "Mesin lokal berhenti secara tak terduga.",

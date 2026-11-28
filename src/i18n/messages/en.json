@@ -243,6 +243,8 @@
   "errors.invalidLichess": "Enter a valid Lichess game URL or eight-character game ID.",
   "errors.noGames": "No public games were found.",
   "errors.dbFailed": "The local database could not be opened.",
+  "errors.dbRecovery": "Your existing database could not be opened. Download a copy first, then reset the local database if you want to start clean. Resetting does not delete the downloaded backup.",
+  "errors.dbResetFailed": "The local database could not be reset. Reload the page and try again.",
   "errors.backupFailed": "The backup could not be restored.",
   "errors.importFailed": "The tournament could not be imported.",
   "errors.engineFailed": "The local engine stopped unexpectedly.",

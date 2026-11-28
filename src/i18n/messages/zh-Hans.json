@@ -243,6 +243,8 @@
   "errors.invalidLichess": "请输入有效的 Lichess 对局网址或八位对局 ID。",
   "errors.noGames": "未找到公开对局。",
   "errors.dbFailed": "无法打开本地数据库。",
+  "errors.dbRecovery": "无法打开你现有的数据库。请先下载一份副本，然后如需从头开始，可重置本地数据库。重置不会删除已下载的备份。",
+  "errors.dbResetFailed": "无法重置本地数据库。请重新加载页面后再试。",
   "errors.backupFailed": "无法恢复备份。",
   "errors.importFailed": "无法导入赛事。",
   "errors.engineFailed": "本地引擎意外停止。",

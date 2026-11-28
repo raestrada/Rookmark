@@ -243,6 +243,8 @@
   "errors.invalidLichess": "有効な Lichess の対局 URL か 8 文字の対局 ID を入力してください。",
   "errors.noGames": "公開対局が見つかりませんでした。",
   "errors.dbFailed": "ローカルデータベースを開けませんでした。",
+  "errors.dbRecovery": "既存のデータベースを開けませんでした。まずコピーをダウンロードし、新しく始めたい場合はローカルデータベースをリセットしてください。リセットしてもダウンロード済みのバックアップは削除されません。",
+  "errors.dbResetFailed": "ローカルデータベースをリセットできませんでした。ページを再読み込みして、もう一度お試しください。",
   "errors.backupFailed": "バックアップを復元できませんでした。",
   "errors.importFailed": "大会をインポートできませんでした。",
   "errors.engineFailed": "ローカルエンジンが予期せず停止しました。",

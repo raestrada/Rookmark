@@ -243,6 +243,8 @@
   "errors.invalidLichess": "Gib eine gültige Lichess-Partie-URL oder eine achtstellige Partie-ID ein.",
   "errors.noGames": "Es wurden keine öffentlichen Partien gefunden.",
   "errors.dbFailed": "Die lokale Datenbank konnte nicht geöffnet werden.",
+  "errors.dbRecovery": "Deine vorhandene Datenbank konnte nicht geöffnet werden. Lade zuerst eine Kopie herunter und setze dann die lokale Datenbank zurück, wenn du neu beginnen möchtest. Das Zurücksetzen löscht das heruntergeladene Backup nicht.",
+  "errors.dbResetFailed": "Die lokale Datenbank konnte nicht zurückgesetzt werden. Lade die Seite neu und versuche es erneut.",
   "errors.backupFailed": "Das Backup konnte nicht wiederhergestellt werden.",
   "errors.importFailed": "Das Turnier konnte nicht importiert werden.",
   "errors.engineFailed": "Die lokale Engine wurde unerwartet beendet.",

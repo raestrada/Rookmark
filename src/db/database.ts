@@ -198,7 +198,6 @@ CREATE TABLE IF NOT EXISTS games (
   imported_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_games_tournament ON games(tournament_id);
-CREATE INDEX IF NOT EXISTS idx_games_identity ON games(identity_key);
 CREATE INDEX IF NOT EXISTS idx_games_names ON games(white, black);
 CREATE TABLE IF NOT EXISTS follows (
   player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
@@ -233,8 +232,15 @@ async function readStoredDatabase(): Promise<Uint8Array | null> {
   const db = await openIndexedDb()
   return new Promise((resolve, reject) => {
     const request = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(IDB_KEY)
-    request.onsuccess = () => resolve((request.result as Uint8Array | undefined) ?? null)
-    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const result = (request.result as Uint8Array | undefined) ?? null
+      db.close()
+      resolve(result)
+    }
+    request.onerror = () => {
+      db.close()
+      reject(request.error)
+    }
   })
 }
 
@@ -243,8 +249,23 @@ async function writeStoredDatabase(bytes: Uint8Array): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, 'readwrite')
     tx.objectStore(IDB_STORE).put(bytes, IDB_KEY)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
+    tx.oncomplete = () => {
+      db.close()
+      resolve()
+    }
+    tx.onerror = () => {
+      db.close()
+      reject(tx.error)
+    }
+  })
+}
+
+async function deleteStoredDatabase(): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(IDB_NAME)
+    request.onsuccess = () => resolve()
+    request.onerror = () => reject(request.error)
+    request.onblocked = () => resolve()
   })
 }
 
@@ -950,6 +971,14 @@ export class RookmarkDatabase {
   async restore(bytes: Uint8Array): Promise<void> {
     await writeStoredDatabase(bytes)
     window.location.reload()
+  }
+
+  static async readRawBackup(): Promise<Uint8Array | null> {
+    return readStoredDatabase()
+  }
+
+  static async resetLocalDatabase(): Promise<void> {
+    await deleteStoredDatabase()
   }
 
   static async requestPersistence(): Promise<boolean> {

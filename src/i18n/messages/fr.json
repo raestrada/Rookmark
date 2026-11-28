@@ -243,6 +243,8 @@
   "errors.invalidLichess": "Saisissez une URL de partie Lichess valide ou un ID de partie de huit caractères.",
   "errors.noGames": "Aucune partie publique n'a été trouvée.",
   "errors.dbFailed": "La base de données locale n'a pas pu être ouverte.",
+  "errors.dbRecovery": "Votre base de données actuelle n'a pas pu être ouverte. Téléchargez d'abord une copie, puis réinitialisez la base locale si vous voulez repartir de zéro. La réinitialisation ne supprime pas la sauvegarde téléchargée.",
+  "errors.dbResetFailed": "La base de données locale n'a pas pu être réinitialisée. Rechargez la page et réessayez.",
   "errors.backupFailed": "La sauvegarde n'a pas pu être restaurée.",
   "errors.importFailed": "Le tournoi n'a pas pu être importé.",
   "errors.engineFailed": "Le moteur local s'est arrêté de façon inattendue.",

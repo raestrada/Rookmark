@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Download, RefreshCw, RotateCcw } from 'lucide-react'
 import { RookmarkDatabase } from '../db/database'
 import { useIntl } from 'react-intl'
 import { useToast } from './ToastContext'
@@ -17,6 +18,7 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
   const [db, setDb] = useState<RookmarkDatabase | null>(null)
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState(false)
+  const [recovering, setRecovering] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -47,12 +49,55 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(() => setRevision((value) => value + 1), [])
   const value = useMemo(() => (db ? { db, revision, refresh } : null), [db, revision, refresh])
 
+  const downloadBackup = async () => {
+    try {
+      const bytes = await RookmarkDatabase.readRawBackup()
+      if (!bytes?.length) throw new Error('empty-backup')
+      const blob = new Blob([bytes as BlobPart], { type: 'application/vnd.sqlite3' })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `rookmark-recovery-${new Date().toISOString().slice(0, 10)}.sqlite`
+      anchor.click()
+      URL.revokeObjectURL(url)
+      showToast(intl.formatMessage({ id: 'settings.export' }), 'success')
+    } catch {
+      showToast(intl.formatMessage({ id: 'errors.backupFailed' }), 'error')
+    }
+  }
+
+  const resetDatabase = async () => {
+    if (!window.confirm(intl.formatMessage({ id: 'settings.resetConfirmation' }))) return
+    setRecovering(true)
+    try {
+      await RookmarkDatabase.resetLocalDatabase()
+      window.location.reload()
+    } catch {
+      setRecovering(false)
+      showToast(intl.formatMessage({ id: 'errors.dbResetFailed' }), 'error')
+    }
+  }
+
   if (error) {
     return (
       <div className="app-status app-status--error">
         <img src="./icons/rookmark-mark.png" alt="" />
-        <h1>{intl.formatMessage({ id: 'common.error' })}</h1>
-        <p>{intl.formatMessage({ id: 'errors.dbFailed' })}</p>
+        <h1>{intl.formatMessage({ id: 'errors.dbFailed' })}</h1>
+        <p>{intl.formatMessage({ id: 'errors.dbRecovery' })}</p>
+        <div className="app-status__actions">
+          <button className="button button--primary" onClick={downloadBackup} disabled={recovering}>
+            <Download size={17} />
+            {intl.formatMessage({ id: 'settings.export' })}
+          </button>
+          <button className="button button--danger-ghost" onClick={resetDatabase} disabled={recovering}>
+            <RotateCcw size={17} />
+            {intl.formatMessage({ id: 'settings.reset' })}
+          </button>
+          <button className="button button--outline" onClick={() => window.location.reload()} disabled={recovering}>
+            <RefreshCw size={17} />
+            {intl.formatMessage({ id: 'common.retry' })}
+          </button>
+        </div>
       </div>
     )
   }

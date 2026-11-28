@@ -37,6 +37,7 @@ No account. No application server. No remote database. No scraping service.
 - There is no analytics, advertising, account system or remote storage.
 - A network request to Lichess is made only when the user explicitly loads a Lichess game, searches a Lichess username, or asks to check the Lichess masters database.
 - A `.sqlite` backup can be downloaded and restored from Settings.
+- If the local database cannot be opened, a recovery screen offers to download the raw SQLite backup before resetting the local database.
 
 ## Important scope
 
