@@ -8,6 +8,7 @@ import type { FollowedPlayer, Game } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
 import { detectPlayerSide } from '../engine/playerProfile'
 import { formatDate, formatNumber } from '../lib/utils'
+import { DeleteGameButton } from '../components/DeleteGameButton'
 
 type LinkedGame = Game & { linkedPlayerName: string; linkedPlayerId: string }
 
@@ -137,10 +138,10 @@ export function FollowingPage() {
                       : cached.analysis.style?.black.brilliantMoves ?? 0
                     : 0
                 return (
+                <div className="linked-game-row" key={`${savedGame.id}-${savedGame.linkedPlayerId}`}>
                 <Link
                   to={`/analysis?game=${savedGame.id}`}
-                  className="linked-game-row"
-                  key={`${savedGame.id}-${savedGame.linkedPlayerId}`}
+                  className="linked-game-row__main"
                 >
                   <div className="game-library__players">
                     <span className={`game-side-dot ${side === 'b' ? 'game-side-dot--black' : 'game-side-dot--white'}`} />
@@ -169,6 +170,12 @@ export function FollowingPage() {
                     <ArrowRight size={14} />
                   </div>
                 </Link>
+                <DeleteGameButton
+                  gameId={savedGame.id}
+                  gameLabel={`${savedGame.white} vs ${savedGame.black}`}
+                  className="game-library__delete"
+                />
+                </div>
                 )
               })}
             </div>

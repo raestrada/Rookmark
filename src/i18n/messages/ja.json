@@ -191,6 +191,8 @@
   "analysis.engineError": "このブラウザでは Stockfish を起動できませんでした。アプリの他の機能は動作します。",
   "analysis.localEngine": "お使いの CPU で動作します。対局データはアップロードされません。",
   "analysis.deleteGame": "対局を削除",
+  "analysis.deleteGameConfirm": "この対局とすべてのデータ（Stockfish 分析とプレイヤーリンク）を削除しますか？元に戻せません。",
+  "analysis.deleteGameDone": "対局とすべてのデータを削除しました。",
   "analysis.white": "白",
   "analysis.black": "黒",
   "analysis.levelPosition": "互角の局面",
@@ -267,5 +269,6 @@
   "errors.backupFailed": "バックアップを復元できませんでした。",
   "errors.importFailed": "大会をインポートできませんでした。",
   "errors.engineFailed": "ローカルエンジンが予期せず停止しました。",
+  "errors.deleteFailed": "対局を削除できませんでした。",
   "footer.local": "チェスコミュニティのために。設計からプライベート。"
 }

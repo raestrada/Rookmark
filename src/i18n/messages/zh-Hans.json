@@ -191,6 +191,8 @@
   "analysis.engineError": "Stockfish 无法在此浏览器中启动。应用其余功能仍可正常使用。",
   "analysis.localEngine": "在你的 CPU 上运行。不会上传任何对局数据。",
   "analysis.deleteGame": "移除对局",
+  "analysis.deleteGameConfirm": "删除此对局及其所有数据（Stockfish 分析和棋手关联）？此操作无法撤销。",
+  "analysis.deleteGameDone": "对局及其所有数据已删除。",
   "analysis.white": "白方",
   "analysis.black": "黑方",
   "analysis.levelPosition": "均势局面",
@@ -267,5 +269,6 @@
   "errors.backupFailed": "无法恢复备份。",
   "errors.importFailed": "无法导入赛事。",
   "errors.engineFailed": "本地引擎意外停止。",
+  "errors.deleteFailed": "无法删除对局。",
   "footer.local": "为国际象棋社区而建。以架构守护隐私。"
 }

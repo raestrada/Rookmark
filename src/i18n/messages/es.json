@@ -191,6 +191,8 @@
   "analysis.engineError": "Stockfish no pudo iniciarse en este navegador. El resto de la aplicación sigue funcionando.",
   "analysis.localEngine": "Se ejecuta en tu CPU. No se sube ninguna partida.",
   "analysis.deleteGame": "Eliminar partida",
+  "analysis.deleteGameConfirm": "¿Eliminar esta partida y todos sus datos (análisis de Stockfish y vínculos con jugadores)? No se puede deshacer.",
+  "analysis.deleteGameDone": "Partida y todos sus datos eliminados.",
   "analysis.white": "Blancas",
   "analysis.black": "Negras",
   "analysis.levelPosition": "Posición igualada",
@@ -267,5 +269,6 @@
   "errors.backupFailed": "No se pudo restaurar la copia.",
   "errors.importFailed": "No se pudo importar el torneo.",
   "errors.engineFailed": "El motor local se detuvo inesperadamente.",
+  "errors.deleteFailed": "No se pudo eliminar la partida.",
   "footer.local": "Hecho para la comunidad ajedrecística. Privado por arquitectura."
 }

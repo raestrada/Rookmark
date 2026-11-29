@@ -191,6 +191,8 @@
   "analysis.engineError": "Stockfish konnte in diesem Browser nicht starten. Der Rest der App funktioniert weiterhin.",
   "analysis.localEngine": "Läuft auf deiner CPU. Es werden keine Partiedaten hochgeladen.",
   "analysis.deleteGame": "Partie entfernen",
+  "analysis.deleteGameConfirm": "Diese Partie und alle ihre Daten (Stockfish-Analyse und Spielerverknüpfungen) löschen? Das kann nicht rückgängig gemacht werden.",
+  "analysis.deleteGameDone": "Partie und alle ihre Daten gelöscht.",
   "analysis.white": "Weiß",
   "analysis.black": "Schwarz",
   "analysis.levelPosition": "Ausgeglichene Stellung",
@@ -267,5 +269,6 @@
   "errors.backupFailed": "Das Backup konnte nicht wiederhergestellt werden.",
   "errors.importFailed": "Das Turnier konnte nicht importiert werden.",
   "errors.engineFailed": "Die lokale Engine wurde unerwartet beendet.",
+  "errors.deleteFailed": "Die Partie konnte nicht gelöscht werden.",
   "footer.local": "Für die Schachgemeinschaft gebaut. Privat durch Architektur."
 }

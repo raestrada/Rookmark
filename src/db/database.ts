@@ -416,6 +416,12 @@ export class RookmarkDatabase {
       if (missingIdentities > 0) {
         service.dedupeRemoved = await service.dedupeExistingGames()
       }
+      // Remove rows left behind by older deletions. Orphan analyses can be
+      // reattached to a later import with the same game id and corrupt results.
+      service.db.run(`DELETE FROM game_analyses WHERE game_id NOT IN (SELECT id FROM games)`)
+      service.db.run(
+        `DELETE FROM game_player_links WHERE game_id NOT IN (SELECT id FROM games) OR player_id NOT IN (SELECT id FROM players)`
+      )
       service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '4')`)
       await service.persist()
       return service
@@ -612,6 +618,8 @@ export class RookmarkDatabase {
       )
       for (const duplicate of group) {
         if (duplicate.id === keeper.id) continue
+        this.db.run(`DELETE FROM game_analyses WHERE game_id = ?`, [duplicate.id])
+        this.db.run(`DELETE FROM game_player_links WHERE game_id = ?`, [duplicate.id])
         this.db.run(`DELETE FROM games WHERE id = ?`, [duplicate.id])
         removed += 1
       }
@@ -677,7 +685,16 @@ export class RookmarkDatabase {
   }
 
   async deleteGame(id: string): Promise<void> {
-    this.db.run(`DELETE FROM games WHERE id = ?`, [id])
+    this.db.run(`BEGIN TRANSACTION`)
+    try {
+      this.db.run(`DELETE FROM game_analyses WHERE game_id = ?`, [id])
+      this.db.run(`DELETE FROM game_player_links WHERE game_id = ?`, [id])
+      this.db.run(`DELETE FROM games WHERE id = ?`, [id])
+      this.db.run(`COMMIT`)
+    } catch (error) {
+      this.db.run(`ROLLBACK`)
+      throw error
+    }
     await this.persist()
   }
 

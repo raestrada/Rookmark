@@ -191,6 +191,8 @@
   "analysis.engineError": "Stockfish n'a pas pu démarrer dans ce navigateur. Le reste de l'application fonctionne toujours.",
   "analysis.localEngine": "Tourne sur votre processeur. Aucune donnée de partie n'est envoyée.",
   "analysis.deleteGame": "Retirer la partie",
+  "analysis.deleteGameConfirm": "Supprimer cette partie et toutes ses données (analyse Stockfish et liens avec les joueurs) ? Action irréversible.",
+  "analysis.deleteGameDone": "Partie et toutes ses données supprimées.",
   "analysis.white": "Blancs",
   "analysis.black": "Noirs",
   "analysis.levelPosition": "Position équilibrée",
@@ -267,5 +269,6 @@
   "errors.backupFailed": "La sauvegarde n'a pas pu être restaurée.",
   "errors.importFailed": "Le tournoi n'a pas pu être importé.",
   "errors.engineFailed": "Le moteur local s'est arrêté de façon inattendue.",
+  "errors.deleteFailed": "Impossible de supprimer la partie.",
   "footer.local": "Conçu pour la communauté des échecs. Privé par architecture."
 }
