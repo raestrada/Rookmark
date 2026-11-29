@@ -5,7 +5,7 @@
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
 [![Deploy to GitHub Pages](https://github.com/raestrada/Rookmark/actions/workflows/deploy.yml/badge.svg)](https://github.com/raestrada/Rookmark/actions/workflows/deploy.yml)
 
-**Live app:** <https://raestrada.github.io/Rookmark/>
+**Live app:** <https://rookmark.app/>
 
 Rookmark is a private, local-first chess tournament companion for players and families. Import tournament spreadsheets you downloaded yourself, explore standings with advanced filters, follow players, bring in PGN or public Lichess games, and analyze every move with Stockfish running entirely in your browser.
 
@@ -98,7 +98,7 @@ The app is deployed automatically from `main` by `.github/workflows/deploy.yml`:
 2. Keep **Settings → Pages → Source** set to **GitHub Actions**.
 3. The workflow validates, builds and deploys the static site.
 
-Vite uses a relative base so the app works at `https://<user>.github.io/Rookmark/` without configuration. Hash routing keeps deep links working without server-side rewrites.
+The production site is served at <https://rookmark.app/> through a custom domain. Vite uses a relative base, so the same build also works at `https://<user>.github.io/Rookmark/` without configuration. Hash routing keeps deep links working without server-side rewrites.
 
 ## How tournament import works
 

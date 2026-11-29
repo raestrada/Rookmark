@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://raestrada.github.io/Rookmark/sitemap.xml
+Sitemap: https://rookmark.app/sitemap.xml
