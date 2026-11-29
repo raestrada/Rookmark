@@ -1,0 +1,846 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Activity,
+  ArrowLeft,
+  ArrowRight,
+  BarChart3,
+  BookOpen,
+  CheckCircle2,
+  Clock3,
+  Download,
+  ExternalLink,
+  Flame,
+  LoaderCircle,
+  Pencil,
+  RefreshCw,
+  Shield,
+  Sparkles,
+  Square,
+  Swords,
+  Target,
+  TrendingUp,
+  Trophy,
+  Zap
+} from 'lucide-react'
+import { useIntl } from 'react-intl'
+import { Link, useParams } from 'react-router-dom'
+import { useDatabase } from '../contexts/DatabaseContext'
+import { useLocale } from '../contexts/LocaleContext'
+import { useToast } from '../contexts/ToastContext'
+import type { FollowedPlayer, Game, GamePhase } from '../types'
+import { buildReplay } from '../lib/pgn'
+import { cx, formatDate, formatNumber } from '../lib/utils'
+import { StockfishEngine } from '../engine/stockfish'
+import { analyzeFullGame, type FullGameAnalysis } from '../engine/analysis'
+import { buildPlayerCoachingProfile, type OpeningRepertoireRow } from '../engine/playerProfile'
+import { AiCoachPanel } from '../components/AiCoachPanel'
+import { PlayerEvolutionCharts, type TournamentHistoryPoint } from '../components/PlayerEvolutionCharts'
+import { ageFromBirthYear, cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
+
+const DEPTHS = { quick: 8, standard: 12, deep: 16 } as const
+
+function phaseLabel(phase: GamePhase, isEs: boolean): string {
+  if (phase === 'opening') return isEs ? 'Apertura' : 'Opening'
+  if (phase === 'middlegame') return isEs ? 'Medio juego' : 'Middlegame'
+  return isEs ? 'Final' : 'Endgame'
+}
+
+export function PlayerDashboardPage() {
+  const intl = useIntl()
+  const { locale } = useLocale()
+  const isEs = locale.startsWith('es')
+  const { playerId } = useParams()
+  const { db, revision, refresh } = useDatabase()
+  const { showToast } = useToast()
+
+  const [player, setPlayer] = useState<FollowedPlayer | null>(null)
+  const [games, setGames] = useState<Game[]>([])
+  const [tournamentHistory, setTournamentHistory] = useState<TournamentHistoryPoint[]>([])
+  const [activeTab, setActiveTab] = useState<'overview' | 'evolution' | 'ai' | 'games'>('overview')
+  const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
+    () => new Map()
+  )
+  const [depthKey, setDepthKey] = useState<keyof typeof DEPTHS>('standard')
+  const [onlyPending, setOnlyPending] = useState(true)
+  const [fideProfile, setFideProfile] = useState<PlayerFideProfile | null>(null)
+  const [fideEditorOpen, setFideEditorOpen] = useState(false)
+  const [fideIdInput, setFideIdInput] = useState('')
+  const [birthYearInput, setBirthYearInput] = useState('')
+  const [stdInput, setStdInput] = useState('')
+  const [rpdInput, setRpdInput] = useState('')
+  const [blzInput, setBlzInput] = useState('')
+  const [fideBusy, setFideBusy] = useState(false)
+  const [batchRunning, setBatchRunning] = useState(false)
+  const [batchProgress, setBatchProgress] = useState<{
+    gameIndex: number
+    totalGames: number
+    gameTitle: string
+    ply: number
+    totalPlies: number
+  } | null>(null)
+
+  const engineRef = useRef<StockfishEngine | null>(null)
+  const stopRef = useRef(false)
+
+  useEffect(() => {
+    if (!playerId) return
+    const found = db.getFollowedPlayer(playerId)
+    setPlayer(found)
+    if (found) {
+      const playerGames = db.gamesForPlayer(found.id)
+      setGames(playerGames)
+      setAnalyses(db.getGameAnalysesMap(playerGames.map((g) => g.id)))
+      const tList = db.tournamentsForPlayer(found.id)
+      setTournamentHistory(
+        tList.map((t) => {
+          const entry = db.getTournamentPlayers(t.id).find((p) => p.id === found.id)
+          const rounds = t.totalRounds ?? t.currentRound ?? null
+          const pts = entry?.points ?? null
+          const scorePercent =
+            pts !== null && rounds && rounds > 0 ? Math.min(100, Math.round((pts / rounds) * 100)) : null
+          return {
+            id: t.id,
+            name: t.name,
+            dateText: t.dateText,
+            rank: entry?.rank ?? null,
+            playersCount: t.playersCount,
+            points: pts,
+            totalRounds: rounds,
+            performance: entry?.performance ?? null,
+            scorePercent
+          }
+        })
+      )
+      const savedFide = db.getPlayerFideProfile(found.id)
+      setFideProfile(savedFide)
+      setFideIdInput(savedFide?.fideId ?? found.fideId ?? '')
+      setBirthYearInput(String(savedFide?.birthYear ?? found.birthYear ?? ''))
+      setStdInput(savedFide?.standard ? String(savedFide.standard) : '')
+      setRpdInput(savedFide?.rapid ? String(savedFide.rapid) : '')
+      setBlzInput(savedFide?.blitz ? String(savedFide.blitz) : '')
+    } else {
+      setGames([])
+      setTournamentHistory([])
+      setAnalyses(new Map())
+      setFideProfile(null)
+    }
+  }, [db, playerId, revision])
+
+  useEffect(() => {
+    return () => {
+      stopRef.current = true
+      engineRef.current?.destroy()
+      engineRef.current = null
+    }
+  }, [])
+
+  const profile = useMemo(() => {
+    if (!player) return null
+    return buildPlayerCoachingProfile(player, games, analyses)
+  }, [player, games, analyses])
+
+  const depth = DEPTHS[depthKey]
+
+  const targetGames = useMemo(() => {
+    if (!onlyPending) return games
+    return games.filter((g) => {
+      const cached = analyses.get(g.id)
+      // Re-analyze if missing OR if cached without the new style/phase metrics
+      return !cached || !cached.analysis.style || !cached.analysis.phaseStats
+    })
+  }, [games, analyses, onlyPending])
+
+  const runBatchAnalysis = async () => {
+    if (!targetGames.length || batchRunning) return
+    setBatchRunning(true)
+    stopRef.current = false
+
+    const engine = new StockfishEngine()
+    engineRef.current = engine
+    let completed = 0
+
+    try {
+      await engine.init()
+      for (let i = 0; i < targetGames.length; i += 1) {
+        if (stopRef.current) break
+        const game = targetGames[i]
+        let replay
+        try {
+          replay = buildReplay(game.pgn)
+        } catch {
+          continue
+        }
+        const gameTitle = `${game.white} vs ${game.black}`
+        setBatchProgress({
+          gameIndex: i + 1,
+          totalGames: targetGames.length,
+          gameTitle,
+          ply: 0,
+          totalPlies: replay.positions.length
+        })
+
+        const result = await analyzeFullGame(
+          engine,
+          replay,
+          depth,
+          (current, total) => {
+            setBatchProgress({
+              gameIndex: i + 1,
+              totalGames: targetGames.length,
+              gameTitle,
+              ply: current,
+              totalPlies: total
+            })
+          },
+          () => stopRef.current
+        )
+        await db.saveGameAnalysis(game.id, depth, result)
+        completed += 1
+        refresh()
+      }
+      if (!stopRef.current) {
+        showToast(
+          isEs
+            ? `Análisis en lote completado (${completed} partidas guardadas en SQLite).`
+            : `Batch analysis complete (${completed} games saved to SQLite).`,
+          'success'
+        )
+      }
+    } catch (error) {
+      if (String((error as Error)?.message) !== 'analysis-stopped') {
+        console.error(error)
+        showToast(intl.formatMessage({ id: 'errors.engineFailed' }), 'error')
+      }
+    } finally {
+      engine.destroy()
+      engineRef.current = null
+      setBatchRunning(false)
+      setBatchProgress(null)
+    }
+  }
+
+  const stopBatch = () => {
+    stopRef.current = true
+    engineRef.current?.stop()
+  }
+
+  const handleFetchFide = async (overrideId?: string) => {
+    if (!player || fideBusy) return
+    const cleaned = cleanFideId(overrideId ?? fideIdInput)
+    if (!cleaned) {
+      showToast(isEs ? 'Ingresa un ID FIDE válido (ej. 3490440).' : 'Enter a valid FIDE ID (e.g. 3490440).', 'error')
+      return
+    }
+    setFideBusy(true)
+    try {
+      const fetched = await fetchFideProfile(cleaned)
+      await db.savePlayerFideProfile(player.id, fetched)
+      setFideProfile(fetched)
+      setFideIdInput(fetched.fideId)
+      setBirthYearInput(fetched.birthYear ? String(fetched.birthYear) : '')
+      setStdInput(fetched.standard ? String(fetched.standard) : '')
+      setRpdInput(fetched.rapid ? String(fetched.rapid) : '')
+      setBlzInput(fetched.blitz ? String(fetched.blitz) : '')
+      setFideEditorOpen(false)
+      refresh()
+      showToast(
+        isEs ? `Perfil FIDE ${fetched.fideId} descargado y guardado en SQLite.` : `FIDE profile ${fetched.fideId} saved to SQLite.`,
+        'success'
+      )
+    } catch (err) {
+      showToast((err as Error)?.message ?? 'Error FIDE', 'error')
+    } finally {
+      setFideBusy(false)
+    }
+  }
+
+  const handleSaveFideManual = async () => {
+    if (!player) return
+    const cleaned = cleanFideId(fideIdInput)
+    if (!cleaned) {
+      showToast(isEs ? 'Ingresa un ID FIDE válido.' : 'Enter a valid FIDE ID.', 'error')
+      return
+    }
+    const toNum = (s: string) => {
+      const n = Number(s.trim())
+      return Number.isFinite(n) && n > 0 ? Math.round(n) : null
+    }
+    const nextProfile: PlayerFideProfile = {
+      fideId: cleaned,
+      name: fideProfile?.name ?? player.name,
+      federation: fideProfile?.federation ?? player.federation,
+      title: fideProfile?.title ?? player.title,
+      birthYear: toNum(birthYearInput),
+      standard: toNum(stdInput),
+      rapid: toNum(rpdInput),
+      blitz: toNum(blzInput),
+      updatedAt: new Date().toISOString()
+    }
+    await db.savePlayerFideProfile(player.id, nextProfile)
+    setFideProfile(nextProfile)
+    setFideEditorOpen(false)
+    refresh()
+    showToast(isEs ? 'Datos FIDE guardados en SQLite.' : 'FIDE data saved to SQLite.', 'success')
+  }
+
+  const insights = useMemo(() => {
+    if (!profile || profile.analyzedGames === 0) return []
+    const items: string[] = []
+    const phaseEntries = [
+      { key: 'opening' as const, label: phaseLabel('opening', isEs), acc: profile.phases.opening.avgAccuracy },
+      { key: 'middlegame' as const, label: phaseLabel('middlegame', isEs), acc: profile.phases.middlegame.avgAccuracy },
+      { key: 'endgame' as const, label: phaseLabel('endgame', isEs), acc: profile.phases.endgame.avgAccuracy }
+    ].filter((e): e is { key: GamePhase; label: string; acc: number } => e.acc !== null)
+
+    if (phaseEntries.length >= 2) {
+      const sorted = [...phaseEntries].sort((a, b) => b.acc - a.acc)
+      const best = sorted[0]
+      const weakest = sorted[sorted.length - 1]
+      items.push(
+        isEs
+          ? `Fase más sólida: ${best.label} (${best.acc}%). Prioridad de entrenamiento: ${weakest.label} (${weakest.acc}%).`
+          : `Strongest phase: ${best.label} (${best.acc}%). Training focus: ${weakest.label} (${weakest.acc}%).`
+      )
+    }
+
+    if (profile.style.tactical !== null && profile.style.positional !== null) {
+      const diff = profile.style.tactical - profile.style.positional
+      if (Math.abs(diff) >= 6) {
+        items.push(
+          diff > 0
+            ? isEs
+              ? `Perfil más fuerte en táctica (${profile.style.tactical}%) que en juego posicional (${profile.style.positional}%).`
+              : `Stronger in tactics (${profile.style.tactical}%) than positional play (${profile.style.positional}%).`
+            : isEs
+              ? `Perfil más sólido en estrategia/posición (${profile.style.positional}%) que en táctica aguda (${profile.style.tactical}%).`
+              : `Stronger in positional play (${profile.style.positional}%) than sharp tactics (${profile.style.tactical}%).`
+        )
+      }
+    }
+
+    if (profile.asWhite.avgAccuracy !== null && profile.asBlack.avgAccuracy !== null) {
+      const colorDiff = Math.round((profile.asWhite.avgAccuracy - profile.asBlack.avgAccuracy) * 10) / 10
+      if (Math.abs(colorDiff) >= 5) {
+        items.push(
+          colorDiff > 0
+            ? isEs
+              ? `Mejor precisión con Blancas (${profile.asWhite.avgAccuracy}%) que con Negras (${profile.asBlack.avgAccuracy}%).`
+              : `Higher accuracy with White (${profile.asWhite.avgAccuracy}%) than Black (${profile.asBlack.avgAccuracy}%).`
+            : isEs
+              ? `Mejor precisión con Negras (${profile.asBlack.avgAccuracy}%) que con Blancas (${profile.asWhite.avgAccuracy}%).`
+              : `Higher accuracy with Black (${profile.asBlack.avgAccuracy}%) than White (${profile.asWhite.avgAccuracy}%).`
+        )
+      }
+    }
+
+    const endgamePct = Math.round((profile.reachedDistribution.endgame / profile.analyzedGames) * 100)
+    items.push(
+      isEs
+        ? `${endgamePct}% de las partidas analizadas llegaron a final (${profile.reachedDistribution.endgame}/${profile.analyzedGames}).`
+        : `${endgamePct}% of analyzed games reached an endgame (${profile.reachedDistribution.endgame}/${profile.analyzedGames}).`
+    )
+
+    return items
+  }, [profile, isEs])
+
+  if (!player || !profile) {
+    return (
+      <div className="page">
+        <Link to="/following" className="back-link">
+          <ArrowLeft size={16} />
+          {intl.formatMessage({ id: 'nav.following' })}
+        </Link>
+        <div className="empty-state">
+          <h2>{intl.formatMessage({ id: 'following.empty' })}</h2>
+          <Link to="/following" className="button button--primary">
+            {intl.formatMessage({ id: 'common.back' })}
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  const resolvedFideId = fideProfile?.fideId ?? player.fideId
+  const safeFideId = resolvedFideId && /^\d{4,12}$/.test(resolvedFideId) ? resolvedFideId : null
+  const resolvedBirthYear = fideProfile?.birthYear ?? player.birthYear
+  const resolvedAge = ageFromBirthYear(resolvedBirthYear)
+
+  const renderRepertoireTable = (title: string, rows: OpeningRepertoireRow[]) => (
+    <div className="coach-card">
+      <div className="coach-card__head">
+        <h3>{title}</h3>
+        <span className="soft-badge">{rows.length}</span>
+      </div>
+      {rows.length ? (
+        <div className="table-scroll">
+          <table className="repertoire-table">
+            <thead>
+              <tr>
+                <th>ECO</th>
+                <th className="align-left">{isEs ? 'Apertura / Defensa' : 'Opening / Defense'}</th>
+                <th>{isEs ? 'Part.' : 'G'}</th>
+                <th>{isEs ? 'Score' : 'Score'}</th>
+                <th>{isEs ? 'Prec.' : 'Acc.'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={`${row.eco}-${row.name}`}>
+                  <td><span className="fed-badge">{row.eco}</span></td>
+                  <td className="align-left"><strong>{row.name}</strong></td>
+                  <td>{row.games}</td>
+                  <td>{row.scorePercent}%</td>
+                  <td>{row.avgAccuracy !== null ? `${row.avgAccuracy}%` : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="empty-copy">{isEs ? 'Sin partidas analizadas con este color.' : 'No analyzed games with this color.'}</p>
+      )}
+    </div>
+  )
+
+  return (
+    <div className="page player-dashboard">
+      <Link to="/following" className="back-link">
+        <ArrowLeft size={16} />
+        {intl.formatMessage({ id: 'nav.following' })}
+      </Link>
+
+      <header className="tournament-hero player-dash-hero">
+        <div className="player-avatar">{player.name.slice(0, 1)}</div>
+        <div className="tournament-hero__body">
+          <div className="title-row">
+            {player.title ? <span className="title-badge">{player.title}</span> : null}
+            <span className="fed-badge">{player.federation ?? '—'}</span>
+            <span className="soft-badge">
+              {profile.analyzedGames}/{profile.totalGames} {isEs ? 'analizadas' : 'analyzed'}
+            </span>
+          </div>
+          <h1>{player.name}</h1>
+          <div className="meta-row">
+            {player.club ? <span>{player.club}</span> : null}
+            <span>
+              {player.tournamentsCount} {intl.formatMessage({ id: 'following.tournaments' }).toLocaleLowerCase()}
+            </span>
+            <span>
+              {intl.formatMessage({ id: 'following.averageScore' })}: {formatNumber(player.averageScore, locale)}
+            </span>
+            {resolvedAge !== null ? (
+              <span>
+                {resolvedAge} {isEs ? 'años' : 'y/o'} ({resolvedBirthYear})
+              </span>
+            ) : null}
+            {safeFideId ? (
+              <a href={`https://ratings.fide.com/profile/${safeFideId}`} target="_blank" rel="noreferrer">
+                FIDE {safeFideId} <ExternalLink size={12} />
+              </a>
+            ) : null}
+          </div>
+          {fideProfile && (fideProfile.standard || fideProfile.rapid || fideProfile.blitz) ? (
+            <div className="fide-ratings-row">
+              <span className="snapshot-chip">
+                {isEs ? 'Clásico' : 'STD'}: <strong>{fideProfile.standard ?? '—'}</strong>
+              </span>
+              <span className="snapshot-chip">
+                {isEs ? 'Rápido' : 'RPD'}: <strong>{fideProfile.rapid ?? '—'}</strong>
+              </span>
+              <span className="snapshot-chip">
+                Blitz: <strong>{fideProfile.blitz ?? '—'}</strong>
+              </span>
+            </div>
+          ) : null}
+        </div>
+        <div className="tournament-hero__actions">
+          {safeFideId ? (
+            <button
+              className="button button--outline button--sm"
+              onClick={() => handleFetchFide(safeFideId)}
+              disabled={fideBusy}
+              title={isEs ? 'Actualizar Elo y datos desde FIDE' : 'Refresh ratings from FIDE'}
+            >
+              {fideBusy ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
+              {isEs ? 'Actualizar FIDE' : 'Refresh FIDE'}
+            </button>
+          ) : null}
+          <button className="button button--outline button--sm" onClick={() => setFideEditorOpen((v) => !v)}>
+            <Pencil size={14} />
+            {safeFideId ? (isEs ? 'Editar FIDE' : 'Edit FIDE') : isEs ? 'Agregar ID FIDE' : 'Add FIDE ID'}
+          </button>
+        </div>
+      </header>
+
+      {fideEditorOpen ? (
+        <section className="fide-editor-card">
+          <div className="fide-editor-card__top">
+            <label className="field">
+              <span>ID FIDE</span>
+              <input
+                value={fideIdInput}
+                onChange={(e) => setFideIdInput(e.target.value)}
+                placeholder="3490440"
+                inputMode="numeric"
+              />
+            </label>
+            <button
+              type="button"
+              className="button button--primary button--sm"
+              onClick={() => handleFetchFide()}
+              disabled={fideBusy || !fideIdInput.trim()}
+            >
+              {fideBusy ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}
+              {isEs ? 'Descargar datos FIDE' : 'Fetch FIDE profile'}
+            </button>
+          </div>
+          <div className="fide-editor-card__grid">
+            <label className="field">
+              <span>{isEs ? 'Año nacimiento' : 'Birth year'}</span>
+              <input value={birthYearInput} onChange={(e) => setBirthYearInput(e.target.value)} placeholder="2017" inputMode="numeric" />
+            </label>
+            <label className="field">
+              <span>{isEs ? 'Elo Clásico (STD)' : 'Standard Elo'}</span>
+              <input value={stdInput} onChange={(e) => setStdInput(e.target.value)} placeholder="1450" inputMode="numeric" />
+            </label>
+            <label className="field">
+              <span>{isEs ? 'Elo Rápido (RPD)' : 'Rapid Elo'}</span>
+              <input value={rpdInput} onChange={(e) => setRpdInput(e.target.value)} placeholder="1420" inputMode="numeric" />
+            </label>
+            <label className="field">
+              <span>Elo Blitz</span>
+              <input value={blzInput} onChange={(e) => setBlzInput(e.target.value)} placeholder="1400" inputMode="numeric" />
+            </label>
+          </div>
+          <div className="fide-editor-card__foot">
+            <small className="muted">
+              {isEs
+                ? 'La edad y el Elo FIDE se guardan en SQLite y se envían automáticamente al Entrenador IA.'
+                : 'Age and FIDE ratings are saved to SQLite and automatically included in AI Coach analysis.'}
+            </small>
+            <button type="button" className="button button--outline button--sm" onClick={handleSaveFideManual}>
+              {intl.formatMessage({ id: 'common.save' })}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      <nav className="dash-tabs" role="tablist" aria-label={player.name}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'overview'}
+          className={cx('dash-tab', activeTab === 'overview' && 'is-active')}
+          onClick={() => setActiveTab('overview')}
+        >
+          <BarChart3 size={15} /> {isEs ? 'Resumen' : 'Overview'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'evolution'}
+          className={cx('dash-tab', activeTab === 'evolution' && 'is-active')}
+          onClick={() => setActiveTab('evolution')}
+        >
+          <TrendingUp size={15} /> {isEs ? 'Evolución' : 'Evolution'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'ai'}
+          className={cx('dash-tab', activeTab === 'ai' && 'is-active')}
+          onClick={() => setActiveTab('ai')}
+        >
+          <Sparkles size={15} /> {isEs ? 'Entrenador IA' : 'AI Coach'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'games'}
+          className={cx('dash-tab', activeTab === 'games' && 'is-active')}
+          onClick={() => setActiveTab('games')}
+        >
+          <BookOpen size={15} /> {isEs ? 'Partidas' : 'Games'} ({profile.totalGames})
+        </button>
+      </nav>
+
+      {/* Batch Stockfish Analysis Bar (shown on overview, games, or whenever batch is actively running) */}
+      {batchRunning || activeTab === 'overview' || activeTab === 'games' ? (
+      <section className="batch-bar">
+        <div className="batch-bar__info">
+          <span className="kicker">
+            <Zap size={13} /> Stockfish WASM · {isEs ? 'Análisis en lote' : 'Batch analysis'}
+          </span>
+          <strong>
+            {batchRunning && batchProgress
+              ? isEs
+                ? `Analizando partida ${batchProgress.gameIndex} de ${batchProgress.totalGames} · Jugada ${batchProgress.ply}/${batchProgress.totalPlies}`
+                : `Analyzing game ${batchProgress.gameIndex} of ${batchProgress.totalGames} · Move ${batchProgress.ply}/${batchProgress.totalPlies}`
+              : isEs
+                ? `${profile.analyzedGames} de ${profile.totalGames} partidas analizadas en SQLite`
+                : `${profile.analyzedGames} of ${profile.totalGames} games analyzed in SQLite`}
+          </strong>
+          {batchRunning && batchProgress ? (
+            <>
+              <small>{batchProgress.gameTitle}</small>
+              <div className="progress-track">
+                <span
+                  style={{
+                    width: `${
+                      (((batchProgress.gameIndex - 1) + batchProgress.ply / Math.max(1, batchProgress.totalPlies)) /
+                        Math.max(1, batchProgress.totalGames)) *
+                      100
+                    }%`
+                  }}
+                />
+              </div>
+            </>
+          ) : (
+            <small>
+              {isEs
+                ? 'Extrae apertura (ECO), precisión por etapa, táctica, estrategia, agresividad, profilaxis y jugadas brillantes.'
+                : 'Extracts opening (ECO), phase accuracy, tactics, strategy, aggressiveness, prophylaxis, and brilliant moves.'}
+            </small>
+          )}
+        </div>
+
+        <div className="batch-bar__controls">
+          {!batchRunning ? (
+            <>
+              <label className="depth-select">
+                <span>{intl.formatMessage({ id: 'analysis.depth' })}</span>
+                <select value={depthKey} onChange={(e) => setDepthKey(e.target.value as keyof typeof DEPTHS)}>
+                  <option value="quick">{intl.formatMessage({ id: 'analysis.quick' })} · 8</option>
+                  <option value="standard">{intl.formatMessage({ id: 'analysis.standard' })} · 12</option>
+                  <option value="deep">{intl.formatMessage({ id: 'analysis.deep' })} · 16</option>
+                </select>
+              </label>
+              <label className="batch-toggle">
+                <input type="checkbox" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
+                <span>{isEs ? 'Solo pendientes' : 'Pending only'}</span>
+              </label>
+              <button
+                className="button button--primary"
+                onClick={runBatchAnalysis}
+                disabled={targetGames.length === 0}
+              >
+                <Zap size={16} />
+                {isEs
+                  ? `Analizar en lote (${targetGames.length})`
+                  : `Batch analyze (${targetGames.length})`}
+              </button>
+            </>
+          ) : (
+            <button className="button button--outline" onClick={stopBatch}>
+              <Square size={15} /> {intl.formatMessage({ id: 'analysis.stop' })}
+            </button>
+          )}
+        </div>
+      </section>
+      ) : null}
+
+      {/* Coach & Player Dashboard (Overview tab) */}
+      {activeTab === 'overview' && profile.analyzedGames > 0 ? (
+        <>
+          <section className="stat-strip">
+            <div className="stat-card">
+              <Target size={18} />
+              <strong>{profile.overall.avgAccuracy !== null ? `${profile.overall.avgAccuracy}%` : '—'}</strong>
+              <span>{isEs ? 'Precisión global' : 'Overall accuracy'}</span>
+            </div>
+            <div className="stat-card">
+              <Activity size={18} />
+              <strong>{profile.overall.avgAcpl !== null ? `${profile.overall.avgAcpl} CP` : '—'}</strong>
+              <span>{isEs ? 'ACPL medio' : 'Avg ACPL'}</span>
+            </div>
+            <div className="stat-card">
+              <Sparkles size={18} />
+              <strong>{profile.totalBrilliant}</strong>
+              <span>{isEs ? 'Brillantes (!!)' : 'Brilliant (!!)'}</span>
+            </div>
+            <div className="stat-card">
+              <Trophy size={18} />
+              <strong>
+                {profile.overall.wins}-{profile.overall.draws}-{profile.overall.losses}
+              </strong>
+              <span>
+                {isEs ? 'Score' : 'Score'} ({profile.overall.scorePercent}%)
+              </span>
+            </div>
+          </section>
+
+          <div className="coach-grid">
+            {/* Phase Performance */}
+            <article className="coach-card">
+              <div className="coach-card__head">
+                <h3>
+                  <BarChart3 size={17} /> {isEs ? 'Precisión por etapa' : 'Accuracy by phase'}
+                </h3>
+                <span className="soft-badge">
+                  {isEs ? 'Blancas' : 'White'} {profile.asWhite.avgAccuracy ?? '—'}% · {isEs ? 'Negras' : 'Black'}{' '}
+                  {profile.asBlack.avgAccuracy ?? '—'}%
+                </span>
+              </div>
+
+              <div className="meter-list">
+                {(['opening', 'middlegame', 'endgame'] as GamePhase[]).map((phase) => {
+                  const data = profile.phases[phase]
+                  const pct = data.avgAccuracy ?? 0
+                  return (
+                    <div className="meter-row" key={phase}>
+                      <div className="meter-row__top">
+                        <strong>{phaseLabel(phase, isEs)}</strong>
+                        <span>
+                          {data.avgAccuracy !== null ? `${data.avgAccuracy}%` : '—'}
+                          {data.avgAcpl !== null ? ` · ${data.avgAcpl} CP` : ''}
+                          {data.moves > 0 ? ` · ${data.blunders} ??` : ''}
+                        </span>
+                      </div>
+                      <div className="meter-track">
+                        <span style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+
+              <div className="phase-reach">
+                <span className="filter-label">{isEs ? 'Hasta qué fase llegan sus partidas' : 'Furthest phase reached'}</span>
+                <div className="phase-reach__chips">
+                  <span className="snapshot-chip">
+                    {phaseLabel('opening', isEs)}: <strong>{profile.reachedDistribution.opening}</strong>
+                  </span>
+                  <span className="snapshot-chip">
+                    {phaseLabel('middlegame', isEs)}: <strong>{profile.reachedDistribution.middlegame}</strong>
+                  </span>
+                  <span className="snapshot-chip is-final">
+                    {phaseLabel('endgame', isEs)}: <strong>{profile.reachedDistribution.endgame}</strong>
+                  </span>
+                </div>
+              </div>
+            </article>
+
+            {/* Playstyle Profile */}
+            <article className="coach-card">
+              <div className="coach-card__head">
+                <h3>
+                  <Swords size={17} /> {isEs ? 'Perfil para el entrenador' : 'Coach playstyle profile'}
+                </h3>
+                <span className="soft-badge">
+                  {profile.totalProphylactic} {isEs ? 'profilácticas' : 'prophylactic'}
+                </span>
+              </div>
+
+              <div className="meter-list">
+                {[
+                  { icon: Swords, label: isEs ? 'Táctica' : 'Tactics', val: profile.style.tactical },
+                  { icon: BookOpen, label: isEs ? 'Estrategia / Posicional' : 'Strategy / Positional', val: profile.style.positional },
+                  { icon: Flame, label: isEs ? 'Agresividad' : 'Aggressiveness', val: profile.style.aggressiveness },
+                  { icon: Shield, label: isEs ? 'Profilaxis / Defensa' : 'Prophylaxis / Defense', val: profile.style.prophylaxis },
+                  { icon: Trophy, label: isEs ? 'Finales' : 'Endgames', val: profile.style.endgame }
+                ].map(({ icon: Icon, label, val }) => (
+                  <div className="meter-row" key={label}>
+                    <div className="meter-row__top">
+                      <strong>
+                        <Icon size={14} /> {label}
+                      </strong>
+                      <span>{val !== null ? `${val}/100` : '—'}</span>
+                    </div>
+                    <div className="meter-track meter-track--accent">
+                      <span style={{ width: `${val ?? 0}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {insights.length ? (
+                <ul className="coach-insights">
+                  {insights.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </article>
+          </div>
+
+          <div className="coach-grid">
+            {renderRepertoireTable(isEs ? 'Repertorio con Blancas' : 'Repertoire as White', profile.repertoireWhite)}
+            {renderRepertoireTable(isEs ? 'Defensas con Negras' : 'Defenses as Black', profile.repertoireBlack)}
+          </div>
+        </>
+      ) : null}
+
+      {/* Evolution Charts tab */}
+      {activeTab === 'evolution' ? (
+        <PlayerEvolutionCharts tournaments={tournamentHistory} games={profile.games} />
+      ) : null}
+
+      {/* AI Coach (OpenRouter) tab */}
+      {activeTab === 'ai' ? <AiCoachPanel fixedPlayerId={player.id} /> : null}
+
+      {/* Complete list of all linked PGNs (Games tab) */}
+      {activeTab === 'games' ? (
+      <section className="library-section">
+        <div className="section-heading">
+          <div>
+            <span className="kicker">PGN · {isEs ? 'Historial completo' : 'Complete archive'}</span>
+            <h2>{intl.formatMessage({ id: 'following.linkedGames' })}</h2>
+          </div>
+          <span className="result-count">{profile.totalGames}</span>
+        </div>
+
+        {profile.games.length ? (
+          <div className="linked-games-list">
+            {profile.games.map((item) => (
+              <Link to={`/analysis?game=${item.game.id}`} className="linked-game-row" key={item.game.id}>
+                <div className="game-library__players">
+                  <span
+                    className={cx(
+                      'game-side-dot',
+                      item.side === 'b' ? 'game-side-dot--black' : 'game-side-dot--white'
+                    )}
+                    title={item.side === 'b' ? intl.formatMessage({ id: 'analysis.black' }) : intl.formatMessage({ id: 'analysis.white' })}
+                  />
+                  <strong>{item.game.white}</strong>
+                  <span className="vs">vs</span>
+                  <strong>{item.game.black}</strong>
+                </div>
+                <div className="game-library__meta">
+                  {item.openingEco ? (
+                    <span className="soft-badge" title={item.openingName ?? undefined}>
+                      {item.openingEco} · {item.openingName}
+                    </span>
+                  ) : null}
+                  {item.reachedPhase ? (
+                    <span className="soft-badge">{phaseLabel(item.reachedPhase, isEs)}</span>
+                  ) : null}
+                  {item.analyzed ? (
+                    <span className="snapshot-status is-final">
+                      <CheckCircle2 size={11} /> {item.accuracy !== null ? `${item.accuracy}%` : ''} · D{item.depth}
+                    </span>
+                  ) : (
+                    <span className="snapshot-status is-partial">
+                      <Clock3 size={11} /> {isEs ? 'Pendiente' : 'Pending'}
+                    </span>
+                  )}
+                  {item.brilliantMoves > 0 ? (
+                    <span className="move-glyph move-glyph--best">!! {item.brilliantMoves}</span>
+                  ) : null}
+                  {item.blunders > 0 ? (
+                    <span className="move-glyph move-glyph--blunder">?? {item.blunders}</span>
+                  ) : null}
+                  <span>{item.game.date ? formatDate(item.game.date, locale) : ''}</span>
+                  <span className="soft-badge">{item.game.result}</span>
+                  <ArrowRight size={14} />
+                </div>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <p className="empty-copy">{intl.formatMessage({ id: 'following.noneLinked' })}</p>
+        )}
+      </section>
+      ) : null}
+    </div>
+  )
+}

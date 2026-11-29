@@ -76,8 +76,20 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.lang = locale
     document.documentElement.dir = dir
+    const isEs = locale.startsWith('es')
     const localized = { ...(catalogs.en ?? {}), ...(catalogs[locale] ?? {}) }
-    document.title = `Rookmark — ${localized['brand.tagline'] ?? 'Your chess. Bookmarked.'}`
+    document.title = isEs
+      ? 'Rookmark — Visor de Chess-Results, Análisis PGN con Stockfish y Entrenador IA Local'
+      : locale.startsWith('en')
+        ? 'Rookmark — Chess-Results Viewer, Local Stockfish PGN Analyzer & AI Chess Coach'
+        : `Rookmark — ${localized['brand.tagline'] ?? 'Your chess. Bookmarked.'}`
+    const metaDesc = document.querySelector('meta[name="description"]')
+    if (metaDesc && isEs) {
+      metaDesc.setAttribute(
+        'content',
+        'Visor moderno y 100% local para torneos Chess-Results (Excel/CSV), análisis PGN en lote con Stockfish WASM, gráficos de evolución FIDE y Entrenador IA con OpenRouter. Gratis, SQLite privado en tu navegador.'
+      )
+    }
     document
       .querySelector('meta[name="description"]')
       ?.setAttribute('content', localized['home.subtitle'] ?? '')

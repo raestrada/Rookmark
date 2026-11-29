@@ -5,6 +5,8 @@ import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import type { FollowedPlayer, Game } from '../types'
+import type { FullGameAnalysis } from '../engine/analysis'
+import { detectPlayerSide } from '../engine/playerProfile'
 import { formatDate, formatNumber } from '../lib/utils'
 
 type LinkedGame = Game & { linkedPlayerName: string; linkedPlayerId: string }
@@ -15,10 +17,15 @@ export function FollowingPage() {
   const { db, revision, refresh } = useDatabase()
   const [players, setPlayers] = useState<FollowedPlayer[]>([])
   const [linkedGames, setLinkedGames] = useState<LinkedGame[]>([])
+  const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
+    () => new Map()
+  )
 
   useEffect(() => {
     setPlayers(db.listFollowing())
-    setLinkedGames(db.gamesForFollowedPlayers())
+    const linked = db.gamesForFollowedPlayers()
+    setLinkedGames(linked)
+    setAnalyses(db.getGameAnalysesMap(linked.map((g) => g.id)))
   }, [db, revision])
 
   const unfollow = async (id: string) => {
@@ -41,9 +48,11 @@ export function FollowingPage() {
       {players.length ? (
         <div className="follow-grid">
           {players.map((player) => (
-            <article className="follow-card" key={player.id}>
+            <article className="follow-card follow-card--clickable" key={player.id}>
               <div className="follow-card__top">
-                <div className="player-avatar">{player.name.slice(0, 1)}</div>
+                <Link to={`/following/${player.id}`} className="player-avatar">
+                  {player.name.slice(0, 1)}
+                </Link>
                 <button
                   className="follow-button is-following"
                   onClick={() => unfollow(player.id)}
@@ -52,15 +61,15 @@ export function FollowingPage() {
                   <Heart size={17} fill="currentColor" />
                 </button>
               </div>
-              <div>
+              <Link to={`/following/${player.id}`} className="follow-card__body">
                 <div className="title-row">
                   {player.title ? <span className="title-badge">{player.title}</span> : null}
                   <span className="fed-badge">{player.federation ?? '—'}</span>
                 </div>
                 <h2>{player.name}</h2>
                 <p>{player.club ?? player.latestTournament ?? '—'}</p>
-              </div>
-              <div className="follow-card__stats">
+              </Link>
+              <Link to={`/following/${player.id}`} className="follow-card__stats">
                 <div>
                   <Trophy size={15} />
                   <strong>{player.tournamentsCount}</strong>
@@ -71,7 +80,10 @@ export function FollowingPage() {
                   <strong>{formatNumber(player.averageScore, locale)}</strong>
                   <span>{intl.formatMessage({ id: 'following.averageScore' })}</span>
                 </div>
-              </div>
+                <span className="follow-card__arrow" aria-hidden="true">
+                  <ArrowRight size={16} />
+                </span>
+              </Link>
             </article>
           ))}
         </div>
@@ -102,14 +114,32 @@ export function FollowingPage() {
           </div>
           {linkedGames.length ? (
             <div className="linked-games-list">
-              {linkedGames.map((savedGame) => (
+              {linkedGames.map((savedGame) => {
+                const cached = analyses.get(savedGame.id)
+                const side = detectPlayerSide(
+                  { name: savedGame.linkedPlayerName, normalizedName: savedGame.linkedPlayerName.toLowerCase() },
+                  savedGame
+                )
+                const playerAcc =
+                  cached && side
+                    ? Math.round(side === 'w' ? cached.analysis.whiteAccuracy : cached.analysis.blackAccuracy)
+                    : null
+                const eco = cached?.analysis.opening?.eco ?? null
+                const openingTitle = cached?.analysis.opening?.name ?? undefined
+                const brilliant =
+                  cached && side
+                    ? side === 'w'
+                      ? cached.analysis.style?.white.brilliantMoves ?? 0
+                      : cached.analysis.style?.black.brilliantMoves ?? 0
+                    : 0
+                return (
                 <Link
                   to={`/analysis?game=${savedGame.id}`}
                   className="linked-game-row"
                   key={`${savedGame.id}-${savedGame.linkedPlayerId}`}
                 >
                   <div className="game-library__players">
-                    <span className="game-side-dot game-side-dot--white" />
+                    <span className={`game-side-dot ${side === 'b' ? 'game-side-dot--black' : 'game-side-dot--white'}`} />
                     <strong>{savedGame.white}</strong>
                     <span className="vs">vs</span>
                     <strong>{savedGame.black}</strong>
@@ -118,13 +148,25 @@ export function FollowingPage() {
                     <span className="linked-player-tag">
                       <Heart size={11} fill="currentColor" /> {savedGame.linkedPlayerName}
                     </span>
+                    {eco ? (
+                      <span className="soft-badge" title={openingTitle}>
+                        {eco}
+                      </span>
+                    ) : null}
+                    {playerAcc !== null ? (
+                      <span className="snapshot-status is-final" title={`Stockfish D${cached?.depth}`}>
+                        {playerAcc}%
+                      </span>
+                    ) : null}
+                    {brilliant > 0 ? <span className="move-glyph move-glyph--best">!! {brilliant}</span> : null}
                     <span>{savedGame.event ?? 'PGN'}</span>
                     <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
                     <span className="soft-badge">{savedGame.result}</span>
                     <ArrowRight size={14} />
                   </div>
                 </Link>
-              ))}
+                )
+              })}
             </div>
           ) : (
             <p className="empty-copy">{intl.formatMessage({ id: 'following.noneLinked' })}</p>

@@ -169,6 +169,10 @@ export interface EngineEvaluation {
   ponder?: string | null
 }
 
+export type GamePhase = 'opening' | 'middlegame' | 'endgame'
+
+export type MoveTag = 'brilliant' | 'tactical' | 'prophylactic' | 'aggressive' | 'sacrifice'
+
 export interface MoveAnalysis {
   ply: number
   moveNumber: number
@@ -184,4 +188,7 @@ export interface MoveAnalysis {
   centipawnLoss: number | null
   winPercentDrop: number | null
   classification: 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder' | 'unknown'
+  phase?: GamePhase
+  tags?: MoveTag[]
+  secondBestGap?: number | null
 }

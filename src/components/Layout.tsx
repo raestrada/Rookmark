@@ -28,10 +28,10 @@ const navItems = [
 export function Layout() {
   const intl = useIntl()
   const { locale, setLocale } = useLocale()
-  const { theme, setTheme } = useTheme()
+  const { resolvedTheme, setTheme } = useTheme()
 
   const toggleTheme = () => {
-    setTheme(theme === 'dark' ? 'light' : theme === 'light' ? 'system' : 'dark')
+    setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
   }
 
   return (
@@ -79,7 +79,7 @@ export function Layout() {
               <ChevronDown size={14} className="select-chevron" />
             </label>
             <button className="icon-button" onClick={toggleTheme} title={intl.formatMessage({ id: 'settings.theme' })}>
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+              {resolvedTheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
           </div>
         </div>
@@ -96,7 +96,7 @@ export function Layout() {
               <Upload size={19} />
             </NavLink>
             <button className="icon-button" onClick={toggleTheme} aria-label={intl.formatMessage({ id: 'settings.theme' })}>
-              {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
+              {resolvedTheme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
             </button>
             <label className="mobile-lang">
               <span className="sr-only">{intl.formatMessage({ id: 'settings.language' })}</span>

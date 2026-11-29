@@ -252,48 +252,65 @@ function extractChessResultsMetadata(workbook: XLSX.WorkBook): ChessResultsMetad
     }
   }
 
-  const marker = lines.findIndex((line) => line.startsWith('From the Tournament-Database of Chess-Results'))
+  const marker = lines.findIndex(
+    (line) =>
+      line.startsWith('From the Tournament-Database of Chess-Results') ||
+      line.startsWith('De la Base de Datos de Torneos de Chess-Results') ||
+      /chess-results\.com/i.test(line)
+  )
   const isChessResults = marker >= 0
   let name: string | null = null
   if (marker >= 0) {
     for (const line of lines.slice(marker + 1, marker + 5)) {
       if (
         line.length > 2 &&
-        !/^(organizer|federation|tournament director|chief arbiter|arbiter|time control|location|number of rounds|tournament type|rating calculation|fide-event-id|date|last update|player info|you find all details)/i.test(
+        !/^(organizer|organizador|federation|federaci[oó]n|tournament director|director del torneo|chief arbiter|[aá]rbitro principal|arbiter|[aá]rbitro|time control|control de tiempo|location|lugar|number of rounds|n[uú]mero de rondas|tournament type|tipo de torneo|rating calculation|c[aá]lculo de elo|fide-event-id|date|fecha|last update|[uú]ltima actualizaci[oó]n|player info|you find all details|encontrar[aá] todos los detalles)/i.test(
           line
         )
       ) {
         name = line
+          .replace(/^[▄▀✨\s]+|[▄▀✨\s]+$/g, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim()
         break
       }
     }
   }
 
-  const federationLine = lines.find((line) => /^Federation\s*:/i.test(line))
+  const federationLine = lines.find((line) => /^(Federation|Federaci[oó]n)\s*:/i.test(line))
   const federation = federationLine?.match(/\(([^)]+)\)/)?.[1]?.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() ?? null
-  const dateLine = lines.find((line) => /^Date\s*:/i.test(line))
+  const dateLine = lines.find((line) => /^(Date|Fecha)\s*:/i.test(line))
   const dateMatches = dateLine?.match(/\d{4}[/.]\d{1,2}[/.]\d{1,2}/g) ?? []
   const dateText = dateMatches.length
     ? dateMatches.map((value) => value.replace(/[/.]/g, '-')).slice(0, 2).join(' to ')
-    : dateLine?.replace(/^Date\s*:\s*/i, '').trim() || null
+    : dateLine?.replace(/^(Date|Fecha)\s*:\s*/i, '').trim() || null
   const urlLine = lines.find((line) => /chess-results\.com\/tnr\d+\.aspx/i.test(line))
   const sourceUrl = urlLine?.match(/https?:\/\/chess-results\.com\/tnr\d+\.aspx[^\s]*/i)?.[0]?.replace(/&amp;/g, '&') ?? null
   const tournamentNumber = sourceUrl?.match(/tnr(\d+)\.aspx/i)?.[1] ?? null
   const sourceKey = tournamentNumber ? `chess-results-tnr-${tournamentNumber}` : null
-  const totalRoundsLine = lines.find((line) => /^Number of rounds\s*:/i.test(line))
+  const totalRoundsLine = lines.find((line) => /^(Number of rounds|N[uú]mero de rondas)\s*:/i.test(line))
   const declaredRounds = parseIntOrNull(totalRoundsLine?.match(/:\s*(\d+)/)?.[1])
-  const lastUpdate = lines.find((line) => /^Last update\s+/i.test(line))?.replace(/^Last update\s+/i, '').trim() ?? null
+  const lastUpdate =
+    lines
+      .find((line) => /^(Last update|[UÚ]ltima actualizaci[oó]n)\s*/i.test(line))
+      ?.replace(/^(Last update|[UÚ]ltima actualizaci[oó]n)\s*:?\s*/i, '')
+      .trim() ?? null
   const snapshotLine = lines.find(
     (line) =>
-      /^Starting rank/i.test(line) ||
-      /Final Ranking/i.test(line) ||
-      /^Ranking(?: list)? after\b/i.test(line) ||
-      /^(?:Board[- ])?Pairings?.{0,20}\bRound\b/i.test(line)
+      /^(Starting rank|Ranking inicial)/i.test(line) ||
+      /(Final Ranking|Clasificaci[oó]n Final)/i.test(line) ||
+      /^(Ranking(?: list)? after|Clasificaci[oó]n(?: despu[eé]s)? de la ronda)\b/i.test(line) ||
+      /^(?:Board[- ])?Pairings?.{0,20}\bRound\b/i.test(line) ||
+      /^(?:Emparejamientos?).{0,20}\bRonda\b/i.test(line)
   )
-  const isFinal = Boolean(snapshotLine && /Final Ranking/i.test(snapshotLine))
+  const isFinal = Boolean(snapshotLine && /(Final Ranking|Clasificaci[oó]n Final)/i.test(snapshotLine))
   let round: number | null = null
-  if (snapshotLine && /^Starting rank/i.test(snapshotLine)) round = 0
-  else if (snapshotLine) round = parseIntOrNull(snapshotLine.match(/\b(?:after|round)\s+(\d+)/i)?.[1])
+  if (snapshotLine && /^(Starting rank|Ranking inicial)/i.test(snapshotLine)) round = 0
+  else if (snapshotLine) {
+    round =
+      parseIntOrNull(snapshotLine.match(/\b(?:after|round|ronda)\s+(\d+)/i)?.[1]) ??
+      parseIntOrNull(snapshotLine.match(/despu[eé]s de\s+(\d+)\s+rondas?/i)?.[1])
+  }
   const totalRounds = declaredRounds ?? (isFinal ? round : null)
   const snapshotType: ParsedTournament['snapshotType'] = !snapshotLine
     ? isChessResults
@@ -301,9 +318,9 @@ function extractChessResultsMetadata(workbook: XLSX.WorkBook): ChessResultsMetad
       : 'unknown'
     : isFinal
       ? 'final'
-      : /^Starting rank/i.test(snapshotLine)
+      : /^(Starting rank|Ranking inicial)/i.test(snapshotLine)
         ? 'starting'
-        : /^Ranking/i.test(snapshotLine)
+        : /^(Ranking|Clasificaci[oó]n)/i.test(snapshotLine)
           ? 'ranking'
           : 'pairings'
 

@@ -13,9 +13,10 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icons/*', 'art/*', 'engine/*.wasm'],
       manifest: {
-        name: 'Rookmark',
+        name: 'Rookmark — Chess-Results, Stockfish & AI Coach',
         short_name: 'Rookmark',
-        description: 'Your chess. Bookmarked. A private, local-first tournament companion.',
+        description:
+          'Local-first chess workbench: Chess-Results Excel viewer, Stockfish WASM batch PGN analyzer, FIDE evolution charts, and browser AI coach.',
         theme_color: '#112a24',
         background_color: '#f5f0e3',
         display: 'standalone',

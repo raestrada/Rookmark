@@ -44,6 +44,34 @@ export function splitPgnText(pgn: string): string[] {
     .filter(Boolean)
 }
 
+function stripCommentsAndVariations(pgn: string): string {
+  const headerEnd = pgn.search(/\n\s*\n/)
+  const headersPart = headerEnd >= 0 ? pgn.slice(0, headerEnd) : ''
+  let movesPart = headerEnd >= 0 ? pgn.slice(headerEnd) : pgn
+  // Remove { ... } comments
+  movesPart = movesPart.replace(/\{[^}]*\}/g, ' ')
+  // Remove nested ( ... ) RAV variations iteratively
+  let prev = ''
+  while (prev !== movesPart) {
+    prev = movesPart
+    movesPart = movesPart.replace(/\([^()]*\)/g, ' ')
+  }
+  // Remove NAGs like $1, $14
+  movesPart = movesPart.replace(/\$\d+/g, ' ')
+  return headersPart ? `${headersPart}\n\n${movesPart.trim()}` : movesPart.trim()
+}
+
+function loadPgnLenient(chess: Chess, pgn: string): string {
+  try {
+    chess.loadPgn(pgn, { strict: false })
+    return pgn
+  } catch {
+    const cleaned = stripCommentsAndVariations(pgn)
+    chess.loadPgn(cleaned, { strict: false })
+    return cleaned
+  }
+}
+
 export function parsePgnGames(
   pgn: string,
   source = 'pgn',
@@ -54,13 +82,13 @@ export function parsePgnGames(
   for (const chunk of splitPgnText(pgn)) {
     try {
       const chess = new Chess()
-      chess.loadPgn(chunk, { strict: false })
+      const loadedChunk = loadPgnLenient(chess, chunk)
       const headers = chess.getHeaders()
       if (chess.history().length === 0) {
         errors.push('A game without moves was skipped.')
         continue
       }
-      const normalized = chunk.replace(/\s+/g, ' ')
+      const normalized = loadedChunk.replace(/\s+/g, ' ')
       const white = header(headers, 'White') ?? 'White'
       const black = header(headers, 'Black') ?? 'Black'
       const gameUrl = header(headers, 'GameURL')
@@ -78,7 +106,7 @@ export function parsePgnGames(
         date: header(headers, 'Date')?.replace(/\./g, '-') ?? null,
         round: header(headers, 'Round'),
         result: header(headers, 'Result') ?? '*',
-        pgn: chunk,
+        pgn: loadedChunk,
         source,
         lichessId: lichessId ?? urlId,
         lichessUrl
@@ -92,7 +120,7 @@ export function parsePgnGames(
 
 export function buildReplay(pgn: string): GameReplay {
   const parser = new Chess()
-  parser.loadPgn(pgn, { strict: false })
+  loadPgnLenient(parser, pgn)
   const headers = parser.getHeaders()
   const startFen = header(headers, 'FEN') ?? START_FEN
   const sans = parser.history()

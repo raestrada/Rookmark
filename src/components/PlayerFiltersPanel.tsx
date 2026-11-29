@@ -35,6 +35,22 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
     onChange({ ...filters, [key]: value })
   }
 
+  const toggleAgePreset = (maxAge: string) => {
+    if (filters.minAge === '' && filters.maxAge === maxAge) {
+      onChange({ ...filters, minAge: '', maxAge: '' })
+    } else {
+      onChange({ ...filters, minAge: '', maxAge })
+    }
+  }
+
+  const toggleRatingPreset = (minRating: string) => {
+    if (filters.minRating === minRating && filters.maxRating === '') {
+      onChange({ ...filters, minRating: '', maxRating: '' })
+    } else {
+      onChange({ ...filters, minRating, maxRating: '' })
+    }
+  }
+
   const content = (
     <>
       <div className="filter-head">
@@ -54,6 +70,36 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
             <X size={18} />
           </button>
         </div>
+      </div>
+
+      <div className="filter-presets" aria-label={intl.formatMessage({ id: 'common.filters' })}>
+        {(['12', '14', '16', '18'] as const).map((age) => {
+          const active = filters.minAge === '' && filters.maxAge === age
+          return (
+            <button
+              key={age}
+              type="button"
+              className={`preset-chip ${active ? 'is-active' : ''}`}
+              onClick={() => toggleAgePreset(age)}
+            >
+              U{age}
+            </button>
+          )
+        })}
+        <button
+          type="button"
+          className={`preset-chip ${filters.minRating === '2000' && filters.maxRating === '' ? 'is-active' : ''}`}
+          onClick={() => toggleRatingPreset('2000')}
+        >
+          2000+
+        </button>
+        <button
+          type="button"
+          className={`preset-chip ${filters.followedOnly ? 'is-active' : ''}`}
+          onClick={() => update('followedOnly', !filters.followedOnly)}
+        >
+          {intl.formatMessage({ id: 'tournament.followedOnly' })}
+        </button>
       </div>
 
       <div className="filter-group">

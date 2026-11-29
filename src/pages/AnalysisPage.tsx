@@ -18,6 +18,7 @@ import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { Game, ParsedGame } from '../types'
+import type { FullGameAnalysis } from '../engine/analysis'
 import { parsePgnGames } from '../lib/pgn'
 import { fetchLichessGame } from '../lib/lichess'
 import { formatDate } from '../lib/utils'
@@ -35,6 +36,9 @@ export function AnalysisPage() {
   const selectedId = params.get('game')
   const [game, setGame] = useState<Game | null>(null)
   const [games, setGames] = useState<Game[]>([])
+  const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
+    () => new Map()
+  )
   const [query, setQuery] = useState('')
   const [modal, setModal] = useState<ModalKind>(null)
   const [pgnText, setPgnText] = useState('')
@@ -45,7 +49,9 @@ export function AnalysisPage() {
   const uploadRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    setGames(db.listGames())
+    const list = db.listGames()
+    setGames(list)
+    setAnalyses(db.getGameAnalysesMap(list.map((g) => g.id)))
     setGame(selectedId ? db.getGame(selectedId) : null)
   }, [db, selectedId, revision])
 
@@ -177,17 +183,17 @@ export function AnalysisPage() {
           </header>
 
           <section className="analysis-launch-grid">
+            <button className="launch-card launch-card--accent" onClick={() => setModal('upload')}>
+              <span className="launch-card__icon"><FileUp size={23} /></span>
+              <strong>{intl.formatMessage({ id: 'analysis.upload' })}</strong>
+              <span>.pgn · {intl.formatMessage({ id: 'common.localOnly' })}</span>
+            </button>
             <button className="launch-card" onClick={() => setModal('paste')}>
               <span className="launch-card__icon"><ClipboardPaste size={23} /></span>
               <strong>{intl.formatMessage({ id: 'analysis.paste' })}</strong>
-              <span>{intl.formatMessage({ id: 'analysis.emptyCopy' })}</span>
-            </button>
-            <button className="launch-card" onClick={() => setModal('upload')}>
-              <span className="launch-card__icon"><FileUp size={23} /></span>
-              <strong>{intl.formatMessage({ id: 'analysis.upload' })}</strong>
               <span>PGN · {intl.formatMessage({ id: 'common.localOnly' })}</span>
             </button>
-            <button className="launch-card launch-card--accent" onClick={() => setModal('lichess')}>
+            <button className="launch-card" onClick={() => setModal('lichess')}>
               <span className="launch-card__icon"><Link2 size={23} /></span>
               <strong>{intl.formatMessage({ id: 'analysis.fromLichess' })}</strong>
               <span>lichess.org</span>
@@ -216,7 +222,16 @@ export function AnalysisPage() {
 
             {filteredGames.length ? (
               <div className="game-library">
-                {filteredGames.map((savedGame) => (
+                {filteredGames.map((savedGame) => {
+                  const cached = analyses.get(savedGame.id)
+                  const whiteAcc = cached ? Math.round(cached.analysis.whiteAccuracy) : null
+                  const blackAcc = cached ? Math.round(cached.analysis.blackAccuracy) : null
+                  const eco = cached?.analysis.opening?.eco ?? null
+                  const openingTitle = cached?.analysis.opening?.name ?? undefined
+                  const totalBrilliant =
+                    (cached?.analysis.style?.white.brilliantMoves ?? 0) +
+                    (cached?.analysis.style?.black.brilliantMoves ?? 0)
+                  return (
                   <div className="game-library__row" key={savedGame.id}>
                     <button className="game-library__main" onClick={() => openGame(savedGame.id)}>
                       <div className="game-library__players">
@@ -228,6 +243,17 @@ export function AnalysisPage() {
                       <div className="game-library__meta">
                         <span>{savedGame.event ?? 'PGN'}</span>
                         <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
+                        {eco ? (
+                          <span className="soft-badge" title={openingTitle}>
+                            {eco}
+                          </span>
+                        ) : null}
+                        {cached && whiteAcc !== null && blackAcc !== null ? (
+                          <span className="snapshot-status is-final" title={`Stockfish D${cached.depth}`}>
+                            {whiteAcc}% / {blackAcc}%
+                          </span>
+                        ) : null}
+                        {totalBrilliant > 0 ? <span className="move-glyph move-glyph--best">!! {totalBrilliant}</span> : null}
                         <span className="soft-badge">{savedGame.result}</span>
                         {savedGame.lichessId ? <span className="soft-badge">Lichess</span> : null}
                       </div>
@@ -241,7 +267,8 @@ export function AnalysisPage() {
                       <Trash2 size={15} />
                     </button>
                   </div>
-                ))}
+                  )
+                })}
               </div>
             ) : (
               <div className="empty-state empty-state--compact">
