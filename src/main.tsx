@@ -5,6 +5,9 @@ import '@fontsource-variable/manrope'
 import '@fontsource-variable/fraunces'
 import './styles/index.css'
 import { App } from './App'
+import { applyForceTablet, readForceTablet } from './lib/viewMode'
+
+applyForceTablet(readForceTablet())
 
 registerSW({ immediate: true })
 
