@@ -182,6 +182,7 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
     resumenStockfish: {
       partidasTotales: profile.totalGames,
       partidasAnalizadas: profile.analyzedGames,
+      eloEstimadoLocal: profile.estimatedElo,
       precisionGlobal: profile.overall.avgAccuracy,
       acplMedio: profile.overall.avgAcpl,
       scoreBlancas: profile.asWhite,
@@ -207,7 +208,7 @@ VOZ Y CRITERIO AJEDRECÍSTICO:
 - Conecta sus resultados de torneos reales con sus partidas analizadas, aperturas ECO y jugadas concretas. No repitas números en frío: interprétalos como en una sesión privada de entrenamiento.
 
 ESTRUCTURA DEL DIAGNÓSTICO INICIAL (usa HTML limpio y semántico, SIN <html>, <head>, <body>, <script> ni <style>):
-1. <div class="ai-card ai-card--lead">: **Opinión del Maestro** — 2 a 3 párrafos humanos y sustanciosos evaluando su momento ajedrecístico actual, techo potencial y carácter en el tablero (cita torneos y cifras clave).
+1. <div class="ai-card ai-card--lead">: **Opinión del Maestro y Elo estimado** — 2 a 3 párrafos humanos y sustanciosos evaluando su momento ajedrecístico actual, techo potencial y carácter en el tablero, incluyendo una **estimación razonada de su Elo de juego real** (rango estimado comparando su Elo FIDE oficial, performances y nivel Stockfish/ACPL).
 2. <div class="ai-grid"> con dos <div class="ai-card">: **Fortalezas reales** vs. **Frenos que hoy cuestan puntos** (listas concretas con evidencia de sus partidas).
 3. <div class="ai-card">: **Radiografía por etapas y repertorio** — lectura profunda de Apertura / Medio juego / Final, brecha Blancas vs Negras, y evaluación de sus aperturas/defensas ECO (qué conservar y qué ajustar).
 4. <div class="ai-card">: **Momentos instructivos clave** — comenta 2 o 3 errores críticos o jugadas destacadas reales del JSON explicando la idea estratégica o táctica detrás de la jugada correcta.
@@ -246,6 +247,101 @@ ROOKMARK CSS CLASSES:
 MANDATORY FOLLOW-UPS:
 At the VERY END of EVERY response, ALWAYS include:
 <suggestions>["Specific follow-up 1", "Specific follow-up 2", "Specific follow-up 3", "Specific follow-up 4"]</suggestions>`
+}
+
+export function buildAiCompareContext(
+  db: RookmarkDatabase,
+  playerA: FollowedPlayer,
+  playerB: FollowedPlayer
+): string {
+  const summarize = (player: FollowedPlayer) => {
+    const fide = db.getPlayerFideProfile(player.id)
+    const birthYear = fide?.birthYear ?? player.birthYear ?? null
+    const games = db.gamesForPlayer(player.id)
+    const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
+    const profile = buildPlayerCoachingProfile(player, games, analyses)
+    return {
+      nombre: player.name,
+      fideId: fide?.fideId ?? player.fideId,
+      federacion: fide?.federation ?? player.federation,
+      edad: ageFromBirthYear(birthYear),
+      eloClasico: fide?.standard ?? null,
+      eloRapido: fide?.rapid ?? null,
+      eloBlitz: fide?.blitz ?? null,
+      torneos: player.tournamentsCount,
+      puntuacionMedia: player.averageScore,
+      partidasAnalizadas: profile.analyzedGames,
+      partidasTotales: profile.totalGames,
+      eloEstimadoLocal: profile.estimatedElo,
+      precisionGlobal: profile.overall.avgAccuracy,
+      acplMedio: profile.overall.avgAcpl,
+      fases: profile.phases,
+      estilo: profile.style,
+      repertorioBlancas: profile.repertoireWhite.slice(0, 6),
+      defensasNegras: profile.repertoireBlack.slice(0, 6)
+    }
+  }
+
+  const tournamentsA = db.tournamentsForPlayer(playerA.id)
+  const mapB = new Map(db.tournamentsForPlayer(playerB.id).map((t) => [t.id, t]))
+  const sharedTournaments = tournamentsA
+    .filter((t) => mapB.has(t.id))
+    .map((t) => {
+      const players = db.getTournamentPlayers(t.id)
+      const entryA = players.find((p) => p.id === playerA.id)
+      const entryB = players.find((p) => p.id === playerB.id)
+      return {
+        torneo: t.name,
+        fecha: t.dateText,
+        posA: entryA?.rank ?? null,
+        ptsA: entryA?.points ?? null,
+        posB: entryB?.rank ?? null,
+        ptsB: entryB?.points ?? null,
+        jugadores: t.playersCount
+      }
+    })
+
+  return JSON.stringify({
+    jugadorA: summarize(playerA),
+    jugadorB: summarize(playerB),
+    torneosEnComun: sharedTournaments
+  })
+}
+
+export function buildAiCompareSystemPrompt(isEs: boolean): string {
+  if (isEs) {
+    return `Eres un Gran Maestro y Entrenador FIDE Senior comparando a dos jugadores reales desde su base SQLite local en Rookmark.
+
+VOZ Y CRITERIO:
+- Habla como un entrenador experto: constructivo, humano, preciso y directo.
+- Contrasta estilos (táctica vs posición, agresividad vs profilaxis), madurez en apertura/medio juego/final, brecha de Elo/edad y desempeño en los torneos donde coincidieron.
+- Explica qué puede aprender cada uno del otro y cómo sería un eventual duelo entre ambos (qué aperturas chocarían y dónde se decidiría la partida).
+
+FORMATO HTML LIMPIO (SIN <html>, <head>, <body>, <script> ni <style>):
+1. <div class="ai-card ai-card--lead">: **Veredicto comparativo del Maestro y Elo estimado** (2 párrafos claros contrastando ambos niveles y estimando la fuerza de juego real de cada uno en Elo según su ACPL, precisión y resultados).
+2. <div class="ai-grid"> con dos <div class="ai-card">: **Lo que destaca de Jugador A** vs **Lo que destaca de Jugador B**.
+3. <div class="ai-card">: **Tabla comparativa de entrenamiento** usando <table class="ai-table"> (Dimensión | Jugador A | Jugador B | Clave de mejora).
+4. <div class="ai-card">: **Si jugaran hoy entre sí** (dinámica de estilos, choque de repertorios y consejo práctico para ambos).
+
+Al FINAL incluye SIEMPRE:
+<suggestions>["Pregunta comparativa 1", "Pregunta comparativa 2", "Pregunta comparativa 3", "Pregunta comparativa 4"]</suggestions>`
+  }
+
+  return `You are a Grandmaster and Senior FIDE Coach comparing two players from their local Rookmark SQLite database.
+
+VOICE & JUDGMENT:
+- Be constructive, human, specific, and insightful.
+- Contrast their playing styles (tactics vs positional play, aggressiveness vs prophylaxis), phase maturity, FIDE Elo/age gap, and shared tournament performances.
+- Explain what each player can learn from the other and how a head-to-head matchup would play out.
+
+CLEAN SEMANTIC HTML (NO <html>, <head>, <body>, <script>, or <style>):
+1. <div class="ai-card ai-card--lead">: **Coach's Head-to-Head Verdict**
+2. <div class="ai-grid"> with two <div class="ai-card">: **Player A Edge** vs **Player B Edge**
+3. <div class="ai-card">: **Comparison Matrix** using <table class="ai-table">
+4. <div class="ai-card">: **Head-to-Head Matchup Dynamics**
+
+At the VERY END, ALWAYS include:
+<suggestions>["Follow-up 1", "Follow-up 2", "Follow-up 3", "Follow-up 4"]</suggestions>`
 }
 
 export function exportStandaloneHtmlReport(title: string, bodyHtml: string): void {

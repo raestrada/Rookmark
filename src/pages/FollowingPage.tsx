@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Heart, Link2, Search, Trophy, UsersRound } from 'lucide-react'
+import { ArrowRight, Heart, Link2, Search, Swords, Trophy, UsersRound } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -51,6 +51,12 @@ export function FollowingPage() {
           <h1>{intl.formatMessage({ id: 'following.title' })}</h1>
           <p>{intl.formatMessage({ id: 'following.subtitle' })}</p>
         </div>
+        {players.length >= 2 ? (
+          <Link to="/following/compare" className="button button--primary">
+            <Swords size={17} />
+            {locale.startsWith('es') ? 'Comparar (IA)' : 'Compare (AI)'}
+          </Link>
+        ) : null}
       </header>
 
       {players.length ? (

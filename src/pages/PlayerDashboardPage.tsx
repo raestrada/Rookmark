@@ -694,7 +694,10 @@ export function PlayerDashboardPage() {
             <div className="stat-card">
               <Activity size={18} />
               <strong>{profile.overall.avgAcpl !== null ? `${profile.overall.avgAcpl} CP` : '—'}</strong>
-              <span>{isEs ? 'ACPL medio' : 'Avg ACPL'}</span>
+              <span>
+                {isEs ? 'ACPL medio' : 'Avg ACPL'}
+                {profile.estimatedElo ? ` · ~${profile.estimatedElo} Elo` : ''}
+              </span>
             </div>
             <div className="stat-card">
               <Sparkles size={18} />
