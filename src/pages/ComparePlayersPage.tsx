@@ -1,0 +1,606 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  KeyRound,
+  LoaderCircle,
+  Send,
+  Sparkles,
+  Square,
+  Swords,
+  Trash2,
+  Trophy
+} from 'lucide-react'
+import { useIntl } from 'react-intl'
+import { Link } from 'react-router-dom'
+import { useDatabase } from '../contexts/DatabaseContext'
+import { useLocale } from '../contexts/LocaleContext'
+import { useToast } from '../contexts/ToastContext'
+import type { FollowedPlayer } from '../types'
+import { buildPlayerCoachingProfile } from '../engine/playerProfile'
+import { ageFromBirthYear } from '../lib/fide'
+import {
+  DEFAULT_OPENROUTER_MODEL,
+  listOpenRouterModels,
+  sanitizeApiKey,
+  streamOpenRouterChat,
+  testOpenRouterKey,
+  type OpenRouterMessage,
+  type OpenRouterModel
+} from '../lib/openrouter'
+import {
+  buildAiCompareContext,
+  buildAiCompareSystemPrompt,
+  exportStandaloneHtmlReport,
+  parseAiCoachOutput
+} from '../lib/aiCoach'
+import { formatDate, formatNumber } from '../lib/utils'
+
+const KEY_STORAGE = 'rookmark.openrouter.key'
+const MODEL_STORAGE = 'rookmark.openrouter.model'
+
+const SUGGESTED_MODELS: OpenRouterModel[] = [
+  { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek v4.1 Flash (Recomendado)', context: 128000 },
+  { id: 'deepseek/deepseek-v4.1-pro', name: 'DeepSeek v4.1 Pro', context: 128000 },
+  { id: 'moonshotai/kimi-k2.5', name: 'Kimi K2.5 (Moonshot)', context: 256000 },
+  { id: 'z-ai/glm-5', name: 'GLM-5 (Z.ai)', context: 128000 },
+  { id: 'google/gemini-2.5-flash', name: 'Gemini 2.5 Flash', context: 1000000 }
+]
+
+interface ChatTurn {
+  id: string
+  role: 'user' | 'assistant'
+  userText?: string
+  rawContent: string
+  html?: string
+  suggestions?: string[]
+}
+
+export function ComparePlayersPage() {
+  const intl = useIntl()
+  const { locale } = useLocale()
+  const isEs = locale.startsWith('es')
+  const { db, revision } = useDatabase()
+  const { showToast } = useToast()
+
+  const [following, setFollowing] = useState<FollowedPlayer[]>([])
+  const [idA, setIdA] = useState('')
+  const [idB, setIdB] = useState('')
+
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem(KEY_STORAGE) ?? '')
+  const [model, setModel] = useState(() => localStorage.getItem(MODEL_STORAGE) ?? DEFAULT_OPENROUTER_MODEL)
+  const [models, setModels] = useState<OpenRouterModel[]>(SUGGESTED_MODELS)
+  const [showKeyConfig, setShowKeyConfig] = useState(() => !(localStorage.getItem(KEY_STORAGE) ?? '').trim())
+  const [testingKey, setTestingKey] = useState(false)
+  const [keyStatus, setKeyStatus] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const [turns, setTurns] = useState<ChatTurn[]>([])
+  const [streamingText, setStreamingText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [question, setQuestion] = useState('')
+  const abortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const list = db.listFollowing()
+    setFollowing(list)
+    if (list.length >= 1 && !idA) setIdA(list[0].id)
+    if (list.length >= 2 && !idB) setIdB(list[1].id)
+  }, [db, revision, idA, idB])
+
+  useEffect(() => {
+    let active = true
+    listOpenRouterModels()
+      .then((live) => {
+        if (!active || !live.length) return
+        const favIds = new Set(SUGGESTED_MODELS.map((m) => m.id))
+        const pinned = SUGGESTED_MODELS.map((fav) => live.find((m) => m.id === fav.id) ?? fav).map((m) => ({
+          ...m,
+          name: `★ ${m.name}`
+        }))
+        setModels([...pinned, ...live.filter((m) => !favIds.has(m.id))])
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const playerA = useMemo(() => following.find((p) => p.id === idA) ?? null, [following, idA])
+  const playerB = useMemo(() => following.find((p) => p.id === idB) ?? null, [following, idB])
+
+  const pairKey = useMemo(() => {
+    if (!playerA || !playerB) return null
+    const sorted = [playerA.id, playerB.id].sort()
+    return `ai_compare_thread:${sorted[0]}:${sorted[1]}`
+  }, [playerA, playerB])
+
+  useEffect(() => {
+    if (!pairKey) {
+      setTurns([])
+      return
+    }
+    const raw = db.getSetting(pairKey)
+    if (!raw) {
+      setTurns([])
+      return
+    }
+    try {
+      const parsed = JSON.parse(raw) as ChatTurn[]
+      setTurns(Array.isArray(parsed) ? parsed : [])
+    } catch {
+      setTurns([])
+    }
+  }, [db, pairKey])
+
+  const persistTurns = (nextTurns: ChatTurn[]) => {
+    setTurns(nextTurns)
+    if (pairKey) void db.setSetting(pairKey, JSON.stringify(nextTurns))
+  }
+
+  const dataA = useMemo(() => {
+    if (!playerA) return null
+    const fide = db.getPlayerFideProfile(playerA.id)
+    const games = db.gamesForPlayer(playerA.id)
+    const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
+    return {
+      player: playerA,
+      fide,
+      age: ageFromBirthYear(fide?.birthYear ?? playerA.birthYear),
+      profile: buildPlayerCoachingProfile(playerA, games, analyses)
+    }
+  }, [db, playerA, revision])
+
+  const dataB = useMemo(() => {
+    if (!playerB) return null
+    const fide = db.getPlayerFideProfile(playerB.id)
+    const games = db.gamesForPlayer(playerB.id)
+    const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
+    return {
+      player: playerB,
+      fide,
+      age: ageFromBirthYear(fide?.birthYear ?? playerB.birthYear),
+      profile: buildPlayerCoachingProfile(playerB, games, analyses)
+    }
+  }, [db, playerB, revision])
+
+  const sharedTournaments = useMemo(() => {
+    if (!playerA || !playerB) return []
+    const tA = db.tournamentsForPlayer(playerA.id)
+    const mapB = new Map(db.tournamentsForPlayer(playerB.id).map((t) => [t.id, t]))
+    return tA
+      .filter((t) => mapB.has(t.id))
+      .map((t) => {
+        const players = db.getTournamentPlayers(t.id)
+        const eA = players.find((p) => p.id === playerA.id)
+        const eB = players.find((p) => p.id === playerB.id)
+        return {
+          tournament: t,
+          rankA: eA?.rank ?? null,
+          ptsA: eA?.points ?? null,
+          rankB: eB?.rank ?? null,
+          ptsB: eB?.points ?? null
+        }
+      })
+  }, [db, playerA, playerB, revision])
+
+  const saveKey = (value: string) => {
+    setApiKey(value)
+    const clean = sanitizeApiKey(value)
+    if (clean) localStorage.setItem(KEY_STORAGE, clean)
+    else localStorage.removeItem(KEY_STORAGE)
+  }
+
+  const handleTestKey = async () => {
+    setTestingKey(true)
+    setKeyStatus(null)
+    try {
+      const clean = sanitizeApiKey(apiKey)
+      saveKey(clean)
+      const res = await testOpenRouterKey(clean)
+      if (res.ok) {
+        setKeyStatus({
+          ok: true,
+          text: (isEs ? 'Token válido' : 'Valid token') + (res.balance !== undefined ? ` · $${res.balance.toFixed(2)}` : '')
+        })
+        setShowKeyConfig(false)
+      } else {
+        setKeyStatus({ ok: false, text: res.error ?? 'Error' })
+      }
+    } finally {
+      setTestingKey(false)
+    }
+  }
+
+  const sendCompare = async (promptText: string, isInitial = false) => {
+    if (!playerA || !playerB || busy) return
+    const cleanKey = sanitizeApiKey(apiKey)
+    if (!cleanKey) {
+      setShowKeyConfig(true)
+      showToast(isEs ? 'Ingresa tu token de OpenRouter primero.' : 'Enter your OpenRouter token first.', 'error')
+      return
+    }
+
+    const userTurn: ChatTurn | null = isInitial
+      ? null
+      : { id: `u-${Date.now()}`, role: 'user', userText: promptText, rawContent: promptText }
+    const baseTurns = isInitial ? [] : [...turns, ...(userTurn ? [userTurn] : [])]
+    persistTurns(baseTurns)
+
+    setBusy(true)
+    setStreamingText('')
+    const controller = new AbortController()
+    abortRef.current = controller
+
+    try {
+      const contextJson = buildAiCompareContext(db, playerA, playerB)
+      const sys: OpenRouterMessage = { role: 'system', content: buildAiCompareSystemPrompt(isEs) }
+      const ctx: OpenRouterMessage = {
+        role: 'user',
+        content: isEs
+          ? `Datos SQLite comparados de Jugador A y Jugador B:\n\n${contextJson}\n\nGenera la comparativa completa en HTML y 4 preguntas sugeridas en <suggestions>.`
+          : `SQLite comparison data for Player A and Player B:\n\n${contextJson}\n\nGenerate the full HTML comparison and 4 suggested follow-ups in <suggestions>.`
+      }
+      const hist: OpenRouterMessage[] = baseTurns.map((t) => ({ role: t.role, content: t.rawContent }))
+      const messages = isInitial ? [sys, ctx] : [sys, ctx, ...hist]
+
+      let acc = ''
+      const full = await streamOpenRouterChat({
+        key: cleanKey,
+        model,
+        messages,
+        onDelta: (c) => {
+          acc += c
+          setStreamingText(acc)
+        },
+        signal: controller.signal
+      })
+
+      const parsed = parseAiCoachOutput(full || acc)
+      persistTurns([
+        ...baseTurns,
+        { id: `a-${Date.now()}`, role: 'assistant', rawContent: full || acc, html: parsed.html, suggestions: parsed.suggestions }
+      ])
+      setStreamingText('')
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') showToast((err as Error)?.message ?? 'Error OpenRouter', 'error')
+    } finally {
+      abortRef.current = null
+      setBusy(false)
+    }
+  }
+
+  const latestSuggestions = useMemo(() => {
+    for (let i = turns.length - 1; i >= 0; i -= 1) {
+      if (turns[i].role === 'assistant' && turns[i].suggestions?.length) return turns[i].suggestions!
+    }
+    return []
+  }, [turns])
+
+  const combinedHtml = useMemo(
+    () => turns.filter((t) => t.role === 'assistant' && t.html).map((t) => t.html!).join('\n<hr class="ai-divider" />\n'),
+    [turns]
+  )
+
+  if (following.length < 2) {
+    return (
+      <div className="page">
+        <Link to="/following" className="back-link">
+          <ArrowLeft size={16} />
+          {intl.formatMessage({ id: 'nav.following' })}
+        </Link>
+        <div className="empty-state">
+          <Swords size={28} />
+          <h2>{isEs ? 'Necesitas al menos 2 jugadores seguidos' : 'Follow at least 2 players to compare'}</h2>
+          <Link to="/tournaments" className="button button--primary">
+            {intl.formatMessage({ id: 'following.emptyCta' })}
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  const compareRows =
+    dataA && dataB
+      ? [
+          {
+            label: isEs ? 'Edad' : 'Age',
+            a: dataA.age !== null ? `${dataA.age}` : '—',
+            b: dataB.age !== null ? `${dataB.age}` : '—'
+          },
+          {
+            label: 'Elo FIDE (STD / RPD / BLZ)',
+            a: `${dataA.fide?.standard ?? '—'} / ${dataA.fide?.rapid ?? '—'} / ${dataA.fide?.blitz ?? '—'}`,
+            b: `${dataB.fide?.standard ?? '—'} / ${dataB.fide?.rapid ?? '—'} / ${dataB.fide?.blitz ?? '—'}`
+          },
+          {
+            label: isEs ? 'Elo estimado (Stockfish)' : 'Estimated Elo (Stockfish)',
+            a: dataA.profile.estimatedElo !== null ? `~${dataA.profile.estimatedElo}` : '—',
+            b: dataB.profile.estimatedElo !== null ? `~${dataB.profile.estimatedElo}` : '—'
+          },
+          {
+            label: isEs ? 'Torneos / Puntuación media' : 'Tournaments / Avg score',
+            a: `${dataA.player.tournamentsCount} · ${formatNumber(dataA.player.averageScore, locale)}`,
+            b: `${dataB.player.tournamentsCount} · ${formatNumber(dataB.player.averageScore, locale)}`
+          },
+          {
+            label: isEs ? 'Partidas analizadas (Stockfish)' : 'Analyzed games (Stockfish)',
+            a: `${dataA.profile.analyzedGames}/${dataA.profile.totalGames}`,
+            b: `${dataB.profile.analyzedGames}/${dataB.profile.totalGames}`
+          },
+          {
+            label: isEs ? 'Precisión global / ACPL' : 'Overall accuracy / ACPL',
+            a:
+              dataA.profile.overall.avgAccuracy !== null
+                ? `${dataA.profile.overall.avgAccuracy}% · ${dataA.profile.overall.avgAcpl ?? '—'} CP`
+                : '—',
+            b:
+              dataB.profile.overall.avgAccuracy !== null
+                ? `${dataB.profile.overall.avgAccuracy}% · ${dataB.profile.overall.avgAcpl ?? '—'} CP`
+                : '—'
+          },
+          {
+            label: isEs ? 'Apertura / Medio / Final' : 'Opening / Middle / Endgame',
+            a: `${dataA.profile.phases.opening.avgAccuracy ?? '—'}% / ${dataA.profile.phases.middlegame.avgAccuracy ?? '—'}% / ${dataA.profile.phases.endgame.avgAccuracy ?? '—'}%`,
+            b: `${dataB.profile.phases.opening.avgAccuracy ?? '—'}% / ${dataB.profile.phases.middlegame.avgAccuracy ?? '—'}% / ${dataB.profile.phases.endgame.avgAccuracy ?? '—'}%`
+          },
+          {
+            label: isEs ? 'Táctica / Posicional / Agresividad / Profilaxis' : 'Tactics / Positional / Aggr. / Prophylaxis',
+            a: `${dataA.profile.style.tactical ?? '—'} / ${dataA.profile.style.positional ?? '—'} / ${dataA.profile.style.aggressiveness ?? '—'} / ${dataA.profile.style.prophylaxis ?? '—'}`,
+            b: `${dataB.profile.style.tactical ?? '—'} / ${dataB.profile.style.positional ?? '—'} / ${dataB.profile.style.aggressiveness ?? '—'} / ${dataB.profile.style.prophylaxis ?? '—'}`
+          }
+        ]
+      : []
+
+  return (
+    <div className="page">
+      <Link to="/following" className="back-link">
+        <ArrowLeft size={16} />
+        {intl.formatMessage({ id: 'nav.following' })}
+      </Link>
+
+      <header className="page-header">
+        <div>
+          <span className="kicker">
+            <Swords size={13} /> Head-to-Head · SQLite + IA
+          </span>
+          <h1>{isEs ? 'Comparar jugadores' : 'Compare players'}</h1>
+          <p>{isEs ? 'Contrasta métricas de Chess-Results, FIDE, Stockfish y análisis IA lado a lado.' : 'Compare Chess-Results, FIDE, Stockfish, and AI coaching side by side.'}</p>
+        </div>
+      </header>
+
+      <section className="compare-picker">
+        <label className="field">
+          <span>{isEs ? 'Jugador A' : 'Player A'}</span>
+          <select value={idA} onChange={(e) => setIdA(e.target.value)}>
+            {following.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span className="compare-vs">VS</span>
+        <label className="field">
+          <span>{isEs ? 'Jugador B' : 'Player B'}</span>
+          <select value={idB} onChange={(e) => setIdB(e.target.value)}>
+            {following.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </section>
+
+      {dataA && dataB && playerA?.id !== playerB?.id ? (
+        <>
+          <section className="coach-card">
+            <div className="coach-card__head">
+              <h3>
+                <Swords size={17} /> {isEs ? 'Comparativa directa' : 'Side-by-side metrics'}
+              </h3>
+            </div>
+            <div className="table-scroll">
+              <table className="compare-table">
+                <thead>
+                  <tr>
+                    <th className="align-left">{isEs ? 'Métrica' : 'Metric'}</th>
+                    <th>{dataA.player.name}</th>
+                    <th>{dataB.player.name}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {compareRows.map((row) => (
+                    <tr key={row.label}>
+                      <td className="align-left"><strong>{row.label}</strong></td>
+                      <td>{row.a}</td>
+                      <td>{row.b}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="coach-card">
+            <div className="coach-card__head">
+              <h3>
+                <Trophy size={17} /> {isEs ? 'Torneos en común' : 'Shared tournaments'}
+              </h3>
+              <span className="soft-badge">{sharedTournaments.length}</span>
+            </div>
+            {sharedTournaments.length ? (
+              <div className="table-scroll">
+                <table className="compare-table">
+                  <thead>
+                    <tr>
+                      <th className="align-left">{isEs ? 'Torneo' : 'Tournament'}</th>
+                      <th>{isEs ? 'Fecha' : 'Date'}</th>
+                      <th>{dataA.player.name.split(',')[0]}</th>
+                      <th>{dataB.player.name.split(',')[0]}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sharedTournaments.map((item) => (
+                      <tr key={item.tournament.id}>
+                        <td className="align-left">
+                          <Link to={`/tournament/${item.tournament.id}`} className="text-link">
+                            {item.tournament.name}
+                          </Link>
+                        </td>
+                        <td>{formatDate(item.tournament.dateText, locale)}</td>
+                        <td>
+                          #{item.rankA ?? '—'} ({item.ptsA ?? '—'} pts)
+                        </td>
+                        <td>
+                          #{item.rankB ?? '—'} ({item.ptsB ?? '—'} pts)
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="empty-copy">{isEs ? 'No han coincidido en los mismos torneos importados.' : 'No shared imported tournaments yet.'}</p>
+            )}
+          </section>
+
+          <section className="ai-coach-panel">
+            <div className="ai-coach-head">
+              <div>
+                <span className="kicker">
+                  <Sparkles size={13} /> OpenRouter · {isEs ? 'Comparativa IA' : 'AI Comparison'}
+                </span>
+                <h2>{isEs ? 'Análisis comparativo del Entrenador IA' : 'AI Coach Comparison'}</h2>
+              </div>
+              <div className="ai-coach-head__actions">
+                <button type="button" className="button button--outline button--sm" onClick={() => setShowKeyConfig((v) => !v)}>
+                  <KeyRound size={14} /> {isEs ? 'Token OpenRouter' : 'OpenRouter token'}
+                </button>
+                {combinedHtml ? (
+                  <button
+                    type="button"
+                    className="button button--outline button--sm"
+                    onClick={() => exportStandaloneHtmlReport(`Comparativa - ${dataA.player.name} vs ${dataB.player.name}`, combinedHtml)}
+                  >
+                    <Download size={14} /> {isEs ? 'Descargar HTML' : 'Download HTML'}
+                  </button>
+                ) : null}
+                {turns.length > 0 && !busy ? (
+                  <button type="button" className="icon-button" onClick={() => persistTurns([])} aria-label={isEs ? 'Limpiar' : 'Clear'}>
+                    <Trash2 size={15} />
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            {showKeyConfig ? (
+              <div className="ai-key-box">
+                <div className="ai-key-box__row">
+                  <label className="field">
+                    <span>Token OpenRouter</span>
+                    <input type="password" value={apiKey} onChange={(e) => saveKey(e.target.value)} placeholder="sk-or-v1-..." />
+                  </label>
+                  <label className="field">
+                    <span>{isEs ? 'Modelo' : 'Model'}</span>
+                    <select
+                      value={model}
+                      onChange={(e) => {
+                        setModel(e.target.value)
+                        localStorage.setItem(MODEL_STORAGE, e.target.value)
+                      }}
+                    >
+                      {models.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="button" className="button button--outline button--sm" onClick={handleTestKey} disabled={testingKey || !apiKey.trim()}>
+                    {testingKey ? <LoaderCircle size={14} className="spin" /> : <CheckCircle2 size={14} />}
+                    {isEs ? 'Probar y guardar' : 'Test & save'}
+                  </button>
+                </div>
+                {keyStatus ? <p className={keyStatus.ok ? 'ai-key-status is-ok' : 'ai-key-status is-err'}>{keyStatus.text}</p> : null}
+              </div>
+            ) : null}
+
+            <div className="ai-coach-launch">
+              <button type="button" className="button button--primary" disabled={busy} onClick={() => sendCompare('', true)}>
+                {busy ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}
+                {turns.length > 0
+                  ? isEs
+                    ? 'Regenerar comparativa IA'
+                    : 'Regenerate AI comparison'
+                  : isEs
+                    ? 'Comparar con Entrenador IA (HTML)'
+                    : 'Compare with AI Coach (HTML)'}
+              </button>
+              {busy ? (
+                <button type="button" className="button button--outline button--sm" onClick={() => abortRef.current?.abort()}>
+                  <Square size={14} /> {isEs ? 'Detener' : 'Stop'}
+                </button>
+              ) : null}
+            </div>
+
+            {turns.length > 0 || streamingText ? (
+              <div className="ai-thread">
+                {turns.map((t) =>
+                  t.role === 'user' ? (
+                    <div className="ai-user-bubble" key={t.id}>
+                      <span>{t.userText}</span>
+                    </div>
+                  ) : (
+                    <div className="ai-html-report" key={t.id} dangerouslySetInnerHTML={{ __html: t.html ?? '' }} />
+                  )
+                )}
+                {streamingText ? (
+                  <div className="ai-html-report is-streaming" dangerouslySetInnerHTML={{ __html: parseAiCoachOutput(streamingText).html }} />
+                ) : null}
+                {!busy && latestSuggestions.length > 0 ? (
+                  <div className="ai-suggestions">
+                    <span className="filter-label">{isEs ? 'Siguiente paso sugerido' : 'Suggested follow-ups'}</span>
+                    <div className="ai-suggestions__list">
+                      {latestSuggestions.map((s) => (
+                        <button key={s} type="button" className="preset-chip" onClick={() => sendCompare(s, false)}>
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {!busy && turns.length > 0 ? (
+                  <form
+                    className="ai-chat-form"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      if (!question.trim()) return
+                      const q = question.trim()
+                      setQuestion('')
+                      void sendCompare(q, false)
+                    }}
+                  >
+                    <input
+                      value={question}
+                      onChange={(e) => setQuestion(e.target.value)}
+                      placeholder={isEs ? 'Pregunta sobre esta comparativa o un duelo entre ambos…' : 'Ask about this comparison or matchup…'}
+                    />
+                    <button type="submit" className="button button--primary button--sm" disabled={!question.trim()}>
+                      <Send size={14} /> {isEs ? 'Enviar' : 'Send'}
+                    </button>
+                  </form>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+        </>
+      ) : (
+        <div className="empty-state empty-state--compact">
+          <p>{isEs ? 'Selecciona dos jugadores distintos para comparar.' : 'Select two different players to compare.'}</p>
+        </div>
+      )}
+    </div>
+  )
+}

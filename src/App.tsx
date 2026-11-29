@@ -15,6 +15,9 @@ const FollowingPage = lazy(() => import('./pages/FollowingPage').then((module) =
 const PlayerDashboardPage = lazy(() =>
   import('./pages/PlayerDashboardPage').then((module) => ({ default: module.PlayerDashboardPage }))
 )
+const ComparePlayersPage = lazy(() =>
+  import('./pages/ComparePlayersPage').then((module) => ({ default: module.ComparePlayersPage }))
+)
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 
 function RouteFallback() {
@@ -51,6 +54,7 @@ export function App() {
                     <Route path="tournament/:id" element={<TournamentPage />} />
                     <Route path="analysis" element={<AnalysisPage />} />
                     <Route path="following" element={<FollowingPage />} />
+                    <Route path="following/compare" element={<ComparePlayersPage />} />
                     <Route path="following/:playerId" element={<PlayerDashboardPage />} />
                     <Route path="settings" element={<SettingsPage />} />
                     <Route path="*" element={<DashboardPage />} />

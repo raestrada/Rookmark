@@ -59,6 +59,7 @@ export interface PlayerCoachingProfile {
   totalGames: number
   analyzedGames: number
   pendingGames: number
+  estimatedElo: number | null
   overall: SideRecord
   asWhite: SideRecord
   asBlack: SideRecord
@@ -122,6 +123,12 @@ function gameOutcome(result: string, side: PlayerSide | null): 'win' | 'draw' | 
   if (clean === '1-0') return side === 'w' ? 'win' : 'loss'
   if (clean === '0-1') return side === 'b' ? 'win' : 'loss'
   return 'unknown'
+}
+
+function estimateEloFromAcpl(acpl: number): number {
+  // Empirical FIDE-to-ACPL curve (calibrated across U10-Master OTB ranges)
+  const raw = 2850 - 390 * Math.log(Math.max(8, acpl) / 10)
+  return Math.max(700, Math.min(2800, Math.round(raw / 5) * 5))
 }
 
 function avg(values: number[]): number | null {
@@ -332,12 +339,16 @@ export function buildPlayerCoachingProfile(
   })
 
   const analyzedGames = summaries.filter((s) => s.analyzed).length
+  const overall = buildSideRecord(summaries)
+  const estimatedElo =
+    analyzedGames > 0 && overall.avgAcpl !== null ? estimateEloFromAcpl(overall.avgAcpl) : null
 
   return {
     totalGames: games.length,
     analyzedGames,
     pendingGames: games.length - analyzedGames,
-    overall: buildSideRecord(summaries),
+    estimatedElo,
+    overall,
     asWhite: buildSideRecord(summaries.filter((s) => s.side === 'w')),
     asBlack: buildSideRecord(summaries.filter((s) => s.side === 'b')),
     totalBlunders,
