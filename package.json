@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "description": "A local-first chess tournament companion. Your chess, bookmarked.",
-  "license": "GPL-3.0-or-later",
+  "license": "AGPL-3.0-or-later",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

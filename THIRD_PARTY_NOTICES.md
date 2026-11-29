@@ -1,6 +1,6 @@
 # Third-party notices
 
-Rookmark includes or links the following open-source components. Their licenses apply to those components independently of Rookmark's GPLv3-or-later license.
+Rookmark includes or links the following open-source components. Their licenses apply to those components independently of Rookmark's AGPL-3.0-or-later license.
 
 | Component | Version | License | Source |
 |---|---|---|---|
@@ -31,10 +31,12 @@ Stockfish is distributed in the hope that it will be useful, but WITHOUT ANY WAR
 
 The complete Rookmark source is published in this repository to satisfy the GPL's corresponding source requirements. The Stockfish source and build instructions are available at the links above.
 
+Stockfish is GPLv3-or-later. The AGPL-3.0-or-later license of Rookmark is compatible with it under GPLv3 section 13.
+
 ## Chess piece artwork
 
 The SVG pieces in `public/pieces/` are the cburnett set created by **Colin M. L. Burnett**, sourced from the Lichess open-source repository and reused from the Martina project. They are distributed under **Creative Commons Attribution-ShareAlike 3.0 Unported**. They are unmodified apart from being copied into this application. Attribution is retained here and in `public/pieces/LICENSE.md`.
 
 ## Generated artwork
 
-The Rookmark name, brand mark and hero artwork in `art-source/` and the optimized variants in `public/` were created for this project using the Antigravity CLI image-generation workflow. They are distributed with the project under GPLv3-or-later alongside the application code.
+The Rookmark name, brand mark and hero artwork in `art-source/` and the optimized variants in `public/` were created for this project using the Antigravity CLI image-generation workflow. They are distributed with the project under AGPL-3.0-or-later alongside the application code.
