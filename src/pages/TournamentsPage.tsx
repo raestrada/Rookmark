@@ -42,9 +42,17 @@ export function TournamentsPage() {
   const filtered = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase()
     if (!normalized) return tournaments
-    return tournaments.filter((tournament) =>
-      `${tournament.name} ${tournament.federation ?? ''} ${tournament.dateText ?? ''}`.toLocaleLowerCase().includes(normalized)
-    )
+    const expandAlias = (text: string) =>
+      text
+        .replace(/\bsub\s*-?\s*0?(\d+)\b/g, 'sub$1 u$1 u0$1')
+        .replace(/\bu0?(\d+)f?\b/g, 'u$1 u0$1 sub$1')
+    const queryTokens = normalized.split(/\s+/).filter(Boolean)
+    return tournaments.filter((tournament) => {
+      const haystack = expandAlias(
+        `${tournament.name} ${tournament.federation ?? ''} ${tournament.dateText ?? ''}`.toLocaleLowerCase()
+      )
+      return queryTokens.every((token) => haystack.includes(token.replace(/^sub\s*-?\s*0?(\d+)$/, 'sub$1')))
+    })
   }, [tournaments, query])
 
   const seed = async () => {
