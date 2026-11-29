@@ -36,6 +36,7 @@ No account. No application server. No remote database. No scraping service.
 - Calculate accuracy, average centipawn loss, blunders, mistakes, inaccuracies and the key turning point.
 - Attempt a verified move-for-move match against the Lichess OTB masters database.
 - Install as a PWA and reopen the app offline.
+- Use the tablet layout automatically on touch tablets of any size, with a force-tablet override in Settings.
 - Open a player dashboard with FIDE profile refresh, rating evolution charts, opening repertoire and playing-style metrics.
 - Detect openings locally by ECO code and family from the move sequence.
 - Ask an optional AI Coach about a followed player using your own OpenRouter API key, with generated HTML reports.

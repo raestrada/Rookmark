@@ -13,6 +13,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sun,
+  Tablet,
   Upload
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
@@ -22,6 +23,7 @@ import { useDatabase } from '../contexts/DatabaseContext'
 import { useToast } from '../contexts/ToastContext'
 import { RookmarkDatabase } from '../db/database'
 import { cx } from '../lib/utils'
+import { readForceTablet, saveForceTablet } from '../lib/viewMode'
 
 function formatBytes(value: number): string {
   if (!value) return '0 MB'
@@ -39,6 +41,7 @@ export function SettingsPage() {
   const restoreRef = useRef<HTMLInputElement>(null)
   const [estimate, setEstimate] = useState<{ usage: number; quota: number } | null>(null)
   const [persistent, setPersistent] = useState<boolean | null>(null)
+  const [forceTablet, setForceTabletState] = useState(readForceTablet)
 
   useEffect(() => {
     RookmarkDatabase.storageEstimate().then(setEstimate)
@@ -90,6 +93,11 @@ export function SettingsPage() {
     { value: 'dark', label: 'settings.dark', icon: Moon }
   ]
 
+  const changeLayout = (value: boolean) => {
+    saveForceTablet(value)
+    setForceTabletState(value)
+  }
+
   return (
     <div className="page settings-page">
       <header className="page-header">
@@ -138,6 +146,26 @@ export function SettingsPage() {
               {intl.formatMessage({ id: label })}
             </button>
           ))}
+        </div>
+      </section>
+
+      <section className="settings-card">
+        <div className="settings-card__title">
+          <Tablet size={20} />
+          <div>
+            <h2>{intl.formatMessage({ id: 'settings.layout' })}</h2>
+            <p>{intl.formatMessage({ id: 'settings.layoutCopy' })}</p>
+          </div>
+        </div>
+        <div className="segmented">
+          <button className={!forceTablet ? 'is-selected' : ''} aria-pressed={!forceTablet} onClick={() => changeLayout(false)}>
+            <Monitor size={16} />
+            {intl.formatMessage({ id: 'settings.layoutAuto' })}
+          </button>
+          <button className={forceTablet ? 'is-selected' : ''} aria-pressed={forceTablet} onClick={() => changeLayout(true)}>
+            <Tablet size={16} />
+            {intl.formatMessage({ id: 'settings.layoutTablet' })}
+          </button>
         </div>
       </section>
 
