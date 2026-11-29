@@ -13,6 +13,7 @@ import { ImportDialog } from '../components/ImportDialog'
 export function TournamentsPage() {
   const intl = useIntl()
   const { locale } = useLocale()
+  const isEs = locale.startsWith('es')
   const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
   const [params, setParams] = useSearchParams()
@@ -86,34 +87,55 @@ export function TournamentsPage() {
       </div>
 
       {filtered.length ? (
-        <div className="card-grid">
-          {filtered.map((tournament) => (
-            <Link to={`/tournament/${tournament.id}`} className="tournament-card" key={tournament.id}>
-              <div className="tournament-card__top">
-                <div className="fed-monogram fed-monogram--large">{tournament.federation ?? '♜'}</div>
-                <div className="title-row">
-                  <span className={`snapshot-status ${tournament.isFinal ? 'is-final' : 'is-partial'}`}>
-                    {intl.formatMessage({ id: tournament.isFinal ? 'tournament.final' : 'tournament.notFinal' })}
+        <section className="section-block tournament-index">
+          <div className="tournament-index__head" aria-hidden="true">
+            <span>{isEs ? 'Torneo' : 'Tournament'}</span>
+            <span>{isEs ? 'Fecha' : 'Date'}</span>
+            <span>{isEs ? 'Jugadores' : 'Players'}</span>
+            <span>{isEs ? 'Ronda' : 'Round'}</span>
+            <span>{isEs ? 'Estado' : 'Status'}</span>
+            <span />
+          </div>
+          <div className="tournament-list">
+            {filtered.map((tournament) => {
+              const round =
+                tournament.currentRound !== null && tournament.currentRound > 0
+                  ? `${tournament.currentRound}${tournament.totalRounds ? `/${tournament.totalRounds}` : ''}`
+                  : '—'
+              return (
+                <Link to={`/tournament/${tournament.id}`} className="tournament-row tournament-row--index" key={tournament.id}>
+                  <div className="tournament-row__main">
+                    <div className="fed-monogram">{tournament.federation ?? '♜'}</div>
+                    <div className="tournament-row__body">
+                      <div className="title-row">
+                        <strong>{tournament.name}</strong>
+                        {tournament.isDemo ? (
+                          <span className="soft-badge">{intl.formatMessage({ id: 'tournament.demoBadge' })}</span>
+                        ) : null}
+                      </div>
+                      <span className="tournament-row__mobile-meta">
+                        {formatDate(tournament.dateText, locale)} ·{' '}
+                        {intl.formatMessage({ id: 'common.playersCount' }, { count: tournament.playersCount })}
+                        {tournament.currentRound !== null && tournament.currentRound > 0
+                          ? ` · ${intl.formatMessage({ id: 'analysis.round' })} ${round}`
+                          : ''}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="tournament-index__date">{formatDate(tournament.dateText, locale)}</span>
+                  <span className="tournament-index__players">{tournament.playersCount}</span>
+                  <span className="tournament-index__round">{round}</span>
+                  <span className="tournament-index__status">
+                    <span className={`snapshot-status ${tournament.isFinal ? 'is-final' : 'is-partial'}`}>
+                      {intl.formatMessage({ id: tournament.isFinal ? 'tournament.final' : 'tournament.notFinal' })}
+                    </span>
                   </span>
-                  {tournament.isDemo ? <span className="soft-badge">{intl.formatMessage({ id: 'tournament.demoBadge' })}</span> : null}
-                </div>
-              </div>
-              <div>
-                <h2>{tournament.name}</h2>
-                <p>{formatDate(tournament.dateText, locale)}</p>
-              </div>
-              <div className="tournament-card__foot">
-                <span>
-                  {intl.formatMessage({ id: 'common.playersCount' }, { count: tournament.playersCount })}
-                  {tournament.currentRound !== null && tournament.currentRound > 0
-                    ? ` · ${intl.formatMessage({ id: 'analysis.round' })} ${tournament.currentRound}${tournament.totalRounds ? `/${tournament.totalRounds}` : ''}`
-                    : ''}
-                </span>
-                <ArrowRight size={17} />
-              </div>
-            </Link>
-          ))}
-        </div>
+                  <ArrowRight size={17} />
+                </Link>
+              )
+            })}
+          </div>
+        </section>
       ) : (
         <div className="empty-state">
           <div className="empty-state__icon">
