@@ -76,6 +76,7 @@ export interface FollowedPlayer extends Player {
   followedAt: string
   tournamentsCount: number
   averageScore: number | null
+  averageScorePercent: number | null
   latestTournament: string | null
 }
 

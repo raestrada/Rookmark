@@ -77,7 +77,11 @@ export function FollowingPage() {
                 </div>
                 <div>
                   <UsersRound size={15} />
-                  <strong>{formatNumber(player.averageScore, locale)}</strong>
+                  <strong>
+                    {player.averageScorePercent != null
+                      ? `${formatNumber(player.averageScorePercent, locale)}%`
+                      : '—'}
+                  </strong>
                   <span>{intl.formatMessage({ id: 'following.averageScore' })}</span>
                 </div>
                 <span className="follow-card__arrow" aria-hidden="true">

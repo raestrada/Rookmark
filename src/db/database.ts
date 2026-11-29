@@ -75,6 +75,7 @@ interface FollowedPlayerRow {
   created_at: string
   tournaments_count: number
   average_score: number | null
+  average_score_percent: number | null
   latest_tournament: string | null
 }
 
@@ -521,12 +522,19 @@ export class RookmarkDatabase {
       `SELECT p.*, f.note, f.created_at,
         COUNT(DISTINCT tp.tournament_id) AS tournaments_count,
         AVG(tp.points) AS average_score,
+        CASE
+          WHEN SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END) > 0
+          THEN MIN(100.0, ROUND(100.0 * SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tp.points ELSE 0 END)
+               / SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END), 1))
+          ELSE NULL
+        END AS average_score_percent,
         (SELECT t.name FROM tournament_players tp2
           JOIN tournaments t ON t.id = tp2.tournament_id
           WHERE tp2.player_id = p.id ORDER BY t.imported_at DESC LIMIT 1) AS latest_tournament
        FROM follows f
        JOIN players p ON p.id = f.player_id
        LEFT JOIN tournament_players tp ON tp.player_id = p.id
+       LEFT JOIN tournaments tour ON tour.id = tp.tournament_id
        GROUP BY p.id
        ORDER BY f.created_at DESC`
     )
@@ -544,6 +552,7 @@ export class RookmarkDatabase {
       followedAt: row.created_at,
       tournamentsCount: row.tournaments_count,
       averageScore: row.average_score,
+      averageScorePercent: row.average_score_percent,
       latestTournament: row.latest_tournament
     }))
   }

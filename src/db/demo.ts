@@ -111,21 +111,24 @@ const DEMO_GAMES = [
 ]
 
 export async function seedDemoData(db: RookmarkDatabase): Promise<number> {
-  const tournaments: Array<{ parsed: ParsedTournament; name: string; date: string }> = [
+  const tournaments: Array<{ parsed: ParsedTournament; name: string; date: string; rounds: number }> = [
     {
       parsed: { name: 'Rookmark Open · Demo 2026', federation: 'ESP', players: OPEN_PLAYERS.map(player), sheetNames: ['Demo'], warnings: [] },
       name: 'Rookmark Open · Demo 2026',
-      date: '2026-05-18'
+      date: '2026-05-18',
+      rounds: 9
     },
     {
       parsed: { name: 'Costa Verde Blitz · Demo 2026', federation: 'BRA', players: BLITZ_PLAYERS.map(player), sheetNames: ['Demo'], warnings: [] },
       name: 'Costa Verde Blitz · Demo 2026',
-      date: '2026-09-06'
+      date: '2026-09-06',
+      rounds: 9
     },
     {
       parsed: { name: 'Northern Lights Junior · Demo 2026', federation: 'NOR', players: JUNIOR_PLAYERS.map(player), sheetNames: ['Demo'], warnings: [] },
       name: 'Northern Lights Junior · Demo 2026',
-      date: '2026-11-07'
+      date: '2026-11-07',
+      rounds: 7
     }
   ]
 
@@ -137,8 +140,8 @@ export async function seedDemoData(db: RookmarkDatabase): Promise<number> {
       filename: 'rookmark-demo',
       isDemo: true,
       sourceKey: `demo:${tournament.name}`,
-      round: 7,
-      totalRounds: 7,
+      round: tournament.rounds,
+      totalRounds: tournament.rounds,
       isFinal: true,
       lastSourceUpdate: tournament.date,
       snapshotType: 'final'

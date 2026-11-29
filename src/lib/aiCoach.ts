@@ -176,7 +176,8 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
       eloFideRapido: fideProfile?.rapid ?? null,
       eloFideBlitz: fideProfile?.blitz ?? null,
       torneosRegistrados: player.tournamentsCount,
-      puntuacionMedia: player.averageScore
+      puntuacionMedia: player.averageScore,
+      puntuacionMediaPorcentaje: player.averageScorePercent
     },
     resumenStockfish: {
       partidasTotales: profile.totalGames,

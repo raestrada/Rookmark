@@ -21,6 +21,7 @@ No account. No application server. No remote database. No scraping service.
 - Normalize players, FIDE IDs, federation, title, birth year, FIDE rating, national rating, score, performance and rank.
 - Filter by name, age, FIDE Elo, national Elo, federation, title, followed players and rating availability.
 - Follow players across imported tournaments.
+- Review a tournament-only competition scorecard (weighted score, average performance, best rank, podiums, score spread) and per-tournament results without a PGN.
 - Store everything in a real SQLite database persisted inside the browser.
 - Import PGN files or pasted PGN, including multi-game files.
 - Detect duplicate games across sources by player names and full move sequence, even when PGN headers, comments or clocks differ.

@@ -5976,6 +5976,117 @@ h3 {
   border-bottom: 0;
 }
 
+.tournament-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tournament-facts .snapshot-chip {
+  gap: 5px;
+}
+
+.tournament-score-card .kicker {
+  display: block;
+  margin-bottom: 5px;
+}
+
+.tournament-results-table {
+  min-width: 680px;
+}
+
+.tournament-results-table .align-left {
+  text-align: left;
+}
+
+.tournament-result-name {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--ink);
+}
+
+.tournament-result-name:hover strong {
+  color: var(--accent-strong);
+}
+
+.tournament-result-name small {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rank-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-cell small {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.score-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 104px;
+}
+
+.score-cell strong {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-bar {
+  display: inline-flex;
+  width: 44px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.score-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.score-bar--high > span {
+  background: var(--success);
+}
+
+.score-bar--mid > span {
+  background: var(--accent);
+}
+
+.score-bar--low > span {
+  background: var(--danger);
+}
+
+.table-row-arrow {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.table-row-arrow:hover {
+  color: var(--accent-strong);
+}
+
+.tournament-results-more {
+  align-self: flex-start;
+}
+
+.engine-empty {
+  align-items: flex-start;
+}
+
+.engine-empty .button {
+  align-self: flex-start;
+}
+
 .game-side-dot--black {
   background: var(--forest);
   border-color: var(--forest);
@@ -6605,12 +6716,19 @@ h3 {
   .dash-tabs {
     width: 100%;
     display: flex;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .dash-tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .dash-tab {
-    flex: 1;
+    flex: 0 0 auto;
     justify-content: center;
-    padding: 0 10px;
+    padding: 0 12px;
     font-size: 12px;
   }
 }

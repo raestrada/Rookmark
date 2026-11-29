@@ -4,18 +4,9 @@ import { Link } from 'react-router-dom'
 import { useLocale } from '../contexts/LocaleContext'
 import { formatDate } from '../lib/utils'
 import type { PlayerGameSummary } from '../engine/playerProfile'
+import type { TournamentHistoryPoint } from '../engine/tournamentProfile'
 
-export interface TournamentHistoryPoint {
-  id: string
-  name: string
-  dateText: string | null
-  rank: number | null
-  playersCount: number
-  points: number | null
-  totalRounds: number | null
-  performance: number | null
-  scorePercent: number | null
-}
+export type { TournamentHistoryPoint }
 
 interface PlayerEvolutionChartsProps {
   tournaments: TournamentHistoryPoint[]
