@@ -2,6 +2,11 @@
 
 **Your chess. Bookmarked.**
 
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
+[![Deploy to GitHub Pages](https://github.com/raestrada/Rookmark/actions/workflows/deploy.yml/badge.svg)](https://github.com/raestrada/Rookmark/actions/workflows/deploy.yml)
+
+**Live app:** <https://raestrada.github.io/Rookmark/>
+
 Rookmark is a private, local-first chess tournament companion for players and families. Import tournament spreadsheets you downloaded yourself, explore standings with advanced filters, follow players, bring in PGN or public Lichess games, and analyze every move with Stockfish running entirely in your browser.
 
 No account. No application server. No remote database. No scraping service.
@@ -31,6 +36,9 @@ No account. No application server. No remote database. No scraping service.
 - Calculate accuracy, average centipawn loss, blunders, mistakes, inaccuracies and the key turning point.
 - Attempt a verified move-for-move match against the Lichess OTB masters database.
 - Install as a PWA and reopen the app offline.
+- Open a player dashboard with FIDE profile refresh, rating evolution charts, opening repertoire and playing-style metrics.
+- Detect openings locally by ECO code and family from the move sequence.
+- Ask an optional AI Coach about a followed player using your own OpenRouter API key, with generated HTML reports.
 - Use the interface in 11 locales with full RTL support for Arabic.
 
 ## Privacy and data flow
@@ -40,6 +48,8 @@ No account. No application server. No remote database. No scraping service.
 - Stockfish and its WASM binary run in a local Web Worker.
 - There is no analytics, advertising, account system or remote storage.
 - A network request to Lichess is made only when the user explicitly loads a Lichess game, searches a Lichess username, or asks to check the Lichess masters database.
+- FIDE ratings are refreshed through Lichess's public CORS-enabled FIDE mirror only when the user requests it.
+- The AI Coach is opt-in. It sends the selected player's local context to OpenRouter only after you add your own API key. The key is stored in your browser's `localStorage` and is never sent anywhere except OpenRouter.
 - A `.sqlite` backup can be downloaded and restored from Settings.
 - If the local database cannot be opened, a recovery screen offers to download the raw SQLite backup before resetting the local database.
 
@@ -82,10 +92,11 @@ npm run preview
 
 ## GitHub Pages
 
-1. Create a GitHub repository named `Rookmark`.
-2. Push this directory to the `main` branch.
-3. In **Settings → Pages**, choose **GitHub Actions** as the source.
-4. The workflow in `.github/workflows/deploy.yml` validates, builds and deploys the static site.
+The app is deployed automatically from `main` by `.github/workflows/deploy.yml`:
+
+1. Push to the `main` branch.
+2. Keep **Settings → Pages → Source** set to **GitHub Actions**.
+3. The workflow validates, builds and deploys the static site.
 
 Vite uses a relative base so the app works at `https://<user>.github.io/Rookmark/` without configuration. Hash routing keeps deep links working without server-side rewrites.
 
@@ -155,8 +166,16 @@ public/
 - Lichess masters matching covers top OTB games only and is best-effort.
 - The app does not fetch or publish Chess-Results data.
 
+## Contributing
+
+Bug reports, feature requests and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow and [SECURITY.md](SECURITY.md) to report vulnerabilities privately. Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## License
 
-Rookmark is licensed under **GNU GPL v3 or later** because it distributes and links Stockfish WASM. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Rookmark is licensed under the **GNU Affero General Public License v3.0 or later** (AGPL-3.0-or-later). See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+The AGPL is a free, OSI-approved copyleft license. It lets anyone use, study, share and improve Rookmark, including commercially, but requires anyone who distributes it or offers it as a network service to publish their modified source under the same license. This keeps the project open and prevents a closed-source or SaaS-only fork from taking the work without contributing back.
+
+The AGPL is compatible with the bundled Stockfish WASM, which is GPLv3. If you need terms other than the AGPL for a commercial or proprietary integration, open an issue to discuss a separate license.
 
 Rookmark is an independent project. The generated brand artwork lives in `art-source/`; optimized deployment assets are under `public/`.
