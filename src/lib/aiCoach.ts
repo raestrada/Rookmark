@@ -321,7 +321,7 @@ FORMATO HTML LIMPIO (SIN <html>, <head>, <body>, <script> ni <style>):
 1. <div class="ai-card ai-card--lead">: **Veredicto comparativo del Maestro y Elo estimado** (2 párrafos claros contrastando ambos niveles y estimando la fuerza de juego real de cada uno en Elo según su ACPL, precisión y resultados).
 2. <div class="ai-grid"> con dos <div class="ai-card">: **Lo que destaca de Jugador A** vs **Lo que destaca de Jugador B**.
 3. <div class="ai-card">: **Tabla comparativa de entrenamiento** usando <table class="ai-table"> (Dimensión | Jugador A | Jugador B | Clave de mejora).
-4. <div class="ai-card">: **Si jugaran hoy entre sí** (dinámica de estilos, choque de repertorios y consejo práctico para ambos).
+4. <div class="ai-card">: **Si jugaran hoy entre sí: escenarios y resultados posibles** — analiza los **2 escenarios** (Escenario 1: Jugador A con Blancas vs Jugador B con Negras; Escenario 2: Jugador B con Blancas vs Jugador A con Negras), estima probabilidades realistas de resultado (Victoria A / Tablas / Victoria B y score esperado en un match a 2 o 4 partidas), qué choque de repertorios ocurriría y qué factor táctico/posicional decidiría cada escenario.
 
 Al FINAL incluye SIEMPRE:
 <suggestions>["Pregunta comparativa 1", "Pregunta comparativa 2", "Pregunta comparativa 3", "Pregunta comparativa 4"]</suggestions>`
@@ -338,7 +338,7 @@ CLEAN SEMANTIC HTML (NO <html>, <head>, <body>, <script>, or <style>):
 1. <div class="ai-card ai-card--lead">: **Coach's Head-to-Head Verdict**
 2. <div class="ai-grid"> with two <div class="ai-card">: **Player A Edge** vs **Player B Edge**
 3. <div class="ai-card">: **Comparison Matrix** using <table class="ai-table">
-4. <div class="ai-card">: **Head-to-Head Matchup Dynamics**
+4. <div class="ai-card">: **Head-to-Head Scenarios & Possible Outcomes** — break down both color scenarios (Player A as White vs Player B as Black, and vice versa), estimate realistic outcome probabilities (A Win / Draw / B Win and expected match score), likely opening clashes from their ECO repertoires, and the decisive factor in each scenario.
 
 At the VERY END, ALWAYS include:
 <suggestions>["Follow-up 1", "Follow-up 2", "Follow-up 3", "Follow-up 4"]</suggestions>`
