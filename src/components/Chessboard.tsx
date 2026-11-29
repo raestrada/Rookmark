@@ -14,6 +14,7 @@ interface ChessboardProps {
   orientation?: 'white' | 'black'
   onOrientationChange?: (orientation: 'white' | 'black') => void
   annotation?: { square: string; glyph: string; tone: string } | null
+  showFlipButton?: boolean
 }
 
 export function Chessboard({
@@ -22,7 +23,8 @@ export function Chessboard({
   bestMove,
   orientation = 'white',
   onOrientationChange,
-  annotation
+  annotation,
+  showFlipButton = false
 }: ChessboardProps) {
   const intl = useIntl()
   const { dir } = useLocale()
@@ -100,14 +102,16 @@ export function Chessboard({
           })
         })}
       </div>
-      <button
-        type="button"
-        className="board-flip"
-        onClick={flipBoard}
-        aria-label={intl.formatMessage({ id: 'analysis.flipBoard' })}
-      >
-        <FlipVertical2 size={16} />
-      </button>
+      {showFlipButton ? (
+        <button
+          type="button"
+          className="board-flip"
+          onClick={flipBoard}
+          aria-label={intl.formatMessage({ id: 'analysis.flipBoard' })}
+        >
+          <FlipVertical2 size={16} />
+        </button>
+      ) : null}
     </div>
   )
 }

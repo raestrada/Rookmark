@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   Clock3,
   ExternalLink,
@@ -9,7 +12,6 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   Trophy
 } from 'lucide-react'
@@ -92,6 +94,15 @@ export function TournamentPage() {
     }
   }
 
+  const renderSortIcon = (key: SortKey) => {
+    if (sortKey !== key) return <ArrowUpDown size={11} className="sort-icon sort-icon--idle" aria-hidden="true" />
+    return sortAsc ? (
+      <ArrowUp size={11} className="sort-icon" aria-hidden="true" />
+    ) : (
+      <ArrowDown size={11} className="sort-icon" aria-hidden="true" />
+    )
+  }
+
   const toggleFollow = async (playerId: string) => {
     await db.toggleFollow(playerId)
     setFollowed(db.followedIds())
@@ -166,7 +177,8 @@ export function TournamentPage() {
               </a>
             ) : null}
           </div>
-          {tournament.lastSourceUpdate ? (
+          {tournament.lastSourceUpdate &&
+          tournament.lastSourceUpdate.trim() !== tournament.dateText?.trim() ? (
             <p className="source-update">
               <Clock3 size={12} /> {tournament.lastSourceUpdate}
             </p>
@@ -219,10 +231,6 @@ export function TournamentPage() {
           </div>
         </div>
       ) : null}
-
-      <p className="data-notice">
-        <Sparkles size={15} /> {intl.formatMessage({ id: 'tournament.dataNotice' })}
-      </p>
 
       <div className="tournament-layout">
         <PlayerFiltersPanel
@@ -279,34 +287,50 @@ export function TournamentPage() {
                   <thead>
                     <tr>
                       <th>
-                        <button onClick={() => toggleSort('rank')}>{intl.formatMessage({ id: 'tournament.rank' })}</button>
+                        <button className={sortKey === 'rank' ? 'is-sorted' : undefined} onClick={() => toggleSort('rank')}>
+                          {intl.formatMessage({ id: 'tournament.rank' })} {renderSortIcon('rank')}
+                        </button>
                       </th>
                       <th className="align-left">
-                        <button onClick={() => toggleSort('name')}>{intl.formatMessage({ id: 'common.player' })}</button>
+                        <button className={sortKey === 'name' ? 'is-sorted' : undefined} onClick={() => toggleSort('name')}>
+                          {intl.formatMessage({ id: 'common.player' })} {renderSortIcon('name')}
+                        </button>
                       </th>
                       <th>{intl.formatMessage({ id: 'common.federation' })}</th>
                       <th>
-                        <button onClick={() => toggleSort('age')}>{intl.formatMessage({ id: 'tournament.age' })}</button>
+                        <button className={sortKey === 'age' ? 'is-sorted' : undefined} onClick={() => toggleSort('age')}>
+                          {intl.formatMessage({ id: 'tournament.age' })} {renderSortIcon('age')}
+                        </button>
                       </th>
                       <th>
-                        <button onClick={() => toggleSort('rating')}>{intl.formatMessage({ id: 'tournament.rating' })}</button>
+                        <button className={sortKey === 'rating' ? 'is-sorted' : undefined} onClick={() => toggleSort('rating')}>
+                          {intl.formatMessage({ id: 'tournament.rating' })} {renderSortIcon('rating')}
+                        </button>
                       </th>
                       <th>
-                        <button onClick={() => toggleSort('fide')}>{intl.formatMessage({ id: 'tournament.eloFide' })}</button>
+                        <button className={sortKey === 'fide' ? 'is-sorted' : undefined} onClick={() => toggleSort('fide')}>
+                          {intl.formatMessage({ id: 'tournament.eloFide' })} {renderSortIcon('fide')}
+                        </button>
                       </th>
                       <th>
-                        <button onClick={() => toggleSort('national')}>{intl.formatMessage({ id: 'tournament.eloNational' })}</button>
+                        <button className={sortKey === 'national' ? 'is-sorted' : undefined} onClick={() => toggleSort('national')}>
+                          {intl.formatMessage({ id: 'tournament.eloNational' })} {renderSortIcon('national')}
+                        </button>
                       </th>
                       <th>
-                        <button onClick={() => toggleSort('points')}>{intl.formatMessage({ id: 'tournament.points' })}</button>
+                        <button className={sortKey === 'points' ? 'is-sorted' : undefined} onClick={() => toggleSort('points')}>
+                          {intl.formatMessage({ id: 'tournament.points' })} {renderSortIcon('points')}
+                        </button>
                       </th>
                       <th>{intl.formatMessage({ id: 'tournament.performance' })}</th>
                       <th><span className="sr-only">{intl.formatMessage({ id: 'player.follow' })}</span></th>
                     </tr>
                   </thead>
                   <tbody>
-                    {sorted.map((player) => (
-                      <tr key={player.id}>
+                    {sorted.map((player) => {
+                      const isFollowing = followed.has(player.id)
+                      return (
+                      <tr key={player.id} className={isFollowing ? 'is-followed-row' : undefined}>
                         <td>
                           <span className={player.rank && player.rank <= 3 ? 'rank-medal' : 'rank-number'}>{player.rank ?? '—'}</span>
                         </td>
@@ -332,22 +356,25 @@ export function TournamentPage() {
                         <td>{formatNumber(player.performance, locale)}</td>
                         <td>
                           <button
-                            className={`follow-button ${followed.has(player.id) ? 'is-following' : ''}`}
+                            className={`follow-button ${isFollowing ? 'is-following' : ''}`}
                             onClick={() => toggleFollow(player.id)}
-                            aria-label={intl.formatMessage({ id: followed.has(player.id) ? 'player.following' : 'player.follow' })}
+                            aria-label={intl.formatMessage({ id: isFollowing ? 'player.following' : 'player.follow' })}
                           >
-                            <Heart size={16} fill={followed.has(player.id) ? 'currentColor' : 'none'} />
+                            <Heart size={16} fill={isFollowing ? 'currentColor' : 'none'} />
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
 
               <div className="mobile-player-list">
-                {sorted.map((player) => (
-                  <article className="mobile-player-card" key={player.id}>
+                {sorted.map((player) => {
+                  const isFollowing = followed.has(player.id)
+                  return (
+                  <article className={`mobile-player-card ${isFollowing ? 'is-followed-row' : ''}`} key={player.id}>
                     <button className="player-cell" onClick={() => setSelected(player)}>
                       <span className={player.rank && player.rank <= 3 ? 'rank-medal' : 'rank-number'}>{player.rank ?? '—'}</span>
                       <span>
@@ -370,14 +397,15 @@ export function TournamentPage() {
                       </span>
                     </div>
                     <button
-                      className={`follow-button ${followed.has(player.id) ? 'is-following' : ''}`}
+                      className={`follow-button ${isFollowing ? 'is-following' : ''}`}
                       onClick={() => toggleFollow(player.id)}
-                      aria-label={intl.formatMessage({ id: followed.has(player.id) ? 'player.following' : 'player.follow' })}
+                      aria-label={intl.formatMessage({ id: isFollowing ? 'player.following' : 'player.follow' })}
                     >
-                      <Heart size={17} fill={followed.has(player.id) ? 'currentColor' : 'none'} />
+                      <Heart size={17} fill={isFollowing ? 'currentColor' : 'none'} />
                     </button>
                   </article>
-                ))}
+                  )
+                })}
               </div>
             </>
           ) : (

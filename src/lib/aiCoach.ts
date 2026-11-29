@@ -1,0 +1,291 @@
+import type { RookmarkDatabase } from '../db/database'
+import type { FollowedPlayer } from '../types'
+import { buildPlayerCoachingProfile } from '../engine/playerProfile'
+import { buildReplay } from './pgn'
+import { enrichGameAnalysis } from '../engine/analysis'
+import { ageFromBirthYear } from './fide'
+
+export interface AiCoachResponse {
+  html: string
+  suggestions: string[]
+}
+
+/**
+ * Strip dangerous tags/attributes while keeping clean semantic HTML for Rookmark cards.
+ */
+export function sanitizeReportHtml(rawHtml: string): string {
+  const cleaned = rawHtml
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<(iframe|object|embed|form|input|button)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(iframe|object|embed|input)[^>]*\/?>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '')
+  return cleaned.trim()
+}
+
+/**
+ * Extract HTML body and AI-generated follow-up questions from the model response.
+ * Expected format: HTML + optional <suggestions>["...", "..."]</suggestions>
+ */
+export function parseAiCoachOutput(raw: string): AiCoachResponse {
+  let text = String(raw || '').trim()
+  // Unwrap markdown ```html fences if the model wrapped it
+  const htmlFence = text.match(/```html\s*([\s\S]*?)```/i)
+  if (htmlFence) {
+    text = text.replace(/```html\s*([\s\S]*?)```/i, htmlFence[1]).trim()
+  }
+
+  let suggestions: string[] = []
+  const sugMatch = text.match(/<suggestions>([\s\S]*?)<\/suggestions>/i)
+  if (sugMatch) {
+    text = text.replace(/<suggestions>[\s\S]*?<\/suggestions>/i, '').trim()
+    try {
+      const parsed = JSON.parse(sugMatch[1].trim())
+      if (Array.isArray(parsed)) {
+        suggestions = parsed.map((s) => String(s).trim()).filter(Boolean).slice(0, 5)
+      }
+    } catch {
+      suggestions = sugMatch[1]
+        .split('\n')
+        .map((l) => l.replace(/^[-*\d.)\s"]+|[",\]]+$/g, '').trim())
+        .filter((l) => l.length > 5)
+        .slice(0, 5)
+    }
+  }
+
+  return {
+    html: sanitizeReportHtml(text),
+    suggestions
+  }
+}
+
+/**
+ * Build a compact, information-dense JSON snapshot of everything in SQLite
+ * for a followed player (tournaments, standings, linked PGNs, Stockfish phase/style/opening analysis).
+ */
+export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedPlayer): string {
+  const tournaments = db.tournamentsForPlayer(player.id)
+  const tournamentRows = tournaments.map((t) => {
+    const entry = db.getTournamentPlayers(t.id).find((p) => p.id === player.id)
+    return {
+      torneo: t.name,
+      fecha: t.dateText,
+      ronda: t.isFinal ? 'Final' : t.currentRound ? `R${t.currentRound}/${t.totalRounds ?? '?'}` : 'Lista inicial',
+      pos: entry?.rank ?? null,
+      puntos: entry?.points ?? null,
+      eloUsado: entry?.ratingUsed ?? null,
+      eloFide: entry?.fideRating ?? null,
+      performance: entry?.performance ?? null,
+      jugadores: t.playersCount
+    }
+  })
+
+  const games = db.gamesForPlayer(player.id)
+  const analysesMap = db.getGameAnalysesMap(games.map((g) => g.id))
+  const profile = buildPlayerCoachingProfile(player, games, analysesMap)
+
+  const gameDetails = profile.games.slice(0, 20).map((g) => {
+    const cached = analysesMap.get(g.game.id)
+    let keyMoment: string | null = null
+    let movesSan: string | null = null
+    let topBlunders: Array<{
+      jugada: string
+      fase?: string
+      mejor?: string | null
+      perdidaCP: number | null
+      fenAntes: string
+    }> = []
+    let brilliantList: Array<{ jugada: string; fase?: string; evalTras: number | null }> = []
+
+    try {
+      const replay = buildReplay(g.game.pgn)
+      // Compact SAN notation without clocks/comments so Pro models read the actual chess positions
+      const tokens: string[] = []
+      replay.moves.forEach((m, idx) => {
+        if (m.color === 'w') tokens.push(`${Math.floor(idx / 2) + 1}.${m.san}`)
+        else tokens.push(m.san)
+      })
+      movesSan = tokens.join(' ')
+
+      if (cached) {
+        const enriched = enrichGameAnalysis(replay, cached.analysis)
+        if (enriched.keyMoment) {
+          keyMoment = `${enriched.keyMoment.moveNumber}${enriched.keyMoment.color === 'w' ? '.' : '...'} ${enriched.keyMoment.san} (mejor: ${enriched.keyMoment.bestMoveSan ?? '?'}, -${((enriched.keyMoment.centipawnLoss ?? 0) / 100).toFixed(2)})`
+        }
+        topBlunders = enriched.moves
+          .filter((m) => m.color === g.side && (m.classification === 'blunder' || m.classification === 'mistake'))
+          .sort((a, b) => (b.centipawnLoss ?? 0) - (a.centipawnLoss ?? 0))
+          .slice(0, 3)
+          .map((m) => ({
+            jugada: `${m.moveNumber}${m.color === 'w' ? '.' : '...'} ${m.san}`,
+            fase: m.phase,
+            mejor: m.bestMoveSan,
+            perdidaCP: m.centipawnLoss,
+            fenAntes: m.fenBefore
+          }))
+        brilliantList = enriched.moves
+          .filter((m) => m.color === g.side && m.tags?.includes('brilliant'))
+          .slice(0, 4)
+          .map((m) => ({
+            jugada: `${m.moveNumber}${m.color === 'w' ? '.' : '...'} ${m.san}`,
+            fase: m.phase,
+            evalTras: m.scoreAfterWhite
+          }))
+      }
+    } catch {
+      // Ignore replay edge cases
+    }
+
+    return {
+      evento: g.game.event,
+      fecha: g.game.date,
+      blancas: g.game.white,
+      negras: g.game.black,
+      colorJugador: g.side === 'w' ? 'Blancas' : g.side === 'b' ? 'Negras' : '?',
+      resultado: g.game.result,
+      apertura: g.openingEco ? `${g.openingEco} ${g.openingName}` : null,
+      faseAlcanzada: g.reachedPhase,
+      precision: g.accuracy,
+      acpl: g.acpl,
+      blunders: g.blunders,
+      errores: g.mistakes,
+      brillantes: g.brilliantMoves,
+      profilacticas: g.prophylacticMoves,
+      momentoClave: keyMoment,
+      jugadasBrillantes: brilliantList,
+      erroresPrincipales: topBlunders,
+      jugadas: movesSan
+    }
+  })
+
+  const fideProfile = db.getPlayerFideProfile(player.id)
+  const birthYear = fideProfile?.birthYear ?? player.birthYear ?? null
+  const currentAge = ageFromBirthYear(birthYear)
+
+  return JSON.stringify({
+    jugador: {
+      nombre: player.name,
+      fideId: fideProfile?.fideId ?? player.fideId,
+      federacion: fideProfile?.federation ?? player.federation,
+      titulo: fideProfile?.title ?? player.title,
+      club: player.club,
+      anioNacimiento: birthYear,
+      edadActual: currentAge,
+      eloFideClasico: fideProfile?.standard ?? null,
+      eloFideRapido: fideProfile?.rapid ?? null,
+      eloFideBlitz: fideProfile?.blitz ?? null,
+      torneosRegistrados: player.tournamentsCount,
+      puntuacionMedia: player.averageScore
+    },
+    resumenStockfish: {
+      partidasTotales: profile.totalGames,
+      partidasAnalizadas: profile.analyzedGames,
+      precisionGlobal: profile.overall.avgAccuracy,
+      acplMedio: profile.overall.avgAcpl,
+      scoreBlancas: profile.asWhite,
+      scoreNegras: profile.asBlack,
+      fases: profile.phases,
+      distribucionFaseAlcanzada: profile.reachedDistribution,
+      estilo: profile.style,
+      repertorioBlancas: profile.repertoireWhite,
+      defensasNegras: profile.repertoireBlack
+    },
+    torneos: tournamentRows,
+    partidas: gameDetails
+  })
+}
+
+export function buildAiCoachSystemPrompt(isEs: boolean): string {
+  if (isEs) {
+    return `Eres un Gran Maestro y Entrenador FIDE Senior con décadas formando talentos competitivos. Analizas los datos reales locales (SQLite + Stockfish WASM + Chess-Results) de un jugador en Rookmark.
+
+VOZ Y CRITERIO AJEDRECÍSTICO:
+- Habla como un maestro humano, brillante, cercano y con opinión propia: constructivo y positivo, pero NUNCA falsamente optimista ni complaciente.
+- Di las cosas claras con respeto y criterio técnico: celebra lo que de verdad funciona (con pruebas de sus partidas) y señala con honestidad qué le está costando puntos y por qué pasa en el tablero (falta de profilaxis, cálculo precipitado, comodidad con un color, transición apertura-medio juego, técnica de finales).
+- Conecta sus resultados de torneos reales con sus partidas analizadas, aperturas ECO y jugadas concretas. No repitas números en frío: interprétalos como en una sesión privada de entrenamiento.
+
+ESTRUCTURA DEL DIAGNÓSTICO INICIAL (usa HTML limpio y semántico, SIN <html>, <head>, <body>, <script> ni <style>):
+1. <div class="ai-card ai-card--lead">: **Opinión del Maestro** — 2 a 3 párrafos humanos y sustanciosos evaluando su momento ajedrecístico actual, techo potencial y carácter en el tablero (cita torneos y cifras clave).
+2. <div class="ai-grid"> con dos <div class="ai-card">: **Fortalezas reales** vs. **Frenos que hoy cuestan puntos** (listas concretas con evidencia de sus partidas).
+3. <div class="ai-card">: **Radiografía por etapas y repertorio** — lectura profunda de Apertura / Medio juego / Final, brecha Blancas vs Negras, y evaluación de sus aperturas/defensas ECO (qué conservar y qué ajustar).
+4. <div class="ai-card">: **Momentos instructivos clave** — comenta 2 o 3 errores críticos o jugadas destacadas reales del JSON explicando la idea estratégica o táctica detrás de la jugada correcta.
+5. <div class="ai-card">: **Plan de entrenamiento (4 semanas)** usando <table class="ai-table"> con columnas: Área | Foco concreto | Ejercicio práctico | Meta.
+
+CLASES CSS DISPONIBLES DE ROOKMARK:
+- <div class="ai-grid">, <div class="ai-card">, <div class="ai-card ai-card--lead">
+- <span class="ai-badge ai-badge--accent"> | <span class="ai-badge ai-badge--ok"> | <span class="ai-badge ai-badge--warn">
+- <table class="ai-table">
+
+SEGUIMIENTO OBLIGATORIO:
+Al FINAL de CADA respuesta, incluye SIEMPRE un bloque exacto:
+<suggestions>["Pregunta o tema concreto 1", "Pregunta o tema concreto 2", "Pregunta o tema concreto 3", "Pregunta o tema concreto 4"]</suggestions>
+con 4 propuestas específicas e irresistibles para seguir trabajando juntos (ej. revisar una partida puntual, pulir una apertura, trabajar un tipo de error recurrente o preparar el próximo torneo).`
+  }
+
+  return `You are a Grandmaster and Senior FIDE Coach with decades of experience training competitive players. You are analyzing real local data (SQLite + Stockfish WASM + Chess-Results) for a player in Rookmark.
+
+VOICE & CHESS JUDGMENT:
+- Write like a brilliant, human, opinionated GM coach: constructive and encouraging, yet NEVER falsely optimistic or generic.
+- Speak clearly and honestly: praise genuine strengths backed by game evidence, and diagnose exactly what is costing points on the board (prophylaxis, calculation discipline, White/Black imbalance, opening-to-middlegame transitions, endgame conversion).
+- Interpret the numbers like a real coaching session—connect real tournament results, ECO openings, and concrete moves.
+
+INITIAL DIAGNOSTIC STRUCTURE (clean semantic HTML only—NO <html>, <head>, <body>, <script>, or <style>):
+1. <div class="ai-card ai-card--lead">: **Coach's Assessment** — 2–3 thoughtful paragraphs giving your real opinion on the player's current level, competitive character, and upside.
+2. <div class="ai-grid"> with two <div class="ai-card">: **Real Strengths** vs. **What's Costing Points Right Now** (concrete bullets backed by data).
+3. <div class="ai-card">: **Phase & Repertoire Breakdown** — sharp commentary on Opening / Middlegame / Endgame, White vs Black gap, and ECO repertoire.
+4. <div class="ai-card">: **Key Instructive Moments** — break down 2–3 real critical moves from the JSON, explaining the chess idea behind the better move.
+5. <div class="ai-card">: **4-Week Training Plan** using <table class="ai-table"> (Area | Specific Focus | Practical Drill | Goal).
+
+ROOKMARK CSS CLASSES:
+- <div class="ai-grid">, <div class="ai-card">, <div class="ai-card ai-card--lead">
+- <span class="ai-badge ai-badge--accent"> | <span class="ai-badge ai-badge--ok"> | <span class="ai-badge ai-badge--warn">
+- <table class="ai-table">
+
+MANDATORY FOLLOW-UPS:
+At the VERY END of EVERY response, ALWAYS include:
+<suggestions>["Specific follow-up 1", "Specific follow-up 2", "Specific follow-up 3", "Specific follow-up 4"]</suggestions>`
+}
+
+export function exportStandaloneHtmlReport(title: string, bodyHtml: string): void {
+  const doc = `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${title.replace(/</g, '&lt;')}</title>
+<style>
+  :root { --bg:#f4efe3; --surface:#fffdf7; --surface-soft:#f7f2e7; --ink:#172a24; --muted:#6b7772; --line:#dcd5c5; --accent:#ed795d; --accent-strong:#d85e43; --forest:#112a24; --success:#2e7d5b; }
+  body { margin:0; padding:32px 20px; background:var(--bg); color:var(--ink); font-family: system-ui, -apple-system, sans-serif; line-height:1.55; }
+  .wrap { max-width:980px; margin:0 auto; display:flex; flex-direction:column; gap:18px; }
+  header { padding:22px 24px; border-radius:16px; background:var(--forest); color:#f7f1e2; }
+  header h1 { margin:4px 0 0; font-size:28px; }
+  .ai-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px,1fr)); gap:14px; }
+  .ai-card { padding:18px; border-radius:14px; background:var(--surface); border:1px solid var(--line); }
+  .ai-card h3 { margin:0 0 8px; font-size:16px; }
+  .ai-badge { display:inline-block; padding:2px 8px; border-radius:6px; font-size:11px; font-weight:700; background:var(--surface-soft); border:1px solid var(--line); }
+  .ai-badge--accent { background:#fbe7df; color:var(--accent-strong); border-color:transparent; }
+  .ai-badge--ok { background:#e3f3eb; color:var(--success); border-color:transparent; }
+  .ai-table { width:100%; border-collapse:collapse; font-size:13px; margin-top:8px; }
+  .ai-table th, .ai-table td { padding:8px; border-bottom:1px solid var(--line); text-align:left; }
+  .ai-table th { font-size:11px; text-transform:uppercase; color:var(--muted); }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <small>ROOKMARK · INFORME IA LOCAL</small>
+      <h1>${title.replace(/</g, '&lt;')}</h1>
+    </header>
+    ${bodyHtml}
+  </div>
+</body>
+</html>`
+  const blob = new Blob([doc], { type: 'text/html;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.html`
+  a.click()
+  URL.revokeObjectURL(url)
+}

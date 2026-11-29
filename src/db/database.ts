@@ -14,6 +14,7 @@ import type {
 import type { FullGameAnalysis } from '../engine/analysis'
 import { hashString, normalizeName, playerId } from '../lib/utils'
 import { gameIdentityKey } from '../lib/pgn'
+import type { PlayerFideProfile } from '../lib/fide'
 
 const IDB_NAME = 'rookmark-local'
 const IDB_STORE = 'sqlite'
@@ -720,7 +721,46 @@ export class RookmarkDatabase {
     return !linked
   }
 
-  gamesForFollowedPlayers(limit = 12): Array<Game & { linkedPlayerName: string; linkedPlayerId: string }> {
+  getGameAnalysesMap(
+    gameIds: string[]
+  ): Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }> {
+    const result = new Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>()
+    if (!gameIds.length) return result
+    const placeholders = gameIds.map(() => '?').join(', ')
+    const rows = this.query<{ game_id: string; depth: number; analyzed_at: string; analysis_json: string }>(
+      `SELECT game_id, depth, analyzed_at, analysis_json FROM game_analyses WHERE game_id IN (${placeholders})`,
+      gameIds
+    )
+    for (const row of rows) {
+      try {
+        const analysis = JSON.parse(row.analysis_json) as FullGameAnalysis
+        if (Array.isArray(analysis.moves)) {
+          result.set(row.game_id, { depth: row.depth, analyzedAt: row.analyzed_at, analysis })
+        }
+      } catch {
+        // Ignore malformed cache entries
+      }
+    }
+    return result
+  }
+
+  getFollowedPlayer(playerIdValue: string): FollowedPlayer | null {
+    return this.listFollowing().find((player) => player.id === playerIdValue) ?? null
+  }
+
+  gamesForPlayer(playerIdValue: string): Game[] {
+    const rows = this.query<GameRow>(
+      `SELECT g.*
+       FROM game_player_links l
+       JOIN games g ON g.id = l.game_id
+       WHERE l.player_id = ?
+       ORDER BY COALESCE(g.date, g.imported_at) DESC, g.imported_at DESC`,
+      [playerIdValue]
+    )
+    return rows.map(asGame)
+  }
+
+  gamesForFollowedPlayers(limit = 50): Array<Game & { linkedPlayerName: string; linkedPlayerId: string }> {
     const rows = this.query<GameRow & { linked_player_name: string; linked_player_id: string }>(
       `SELECT g.*, p.name AS linked_player_name, p.id AS linked_player_id
        FROM game_player_links l
@@ -986,6 +1026,40 @@ export class RookmarkDatabase {
     this.db.exec(
       `DELETE FROM game_player_links; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM players; DELETE FROM saved_filters;`
     )
+    await this.persist()
+  }
+
+  getPlayerFideProfile(playerIdValue: string): PlayerFideProfile | null {
+    const raw = this.getSetting(`player_fide:${playerIdValue}`)
+    if (!raw) return null
+    try {
+      const parsed = JSON.parse(raw) as PlayerFideProfile
+      return parsed && parsed.fideId ? parsed : null
+    } catch {
+      return null
+    }
+  }
+
+  async savePlayerFideProfile(playerIdValue: string, profile: PlayerFideProfile): Promise<void> {
+    this.db.run(
+      `UPDATE players
+       SET fide_id = COALESCE(?, fide_id),
+           birth_year = COALESCE(?, birth_year),
+           federation = COALESCE(?, federation),
+           title = COALESCE(?, title)
+       WHERE id = ?`,
+      [
+        profile.fideId || null,
+        profile.birthYear ?? null,
+        profile.federation ?? null,
+        profile.title ?? null,
+        playerIdValue
+      ]
+    )
+    this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
+      `player_fide:${playerIdValue}`,
+      JSON.stringify(profile)
+    ])
     await this.persist()
   }
 

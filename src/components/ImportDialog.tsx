@@ -296,30 +296,6 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
     >
       <p className="modal-intro">{intl.formatMessage({ id: 'import.subtitle' })}</p>
 
-      <div className="field-grid">
-        <label className="field">
-          <span>{intl.formatMessage({ id: 'import.tournamentName' })}</span>
-          <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Rookmark Open 2026" />
-        </label>
-        <label className="field">
-          <span>{intl.formatMessage({ id: 'import.dateLabel' })}</span>
-          <input value={dateText} onChange={(event) => setDateText(event.target.value)} placeholder="2026-05-18" />
-        </label>
-      </div>
-
-      <label className="field">
-        <span>
-          {intl.formatMessage({ id: 'import.sourceUrl' })} <em>{intl.formatMessage({ id: 'common.optional' })}</em>
-        </span>
-        <input
-          type="url"
-          value={sourceUrl}
-          onChange={(event) => setSourceUrl(event.target.value)}
-          placeholder="https://"
-          inputMode="url"
-        />
-      </label>
-
       <div
         className={`drop-zone ${dragging ? 'is-dragging' : ''} ${files.length ? 'has-file' : ''}`}
         onDragOver={(event) => {
@@ -425,6 +401,34 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
               </div>
             )
           })}
+        </div>
+      ) : null}
+
+      {files.length ? (
+        <div className="import-metadata">
+          <div className="field-grid">
+            <label className="field">
+              <span>{intl.formatMessage({ id: 'import.tournamentName' })}</span>
+              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Rookmark Open 2026" />
+            </label>
+            <label className="field">
+              <span>{intl.formatMessage({ id: 'import.dateLabel' })}</span>
+              <input value={dateText} onChange={(event) => setDateText(event.target.value)} placeholder="2026-05-18" />
+            </label>
+          </div>
+
+          <label className="field">
+            <span>
+              {intl.formatMessage({ id: 'import.sourceUrl' })} <em>{intl.formatMessage({ id: 'common.optional' })}</em>
+            </span>
+            <input
+              type="url"
+              value={sourceUrl}
+              onChange={(event) => setSourceUrl(event.target.value)}
+              placeholder="https://"
+              inputMode="url"
+            />
+          </label>
         </div>
       ) : null}
 

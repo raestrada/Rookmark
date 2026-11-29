@@ -4,13 +4,119 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#112a24" />
-    <meta name="description" content="Rookmark — a private, local-first chess tournament companion. Import your files, follow players and analyze games with Stockfish." />
+    <title>Rookmark — Chess-Results Viewer, Local Stockfish PGN Analyzer &amp; AI Chess Coach</title>
+    <meta
+      name="description"
+      content="Modern, private, 100% local chess workbench in your browser. Visualize Chess-Results Excel/CSV standings, batch-analyze PGN games with Stockfish WASM, track FIDE ratings &amp; evolution charts, and get AI coaching via OpenRouter. Free, offline SQLite, no account."
+    />
+    <meta
+      name="keywords"
+      content="chess-results viewer, chess-results excel, pgn analyzer, stockfish wasm, chess coach dashboard, fide elo tracker, chess tournament standings, local chess database, openrouter chess ai, visor chess-results, analisis ajedrez stockfish, entrenador ajedrez ia"
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <link rel="canonical" href="https://raestrada.github.io/Rookmark/" />
+
+    <!-- Open Graph / Social -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Rookmark" />
+    <meta property="og:url" content="https://raestrada.github.io/Rookmark/" />
+    <meta property="og:title" content="Rookmark — Modern Chess-Results Viewer, Stockfish PGN Analyzer &amp; AI Coach" />
+    <meta
+      property="og:description"
+      content="Import your own Chess-Results Excel files and PGNs locally. Analyze games in batch with Stockfish WASM, track FIDE evolution, and generate GM-level AI coaching reports — 100% in your browser."
+    />
+    <meta property="og:image" content="https://raestrada.github.io/Rookmark/art/rookmark-hero.webp" />
+    <meta property="og:image:alt" content="Rookmark — Local-first chess tournament and PGN analysis workbench" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="es_ES" />
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Rookmark — Chess-Results Viewer, Stockfish PGN Analyzer &amp; AI Coach" />
+    <meta
+      name="twitter:description"
+      content="100% local chess workbench: Chess-Results Excel standings, Stockfish WASM batch analysis, FIDE evolution charts, and browser-only AI coaching."
+    />
+    <meta name="twitter:image" content="https://raestrada.github.io/Rookmark/art/rookmark-hero.webp" />
+
     <link rel="icon" type="image/png" href="./icons/favicon-32.png" />
     <link rel="apple-touch-icon" href="./icons/rookmark-192.png" />
-    <title>Rookmark — Your chess, bookmarked</title>
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "name": "Rookmark",
+            "url": "https://raestrada.github.io/Rookmark/",
+            "applicationCategory": "SportsApplication",
+            "operatingSystem": "Web, Windows, macOS, Linux, iOS, Android",
+            "inLanguage": ["en", "es", "fr", "de", "pt-BR", "ru", "ar", "hi", "id", "ja", "zh-Hans"],
+            "description": "Local-first chess tournament viewer for Chess-Results Excel/CSV exports, batch Stockfish WASM PGN analyzer, FIDE player evolution tracker, and browser-only AI chess coach.",
+            "image": "https://raestrada.github.io/Rookmark/art/rookmark-hero.webp",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "featureList": [
+              "Import Chess-Results XLSX, XLS, and CSV tournament exports locally",
+              "Filter standings by age category (U12, U14, U16, U18), rating, federation, and title",
+              "Batch PGN analysis in the browser with Stockfish WASM (ECO openings, phase accuracy, tactics, strategy, aggressiveness, prophylaxis, brilliant moves)",
+              "FIDE player profile integration (Standard, Rapid, Blitz Elo and age)",
+              "Tournament-by-tournament and game-by-game evolution charts",
+              "Browser-only AI Chess Coach powered by OpenRouter with exportable HTML reports",
+              "100% private offline SQLite database with portable .sqlite backup"
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Does Rookmark scrape or connect to Chess-Results?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Rookmark never connects to or scrapes Chess-Results. You download your own Excel/CSV files and import them locally inside your browser."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Where is my chess data stored?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "All tournaments, players, PGN games, Stockfish analyses, and AI coaching reports are stored locally in a private SQLite database inside your browser, with one-click .sqlite backup and restore."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I analyze PGN games offline with Stockfish?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Rookmark runs Stockfish WASM directly on your device CPU to evaluate positions, classify openings and phases, and batch-analyze full game libraries offline."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main style="max-width:800px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;color:#172a24;">
+        <h1>Rookmark — Modern Chess-Results Viewer, Stockfish PGN Analyzer &amp; AI Coach</h1>
+        <p>
+          Rookmark is a free, 100% local-first chess workbench for competitive players, coaches, and academies.
+          Import your own Chess-Results Excel/CSV standings and PGN files, run batch Stockfish WASM analysis,
+          track FIDE ratings and tournament evolution charts, and generate GM-level HTML coaching reports directly in your browser.
+        </p>
+        <p>Please enable JavaScript to launch Rookmark.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

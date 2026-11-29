@@ -1,0 +1,366 @@
+import type { FollowedPlayer, Game, GamePhase } from '../types'
+import { buildReplay } from '../lib/pgn'
+import { normalizeName } from '../lib/utils'
+import { enrichGameAnalysis, type FullGameAnalysis } from './analysis'
+import type { OpeningFamily } from './openings'
+
+export type PlayerSide = 'w' | 'b'
+
+export interface OpeningRepertoireRow {
+  eco: string
+  name: string
+  family: OpeningFamily
+  games: number
+  wins: number
+  draws: number
+  losses: number
+  scorePercent: number
+  avgAccuracy: number | null
+}
+
+export interface PhaseSummary {
+  gamesWithPhase: number
+  moves: number
+  avgAccuracy: number | null
+  avgAcpl: number | null
+  blunders: number
+  mistakes: number
+}
+
+export interface SideRecord {
+  games: number
+  wins: number
+  draws: number
+  losses: number
+  scorePercent: number
+  avgAccuracy: number | null
+  avgAcpl: number | null
+}
+
+export interface PlayerGameSummary {
+  game: Game
+  side: PlayerSide | null
+  outcome: 'win' | 'draw' | 'loss' | 'unknown'
+  analyzed: boolean
+  depth: number | null
+  accuracy: number | null
+  acpl: number | null
+  blunders: number
+  mistakes: number
+  inaccuracies: number
+  brilliantMoves: number
+  prophylacticMoves: number
+  openingEco: string | null
+  openingName: string | null
+  reachedPhase: GamePhase | null
+}
+
+export interface PlayerCoachingProfile {
+  totalGames: number
+  analyzedGames: number
+  pendingGames: number
+  overall: SideRecord
+  asWhite: SideRecord
+  asBlack: SideRecord
+  totalBlunders: number
+  totalMistakes: number
+  totalInaccuracies: number
+  totalBrilliant: number
+  totalProphylactic: number
+  totalSacrifices: number
+  phases: {
+    opening: PhaseSummary
+    middlegame: PhaseSummary
+    endgame: PhaseSummary
+  }
+  reachedDistribution: {
+    opening: number
+    middlegame: number
+    endgame: number
+  }
+  style: {
+    tactical: number | null
+    positional: number | null
+    aggressiveness: number | null
+    prophylaxis: number | null
+    endgame: number | null
+  }
+  repertoireWhite: OpeningRepertoireRow[]
+  repertoireBlack: OpeningRepertoireRow[]
+  games: PlayerGameSummary[]
+}
+
+function nameTokens(name: string): string[] {
+  return normalizeName(name)
+    .split(/\s+/)
+    .filter((t) => t.length >= 2)
+}
+
+function tokenOverlapScore(a: string[], b: string[]): number {
+  if (!a.length || !b.length) return 0
+  const setB = new Set(b)
+  let matches = 0
+  for (const token of a) {
+    if (setB.has(token)) matches += 1
+  }
+  return matches / Math.min(a.length, b.length)
+}
+
+export function detectPlayerSide(player: Pick<FollowedPlayer, 'name' | 'normalizedName'>, game: Game): PlayerSide | null {
+  const playerTokens = nameTokens(player.name)
+  const whiteScore = tokenOverlapScore(playerTokens, nameTokens(game.white))
+  const blackScore = tokenOverlapScore(playerTokens, nameTokens(game.black))
+  if (whiteScore >= 0.5 && whiteScore > blackScore) return 'w'
+  if (blackScore >= 0.5 && blackScore > whiteScore) return 'b'
+  return null
+}
+
+function gameOutcome(result: string, side: PlayerSide | null): 'win' | 'draw' | 'loss' | 'unknown' {
+  if (!side) return 'unknown'
+  const clean = result.trim()
+  if (clean === '1/2-1/2' || clean === '½-½') return 'draw'
+  if (clean === '1-0') return side === 'w' ? 'win' : 'loss'
+  if (clean === '0-1') return side === 'b' ? 'win' : 'loss'
+  return 'unknown'
+}
+
+function avg(values: number[]): number | null {
+  if (!values.length) return null
+  return Math.round((values.reduce((s, v) => s + v, 0) / values.length) * 10) / 10
+}
+
+function buildSideRecord(items: PlayerGameSummary[]): SideRecord {
+  const wins = items.filter((i) => i.outcome === 'win').length
+  const draws = items.filter((i) => i.outcome === 'draw').length
+  const losses = items.filter((i) => i.outcome === 'loss').length
+  const decided = wins + draws + losses
+  const scorePercent = decided ? Math.round(((wins + draws * 0.5) / decided) * 100) : 0
+  const accs = items.map((i) => i.accuracy).filter((v): v is number => v !== null)
+  const acpls = items.map((i) => i.acpl).filter((v): v is number => v !== null)
+  return {
+    games: items.length,
+    wins,
+    draws,
+    losses,
+    scorePercent,
+    avgAccuracy: avg(accs),
+    avgAcpl: avg(acpls) !== null ? Math.round(avg(acpls)!) : null
+  }
+}
+
+export function buildPlayerCoachingProfile(
+  player: FollowedPlayer,
+  games: Game[],
+  analyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>
+): PlayerCoachingProfile {
+  const summaries: PlayerGameSummary[] = []
+
+  const phaseAccs: Record<GamePhase, number[]> = { opening: [], middlegame: [], endgame: [] }
+  const phaseAcpls: Record<GamePhase, number[]> = { opening: [], middlegame: [], endgame: [] }
+  const phaseMoves: Record<GamePhase, number> = { opening: 0, middlegame: 0, endgame: 0 }
+  const phaseBlunders: Record<GamePhase, number> = { opening: 0, middlegame: 0, endgame: 0 }
+  const phaseMistakes: Record<GamePhase, number> = { opening: 0, middlegame: 0, endgame: 0 }
+  const reachedDistribution = { opening: 0, middlegame: 0, endgame: 0 }
+
+  const tacticalScores: number[] = []
+  const positionalScores: number[] = []
+  const aggressivenessScores: number[] = []
+  const prophylaxisScores: number[] = []
+  const endgameScores: number[] = []
+
+  let totalBlunders = 0
+  let totalMistakes = 0
+  let totalInaccuracies = 0
+  let totalBrilliant = 0
+  let totalProphylactic = 0
+  let totalSacrifices = 0
+
+  type RepAcc = {
+    eco: string
+    name: string
+    family: OpeningFamily
+    games: number
+    wins: number
+    draws: number
+    losses: number
+    accs: number[]
+  }
+  const repWhite = new Map<string, RepAcc>()
+  const repBlack = new Map<string, RepAcc>()
+
+  for (const game of games) {
+    const side = detectPlayerSide(player, game)
+    const outcome = gameOutcome(game.result, side)
+    const cached = analyses.get(game.id)
+
+    let enriched: FullGameAnalysis | null = null
+    if (cached) {
+      try {
+        enriched = enrichGameAnalysis(buildReplay(game.pgn), cached.analysis)
+      } catch {
+        enriched = cached.analysis
+      }
+    }
+
+    if (!enriched || !side) {
+      summaries.push({
+        game,
+        side,
+        outcome,
+        analyzed: Boolean(enriched),
+        depth: cached?.depth ?? null,
+        accuracy: enriched && side ? Math.round((side === 'w' ? enriched.whiteAccuracy : enriched.blackAccuracy) * 10) / 10 : null,
+        acpl: enriched && side ? Math.round(side === 'w' ? enriched.whiteAcpl : enriched.blackAcpl) : null,
+        blunders: 0,
+        mistakes: 0,
+        inaccuracies: 0,
+        brilliantMoves: 0,
+        prophylacticMoves: 0,
+        openingEco: enriched?.opening?.eco ?? null,
+        openingName: enriched?.opening?.name ?? null,
+        reachedPhase: enriched?.reachedPhase ?? null
+      })
+      continue
+    }
+
+    const isWhite = side === 'w'
+    const accuracy = Math.round((isWhite ? enriched.whiteAccuracy : enriched.blackAccuracy) * 10) / 10
+    const acpl = Math.round(isWhite ? enriched.whiteAcpl : enriched.blackAcpl)
+    const blunders = isWhite ? enriched.whiteBlunders : enriched.blackBlunders
+    const mistakes = isWhite ? enriched.whiteMistakes : enriched.blackMistakes
+    const inaccuracies = isWhite ? enriched.whiteInaccuracies : enriched.blackInaccuracies
+    const sideStyle = isWhite ? enriched.style?.white : enriched.style?.black
+    const sidePhases = isWhite ? enriched.phaseStats?.white : enriched.phaseStats?.black
+
+    totalBlunders += blunders
+    totalMistakes += mistakes
+    totalInaccuracies += inaccuracies
+    totalBrilliant += sideStyle?.brilliantMoves ?? 0
+    totalProphylactic += sideStyle?.prophylacticMoves ?? 0
+    totalSacrifices += sideStyle?.sacrifices ?? 0
+
+    if (enriched.reachedPhase) {
+      reachedDistribution[enriched.reachedPhase] += 1
+    }
+
+    if (sidePhases) {
+      for (const phase of ['opening', 'middlegame', 'endgame'] as GamePhase[]) {
+        const pm = sidePhases[phase]
+        if (pm.moves > 0) {
+          phaseMoves[phase] += pm.moves
+          phaseBlunders[phase] += pm.blunders
+          phaseMistakes[phase] += pm.mistakes
+          if (pm.accuracy !== null) phaseAccs[phase].push(pm.accuracy)
+          if (pm.acpl !== null) phaseAcpls[phase].push(pm.acpl)
+        }
+      }
+    }
+
+    if (sideStyle) {
+      if (sideStyle.tacticalScore !== null) tacticalScores.push(sideStyle.tacticalScore)
+      if (sideStyle.positionalScore !== null) positionalScores.push(sideStyle.positionalScore)
+      aggressivenessScores.push(sideStyle.aggressiveness)
+      if (sideStyle.prophylaxisScore !== null) prophylaxisScores.push(sideStyle.prophylaxisScore)
+      if (sideStyle.endgameScore !== null) endgameScores.push(sideStyle.endgameScore)
+    }
+
+    if (enriched.opening) {
+      const map = isWhite ? repWhite : repBlack
+      const key = `${enriched.opening.eco}|${enriched.opening.name}`
+      const existing = map.get(key) ?? {
+        eco: enriched.opening.eco,
+        name: enriched.opening.name,
+        family: enriched.opening.family,
+        games: 0,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        accs: []
+      }
+      existing.games += 1
+      if (outcome === 'win') existing.wins += 1
+      else if (outcome === 'draw') existing.draws += 1
+      else if (outcome === 'loss') existing.losses += 1
+      existing.accs.push(accuracy)
+      map.set(key, existing)
+    }
+
+    summaries.push({
+      game,
+      side,
+      outcome,
+      analyzed: true,
+      depth: cached?.depth ?? enriched.depth,
+      accuracy,
+      acpl,
+      blunders,
+      mistakes,
+      inaccuracies,
+      brilliantMoves: sideStyle?.brilliantMoves ?? 0,
+      prophylacticMoves: sideStyle?.prophylacticMoves ?? 0,
+      openingEco: enriched.opening?.eco ?? null,
+      openingName: enriched.opening?.name ?? null,
+      reachedPhase: enriched.reachedPhase ?? null
+    })
+  }
+
+  const toRepRows = (map: Map<string, RepAcc>): OpeningRepertoireRow[] =>
+    [...map.values()]
+      .map((entry) => {
+        const decided = entry.wins + entry.draws + entry.losses
+        return {
+          eco: entry.eco,
+          name: entry.name,
+          family: entry.family,
+          games: entry.games,
+          wins: entry.wins,
+          draws: entry.draws,
+          losses: entry.losses,
+          scorePercent: decided ? Math.round(((entry.wins + entry.draws * 0.5) / decided) * 100) : 0,
+          avgAccuracy: avg(entry.accs)
+        }
+      })
+      .sort((a, b) => b.games - a.games || b.scorePercent - a.scorePercent)
+
+  const makePhaseSummary = (phase: GamePhase): PhaseSummary => ({
+    gamesWithPhase: phaseAccs[phase].length,
+    moves: phaseMoves[phase],
+    avgAccuracy: avg(phaseAccs[phase]),
+    avgAcpl: avg(phaseAcpls[phase]) !== null ? Math.round(avg(phaseAcpls[phase])!) : null,
+    blunders: phaseBlunders[phase],
+    mistakes: phaseMistakes[phase]
+  })
+
+  const analyzedGames = summaries.filter((s) => s.analyzed).length
+
+  return {
+    totalGames: games.length,
+    analyzedGames,
+    pendingGames: games.length - analyzedGames,
+    overall: buildSideRecord(summaries),
+    asWhite: buildSideRecord(summaries.filter((s) => s.side === 'w')),
+    asBlack: buildSideRecord(summaries.filter((s) => s.side === 'b')),
+    totalBlunders,
+    totalMistakes,
+    totalInaccuracies,
+    totalBrilliant,
+    totalProphylactic,
+    totalSacrifices,
+    phases: {
+      opening: makePhaseSummary('opening'),
+      middlegame: makePhaseSummary('middlegame'),
+      endgame: makePhaseSummary('endgame')
+    },
+    reachedDistribution,
+    style: {
+      tactical: avg(tacticalScores) !== null ? Math.round(avg(tacticalScores)!) : null,
+      positional: avg(positionalScores) !== null ? Math.round(avg(positionalScores)!) : null,
+      aggressiveness: avg(aggressivenessScores) !== null ? Math.round(avg(aggressivenessScores)!) : null,
+      prophylaxis: avg(prophylaxisScores) !== null ? Math.round(avg(prophylaxisScores)!) : null,
+      endgame: avg(endgameScores) !== null ? Math.round(avg(endgameScores)!) : null
+    },
+    repertoireWhite: toRepRows(repWhite),
+    repertoireBlack: toRepRows(repBlack),
+    games: summaries
+  }
+}

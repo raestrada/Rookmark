@@ -1,5 +1,15 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, BarChart3, BookOpen, Heart, LockKeyhole, Sparkles, Upload, Users } from 'lucide-react'
+import {
+  ArrowRight,
+  BarChart3,
+  BookOpen,
+  Heart,
+  LockKeyhole,
+  Sparkles,
+  TrendingUp,
+  Upload,
+  Users
+} from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link, useNavigate } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -50,50 +60,80 @@ export function DashboardPage() {
     }
   }
 
+  const hasData = tournaments.length > 0 || stats.games > 0
+  const isEs = locale.startsWith('es')
+
   return (
     <div className="page page--home">
-      <section className="hero">
-        <div className="hero__content">
-          <span className="eyebrow">
-            <span className="privacy-dot" />
-            {intl.formatMessage({ id: 'home.eyebrow' })}
-          </span>
-          <h1>{intl.formatMessage({ id: 'home.title' })}</h1>
-          <p>{intl.formatMessage({ id: 'home.subtitle' })}</p>
-          <div className="hero__actions">
-            <button className="button button--primary button--lg" onClick={() => setImportOpen(true)}>
-              <Upload size={18} />
-              {intl.formatMessage({ id: 'home.importTournament' })}
-            </button>
-            <button className="button button--glass button--lg" onClick={() => navigate('/analysis')}>
-              <BarChart3 size={18} />
-              {intl.formatMessage({ id: 'home.analyzeGame' })}
-            </button>
+      {hasData ? (
+        <header className="workspace-banner">
+          <div className="workspace-banner__content">
+            <span className="kicker">
+              <span className="privacy-dot" />
+              {intl.formatMessage({ id: 'common.localOnly' })}
+            </span>
+            <h1>Rookmark</h1>
+            <div className="row-actions">
+              <button className="button button--primary" onClick={() => setImportOpen(true)}>
+                <Upload size={17} />
+                {intl.formatMessage({ id: 'home.importTournament' })}
+              </button>
+              <button className="button button--outline" onClick={() => navigate('/analysis')}>
+                <BarChart3 size={17} />
+                {intl.formatMessage({ id: 'home.analyzeGame' })}
+              </button>
+            </div>
           </div>
-        </div>
-        <div className="hero__art" aria-hidden="true">
-          <img src={asset('art/rookmark-hero.webp')} alt="" />
-          <div className="hero__stamp">
-            <img src={asset('icons/rookmark-mark.png')} alt="" />
-            <span>Rookmark</span>
+          <div className="workspace-banner__art" aria-hidden="true">
+            <img src={asset('art/rookmark-hero.webp')} alt="" />
           </div>
-        </div>
-      </section>
+        </header>
+      ) : (
+        <section className="hero">
+          <div className="hero__content">
+            <span className="eyebrow">
+              <span className="privacy-dot" />
+              {intl.formatMessage({ id: 'home.eyebrow' })}
+            </span>
+            <h1>{intl.formatMessage({ id: 'home.title' })}</h1>
+            <p>{intl.formatMessage({ id: 'home.subtitle' })}</p>
+            <div className="hero__actions">
+              <button className="button button--primary button--lg" onClick={() => setImportOpen(true)}>
+                <Upload size={18} />
+                {intl.formatMessage({ id: 'home.importTournament' })}
+              </button>
+              <button className="button button--glass button--lg" onClick={() => navigate('/analysis')}>
+                <BarChart3 size={18} />
+                {intl.formatMessage({ id: 'home.analyzeGame' })}
+              </button>
+            </div>
+          </div>
+          <div className="hero__art" aria-hidden="true">
+            <img src={asset('art/rookmark-hero.webp')} alt="" fetchPriority="high" />
+            <div className="hero__stamp">
+              <img src={asset('icons/rookmark-mark.png')} alt="" />
+              <span>Rookmark</span>
+            </div>
+          </div>
+        </section>
+      )}
 
-      <section className="stat-strip" aria-label="Rookmark">
-        {[
-          { icon: BookOpen, label: 'home.statsTournaments', value: stats.tournaments },
-          { icon: Users, label: 'home.statsPlayers', value: stats.players },
-          { icon: BarChart3, label: 'home.statsGames', value: stats.games },
-          { icon: Heart, label: 'home.statsFollowing', value: stats.following }
-        ].map(({ icon: Icon, label, value }) => (
-          <div className="stat-card" key={label}>
-            <Icon size={18} />
-            <strong>{value}</strong>
-            <span>{intl.formatMessage({ id: label })}</span>
-          </div>
-        ))}
-      </section>
+      {hasData ? (
+        <section className="stat-strip" aria-label="Rookmark">
+          {[
+            { icon: BookOpen, label: 'home.statsTournaments', value: stats.tournaments },
+            { icon: Users, label: 'home.statsPlayers', value: stats.players },
+            { icon: BarChart3, label: 'home.statsGames', value: stats.games },
+            { icon: Heart, label: 'home.statsFollowing', value: stats.following }
+          ].map(({ icon: Icon, label, value }) => (
+            <div className="stat-card" key={label}>
+              <Icon size={18} />
+              <strong>{value}</strong>
+              <span>{intl.formatMessage({ id: label })}</span>
+            </div>
+          ))}
+        </section>
+      ) : null}
 
       {tournaments.length === 0 ? (
         <section className="empty-shelf">
@@ -168,7 +208,7 @@ export function DashboardPage() {
             {following.length ? (
               <div className="follow-mini-list">
                 {following.slice(0, 4).map((player) => (
-                  <div className="follow-mini" key={player.id}>
+                  <Link to={`/following/${player.id}`} className="follow-mini" key={player.id}>
                     <div className="player-avatar player-avatar--small">{player.name.slice(0, 1)}</div>
                     <div>
                       <strong>{player.name}</strong>
@@ -177,7 +217,7 @@ export function DashboardPage() {
                         {intl.formatMessage({ id: 'following.tournaments' }).toLocaleLowerCase()}
                       </span>
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             ) : (
@@ -187,31 +227,61 @@ export function DashboardPage() {
         </div>
       )}
 
-      <section className="feature-pair">
-        <article className="feature-card feature-card--engine">
-          <div className="feature-card__icon">
-            <BarChart3 size={22} />
-          </div>
-          <div>
-            <span className="kicker">Stockfish WASM</span>
-            <h2>{intl.formatMessage({ id: 'home.engineTitle' })}</h2>
-            <p>{intl.formatMessage({ id: 'home.engineCopy' })}</p>
-            <Link to="/analysis" className="button button--glass">
-              {intl.formatMessage({ id: 'home.engineCta' })} <ArrowRight size={16} />
-            </Link>
-          </div>
-        </article>
-        <article className="feature-card feature-card--privacy">
-          <div className="feature-card__icon">
-            <LockKeyhole size={22} />
-          </div>
-          <div>
-            <span className="kicker">{intl.formatMessage({ id: 'common.localOnly' })}</span>
-            <h2>{intl.formatMessage({ id: 'home.privacyTitle' })}</h2>
-            <p>{intl.formatMessage({ id: 'home.privacyCopy' })}</p>
-          </div>
-        </article>
-      </section>
+      {!hasData ? (
+        <section className="landing-pillars" aria-label={isEs ? 'Capacidades de Rookmark' : 'Rookmark features'}>
+          <article className="pillar-card">
+            <div className="pillar-card__icon">
+              <BookOpen size={20} />
+            </div>
+            <span className="kicker">Chess-Results · XLSX / CSV</span>
+            <h2>{isEs ? 'Torneos presenciales claros y filtrables' : 'Modern Chess-Results standings'}</h2>
+            <p>
+              {isEs
+                ? 'Importa tus propios Excel/CSV en español o inglés. Filtra al instante por Sub-12, Sub-14, Sub-16, Sub-18, Elo o federación y destaca a tus jugadores seguidos.'
+                : 'Import your own Excel/CSV exports. Filter standings by U12–U18, Elo, federation, or title, with followed players highlighted automatically.'}
+            </p>
+          </article>
+
+          <article className="pillar-card">
+            <div className="pillar-card__icon">
+              <BarChart3 size={20} />
+            </div>
+            <span className="kicker">Stockfish WASM · Batch</span>
+            <h2>{isEs ? 'Análisis PGN en lote sin subir partidas' : 'Offline batch Stockfish PGN analysis'}</h2>
+            <p>
+              {isEs
+                ? 'Analiza bibliotecas completas en tu CPU: libro ECO local, precisión por etapa (apertura, medio juego, final), táctica, estrategia, agresividad, profilaxis y brillantes (!!).'
+                : 'Analyze full game libraries on your device: local ECO opening book, phase accuracy, tactics, strategy, aggressiveness, prophylaxis, and brilliant moves (!!).'}
+            </p>
+          </article>
+
+          <article className="pillar-card">
+            <div className="pillar-card__icon">
+              <TrendingUp size={20} />
+            </div>
+            <span className="kicker">FIDE + Dashboard</span>
+            <h2>{isEs ? 'Evolución torneo a torneo y perfil FIDE' : 'Evolution charts & FIDE profile'}</h2>
+            <p>
+              {isEs
+                ? 'Conecta el ID FIDE (edad y Elo Clásico/Rápido/Blitz), sigue curvas de rendimiento por torneo y precisión partida a partida en un expediente unificado.'
+                : 'Sync official FIDE ratings and age, and track tournament-by-tournament score and game-by-game accuracy curves in one unified player dashboard.'}
+            </p>
+          </article>
+
+          <article className="pillar-card pillar-card--accent">
+            <div className="pillar-card__icon">
+              <LockKeyhole size={20} />
+            </div>
+            <span className="kicker">{isEs ? 'Entrenador IA · SQLite local' : 'Browser AI Coach · Local SQLite'}</span>
+            <h2>{isEs ? 'Informes IA con OpenRouter y 100% privacidad' : 'OpenRouter AI reports & total privacy'}</h2>
+            <p>
+              {isEs
+                ? 'Usa tu propio token de OpenRouter directo desde el navegador para diagnósticos HTML de entrenador sobre toda tu base SQLite. Sin cuentas, sin servidor y con respaldo .sqlite.'
+                : 'Bring your own OpenRouter token directly in the browser for GM-level HTML coaching reports over your entire SQLite database. Zero servers, portable .sqlite backup.'}
+            </p>
+          </article>
+        </section>
+      ) : null}
 
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
     </div>
