@@ -1,23 +1,22 @@
 # Contributing to Rookmark
 
-Thanks for taking the time to improve Rookmark. This project is local-first and privacy-first: changes that add tracking, remote storage, scraping or hidden network calls will not be accepted.
+Thank you for your interest in contributing to Rookmark!
 
-## Before you start
+## Development Setup
 
-- Search existing issues and pull requests before opening a new one.
-- For large features or refactors, open an issue first so the approach can be discussed.
-- Never include API keys, personal player data, private tournament files or other secrets in a commit, issue or screenshot.
+1. Ensure you have **Node.js 22+** installed.
+2. Install dependencies:
+   ```bash
+   npm ci
+   ```
+3. Start the dev server:
+   ```bash
+   npm run dev
+   ```
 
-## Development setup
+## Quality Checks
 
-Requirements: Node.js 22 or newer.
-
-```bash
-npm ci
-npm run dev
-```
-
-Run the full validation suite before opening a pull request:
+Before opening a pull request, please run all checks and ensure they pass:
 
 ```bash
 npm run check:i18n
@@ -25,26 +24,12 @@ npm test
 npm run build
 ```
 
-- `check:i18n` verifies key parity, UTF-8 JSON and ICU syntax across all 11 locales.
-- `test` covers spreadsheet parsing, PGN validation and analysis metrics.
-- `build` runs TypeScript and the production Vite/PWA build.
+- `npm run check:i18n` validates key parity and ICU message syntax across all 11 supported locales.
+- `npm test` runs the Vitest suite (spreadsheet parsing, PGN handling, engine analysis, and player profiling).
+- `npm run build` runs TypeScript typechecking (`tsc -b`) and the Vite PWA production build.
 
-## Pull requests
+## Guidelines
 
-- Keep changes focused. Separate unrelated refactors from behavior changes.
-- Follow the existing structure, naming and formatting of the surrounding code.
-- Add or update tests when behavior changes.
-- Update the README and `THIRD_PARTY_NOTICES.md` when you add a dependency or asset.
-- Describe what changed, why it changed and how you verified it.
-- UI changes should work in both light and dark themes and should not break RTL layouts.
-
-## Licensing of contributions
-
-Rookmark is licensed under AGPL-3.0-or-later. By submitting a contribution you agree that it is your own work or that you have the right to submit it, and that it may be distributed under the project's license.
-
-Do not copy code or assets from projects whose licenses are incompatible with AGPL-3.0-or-later. New third-party assets must be attributed in `THIRD_PARTY_NOTICES.md`.
-
-## Reporting bugs and security issues
-
-- Use the issue templates for reproducible bugs and feature requests.
-- Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+- **Local-first & privacy-first**: Never introduce telemetry, tracking, or backend dependencies.
+- **No scraping**: Rookmark must never scrape or bypass access controls on Chess-Results or third-party sites.
+- **License**: All contributions are licensed under `AGPL-3.0-or-later` (see [LICENSE](LICENSE)).

@@ -281,20 +281,24 @@ function extractChessResultsMetadata(workbook: XLSX.WorkBook): ChessResultsMetad
   const federation = federationLine?.match(/\(([^)]+)\)/)?.[1]?.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() ?? null
   const dateLine = lines.find((line) => /^(Date|Fecha)\s*:/i.test(line))
   const dateMatches = dateLine?.match(/\d{4}[/.]\d{1,2}[/.]\d{1,2}/g) ?? []
+  const lastUpdate =
+    lines
+      .find((line) => /^(Last update|[UÚ]ltima actualizaci[oó]n)\s*/i.test(line))
+      ?.replace(/^(Last update|[UÚ]ltima actualizaci[oó]n)\s*:?\s*/i, '')
+      .trim() ?? null
+  const fallbackDmy = lastUpdate?.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/)
+  const fallbackIsoDate = fallbackDmy
+    ? `${fallbackDmy[3]}-${fallbackDmy[2].padStart(2, '0')}-${fallbackDmy[1].padStart(2, '0')}`
+    : null
   const dateText = dateMatches.length
     ? dateMatches.map((value) => value.replace(/[/.]/g, '-')).slice(0, 2).join(' to ')
-    : dateLine?.replace(/^(Date|Fecha)\s*:\s*/i, '').trim() || null
+    : dateLine?.replace(/^(Date|Fecha)\s*:\s*/i, '').trim() || fallbackIsoDate
   const urlLine = lines.find((line) => /chess-results\.com\/tnr\d+\.aspx/i.test(line))
   const sourceUrl = urlLine?.match(/https?:\/\/chess-results\.com\/tnr\d+\.aspx[^\s]*/i)?.[0]?.replace(/&amp;/g, '&') ?? null
   const tournamentNumber = sourceUrl?.match(/tnr(\d+)\.aspx/i)?.[1] ?? null
   const sourceKey = tournamentNumber ? `chess-results-tnr-${tournamentNumber}` : null
   const totalRoundsLine = lines.find((line) => /^(Number of rounds|N[uú]mero de rondas)\s*:/i.test(line))
   const declaredRounds = parseIntOrNull(totalRoundsLine?.match(/:\s*(\d+)/)?.[1])
-  const lastUpdate =
-    lines
-      .find((line) => /^(Last update|[UÚ]ltima actualizaci[oó]n)\s*/i.test(line))
-      ?.replace(/^(Last update|[UÚ]ltima actualizaci[oó]n)\s*:?\s*/i, '')
-      .trim() ?? null
   const snapshotLine = lines.find(
     (line) =>
       /^(Starting rank|Ranking inicial)/i.test(line) ||
