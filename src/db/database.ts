@@ -786,6 +786,44 @@ export class RookmarkDatabase {
     return rows.map(asGame)
   }
 
+  tournamentIdsForPlayer(playerIdValue: string): Set<string> {
+    return new Set(
+      this.query<{ tournament_id: string }>(
+        `SELECT DISTINCT tournament_id FROM tournament_players WHERE player_id = ?`,
+        [playerIdValue]
+      ).map((r) => r.tournament_id)
+    )
+  }
+
+  tournamentIdsForFollowed(): Set<string> {
+    return new Set(
+      this.query<{ tournament_id: string }>(
+        `SELECT DISTINCT tp.tournament_id
+         FROM tournament_players tp
+         JOIN follows f ON f.player_id = tp.player_id`
+      ).map((r) => r.tournament_id)
+    )
+  }
+
+  gameIdsForPlayer(playerIdValue: string): Set<string> {
+    return new Set(
+      this.query<{ game_id: string }>(
+        `SELECT DISTINCT game_id FROM game_player_links WHERE player_id = ?`,
+        [playerIdValue]
+      ).map((r) => r.game_id)
+    )
+  }
+
+  gameIdsForFollowed(): Set<string> {
+    return new Set(
+      this.query<{ game_id: string }>(
+        `SELECT DISTINCT l.game_id
+         FROM game_player_links l
+         JOIN follows f ON f.player_id = l.player_id`
+      ).map((r) => r.game_id)
+    )
+  }
+
   gamesForFollowedPlayers(limit = 50): Array<Game & { linkedPlayerName: string; linkedPlayerId: string }> {
     const rows = this.query<GameRow & { linked_player_name: string; linked_player_id: string }>(
       `SELECT g.*, p.name AS linked_player_name, p.id AS linked_player_id

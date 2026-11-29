@@ -6,9 +6,10 @@ import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import { seedDemoData } from '../db/demo'
-import type { Tournament } from '../types'
+import type { FollowedPlayer, Tournament } from '../types'
 import { formatDate } from '../lib/utils'
 import { ImportDialog } from '../components/ImportDialog'
+import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 
 export function TournamentsPage() {
   const intl = useIntl()
@@ -18,12 +19,15 @@ export function TournamentsPage() {
   const { showToast } = useToast()
   const [params, setParams] = useSearchParams()
   const [tournaments, setTournaments] = useState<Tournament[]>([])
+  const [following, setFollowing] = useState<FollowedPlayer[]>([])
+  const [favFilter, setFavFilter] = useState<FavoriteFilterValue>('all')
   const [query, setQuery] = useState('')
   const [importOpen, setImportOpen] = useState(params.get('import') === '1')
   const [seeding, setSeeding] = useState(false)
 
   useEffect(() => {
     setTournaments(db.listTournaments())
+    setFollowing(db.listFollowing())
   }, [db, revision])
 
   useEffect(() => {
@@ -39,21 +43,28 @@ export function TournamentsPage() {
     }
   }
 
+  const allowedIds = useMemo(() => {
+    if (favFilter === 'all') return null
+    if (favFilter === 'followed') return db.tournamentIdsForFollowed()
+    return db.tournamentIdsForPlayer(favFilter)
+  }, [db, favFilter, revision])
+
   const filtered = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase()
-    if (!normalized) return tournaments
     const expandAlias = (text: string) =>
       text
         .replace(/\bsub\s*-?\s*0?(\d+)\b/g, 'sub$1 u$1 u0$1')
         .replace(/\bu0?(\d+)f?\b/g, 'u$1 u0$1 sub$1')
-    const queryTokens = normalized.split(/\s+/).filter(Boolean)
+    const queryTokens = normalized ? normalized.split(/\s+/).filter(Boolean) : []
     return tournaments.filter((tournament) => {
+      if (allowedIds && !allowedIds.has(tournament.id)) return false
+      if (!queryTokens.length) return true
       const haystack = expandAlias(
         `${tournament.name} ${tournament.federation ?? ''} ${tournament.dateText ?? ''}`.toLocaleLowerCase()
       )
       return queryTokens.every((token) => haystack.includes(token.replace(/^sub\s*-?\s*0?(\d+)$/, 'sub$1')))
     })
-  }, [tournaments, query])
+  }, [tournaments, query, allowedIds])
 
   const seed = async () => {
     setSeeding(true)
@@ -93,6 +104,8 @@ export function TournamentsPage() {
           {intl.formatMessage({ id: 'common.tournamentsCount' }, { count: filtered.length })}
         </span>
       </div>
+
+      <PlayerFilterBar following={following} value={favFilter} onChange={setFavFilter} />
 
       {filtered.length ? (
         <section className="section-block tournament-index">

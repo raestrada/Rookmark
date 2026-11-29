@@ -6973,6 +6973,24 @@ h3 {
   grid-template-columns: 1fr;
 }
 
+/* Favorite player filter bar */
+.fav-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: -6px;
+}
+
+.fav-filter-bar .preset-chip {
+  gap: 5px;
+}
+
+.library-section .fav-filter-bar {
+  margin-top: 0;
+  margin-bottom: 12px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

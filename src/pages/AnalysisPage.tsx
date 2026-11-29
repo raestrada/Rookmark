@@ -16,13 +16,14 @@ import { useSearchParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import type { Game, ParsedGame } from '../types'
+import type { FollowedPlayer, Game, ParsedGame } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
 import { parsePgnGames } from '../lib/pgn'
 import { fetchLichessGame } from '../lib/lichess'
 import { formatDate } from '../lib/utils'
 import { Modal } from '../components/Modal'
 import { AnalysisWorkspace } from '../components/AnalysisWorkspace'
+import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
 
 type ModalKind = 'paste' | 'upload' | 'lichess' | null
@@ -36,6 +37,8 @@ export function AnalysisPage() {
   const selectedId = params.get('game')
   const [game, setGame] = useState<Game | null>(null)
   const [games, setGames] = useState<Game[]>([])
+  const [following, setFollowing] = useState<FollowedPlayer[]>([])
+  const [favFilter, setFavFilter] = useState<FavoriteFilterValue>('all')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
   )
@@ -51,17 +54,25 @@ export function AnalysisPage() {
   useEffect(() => {
     const list = db.listGames()
     setGames(list)
+    setFollowing(db.listFollowing())
     setAnalyses(db.getGameAnalysesMap(list.map((g) => g.id)))
     setGame(selectedId ? db.getGame(selectedId) : null)
   }, [db, selectedId, revision])
 
+  const allowedGameIds = useMemo(() => {
+    if (favFilter === 'all') return null
+    if (favFilter === 'followed') return db.gameIdsForFollowed()
+    return db.gameIdsForPlayer(favFilter)
+  }, [db, favFilter, revision])
+
   const filteredGames = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase()
-    if (!normalized) return games
-    return games.filter((item) =>
-      `${item.white} ${item.black} ${item.event ?? ''} ${item.date ?? ''}`.toLocaleLowerCase().includes(normalized)
-    )
-  }, [games, query])
+    return games.filter((item) => {
+      if (allowedGameIds && !allowedGameIds.has(item.id)) return false
+      if (!normalized) return true
+      return `${item.white} ${item.black} ${item.event ?? ''} ${item.date ?? ''}`.toLocaleLowerCase().includes(normalized)
+    })
+  }, [games, query, allowedGameIds])
 
   const closeModal = () => {
     if (busy) return
@@ -213,7 +224,10 @@ export function AnalysisPage() {
                   placeholder={intl.formatMessage({ id: 'analysis.searchLocal' })}
                 />
               </label>
+              <span className="result-count">{filteredGames.length}</span>
             </div>
+
+            <PlayerFilterBar following={following} value={favFilter} onChange={setFavFilter} />
 
             {filteredGames.length ? (
               <div className="game-library">

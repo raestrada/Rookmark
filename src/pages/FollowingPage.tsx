@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Heart, Link2, Search, Trophy, UsersRound } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
@@ -8,6 +8,7 @@ import type { FollowedPlayer, Game } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
 import { detectPlayerSide } from '../engine/playerProfile'
 import { formatDate, formatNumber } from '../lib/utils'
+import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
 
 type LinkedGame = Game & { linkedPlayerName: string; linkedPlayerId: string }
@@ -18,16 +19,22 @@ export function FollowingPage() {
   const { db, revision, refresh } = useDatabase()
   const [players, setPlayers] = useState<FollowedPlayer[]>([])
   const [linkedGames, setLinkedGames] = useState<LinkedGame[]>([])
+  const [favFilter, setFavFilter] = useState<FavoriteFilterValue>('all')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
   )
 
   useEffect(() => {
     setPlayers(db.listFollowing())
-    const linked = db.gamesForFollowedPlayers()
+    const linked = db.gamesForFollowedPlayers(200)
     setLinkedGames(linked)
     setAnalyses(db.getGameAnalysesMap(linked.map((g) => g.id)))
   }, [db, revision])
+
+  const filteredLinkedGames = useMemo(() => {
+    if (favFilter === 'all' || favFilter === 'followed') return linkedGames
+    return linkedGames.filter((g) => g.linkedPlayerId === favFilter)
+  }, [linkedGames, favFilter])
 
   const unfollow = async (id: string) => {
     await db.toggleFollow(id)
@@ -115,11 +122,14 @@ export function FollowingPage() {
               </span>
               <h2>{intl.formatMessage({ id: 'following.linkedGames' })}</h2>
             </div>
-            <span className="result-count">{linkedGames.length}</span>
+            <span className="result-count">{filteredLinkedGames.length}</span>
           </div>
-          {linkedGames.length ? (
+          {players.length > 1 ? (
+            <PlayerFilterBar following={players} value={favFilter} onChange={setFavFilter} />
+          ) : null}
+          {filteredLinkedGames.length ? (
             <div className="linked-games-list">
-              {linkedGames.map((savedGame) => {
+              {filteredLinkedGames.map((savedGame) => {
                 const cached = analyses.get(savedGame.id)
                 const side = detectPlayerSide(
                   { name: savedGame.linkedPlayerName, normalizedName: savedGame.linkedPlayerName.toLowerCase() },
