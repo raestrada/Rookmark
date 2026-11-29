@@ -191,6 +191,8 @@
   "analysis.engineError": "Stockfish не удалось запустить в этом браузере. Остальное приложение работает.",
   "analysis.localEngine": "Работает на вашем процессоре. Данные партий не отправляются.",
   "analysis.deleteGame": "Удалить партию",
+  "analysis.deleteGameConfirm": "Удалить эту партию и все её данные (анализ Stockfish и связи с игроками)? Это нельзя отменить.",
+  "analysis.deleteGameDone": "Партия и все её данные удалены.",
   "analysis.white": "Белые",
   "analysis.black": "Чёрные",
   "analysis.levelPosition": "Равная позиция",
@@ -267,5 +269,6 @@
   "errors.backupFailed": "Не удалось восстановить резервную копию.",
   "errors.importFailed": "Не удалось импортировать турнир.",
   "errors.engineFailed": "Локальный движок неожиданно остановился.",
+  "errors.deleteFailed": "Не удалось удалить партию.",
   "footer.local": "Создано для шахматного сообщества. Приватность заложена в архитектуру."
 }

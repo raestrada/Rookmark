@@ -191,6 +191,8 @@
   "analysis.engineError": "इस ब्राउज़र में Stockfish शुरू नहीं हो सका। बाक़ी ऐप अभी भी काम करता है।",
   "analysis.localEngine": "आपके CPU पर चलता है। कोई गेम डेटा अपलोड नहीं होता।",
   "analysis.deleteGame": "गेम हटाएँ",
+  "analysis.deleteGameConfirm": "क्या इस गेम और इसका सारा डेटा (Stockfish विश्लेषण और खिलाड़ी लिंक) हटाएं? इसे पूर्ववत नहीं किया जा सकता।",
+  "analysis.deleteGameDone": "गेम और उसका सारा डेटा हटा दिया गया।",
   "analysis.white": "सफ़ेद",
   "analysis.black": "काला",
   "analysis.levelPosition": "बराबरी की स्थिति",
@@ -267,5 +269,6 @@
   "errors.backupFailed": "बैकअप पुनर्स्थापित नहीं हो सका।",
   "errors.importFailed": "टूर्नामेंट आयात नहीं हो सका।",
   "errors.engineFailed": "स्थानीय इंजन अचानक बंद हो गया।",
+  "errors.deleteFailed": "गेम हटाया नहीं जा सका।",
   "footer.local": "शतरंज समुदाय के लिए बनाया गया। वास्तुकला से निजी।"
 }

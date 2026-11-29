@@ -9,7 +9,6 @@ import {
   Plus,
   Search,
   Sparkles,
-  Trash2,
   Upload
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
@@ -24,6 +23,7 @@ import { fetchLichessGame } from '../lib/lichess'
 import { formatDate } from '../lib/utils'
 import { Modal } from '../components/Modal'
 import { AnalysisWorkspace } from '../components/AnalysisWorkspace'
+import { DeleteGameButton } from '../components/DeleteGameButton'
 
 type ModalKind = 'paste' | 'upload' | 'lichess' | null
 
@@ -155,17 +155,12 @@ export function AnalysisPage() {
 
   const deleteGame = async () => {
     if (!game) return
-    if (!window.confirm(intl.formatMessage({ id: 'analysis.deleteGame' }) + '?')) return
+    if (!window.confirm(intl.formatMessage({ id: 'analysis.deleteGameConfirm' }))) return
     await db.deleteGame(game.id)
     refresh()
+    showToast(intl.formatMessage({ id: 'analysis.deleteGameDone' }), 'success')
     setGame(null)
     setParams({})
-  }
-
-  const deleteSavedGame = async (savedGame: Game) => {
-    if (!window.confirm(intl.formatMessage({ id: 'analysis.deleteGame' }) + '?')) return
-    await db.deleteGame(savedGame.id)
-    refresh()
   }
 
   return (
@@ -258,14 +253,11 @@ export function AnalysisPage() {
                         {savedGame.lichessId ? <span className="soft-badge">Lichess</span> : null}
                       </div>
                     </button>
-                    <button
-                      className="icon-button game-library__delete"
-                      onClick={() => deleteSavedGame(savedGame)}
-                      aria-label={intl.formatMessage({ id: 'analysis.deleteGame' })}
-                      title={intl.formatMessage({ id: 'analysis.deleteGame' })}
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                    <DeleteGameButton
+                      gameId={savedGame.id}
+                      gameLabel={`${savedGame.white} vs ${savedGame.black}`}
+                      className="game-library__delete"
+                    />
                   </div>
                   )
                 })}

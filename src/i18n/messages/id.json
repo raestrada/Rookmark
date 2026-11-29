@@ -191,6 +191,8 @@
   "analysis.engineError": "Stockfish tidak dapat dimulai di browser ini. Bagian lain aplikasi tetap berfungsi.",
   "analysis.localEngine": "Berjalan di CPU Anda. Tidak ada data partai yang diunggah.",
   "analysis.deleteGame": "Hapus partai",
+  "analysis.deleteGameConfirm": "Hapus partida ini dan semua datanya (analisis Stockfish dan tautan pemain)? Tidak dapat dibatalkan.",
+  "analysis.deleteGameDone": "Partida dan semua datanya dihapus.",
   "analysis.white": "Putih",
   "analysis.black": "Hitam",
   "analysis.levelPosition": "Posisi seimbang",
@@ -267,5 +269,6 @@
   "errors.backupFailed": "Cadangan tidak dapat dipulihkan.",
   "errors.importFailed": "Turnamen tidak dapat diimpor.",
   "errors.engineFailed": "Mesin lokal berhenti secara tak terduga.",
+  "errors.deleteFailed": "Tidak dapat menghapus partida.",
   "footer.local": "Dibuat untuk komunitas catur. Privat secara arsitektur."
 }

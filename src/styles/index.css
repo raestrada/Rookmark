@@ -2305,12 +2305,20 @@ h3 {
 
 .linked-game-row {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
   min-height: 54px;
   padding: 8px 3px;
   border-bottom: 1px solid var(--line-soft);
+}
+
+.linked-game-row__main {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
 }
 
 .linked-game-row:last-child {
@@ -4993,6 +5001,30 @@ h3 {
   }
   .game-library__meta {
     padding-inline-start: 15px;
+  }
+  .linked-game-row {
+    align-items: flex-start;
+    gap: 5px;
+    padding: 11px 3px;
+  }
+  .linked-game-row__main {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .linked-game-row .game-library__players {
+    width: 100%;
+  }
+  .linked-game-row .game-library__meta {
+    flex-wrap: wrap;
+    white-space: normal;
+    padding-inline-start: 15px;
+    gap: 7px;
+  }
+  .linked-game-row .game-library__delete {
+    width: 28px;
+    height: 28px;
+    margin-top: 1px;
   }
   .game-library__delete {
     width: 28px;

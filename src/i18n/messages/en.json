@@ -191,6 +191,8 @@
   "analysis.engineError": "Stockfish could not start in this browser. The rest of the app still works.",
   "analysis.localEngine": "Runs on your CPU. No game data is uploaded.",
   "analysis.deleteGame": "Remove game",
+  "analysis.deleteGameConfirm": "Delete this game and all its data (Stockfish analysis and player links)? This cannot be undone.",
+  "analysis.deleteGameDone": "Game and all its data deleted.",
   "analysis.white": "White",
   "analysis.black": "Black",
   "analysis.levelPosition": "Level position",
@@ -267,5 +269,6 @@
   "errors.backupFailed": "The backup could not be restored.",
   "errors.importFailed": "The tournament could not be imported.",
   "errors.engineFailed": "The local engine stopped unexpectedly.",
+  "errors.deleteFailed": "Could not delete the game.",
   "footer.local": "Built for the chess community. Private by architecture."
 }

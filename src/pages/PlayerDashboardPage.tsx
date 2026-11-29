@@ -37,6 +37,7 @@ import { buildTournamentProfile } from '../engine/tournamentProfile'
 import { AiCoachPanel } from '../components/AiCoachPanel'
 import { PlayerEvolutionCharts, type TournamentHistoryPoint } from '../components/PlayerEvolutionCharts'
 import { TournamentRecord } from '../components/TournamentRecord'
+import { DeleteGameButton } from '../components/DeleteGameButton'
 import { ageFromBirthYear, cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
 
 const DEPTHS = { quick: 8, standard: 12, deep: 16 } as const
@@ -860,8 +861,9 @@ export function PlayerDashboardPage() {
         {profile.games.length ? (
           <div className="linked-games-list">
             {profile.games.map((item) => (
-              <Link to={`/analysis?game=${item.game.id}`} className="linked-game-row" key={item.game.id}>
-                <div className="game-library__players">
+              <div className="linked-game-row" key={item.game.id}>
+                <Link to={`/analysis?game=${item.game.id}`} className="linked-game-row__main">
+                  <div className="game-library__players">
                   <span
                     className={cx(
                       'game-side-dot',
@@ -901,7 +903,14 @@ export function PlayerDashboardPage() {
                   <span className="soft-badge">{item.game.result}</span>
                   <ArrowRight size={14} />
                 </div>
-              </Link>
+                </Link>
+                <DeleteGameButton
+                  gameId={item.game.id}
+                  gameLabel={`${item.game.white} vs ${item.game.black}`}
+                  className="game-library__delete"
+                  disabled={batchRunning}
+                />
+              </div>
             ))}
           </div>
         ) : (

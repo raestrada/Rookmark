@@ -191,6 +191,8 @@
   "analysis.engineError": "تعذّر تشغيل Stockfish في هذا المتصفح. بقية التطبيق تعمل.",
   "analysis.localEngine": "يعمل على معالجك. لا تُرفع أي بيانات مباريات.",
   "analysis.deleteGame": "إزالة المباراة",
+  "analysis.deleteGameConfirm": "حذف هذه المباراة وجميع بياناتها (تحليل Stockfish وروابط اللاعبين)؟ لا يمكن التراجع عن ذلك.",
+  "analysis.deleteGameDone": "تم حذف المباراة وجميع بياناتها.",
   "analysis.white": "الأبيض",
   "analysis.black": "الأسود",
   "analysis.levelPosition": "وضع متكافئ",
@@ -267,5 +269,6 @@
   "errors.backupFailed": "تعذّرت استعادة النسخة الاحتياطية.",
   "errors.importFailed": "تعذّر استيراد البطولة.",
   "errors.engineFailed": "توقف المحرك المحلي بشكل غير متوقع.",
+  "errors.deleteFailed": "تعذر حذف المباراة.",
   "footer.local": "بُني لمجتمع الشطرنج. خاص بالتصميم."
 }

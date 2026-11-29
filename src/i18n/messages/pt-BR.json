@@ -191,6 +191,8 @@
   "analysis.engineError": "O Stockfish não pôde iniciar neste navegador. O restante do app continua funcionando.",
   "analysis.localEngine": "Roda na sua CPU. Nenhum dado de partida é enviado.",
   "analysis.deleteGame": "Remover partida",
+  "analysis.deleteGameConfirm": "Excluir esta partida e todos os seus dados (análise do Stockfish e vínculos com jogadores)? Não pode ser desfeito.",
+  "analysis.deleteGameDone": "Partida e todos os seus dados excluídos.",
   "analysis.white": "Brancas",
   "analysis.black": "Pretas",
   "analysis.levelPosition": "Posição equilibrada",
@@ -267,5 +269,6 @@
   "errors.backupFailed": "Não foi possível restaurar o backup.",
   "errors.importFailed": "Não foi possível importar o torneio.",
   "errors.engineFailed": "O motor local parou inesperadamente.",
+  "errors.deleteFailed": "Não foi possível excluir a partida.",
   "footer.local": "Feito para a comunidade do xadrez. Privado por arquitetura."
 }
