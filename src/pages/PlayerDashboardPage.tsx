@@ -33,8 +33,10 @@ import { cx, formatDate, formatNumber } from '../lib/utils'
 import { StockfishEngine } from '../engine/stockfish'
 import { analyzeFullGame, type FullGameAnalysis } from '../engine/analysis'
 import { buildPlayerCoachingProfile, type OpeningRepertoireRow } from '../engine/playerProfile'
+import { buildTournamentProfile } from '../engine/tournamentProfile'
 import { AiCoachPanel } from '../components/AiCoachPanel'
 import { PlayerEvolutionCharts, type TournamentHistoryPoint } from '../components/PlayerEvolutionCharts'
+import { TournamentRecord } from '../components/TournamentRecord'
 import { ageFromBirthYear, cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
 
 const DEPTHS = { quick: 8, standard: 12, deep: 16 } as const
@@ -107,7 +109,10 @@ export function PlayerDashboardPage() {
             points: pts,
             totalRounds: rounds,
             performance: entry?.performance ?? null,
-            scorePercent
+            scorePercent,
+            isFinal: t.isFinal,
+            currentRound: t.currentRound,
+            federation: t.federation
           }
         })
       )
@@ -138,6 +143,11 @@ export function PlayerDashboardPage() {
     if (!player) return null
     return buildPlayerCoachingProfile(player, games, analyses)
   }, [player, games, analyses])
+
+  const tournamentProfile = useMemo(
+    () => buildTournamentProfile(tournamentHistory),
+    [tournamentHistory]
+  )
 
   const depth = DEPTHS[depthKey]
 
@@ -426,7 +436,10 @@ export function PlayerDashboardPage() {
               {player.tournamentsCount} {intl.formatMessage({ id: 'following.tournaments' }).toLocaleLowerCase()}
             </span>
             <span>
-              {intl.formatMessage({ id: 'following.averageScore' })}: {formatNumber(player.averageScore, locale)}
+              {isEs ? 'Score total' : 'Overall score'}:{' '}
+              {tournamentProfile.overallScorePercent !== null
+                ? `${formatNumber(tournamentProfile.overallScorePercent, locale)}%`
+                : '—'}
             </span>
             {resolvedAge !== null ? (
               <span>
@@ -565,7 +578,7 @@ export function PlayerDashboardPage() {
       </nav>
 
       {/* Batch Stockfish Analysis Bar (shown on overview, games, or whenever batch is actively running) */}
-      {batchRunning || activeTab === 'overview' || activeTab === 'games' ? (
+      {batchRunning || ((activeTab === 'overview' || activeTab === 'games') && profile.totalGames > 0) ? (
       <section className="batch-bar">
         <div className="batch-bar__info">
           <span className="kicker">
@@ -639,9 +652,23 @@ export function PlayerDashboardPage() {
       </section>
       ) : null}
 
-      {/* Coach & Player Dashboard (Overview tab) */}
-      {activeTab === 'overview' && profile.analyzedGames > 0 ? (
+      {/* Overview: tournament-only score first, then the Stockfish review when available. */}
+      {activeTab === 'overview' ? (
         <>
+          <TournamentRecord profile={tournamentProfile} />
+
+          <div className="section-heading">
+            <div>
+              <span className="kicker">PGN · Stockfish</span>
+              <h2>{isEs ? 'Revisión del motor' : 'Engine review'}</h2>
+            </div>
+            <span className="result-count">
+              {profile.analyzedGames}/{profile.totalGames}
+            </span>
+          </div>
+
+          {profile.analyzedGames > 0 ? (
+            <>
           <section className="stat-strip">
             <div className="stat-card">
               <Target size={18} />
@@ -767,6 +794,22 @@ export function PlayerDashboardPage() {
             {renderRepertoireTable(isEs ? 'Repertorio con Blancas' : 'Repertoire as White', profile.repertoireWhite)}
             {renderRepertoireTable(isEs ? 'Defensas con Negras' : 'Defenses as Black', profile.repertoireBlack)}
           </div>
+            </>
+          ) : (
+            <article className="coach-card engine-empty">
+              <h3>
+                <Target size={17} /> {isEs ? 'Sin partidas analizadas' : 'No analyzed games yet'}
+              </h3>
+              <p className="empty-copy">
+                {isEs
+                  ? 'El score de competición ya está calculado con los torneos. Vincula un PGN y ejecuta Stockfish para desbloquear precisión, ACPL, fases y estilo.'
+                  : 'Competition score is already calculated from tournaments. Link a PGN and run Stockfish to unlock accuracy, ACPL, phases and style.'}
+              </p>
+              <Link to="/analysis" className="button button--outline">
+                {isEs ? 'Abrir análisis' : 'Open analysis'}
+              </Link>
+            </article>
+          )}
         </>
       ) : null}
 
