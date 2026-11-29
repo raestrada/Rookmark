@@ -58,7 +58,7 @@ export function PlayerDashboardPage() {
   const [player, setPlayer] = useState<FollowedPlayer | null>(null)
   const [games, setGames] = useState<Game[]>([])
   const [tournamentHistory, setTournamentHistory] = useState<TournamentHistoryPoint[]>([])
-  const [activeTab, setActiveTab] = useState<'overview' | 'evolution' | 'ai' | 'games'>('overview')
+  const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'evolution' | 'ai' | 'games'>('overview')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
   )
@@ -148,6 +148,14 @@ export function PlayerDashboardPage() {
     () => buildTournamentProfile(tournamentHistory),
     [tournamentHistory]
   )
+
+  const defaultTabSetRef = useRef(false)
+  useEffect(() => {
+    if (!player || !profile || defaultTabSetRef.current) return
+    defaultTabSetRef.current = true
+    if (profile.analyzedGames > 0) setActiveTab('overview')
+    else if (tournamentProfile.totalTournaments > 0) setActiveTab('tournaments')
+  }, [player, profile, tournamentProfile.totalTournaments])
 
   const depth = DEPTHS[depthKey]
 
@@ -551,6 +559,15 @@ export function PlayerDashboardPage() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'tournaments'}
+          className={cx('dash-tab', activeTab === 'tournaments' && 'is-active')}
+          onClick={() => setActiveTab('tournaments')}
+        >
+          <Trophy size={15} /> {isEs ? 'Torneos' : 'Tournaments'}
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'evolution'}
           className={cx('dash-tab', activeTab === 'evolution' && 'is-active')}
           onClick={() => setActiveTab('evolution')}
@@ -652,11 +669,9 @@ export function PlayerDashboardPage() {
       </section>
       ) : null}
 
-      {/* Overview: tournament-only score first, then the Stockfish review when available. */}
+      {/* Overview: Stockfish review for linked PGNs. */}
       {activeTab === 'overview' ? (
         <>
-          <TournamentRecord profile={tournamentProfile} />
-
           <div className="section-heading">
             <div>
               <span className="kicker">PGN · Stockfish</span>
@@ -802,16 +817,26 @@ export function PlayerDashboardPage() {
               </h3>
               <p className="empty-copy">
                 {isEs
-                  ? 'El score de competición ya está calculado con los torneos. Vincula un PGN y ejecuta Stockfish para desbloquear precisión, ACPL, fases y estilo.'
-                  : 'Competition score is already calculated from tournaments. Link a PGN and run Stockfish to unlock accuracy, ACPL, phases and style.'}
+                  ? 'El score y el historial de torneos están en la pestaña Torneos. Vincula un PGN y ejecuta Stockfish para desbloquear precisión, ACPL, fases y estilo.'
+                  : 'Competition score and tournament history live in the Tournaments tab. Link a PGN and run Stockfish to unlock accuracy, ACPL, phases and style.'}
               </p>
-              <Link to="/analysis" className="button button--outline">
-                {isEs ? 'Abrir análisis' : 'Open analysis'}
-              </Link>
+              <div className="engine-empty__actions">
+                {tournamentProfile.totalTournaments > 0 ? (
+                  <button type="button" className="button button--primary" onClick={() => setActiveTab('tournaments')}>
+                    <Trophy size={16} /> {isEs ? 'Ver torneos' : 'View tournaments'}
+                  </button>
+                ) : null}
+                <Link to="/analysis" className="button button--outline">
+                  {isEs ? 'Abrir análisis' : 'Open analysis'}
+                </Link>
+              </div>
             </article>
           )}
         </>
       ) : null}
+
+      {/* Tournament-only score and results */}
+      {activeTab === 'tournaments' ? <TournamentRecord profile={tournamentProfile} /> : null}
 
       {/* Evolution Charts tab */}
       {activeTab === 'evolution' ? (

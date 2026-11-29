@@ -6083,6 +6083,12 @@ h3 {
   align-items: flex-start;
 }
 
+.engine-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .engine-empty .button {
   align-self: flex-start;
 }
