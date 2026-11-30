@@ -102,4 +102,37 @@ describe('buildTournamentProfile', () => {
     expect(profile.last5ScorePercent).toBeNull()
     expect(profile.trend).toBeNull()
   })
+
+  it('ignores unstarted starting-rank tournaments for podiums, bestRank, and scores', () => {
+    const profile = buildTournamentProfile([
+      event({
+        id: 'upcoming',
+        name: 'Sudamericano U10F (Lista inicial)',
+        dateText: '2026-12-03',
+        points: 0,
+        totalRounds: 9,
+        rank: 2,
+        playersCount: 30,
+        isFinal: false,
+        currentRound: 0
+      }),
+      event({
+        id: 'played',
+        name: 'Nacional Sub-10',
+        dateText: '2026-08-01',
+        points: 6.5,
+        totalRounds: 7,
+        rank: 1,
+        playersCount: 25,
+        isFinal: true
+      })
+    ])
+
+    expect(profile.totalTournaments).toBe(2)
+    expect(profile.scoredTournaments).toBe(1)
+    expect(profile.podiumFinishes).toBe(1)
+    expect(profile.bestRank?.id).toBe('played')
+    expect(profile.totalPoints).toBe(6.5)
+    expect(profile.totalRounds).toBe(7)
+  })
 })
