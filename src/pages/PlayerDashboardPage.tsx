@@ -17,6 +17,7 @@ import {
   Shield,
   Sparkles,
   Square,
+  Star,
   Swords,
   Target,
   TrendingUp,
@@ -570,6 +571,23 @@ export function PlayerDashboardPage() {
           ) : null}
         </div>
         <div className="tournament-hero__actions">
+          <button
+            type="button"
+            className={`button button--sm ${db.getPrimaryFavoriteId() === player.id ? 'button--primary' : 'button--outline'}`}
+            onClick={async () => {
+              await db.setPrimaryFavoriteId(db.getPrimaryFavoriteId() === player.id ? null : player.id)
+              refresh()
+            }}
+          >
+            <Star size={14} fill={db.getPrimaryFavoriteId() === player.id ? 'currentColor' : 'none'} />{' '}
+            {db.getPrimaryFavoriteId() === player.id
+              ? isEs
+                ? 'Favorita principal'
+                : 'Primary favorite'
+              : isEs
+                ? 'Hacer principal'
+                : 'Set primary'}
+          </button>
           {safeFideId ? (
             <button
               className="button button--outline button--sm"

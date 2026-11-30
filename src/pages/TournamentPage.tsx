@@ -29,6 +29,7 @@ import {
 } from '../components/PlayerFiltersPanel'
 import { PlayerDrawer } from '../components/PlayerDrawer'
 import { Pagination, usePagination } from '../components/Pagination'
+import { isTournamentUnstarted } from '../engine/tournamentProfile'
 import { ImportDialog } from '../components/ImportDialog'
 
 type SortKey = 'rank' | 'name' | 'rating' | 'fide' | 'national' | 'age' | 'points'
@@ -59,6 +60,9 @@ export function TournamentPage() {
     setFollowed(db.followedIds())
   }, [db, id, revision])
 
+  const primaryFavoriteId = db.getPrimaryFavoriteId()
+  const pinFavorites = sortKey !== 'rank' || (tournament ? isTournamentUnstarted(tournament) : false)
+
   const filtered = useMemo(() => filterPlayers(players, filters, followed), [players, filters, followed])
   const sorted = useMemo(() => {
     const value = (player: TournamentPlayer) => {
@@ -79,13 +83,22 @@ export function TournamentPage() {
           return player.rank ?? 9999
       }
     }
+    const favTier = (player: TournamentPlayer) => {
+      if (primaryFavoriteId && player.id === primaryFavoriteId) return 0
+      if (followed.has(player.id)) return 1
+      return 2
+    }
     return [...filtered].sort((a, b) => {
+      if (pinFavorites) {
+        const tierDiff = favTier(a) - favTier(b)
+        if (tierDiff !== 0) return tierDiff
+      }
       const first = value(a)
       const second = value(b)
       const result = typeof first === 'string' ? first.localeCompare(String(second)) : Number(first) - Number(second)
       return sortAsc ? result : -result
     })
-  }, [filtered, sortKey, sortAsc])
+  }, [filtered, sortKey, sortAsc, pinFavorites, primaryFavoriteId, followed])
 
   const standingsPager = usePagination(sorted, 40, `${tournament?.id ?? ''}:${sortKey}:${sortAsc}:${sorted.length}`)
 
@@ -332,13 +345,15 @@ export function TournamentPage() {
                   <tbody>
                     {standingsPager.pagedItems.map((player) => {
                       const isFollowing = followed.has(player.id)
+                      const isPrimary = primaryFavoriteId === player.id
                       return (
-                      <tr key={player.id} className={isFollowing ? 'is-followed-row' : undefined}>
+                      <tr key={player.id} className={isPrimary ? 'is-primary-favorite-row' : isFollowing ? 'is-followed-row' : undefined}>
                         <td>
                           <span className={player.rank && player.rank <= 3 ? 'rank-medal' : 'rank-number'}>{player.rank ?? '—'}</span>
                         </td>
                         <td className="align-left">
                           <button className="player-cell" onClick={() => setSelected(player)}>
+                            {isPrimary ? <span className="primary-fav-badge">★</span> : null}
                             {player.title ? <span className="title-badge">{player.title}</span> : null}
                             <span>
                               <strong>{player.name}</strong>
@@ -376,12 +391,14 @@ export function TournamentPage() {
               <div className="mobile-player-list">
                 {standingsPager.pagedItems.map((player) => {
                   const isFollowing = followed.has(player.id)
+                  const isPrimary = primaryFavoriteId === player.id
                   return (
-                  <article className={`mobile-player-card ${isFollowing ? 'is-followed-row' : ''}`} key={player.id}>
+                  <article className={`mobile-player-card ${isPrimary ? 'is-primary-favorite-row' : isFollowing ? 'is-followed-row' : ''}`} key={player.id}>
                     <button className="player-cell" onClick={() => setSelected(player)}>
                       <span className={player.rank && player.rank <= 3 ? 'rank-medal' : 'rank-number'}>{player.rank ?? '—'}</span>
                       <span>
                         <span className="title-row">
+                          {isPrimary ? <span className="primary-fav-badge">★</span> : null}
                           {player.title ? <span className="title-badge">{player.title}</span> : null}
                           <strong>{player.name}</strong>
                         </span>
