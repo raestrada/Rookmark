@@ -25,6 +25,7 @@ import { Modal } from '../components/Modal'
 import { AnalysisWorkspace } from '../components/AnalysisWorkspace'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
+import { Pagination, usePagination } from '../components/Pagination'
 
 type ModalKind = 'paste' | 'upload' | 'lichess' | null
 
@@ -73,6 +74,8 @@ export function AnalysisPage() {
       return `${item.white} ${item.black} ${item.event ?? ''} ${item.date ?? ''}`.toLocaleLowerCase().includes(normalized)
     })
   }, [games, query, allowedGameIds])
+
+  const gamesPager = usePagination(filteredGames, 20, `${favFilter}:${query}`)
 
   const closeModal = () => {
     if (busy) return
@@ -230,8 +233,9 @@ export function AnalysisPage() {
             <PlayerFilterBar following={following} value={favFilter} onChange={setFavFilter} />
 
             {filteredGames.length ? (
+              <>
               <div className="game-library">
-                {filteredGames.map((savedGame) => {
+                {gamesPager.pagedItems.map((savedGame) => {
                   const cached = analyses.get(savedGame.id)
                   const whiteAcc = cached ? Math.round(cached.analysis.whiteAccuracy) : null
                   const blackAcc = cached ? Math.round(cached.analysis.blackAccuracy) : null
@@ -276,6 +280,14 @@ export function AnalysisPage() {
                   )
                 })}
               </div>
+              <Pagination
+                page={gamesPager.page}
+                totalPages={gamesPager.totalPages}
+                totalItems={gamesPager.totalItems}
+                pageSize={gamesPager.pageSize}
+                onPageChange={gamesPager.setPage}
+              />
+              </>
             ) : (
               <div className="empty-state empty-state--compact">
                 <Library size={28} />

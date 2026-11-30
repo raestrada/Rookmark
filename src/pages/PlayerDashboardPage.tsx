@@ -38,6 +38,7 @@ import { AiCoachPanel } from '../components/AiCoachPanel'
 import { PlayerEvolutionCharts, type TournamentHistoryPoint } from '../components/PlayerEvolutionCharts'
 import { TournamentRecord } from '../components/TournamentRecord'
 import { DeleteGameButton } from '../components/DeleteGameButton'
+import { Pagination, usePagination } from '../components/Pagination'
 import {
   ageFromBirthYear,
   cleanFideId,
@@ -174,6 +175,8 @@ export function PlayerDashboardPage() {
     () => buildTournamentProfile(tournamentHistory),
     [tournamentHistory]
   )
+
+  const gamesPager = usePagination(profile?.games ?? [], 20, `${playerId}:${profile?.totalGames ?? 0}`)
 
   const combinedElo = useMemo(
     () =>
@@ -944,8 +947,9 @@ export function PlayerDashboardPage() {
         </div>
 
         {profile.games.length ? (
+          <>
           <div className="linked-games-list">
-            {profile.games.map((item) => (
+            {gamesPager.pagedItems.map((item) => (
               <div className="linked-game-row" key={item.game.id}>
                 <Link to={`/analysis?game=${item.game.id}`} className="linked-game-row__main">
                   <div className="game-library__players">
@@ -998,6 +1002,14 @@ export function PlayerDashboardPage() {
               </div>
             ))}
           </div>
+          <Pagination
+            page={gamesPager.page}
+            totalPages={gamesPager.totalPages}
+            totalItems={gamesPager.totalItems}
+            pageSize={gamesPager.pageSize}
+            onPageChange={gamesPager.setPage}
+          />
+          </>
         ) : (
           <p className="empty-copy">{intl.formatMessage({ id: 'following.noneLinked' })}</p>
         )}

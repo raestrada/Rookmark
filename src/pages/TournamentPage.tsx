@@ -28,6 +28,7 @@ import {
   filterPlayers
 } from '../components/PlayerFiltersPanel'
 import { PlayerDrawer } from '../components/PlayerDrawer'
+import { Pagination, usePagination } from '../components/Pagination'
 import { ImportDialog } from '../components/ImportDialog'
 
 type SortKey = 'rank' | 'name' | 'rating' | 'fide' | 'national' | 'age' | 'points'
@@ -85,6 +86,8 @@ export function TournamentPage() {
       return sortAsc ? result : -result
     })
   }, [filtered, sortKey, sortAsc])
+
+  const standingsPager = usePagination(sorted, 40, `${tournament?.id ?? ''}:${sortKey}:${sortAsc}:${sorted.length}`)
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortAsc((value) => !value)
@@ -327,7 +330,7 @@ export function TournamentPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {sorted.map((player) => {
+                    {standingsPager.pagedItems.map((player) => {
                       const isFollowing = followed.has(player.id)
                       return (
                       <tr key={player.id} className={isFollowing ? 'is-followed-row' : undefined}>
@@ -371,7 +374,7 @@ export function TournamentPage() {
               </div>
 
               <div className="mobile-player-list">
-                {sorted.map((player) => {
+                {standingsPager.pagedItems.map((player) => {
                   const isFollowing = followed.has(player.id)
                   return (
                   <article className={`mobile-player-card ${isFollowing ? 'is-followed-row' : ''}`} key={player.id}>
@@ -407,6 +410,13 @@ export function TournamentPage() {
                   )
                 })}
               </div>
+              <Pagination
+                page={standingsPager.page}
+                totalPages={standingsPager.totalPages}
+                totalItems={standingsPager.totalItems}
+                pageSize={standingsPager.pageSize}
+                onPageChange={standingsPager.setPage}
+              />
             </>
           ) : (
             <div className="empty-state empty-state--compact">
