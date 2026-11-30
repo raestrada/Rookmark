@@ -380,6 +380,8 @@ h3 {
 .app-body {
   margin-inline-start: 258px;
   min-height: 100vh;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .main {
@@ -387,6 +389,7 @@ h3 {
   max-width: 1440px;
   margin: 0 auto;
   padding: 38px clamp(24px, 4vw, 58px) 70px;
+  min-width: 0;
 }
 
 .page {
@@ -394,6 +397,8 @@ h3 {
   flex-direction: column;
   gap: 28px;
   animation: rise-in 350ms ease both;
+  min-width: 0;
+  max-width: 100%;
 }
 
 @keyframes rise-in {
@@ -2086,7 +2091,9 @@ h3 {
 }
 
 .table-scroll {
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .standings-table {
@@ -5117,9 +5124,18 @@ h3 {
   }
   .game-library__players {
     width: 100%;
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .game-library__players strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .game-library__meta {
+    flex-wrap: wrap;
+    white-space: normal;
     padding-inline-start: 15px;
+    gap: 6px;
   }
   .linked-game-row {
     align-items: flex-start;
@@ -7209,10 +7225,52 @@ h3 {
 }
 
 @media (max-width: 720px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+  .section-block,
+  .coach-card,
+  .library-section,
+  .follow-table-card,
+  .tournament-index,
+  .tournament-list,
+  .tournament-row--index {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .tournament-row__body,
+  .tournament-row__body .title-row,
+  .tournament-row__body strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .follow-table-card {
+    padding: 4px 8px;
+  }
+  .follow-table {
+    font-size: 12px;
+  }
+  .follow-table th,
+  .follow-table td {
+    padding: 8px 4px;
+  }
+  .follow-table__avatar {
+    display: none;
+  }
+  .follow-table__name strong {
+    font-size: 13px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .follow-table__name small {
-    max-width: 170px;
+    max-width: 150px;
   }
   .follow-table__hide-mobile {
+    display: none;
+  }
+  .follow-table__actions .icon-button {
     display: none;
   }
 }
