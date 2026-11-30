@@ -134,5 +134,39 @@ describe('buildTournamentProfile', () => {
     expect(profile.bestRank?.id).toBe('played')
     expect(profile.totalPoints).toBe(6.5)
     expect(profile.totalRounds).toBe(7)
+    expect(profile.yearsPlaying).toBe(1)
+    expect(profile.avgTournamentsPerYear).toBe(1)
+    expect(profile.avgGamesPerYear).toBe(7)
+  })
+
+  it('estimates average opponent Elo from performance and scorePercent', () => {
+    const profile = buildTournamentProfile([
+      event({
+        id: 't1',
+        name: 'IRT Test',
+        dateText: '2025-01-10',
+        points: 3.5,
+        totalRounds: 7,
+        performance: 1600,
+        playersCount: 20,
+        isFinal: true
+      }),
+      event({
+        id: 't2',
+        name: 'IRT Test 2',
+        dateText: '2026-01-10',
+        points: 5,
+        totalRounds: 7,
+        performance: 1650,
+        playersCount: 20,
+        isFinal: true
+      })
+    ])
+    expect(profile.yearsPlaying).toBe(2)
+    expect(profile.totalTournamentGames).toBe(14)
+    expect(profile.avgTournamentsPerYear).toBe(2)
+    expect(profile.avgGamesPerYear).toBe(14)
+    expect(profile.averageOpponentElo).toBeGreaterThan(1500)
+    expect(profile.averageOpponentElo).toBeLessThan(1650)
   })
 })
