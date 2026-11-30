@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Plus, Search, Sparkles } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Plus, Search, Sparkles } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -12,6 +12,21 @@ import { ImportDialog } from '../components/ImportDialog'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { Pagination, usePagination } from '../components/Pagination'
 
+type TournamentSortKey = 'date' | 'name' | 'players' | 'round' | 'status'
+
+function parseTournamentDateTs(raw: string | null | undefined, yearFallback: number | null): number {
+  if (raw) {
+    const iso = raw.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/)
+    if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])).getTime()
+    const dmy = raw.match(/(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/)
+    if (dmy) return new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1])).getTime()
+    const parsed = Date.parse(raw)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  if (yearFallback) return new Date(yearFallback, 0, 1).getTime()
+  return 0
+}
+
 export function TournamentsPage() {
   const intl = useIntl()
   const { locale } = useLocale()
@@ -23,6 +38,8 @@ export function TournamentsPage() {
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
   const [favFilter, setFavFilter] = useState<FavoriteFilterValue>('all')
   const [query, setQuery] = useState('')
+  const [sortKey, setSortKey] = useState<TournamentSortKey>('date')
+  const [sortAsc, setSortAsc] = useState(false)
   const [importOpen, setImportOpen] = useState(params.get('import') === '1')
   const [seeding, setSeeding] = useState(false)
 
@@ -67,7 +84,41 @@ export function TournamentsPage() {
     })
   }, [tournaments, query, allowedIds])
 
-  const pager = usePagination(filtered, 25, `${favFilter}:${query}`)
+  const sorted = useMemo(() => {
+    const dir = sortAsc ? 1 : -1
+    return [...filtered].sort((a, b) => {
+      switch (sortKey) {
+        case 'name':
+          return dir * a.name.localeCompare(b.name)
+        case 'players':
+          return dir * (a.playersCount - b.playersCount)
+        case 'round':
+          return dir * ((a.currentRound ?? -1) - (b.currentRound ?? -1))
+        case 'status':
+          return dir * (Number(a.isFinal) - Number(b.isFinal))
+        case 'date':
+        default: {
+          const diff = parseTournamentDateTs(a.dateText, a.year) - parseTournamentDateTs(b.dateText, b.year)
+          return diff !== 0 ? dir * diff : a.name.localeCompare(b.name)
+        }
+      }
+    })
+  }, [filtered, sortKey, sortAsc])
+
+  const toggleSort = (key: TournamentSortKey) => {
+    if (sortKey === key) setSortAsc((v) => !v)
+    else {
+      setSortKey(key)
+      setSortAsc(key === 'name')
+    }
+  }
+
+  const renderSortIcon = (key: TournamentSortKey) => {
+    if (sortKey !== key) return <ArrowUpDown size={11} className="sort-icon sort-icon--idle" aria-hidden="true" />
+    return sortAsc ? <ArrowUp size={11} className="sort-icon" aria-hidden="true" /> : <ArrowDown size={11} className="sort-icon" aria-hidden="true" />
+  }
+
+  const pager = usePagination(sorted, 25, `${favFilter}:${query}:${sortKey}:${sortAsc}`)
 
   const seed = async () => {
     setSeeding(true)
@@ -103,6 +154,24 @@ export function TournamentsPage() {
             placeholder={intl.formatMessage({ id: 'tournaments.searchPlaceholder' })}
           />
         </label>
+        <label className="sort-select">
+          <span className="sr-only">{isEs ? 'Ordenar por' : 'Sort by'}</span>
+          <select
+            value={`${sortKey}:${sortAsc ? 'asc' : 'desc'}`}
+            onChange={(e) => {
+              const [k, d] = e.target.value.split(':') as [TournamentSortKey, 'asc' | 'desc']
+              setSortKey(k)
+              setSortAsc(d === 'asc')
+            }}
+            aria-label={isEs ? 'Ordenar torneos' : 'Sort tournaments'}
+          >
+            <option value="date:desc">{isEs ? 'Fecha (más reciente)' : 'Date (newest)'}</option>
+            <option value="date:asc">{isEs ? 'Fecha (más antiguo)' : 'Date (oldest)'}</option>
+            <option value="name:asc">{isEs ? 'Nombre (A–Z)' : 'Name (A–Z)'}</option>
+            <option value="players:desc">{isEs ? 'Jugadores (mayor)' : 'Players (most)'}</option>
+            <option value="status:desc">{isEs ? 'Estado (Final primero)' : 'Status (Final first)'}</option>
+          </select>
+        </label>
         <span className="result-count">
           {intl.formatMessage({ id: 'common.tournamentsCount' }, { count: filtered.length })}
         </span>
@@ -112,12 +181,22 @@ export function TournamentsPage() {
 
       {filtered.length ? (
         <section className="section-block tournament-index">
-          <div className="tournament-index__head" aria-hidden="true">
-            <span>{isEs ? 'Torneo' : 'Tournament'}</span>
-            <span>{isEs ? 'Fecha' : 'Date'}</span>
-            <span>{isEs ? 'Jugadores' : 'Players'}</span>
-            <span>{isEs ? 'Ronda' : 'Round'}</span>
-            <span>{isEs ? 'Estado' : 'Status'}</span>
+          <div className="tournament-index__head">
+            <button type="button" className={sortKey === 'name' ? 'is-sorted' : undefined} onClick={() => toggleSort('name')}>
+              {isEs ? 'Torneo' : 'Tournament'} {renderSortIcon('name')}
+            </button>
+            <button type="button" className={sortKey === 'date' ? 'is-sorted' : undefined} onClick={() => toggleSort('date')}>
+              {isEs ? 'Fecha' : 'Date'} {renderSortIcon('date')}
+            </button>
+            <button type="button" className={sortKey === 'players' ? 'is-sorted' : undefined} onClick={() => toggleSort('players')}>
+              {isEs ? 'Jugadores' : 'Players'} {renderSortIcon('players')}
+            </button>
+            <button type="button" className={sortKey === 'round' ? 'is-sorted' : undefined} onClick={() => toggleSort('round')}>
+              {isEs ? 'Ronda' : 'Round'} {renderSortIcon('round')}
+            </button>
+            <button type="button" className={sortKey === 'status' ? 'is-sorted' : undefined} onClick={() => toggleSort('status')}>
+              {isEs ? 'Estado' : 'Status'} {renderSortIcon('status')}
+            </button>
             <span />
           </div>
           <div className="tournament-list">
