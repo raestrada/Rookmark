@@ -512,10 +512,26 @@ export class RookmarkDatabase {
     return Boolean(this.one(`SELECT 1 FROM follows WHERE player_id = ?`, [id]))
   }
 
+  getPrimaryFavoriteId(): string | null {
+    return this.getSetting('primary_favorite_player_id')
+  }
+
+  async setPrimaryFavoriteId(playerIdValue: string | null): Promise<void> {
+    if (playerIdValue) {
+      this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES ('primary_favorite_player_id', ?)`, [playerIdValue])
+    } else {
+      this.db.run(`DELETE FROM settings WHERE key = 'primary_favorite_player_id'`)
+    }
+    await this.persist()
+  }
+
   async toggleFollow(id: string): Promise<boolean> {
     const following = this.isFollowing(id)
     if (following) {
       this.db.run(`DELETE FROM follows WHERE player_id = ?`, [id])
+      if (this.getPrimaryFavoriteId() === id) {
+        this.db.run(`DELETE FROM settings WHERE key = 'primary_favorite_player_id'`)
+      }
     } else {
       this.db.run(`INSERT INTO follows(player_id, created_at) VALUES (?, ?)`, [id, new Date().toISOString()])
     }
@@ -544,7 +560,8 @@ export class RookmarkDatabase {
        GROUP BY p.id
        ORDER BY f.created_at DESC`
     )
-    return rows.map((row) => ({
+    const primaryId = this.getPrimaryFavoriteId()
+    const mapped = rows.map((row) => ({
       id: row.id,
       fideId: row.fide_id,
       name: row.name,
@@ -561,6 +578,8 @@ export class RookmarkDatabase {
       averageScorePercent: row.average_score_percent,
       latestTournament: row.latest_tournament
     }))
+    if (!primaryId) return mapped
+    return mapped.sort((a, b) => (a.id === primaryId ? -1 : b.id === primaryId ? 1 : 0))
   }
 
   listGames(query = '', limit = 50): Game[] {

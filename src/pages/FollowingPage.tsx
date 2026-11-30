@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Heart, Link2, Search, Swords } from 'lucide-react'
+import { ArrowRight, Heart, Link2, Search, Star, Swords } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -38,11 +38,17 @@ export function FollowingPage() {
   }, [linkedGames, favFilter])
 
   const isEs = locale.startsWith('es')
-  const playersPager = usePagination(players, 15, players.length)
+  const primaryId = db.getPrimaryFavoriteId()
+  const playersPager = usePagination(players, 15, `${players.length}:${primaryId ?? ''}`)
   const gamesPager = usePagination(filteredLinkedGames, 20, `${favFilter}:${filteredLinkedGames.length}`)
 
   const unfollow = async (id: string) => {
     await db.toggleFollow(id)
+    refresh()
+  }
+
+  const togglePrimary = async (id: string) => {
+    await db.setPrimaryFavoriteId(primaryId === id ? null : id)
     refresh()
   }
 
@@ -80,6 +86,7 @@ export function FollowingPage() {
               </thead>
               <tbody>
                 {playersPager.pagedItems.map((player) => {
+                  const isPrimary = player.id === primaryId
                   const fide = db.getPlayerFideProfile(player.id)
                   const eloText = fide
                     ? [
@@ -91,12 +98,17 @@ export function FollowingPage() {
                         .join(' · ') || '—'
                     : '—'
                   return (
-                    <tr key={player.id}>
+                    <tr key={player.id} className={isPrimary ? 'is-primary-favorite-row' : 'is-followed-row'}>
                       <td className="align-left">
                         <Link to={`/following/${player.id}`} className="follow-table__player">
                           <span className="follow-table__avatar">{player.name.slice(0, 1)}</span>
                           <span className="follow-table__name">
                             <strong>
+                              {isPrimary ? (
+                                <span className="primary-fav-badge" style={{ marginRight: 6 }}>
+                                  ★ {isEs ? 'Principal' : 'Primary'}
+                                </span>
+                              ) : null}
                               {player.title ? <span className="title-badge" style={{ marginRight: 6 }}>{player.title}</span> : null}
                               {player.name}
                             </strong>
@@ -120,6 +132,23 @@ export function FollowingPage() {
                       </td>
                       <td>
                         <div className="follow-table__actions">
+                          <button
+                            type="button"
+                            className={`star-button ${isPrimary ? 'is-primary' : ''}`}
+                            onClick={() => togglePrimary(player.id)}
+                            title={
+                              isPrimary
+                                ? isEs
+                                  ? 'Quitar como favorita principal'
+                                  : 'Unset primary favorite'
+                                : isEs
+                                  ? 'Marcar como favorita principal (aparecerá primera)'
+                                  : 'Set as primary favorite (appears first)'
+                            }
+                            aria-label={isEs ? 'Favorita principal' : 'Primary favorite'}
+                          >
+                            <Star size={16} fill={isPrimary ? 'currentColor' : 'none'} />
+                          </button>
                           <Link
                             to={`/following/${player.id}`}
                             className="icon-button"
