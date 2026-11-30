@@ -8,10 +8,12 @@ import {
   Clock3,
   ExternalLink,
   Heart,
+  LoaderCircle,
   MapPin,
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Swords,
   Trash2,
   Trophy
 } from 'lucide-react'
@@ -30,6 +32,13 @@ import {
 import { PlayerDrawer } from '../components/PlayerDrawer'
 import { Pagination, usePagination } from '../components/Pagination'
 import { isTournamentUnstarted } from '../engine/tournamentProfile'
+import {
+  calculateRound1Pairing,
+  detectTournamentTimeControl,
+  pickRatingForTimeControl,
+  type PersistedRound1Pairing
+} from '../engine/swissPairing'
+import { cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
 import { ImportDialog } from '../components/ImportDialog'
 
 type SortKey = 'rank' | 'name' | 'rating' | 'fide' | 'national' | 'age' | 'points'
@@ -51,6 +60,9 @@ export function TournamentPage() {
   const [mobileFilters, setMobileFilters] = useState(false)
   const [selected, setSelected] = useState<TournamentPlayer | null>(null)
   const [updateOpen, setUpdateOpen] = useState(false)
+  const [r1Pairing, setR1Pairing] = useState<PersistedRound1Pairing | null>(null)
+  const [r1Busy, setR1Busy] = useState(false)
+  const [r1Progress, setR1Progress] = useState<{ done: number; total: number } | null>(null)
 
   useEffect(() => {
     if (!id) return
@@ -58,7 +70,68 @@ export function TournamentPage() {
     setPlayers(db.getTournamentPlayers(id))
     setSnapshots(db.listSnapshots(id))
     setFollowed(db.followedIds())
+    setR1Pairing(db.getRound1Pairing(id))
   }, [db, id, revision])
+
+  const isEs = locale.startsWith('es')
+  const isUnstarted = tournament ? isTournamentUnstarted(tournament) : false
+  const r1BoardsPager = usePagination(r1Pairing?.boards ?? [], 20, `${tournament?.id ?? ''}:${r1Pairing?.calculatedAt ?? ''}`)
+
+  const handleCalculateRound1 = async () => {
+    if (!tournament || r1Busy) return
+    setR1Busy(true)
+    const fideTargets = players
+      .map((p) => ({ player: p, fideId: cleanFideId(p.fideId ?? '') }))
+      .filter((x): x is { player: TournamentPlayer; fideId: string } => Boolean(x.fideId))
+
+    setR1Progress({ done: 0, total: fideTargets.length })
+    const timeControl = detectTournamentTimeControl(tournament.name)
+    const updates: Array<{ playerId: string; profile: PlayerFideProfile; ratingForEvent: number | null }> = []
+
+    try {
+      const BATCH_SIZE = 4
+      for (let i = 0; i < fideTargets.length; i += BATCH_SIZE) {
+        const chunk = fideTargets.slice(i, i + BATCH_SIZE)
+        const results = await Promise.all(
+          chunk.map(async ({ player, fideId }) => {
+            try {
+              const profile = await fetchFideProfile(fideId)
+              return {
+                playerId: player.id,
+                profile,
+                ratingForEvent: pickRatingForTimeControl(profile, timeControl)
+              }
+            } catch {
+              return null
+            }
+          })
+        )
+        for (const r of results) {
+          if (r) updates.push(r)
+        }
+        setR1Progress({ done: Math.min(fideTargets.length, i + chunk.length), total: fideTargets.length })
+      }
+
+      await db.applyTournamentFideUpdates(tournament.id, updates)
+      const freshPlayers = db.getTournamentPlayers(tournament.id)
+      const pairing = calculateRound1Pairing(tournament.id, freshPlayers, timeControl, updates.length)
+      await db.saveRound1Pairing(pairing)
+      setR1Pairing(pairing)
+      setPlayers(freshPlayers)
+      refresh()
+      showToast(
+        isEs
+          ? `Ronda 1 calculada (${updates.length} perfiles FIDE actualizados).`
+          : `Round 1 calculated (${updates.length} FIDE profiles updated).`,
+        'success'
+      )
+    } catch (err) {
+      showToast((err as Error)?.message ?? 'Error', 'error')
+    } finally {
+      setR1Busy(false)
+      setR1Progress(null)
+    }
+  }
 
   const primaryFavoriteId = db.getPrimaryFavoriteId()
   const pinFavorites = sortKey !== 'rank' || (tournament ? isTournamentUnstarted(tournament) : false)
@@ -246,6 +319,124 @@ export function TournamentPage() {
             ))}
           </div>
         </div>
+      ) : null}
+
+      {isUnstarted ? (
+        <section className="coach-card" style={{ marginBottom: 18 }}>
+          <div className="coach-card__head">
+            <div>
+              <h3>
+                <Swords size={17} /> {isEs ? 'Emparejamiento estimado Ronda 1 (Suizo FIDE)' : 'Estimated Round 1 Pairing (FIDE Swiss)'}
+              </h3>
+              <p className="muted chart-sub">
+                {r1Pairing
+                  ? isEs
+                    ? `Calculado: ${formatDate(r1Pairing.calculatedAt, locale)} · Ritmo: ${r1Pairing.timeControl.toUpperCase()} · ${r1Pairing.fideUpdatedCount} perfiles FIDE actualizados.`
+                    : `Calculated: ${formatDate(r1Pairing.calculatedAt, locale)} · ${r1Pairing.timeControl.toUpperCase()} · ${r1Pairing.fideUpdatedCount} FIDE profiles refreshed.`
+                  : isEs
+                    ? 'Actualiza el Elo FIDE al día de los jugadores y calcula los tableros de la Ronda 1 según reglas FIDE.'
+                    : 'Fetch up-to-date FIDE ratings for all players and calculate Round 1 boards per FIDE Swiss rules.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="button button--primary button--sm"
+              onClick={handleCalculateRound1}
+              disabled={r1Busy || players.length < 2}
+            >
+              {r1Busy ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />}
+              {r1Busy && r1Progress
+                ? isEs
+                  ? `Actualizando FIDE ${r1Progress.done}/${r1Progress.total}...`
+                  : `Refreshing FIDE ${r1Progress.done}/${r1Progress.total}...`
+                : r1Pairing
+                  ? isEs
+                    ? 'Refrescar FIDE y recalcular'
+                    : 'Refresh FIDE & recalculate'
+                  : isEs
+                    ? 'Calcular Ronda 1 (FIDE al día)'
+                    : 'Calculate Round 1 (Live FIDE)'}
+            </button>
+          </div>
+
+          {r1Pairing && r1Pairing.boards.length > 0 ? (
+            <>
+              <div className="table-scroll">
+                <table className="compare-table">
+                  <thead>
+                    <tr>
+                      <th>{isEs ? 'Mesa' : 'Bd'}</th>
+                      <th className="align-left">{isEs ? 'Blancas' : 'White'}</th>
+                      <th>{isEs ? 'Elo' : 'Rtg'}</th>
+                      <th className="align-left">{isEs ? 'Negras' : 'Black'}</th>
+                      <th>{isEs ? 'Elo' : 'Rtg'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r1BoardsPager.pagedItems.map((b) => {
+                      const hasPrimary =
+                        primaryFavoriteId === b.white.id || primaryFavoriteId === b.black.id
+                      const hasFollowed = followed.has(b.white.id) || followed.has(b.black.id)
+                      return (
+                        <tr
+                          key={b.board}
+                          className={
+                            hasPrimary
+                              ? 'is-primary-favorite-row'
+                              : hasFollowed
+                                ? 'is-followed-row'
+                                : undefined
+                          }
+                        >
+                          <td>
+                            <strong>{b.board}</strong>
+                          </td>
+                          <td className="align-left">
+                            {primaryFavoriteId === b.white.id ? (
+                              <span className="primary-fav-badge" style={{ marginRight: 6 }}>
+                                ★
+                              </span>
+                            ) : followed.has(b.white.id) ? (
+                              <Heart size={12} fill="currentColor" style={{ marginRight: 5, color: 'var(--accent-strong)' }} />
+                            ) : null}
+                            <strong>{b.white.name}</strong>{' '}
+                            <small className="muted">(#{b.white.seed})</small>
+                          </td>
+                          <td>{b.white.rating ?? '—'}</td>
+                          <td className="align-left">
+                            {primaryFavoriteId === b.black.id ? (
+                              <span className="primary-fav-badge" style={{ marginRight: 6 }}>
+                                ★
+                              </span>
+                            ) : followed.has(b.black.id) ? (
+                              <Heart size={12} fill="currentColor" style={{ marginRight: 5, color: 'var(--accent-strong)' }} />
+                            ) : null}
+                            <strong>{b.black.name}</strong>{' '}
+                            <small className="muted">(#{b.black.seed})</small>
+                          </td>
+                          <td>{b.black.rating ?? '—'}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {r1Pairing.byePlayer ? (
+                <p className="muted" style={{ marginTop: 8, fontSize: 12.5 }}>
+                  <strong>BYE:</strong> {r1Pairing.byePlayer.name} (#{r1Pairing.byePlayer.seed} ·{' '}
+                  {r1Pairing.byePlayer.rating ?? '—'})
+                </p>
+              ) : null}
+              <Pagination
+                page={r1BoardsPager.page}
+                totalPages={r1BoardsPager.totalPages}
+                totalItems={r1BoardsPager.totalItems}
+                pageSize={r1BoardsPager.pageSize}
+                onPageChange={r1BoardsPager.setPage}
+              />
+            </>
+          ) : null}
+        </section>
       ) : null}
 
       <div className="tournament-layout">

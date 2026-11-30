@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { calculateRound1Pairing, detectTournamentTimeControl, pickRatingForTimeControl } from './swissPairing'
+import type { TournamentPlayer } from '../types'
+
+function p(id: string, name: string, fideRating: number | null, title: string | null = null): TournamentPlayer {
+  return {
+    id,
+    tournamentId: 't1',
+    fideId: null,
+    name,
+    normalizedName: name.toLowerCase(),
+    federation: 'CHI',
+    title,
+    sex: 'F',
+    birthYear: 2016,
+    club: null,
+    rank: null,
+    ratingUsed: fideRating,
+    fideRating,
+    nationalRating: null,
+    points: 0,
+    performance: null,
+    board: null,
+    age: 10,
+    rawJson: null
+  }
+}
+
+describe('swissPairing Round 1', () => {
+  it('detects tournament time control and picks matching FIDE rating', () => {
+    expect(detectTournamentTimeControl('XXII FESTIVAL SUDAMERICANO BLITZ U10F')).toBe('blitz')
+    expect(detectTournamentTimeControl('Torneo Rápido Nacional')).toBe('rapid')
+    expect(detectTournamentTimeControl('XXII FESTIVAL SUDAMERICANO U10F')).toBe('standard')
+    expect(pickRatingForTimeControl({ standard: 1500, rapid: 1400, blitz: 1600 }, 'blitz')).toBe(1600)
+  })
+
+  it('pairs S1 vs S2 with alternating Round 1 colors and bye for odd players', () => {
+    const players = [
+      p('p3', 'Player C', 1400),
+      p('p1', 'Player A', 1700, 'WFM'),
+      p('p5', 'Player E', 1200),
+      p('p2', 'Player B', 1600),
+      p('p4', 'Player D', 1300)
+    ]
+    const r1 = calculateRound1Pairing('t1', players, 'standard', 5)
+    expect(r1.boards).toHaveLength(2)
+    // Sorted order: A(1700), B(1600), C(1400), D(1300), E(1200) -> S1=[A,B], S2=[C,D], bye=E
+    expect(r1.boards[0].white.name).toBe('Player A')
+    expect(r1.boards[0].black.name).toBe('Player C')
+    // Board 2 alternates color: S2[1] (D) is White vs S1[1] (B) Black
+    expect(r1.boards[1].white.name).toBe('Player D')
+    expect(r1.boards[1].black.name).toBe('Player B')
+    expect(r1.byePlayer?.name).toBe('Player E')
+  })
+})

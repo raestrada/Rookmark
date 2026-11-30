@@ -15,6 +15,7 @@ import type { FullGameAnalysis } from '../engine/analysis'
 import { hashString, normalizeName, playerId } from '../lib/utils'
 import { gameIdentityKey } from '../lib/pgn'
 import type { PlayerFideProfile } from '../lib/fide'
+import type { PersistedRound1Pairing } from '../engine/swissPairing'
 
 const IDB_NAME = 'rookmark-local'
 const IDB_STORE = 'sqlite'
@@ -1153,6 +1154,70 @@ export class RookmarkDatabase {
   async setSetting(key: string, value: string): Promise<void> {
     this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [key, value])
     await this.persist()
+  }
+
+  getRound1Pairing(tournamentIdValue: string): PersistedRound1Pairing | null {
+    const raw = this.getSetting(`tournament_r1_pairing:${tournamentIdValue}`)
+    if (!raw) return null
+    try {
+      const parsed = JSON.parse(raw) as PersistedRound1Pairing
+      return parsed && Array.isArray(parsed.boards) ? parsed : null
+    } catch {
+      return null
+    }
+  }
+
+  async saveRound1Pairing(pairing: PersistedRound1Pairing): Promise<void> {
+    this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
+      `tournament_r1_pairing:${pairing.tournamentId}`,
+      JSON.stringify(pairing)
+    ])
+    await this.persist()
+  }
+
+  async applyTournamentFideUpdates(
+    tournamentIdValue: string,
+    updates: Array<{ playerId: string; profile: PlayerFideProfile; ratingForEvent: number | null }>
+  ): Promise<void> {
+    if (!updates.length) return
+    this.db.run('BEGIN')
+    try {
+      for (const item of updates) {
+        this.db.run(
+          `UPDATE players
+           SET fide_id = COALESCE(?, fide_id),
+               birth_year = COALESCE(?, birth_year),
+               federation = COALESCE(?, federation),
+               title = COALESCE(?, title)
+           WHERE id = ?`,
+          [
+            item.profile.fideId || null,
+            item.profile.birthYear ?? null,
+            item.profile.federation ?? null,
+            item.profile.title ?? null,
+            item.playerId
+          ]
+        )
+        if (item.ratingForEvent !== null && item.ratingForEvent > 0) {
+          this.db.run(
+            `UPDATE tournament_players
+             SET fide_rating = ?,
+                 rating_used = ?
+             WHERE tournament_id = ? AND player_id = ?`,
+            [item.ratingForEvent, item.ratingForEvent, tournamentIdValue, item.playerId]
+          )
+        }
+        this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
+          `player_fide:${item.playerId}`,
+          JSON.stringify(item.profile)
+        ])
+      }
+      this.db.run('COMMIT')
+      await this.persist()
+    } catch (error) {
+      this.db.run('ROLLBACK')
+      throw error
+    }
   }
 
   tournamentsForPlayer(playerIdValue: string): Tournament[] {
