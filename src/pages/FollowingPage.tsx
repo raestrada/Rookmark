@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Heart, Link2, Search, Swords, Trophy, UsersRound } from 'lucide-react'
+import { ArrowRight, Heart, Link2, Search, Swords } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -10,6 +10,7 @@ import { detectPlayerSide } from '../engine/playerProfile'
 import { formatDate, formatNumber } from '../lib/utils'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
+import { Pagination, usePagination } from '../components/Pagination'
 
 type LinkedGame = Game & { linkedPlayerName: string; linkedPlayerId: string }
 
@@ -36,6 +37,10 @@ export function FollowingPage() {
     return linkedGames.filter((g) => g.linkedPlayerId === favFilter)
   }, [linkedGames, favFilter])
 
+  const isEs = locale.startsWith('es')
+  const playersPager = usePagination(players, 15, players.length)
+  const gamesPager = usePagination(filteredLinkedGames, 20, `${favFilter}:${filteredLinkedGames.length}`)
+
   const unfollow = async (id: string) => {
     await db.toggleFollow(id)
     refresh()
@@ -60,51 +65,92 @@ export function FollowingPage() {
       </header>
 
       {players.length ? (
-        <div className="follow-grid">
-          {players.map((player) => (
-            <article className="follow-card follow-card--clickable" key={player.id}>
-              <div className="follow-card__top">
-                <Link to={`/following/${player.id}`} className="player-avatar">
-                  {player.name.slice(0, 1)}
-                </Link>
-                <button
-                  className="follow-button is-following"
-                  onClick={() => unfollow(player.id)}
-                  aria-label={intl.formatMessage({ id: 'player.following' })}
-                >
-                  <Heart size={17} fill="currentColor" />
-                </button>
-              </div>
-              <Link to={`/following/${player.id}`} className="follow-card__body">
-                <div className="title-row">
-                  {player.title ? <span className="title-badge">{player.title}</span> : null}
-                  <span className="fed-badge">{player.federation ?? '—'}</span>
-                </div>
-                <h2>{player.name}</h2>
-                <p>{player.club ?? player.latestTournament ?? '—'}</p>
-              </Link>
-              <Link to={`/following/${player.id}`} className="follow-card__stats">
-                <div>
-                  <Trophy size={15} />
-                  <strong>{player.tournamentsCount}</strong>
-                  <span>{intl.formatMessage({ id: 'following.tournaments' })}</span>
-                </div>
-                <div>
-                  <UsersRound size={15} />
-                  <strong>
-                    {player.averageScorePercent != null
-                      ? `${formatNumber(player.averageScorePercent, locale)}%`
-                      : '—'}
-                  </strong>
-                  <span>{intl.formatMessage({ id: 'following.averageScore' })}</span>
-                </div>
-                <span className="follow-card__arrow" aria-hidden="true">
-                  <ArrowRight size={16} />
-                </span>
-              </Link>
-            </article>
-          ))}
-        </div>
+        <section className="follow-table-card">
+          <div className="table-scroll">
+            <table className="follow-table">
+              <thead>
+                <tr>
+                  <th className="align-left">{isEs ? 'Jugador' : 'Player'}</th>
+                  <th>{isEs ? 'Fed' : 'Fed'}</th>
+                  <th className="follow-table__hide-mobile">Elo FIDE</th>
+                  <th>{intl.formatMessage({ id: 'following.tournaments' })}</th>
+                  <th>{intl.formatMessage({ id: 'following.averageScore' })}</th>
+                  <th aria-label={isEs ? 'Acciones' : 'Actions'} />
+                </tr>
+              </thead>
+              <tbody>
+                {playersPager.pagedItems.map((player) => {
+                  const fide = db.getPlayerFideProfile(player.id)
+                  const eloText = fide
+                    ? [
+                        fide.standard ? `S ${fide.standard}` : null,
+                        fide.rapid ? `R ${fide.rapid}` : null,
+                        fide.blitz ? `B ${fide.blitz}` : null
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || '—'
+                    : '—'
+                  return (
+                    <tr key={player.id}>
+                      <td className="align-left">
+                        <Link to={`/following/${player.id}`} className="follow-table__player">
+                          <span className="follow-table__avatar">{player.name.slice(0, 1)}</span>
+                          <span className="follow-table__name">
+                            <strong>
+                              {player.title ? <span className="title-badge" style={{ marginRight: 6 }}>{player.title}</span> : null}
+                              {player.name}
+                            </strong>
+                            <small>{player.club ?? player.latestTournament ?? '—'}</small>
+                          </span>
+                        </Link>
+                      </td>
+                      <td>
+                        <span className="fed-badge">{player.federation ?? '—'}</span>
+                      </td>
+                      <td className="follow-table__hide-mobile">{eloText}</td>
+                      <td>
+                        <strong>{player.tournamentsCount}</strong>
+                      </td>
+                      <td>
+                        <strong>
+                          {player.averageScorePercent != null
+                            ? `${formatNumber(player.averageScorePercent, locale)}%`
+                            : '—'}
+                        </strong>
+                      </td>
+                      <td>
+                        <div className="follow-table__actions">
+                          <Link
+                            to={`/following/${player.id}`}
+                            className="icon-button"
+                            title={isEs ? 'Ver perfil' : 'Open profile'}
+                            aria-label={isEs ? 'Ver perfil' : 'Open profile'}
+                          >
+                            <ArrowRight size={16} />
+                          </Link>
+                          <button
+                            className="follow-button is-following"
+                            onClick={() => unfollow(player.id)}
+                            aria-label={intl.formatMessage({ id: 'player.following' })}
+                          >
+                            <Heart size={16} fill="currentColor" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <Pagination
+            page={playersPager.page}
+            totalPages={playersPager.totalPages}
+            totalItems={playersPager.totalItems}
+            pageSize={playersPager.pageSize}
+            onPageChange={playersPager.setPage}
+          />
+        </section>
       ) : (
         <div className="empty-state">
 
@@ -134,8 +180,9 @@ export function FollowingPage() {
             <PlayerFilterBar following={players} value={favFilter} onChange={setFavFilter} />
           ) : null}
           {filteredLinkedGames.length ? (
+            <>
             <div className="linked-games-list">
-              {filteredLinkedGames.map((savedGame) => {
+              {gamesPager.pagedItems.map((savedGame) => {
                 const cached = analyses.get(savedGame.id)
                 const side = detectPlayerSide(
                   { name: savedGame.linkedPlayerName, normalizedName: savedGame.linkedPlayerName.toLowerCase() },
@@ -195,6 +242,14 @@ export function FollowingPage() {
                 )
               })}
             </div>
+            <Pagination
+              page={gamesPager.page}
+              totalPages={gamesPager.totalPages}
+              totalItems={gamesPager.totalItems}
+              pageSize={gamesPager.pageSize}
+              onPageChange={gamesPager.setPage}
+            />
+            </>
           ) : (
             <p className="empty-copy">{intl.formatMessage({ id: 'following.noneLinked' })}</p>
           )}

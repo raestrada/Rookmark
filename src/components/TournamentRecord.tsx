@@ -1,11 +1,9 @@
-import { useState } from 'react'
-import { Activity, ArrowRight, ChevronDown, ChevronUp, Medal, Target, Trophy } from 'lucide-react'
+import { Activity, ArrowRight, Medal, Target, Trophy } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useLocale } from '../contexts/LocaleContext'
 import { formatDate, formatNumber, formatScore } from '../lib/utils'
 import type { TournamentProfile, TournamentResult } from '../engine/tournamentProfile'
-
-const PREVIEW_COUNT = 6
+import { Pagination, usePagination } from './Pagination'
 
 function formatPct(value: number | null): string {
   if (value === null) return '—'
@@ -29,7 +27,7 @@ function statusLabel(tournament: TournamentResult, isEs: boolean): string {
 export function TournamentRecord({ profile }: { profile: TournamentProfile }) {
   const { locale } = useLocale()
   const isEs = locale.startsWith('es')
-  const [expanded, setExpanded] = useState(false)
+  const pager = usePagination(profile.results, 15, profile.totalTournaments)
 
   if (profile.totalTournaments === 0) {
     return (
@@ -54,7 +52,7 @@ export function TournamentRecord({ profile }: { profile: TournamentProfile }) {
     bestRank?.percentile !== null && bestRank?.percentile !== undefined
       ? Math.max(1, Math.round(100 - bestRank.percentile))
       : null
-  const visible = expanded ? profile.results : profile.results.slice(0, PREVIEW_COUNT)
+  const visible = pager.pagedItems
 
   return (
     <>
@@ -223,22 +221,13 @@ export function TournamentRecord({ profile }: { profile: TournamentProfile }) {
           </table>
         </div>
 
-        {profile.results.length > PREVIEW_COUNT ? (
-          <button
-            type="button"
-            className="button button--outline button--sm tournament-results-more"
-            onClick={() => setExpanded((value) => !value)}
-          >
-            {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-            {expanded
-              ? isEs
-                ? 'Ver menos'
-                : 'Show less'
-              : isEs
-                ? `Ver todos (${profile.results.length})`
-                : `Show all (${profile.results.length})`}
-          </button>
-        ) : null}
+        <Pagination
+          page={pager.page}
+          totalPages={pager.totalPages}
+          totalItems={pager.totalItems}
+          pageSize={pager.pageSize}
+          onPageChange={pager.setPage}
+        />
       </article>
     </>
   )

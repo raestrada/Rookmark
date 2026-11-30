@@ -10,6 +10,7 @@ import type { FollowedPlayer, Tournament } from '../types'
 import { formatDate } from '../lib/utils'
 import { ImportDialog } from '../components/ImportDialog'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
+import { Pagination, usePagination } from '../components/Pagination'
 
 export function TournamentsPage() {
   const intl = useIntl()
@@ -66,6 +67,8 @@ export function TournamentsPage() {
     })
   }, [tournaments, query, allowedIds])
 
+  const pager = usePagination(filtered, 25, `${favFilter}:${query}`)
+
   const seed = async () => {
     setSeeding(true)
     try {
@@ -118,7 +121,7 @@ export function TournamentsPage() {
             <span />
           </div>
           <div className="tournament-list">
-            {filtered.map((tournament) => {
+            {pager.pagedItems.map((tournament) => {
               const round =
                 tournament.currentRound !== null && tournament.currentRound > 0
                   ? `${tournament.currentRound}${tournament.totalRounds ? `/${tournament.totalRounds}` : ''}`
@@ -156,6 +159,13 @@ export function TournamentsPage() {
               )
             })}
           </div>
+          <Pagination
+            page={pager.page}
+            totalPages={pager.totalPages}
+            totalItems={pager.totalItems}
+            pageSize={pager.pageSize}
+            onPageChange={pager.setPage}
+          />
         </section>
       ) : (
         <div className="empty-state">
