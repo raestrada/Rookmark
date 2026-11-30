@@ -20,6 +20,7 @@ import { useToast } from '../contexts/ToastContext'
 import type { FollowedPlayer } from '../types'
 import { buildPlayerCoachingProfile } from '../engine/playerProfile'
 import { buildTournamentProfile, isTournamentUnstarted } from '../engine/tournamentProfile'
+import { findHeadToHeadMatchups } from '../engine/headToHead'
 import { ageFromBirthYear, estimateCombinedElo, syncPlayerFideProfileIfNeeded } from '../lib/fide'
 import {
   DEFAULT_OPENROUTER_MODEL,
@@ -194,6 +195,10 @@ export function ComparePlayersPage() {
 
   const dataA = useMemo(() => buildCompareData(playerA), [db, playerA, revision])
   const dataB = useMemo(() => buildCompareData(playerB), [db, playerB, revision])
+  const h2h = useMemo(
+    () => (playerA && playerB && playerA.id !== playerB.id ? findHeadToHeadMatchups(db, playerA, playerB) : null),
+    [db, playerA, playerB, revision]
+  )
 
   const sharedTournaments = useMemo(() => {
     if (!playerA || !playerB) return []
@@ -479,6 +484,67 @@ export function ComparePlayersPage() {
                 </tbody>
               </table>
             </div>
+          </section>
+
+          <section className="coach-card">
+            <div className="coach-card__head">
+              <h3>
+                <Swords size={17} /> {isEs ? 'Enfrentamientos directos' : 'Direct head-to-head'}
+              </h3>
+              {h2h && h2h.total > 0 ? (
+                <span className="soft-badge">
+                  {h2h.winsA} - {h2h.draws} - {h2h.winsB} ({h2h.total})
+                </span>
+              ) : (
+                <span className="soft-badge">0</span>
+              )}
+            </div>
+            {h2h && h2h.total > 0 ? (
+              <div className="table-scroll">
+                <table className="compare-table">
+                  <thead>
+                    <tr>
+                      <th className="align-left">{isEs ? 'Torneo / Evento' : 'Tournament / Event'}</th>
+                      <th>{isEs ? 'Fecha' : 'Date'}</th>
+                      <th>{isEs ? 'Blancas' : 'White'}</th>
+                      <th>{isEs ? 'Negras' : 'Black'}</th>
+                      <th>{isEs ? 'Resultado' : 'Result'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {h2h.matchups.map((m) => (
+                      <tr key={m.id}>
+                        <td className="align-left">
+                          {m.gameId ? (
+                            <Link to={`/analysis?game=${m.gameId}`} className="text-link">
+                              {m.event}
+                            </Link>
+                          ) : m.tournamentId ? (
+                            <Link to={`/tournament/${m.tournamentId}`} className="text-link">
+                              {m.event} {m.round ? `(R${m.round})` : ''}
+                            </Link>
+                          ) : (
+                            m.event
+                          )}
+                        </td>
+                        <td>{formatDate(m.date, locale)}</td>
+                        <td>{m.whiteName.split(',')[0]}</td>
+                        <td>{m.blackName.split(',')[0]}</td>
+                        <td>
+                          <strong>{m.result}</strong>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="empty-copy">
+                {isEs
+                  ? 'No se registran partidas directas entre ambos jugadores en PGNs ni tablas cruzadas.'
+                  : 'No direct games recorded between these two players in PGNs or crosstables.'}
+              </p>
+            )}
           </section>
 
           <section className="coach-card">

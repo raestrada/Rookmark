@@ -10,6 +10,7 @@ import {
   Download,
   ExternalLink,
   Flame,
+  GitBranch,
   LoaderCircle,
   Pencil,
   RefreshCw,
@@ -38,6 +39,7 @@ import { AiCoachPanel } from '../components/AiCoachPanel'
 import { PlayerEvolutionCharts, type TournamentHistoryPoint } from '../components/PlayerEvolutionCharts'
 import { TournamentRecord } from '../components/TournamentRecord'
 import { DeleteGameButton } from '../components/DeleteGameButton'
+import { OpeningTreeCard } from '../components/OpeningTreeCard'
 import { Pagination, usePagination } from '../components/Pagination'
 import {
   ageFromBirthYear,
@@ -67,7 +69,7 @@ export function PlayerDashboardPage() {
   const [player, setPlayer] = useState<FollowedPlayer | null>(null)
   const [games, setGames] = useState<Game[]>([])
   const [tournamentHistory, setTournamentHistory] = useState<TournamentHistoryPoint[]>([])
-  const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'evolution' | 'ai' | 'games'>('overview')
+  const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'openings' | 'evolution' | 'ai' | 'games'>('overview')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
   )
@@ -661,6 +663,15 @@ export function PlayerDashboardPage() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'openings'}
+          className={cx('dash-tab', activeTab === 'openings' && 'is-active')}
+          onClick={() => setActiveTab('openings')}
+        >
+          <GitBranch size={15} /> {isEs ? 'Árbol aperturas' : 'Opening tree'}
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'evolution'}
           className={cx('dash-tab', activeTab === 'evolution' && 'is-active')}
           onClick={() => setActiveTab('evolution')}
@@ -942,6 +953,9 @@ export function PlayerDashboardPage() {
       {activeTab === 'tournaments' ? (
         <TournamentRecord profile={tournamentProfile} pgnAvgOpponentElo={profile.avgOpponentElo} />
       ) : null}
+
+      {/* Interactive Opening Tree */}
+      {activeTab === 'openings' ? <OpeningTreeCard player={player} games={games} /> : null}
 
       {/* Evolution Charts tab */}
       {activeTab === 'evolution' ? (

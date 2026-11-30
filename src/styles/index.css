@@ -7217,6 +7217,132 @@ h3 {
   }
 }
 
+/* Interactive Opening Tree */
+.opening-tree-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  margin-top: 12px;
+}
+
+.opening-tree-board {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.opening-tree-nav {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.opening-tree-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.opening-tree-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.crumb-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.crumb-chip.is-active {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: #f7f1e2;
+}
+
+.opening-tree-row {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.opening-tree-row:hover {
+  background: var(--surface-soft);
+}
+
+.wdl-bar {
+  display: flex;
+  height: 8px;
+  width: 100%;
+  min-width: 90px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--line-soft);
+}
+
+.wdl-w {
+  background: var(--success);
+}
+
+.wdl-d {
+  background: var(--muted);
+  opacity: 0.45;
+}
+
+.wdl-l {
+  background: var(--accent);
+}
+
+.opening-tree-samples {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.opening-sample-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.opening-sample-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface-soft);
+  text-decoration: none;
+  color: inherit;
+  font-size: 12.5px;
+}
+
+.opening-sample-item:hover {
+  border-color: var(--accent);
+}
+
+.opening-sample-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+@media (max-width: 820px) {
+  .opening-tree-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
