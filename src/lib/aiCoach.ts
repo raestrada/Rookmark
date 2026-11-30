@@ -5,6 +5,7 @@ import { buildReplay } from './pgn'
 import { enrichGameAnalysis } from '../engine/analysis'
 import { ageFromBirthYear, estimateCombinedElo } from './fide'
 import { buildTournamentProfile, isTournamentUnstarted } from '../engine/tournamentProfile'
+import { findHeadToHeadMatchups } from '../engine/headToHead'
 
 export interface AiCoachResponse {
   html: string
@@ -423,9 +424,26 @@ export function buildAiCompareContext(
       }
     })
 
+  const h2h = findHeadToHeadMatchups(db, playerA, playerB)
+
   return JSON.stringify({
     jugadorA: summarize(playerA),
     jugadorB: summarize(playerB),
+    enfrentamientosDirectos: {
+      total: h2h.total,
+      victoriasA: h2h.winsA,
+      tablas: h2h.draws,
+      victoriasB: h2h.winsB,
+      partidas: h2h.matchups.map((m) => ({
+        evento: m.event,
+        fecha: m.date,
+        ronda: m.round,
+        blancas: m.whiteName,
+        negras: m.blackName,
+        resultado: m.result,
+        fuente: m.source
+      }))
+    },
     torneosEnComun: sharedTournaments
   })
 }
