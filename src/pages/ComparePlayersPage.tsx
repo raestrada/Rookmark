@@ -19,7 +19,8 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { FollowedPlayer } from '../types'
 import { buildPlayerCoachingProfile } from '../engine/playerProfile'
-import { ageFromBirthYear } from '../lib/fide'
+import { buildTournamentProfile, isTournamentUnstarted } from '../engine/tournamentProfile'
+import { ageFromBirthYear, estimateCombinedElo, syncPlayerFideProfileIfNeeded } from '../lib/fide'
 import {
   DEFAULT_OPENROUTER_MODEL,
   listOpenRouterModels,
@@ -61,7 +62,7 @@ export function ComparePlayersPage() {
   const intl = useIntl()
   const { locale } = useLocale()
   const isEs = locale.startsWith('es')
-  const { db, revision } = useDatabase()
+  const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
 
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
@@ -109,6 +110,18 @@ export function ComparePlayersPage() {
   const playerA = useMemo(() => following.find((p) => p.id === idA) ?? null, [following, idA])
   const playerB = useMemo(() => following.find((p) => p.id === idB) ?? null, [following, idB])
 
+  useEffect(() => {
+    let active = true
+    const targets = [playerA, playerB].filter((p): p is FollowedPlayer => Boolean(p?.fideId))
+    if (!targets.length) return
+    void Promise.all(targets.map((p) => syncPlayerFideProfileIfNeeded(db, p.id, p.fideId))).then((results) => {
+      if (active && results.some((r) => r.updated)) refresh()
+    })
+    return () => {
+      active = false
+    }
+  }, [db, playerA?.id, playerA?.fideId, playerB?.id, playerB?.fideId])
+
   const pairKey = useMemo(() => {
     if (!playerA || !playerB) return null
     const sorted = [playerA.id, playerB.id].sort()
@@ -138,31 +151,49 @@ export function ComparePlayersPage() {
     if (pairKey) void db.setSetting(pairKey, JSON.stringify(nextTurns))
   }
 
-  const dataA = useMemo(() => {
-    if (!playerA) return null
-    const fide = db.getPlayerFideProfile(playerA.id)
-    const games = db.gamesForPlayer(playerA.id)
+  const buildCompareData = (player: FollowedPlayer | null) => {
+    if (!player) return null
+    const fide = db.getPlayerFideProfile(player.id)
+    const games = db.gamesForPlayer(player.id)
     const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
+    const profile = buildPlayerCoachingProfile(player, games, analyses)
+    const tournRows = db.tournamentsForPlayer(player.id).map((t) => {
+      const entry = db.getTournamentPlayers(t.id).find((p) => p.id === player.id)
+      const pts = entry?.points ?? null
+      const rounds = t.totalRounds ?? null
+      return {
+        id: t.id,
+        name: t.name,
+        dateText: t.dateText,
+        rank: entry?.rank ?? null,
+        playersCount: t.playersCount,
+        points: pts,
+        totalRounds: rounds,
+        performance: entry?.performance ?? null,
+        scorePercent: pts !== null && rounds && rounds > 0 ? Math.round((pts / rounds) * 1000) / 10 : null,
+        isFinal: t.isFinal,
+        currentRound: t.currentRound,
+        federation: t.federation
+      }
+    })
+    const tournamentProfile = buildTournamentProfile(tournRows)
+    const combinedElo = estimateCombinedElo({
+      stockfishElo: profile.estimatedElo,
+      fideProfile: fide,
+      averagePerformance: tournamentProfile.averagePerformance
+    })
     return {
-      player: playerA,
+      player,
       fide,
-      age: ageFromBirthYear(fide?.birthYear ?? playerA.birthYear),
-      profile: buildPlayerCoachingProfile(playerA, games, analyses)
+      age: ageFromBirthYear(fide?.birthYear ?? player.birthYear),
+      profile,
+      tournamentProfile,
+      combinedElo
     }
-  }, [db, playerA, revision])
+  }
 
-  const dataB = useMemo(() => {
-    if (!playerB) return null
-    const fide = db.getPlayerFideProfile(playerB.id)
-    const games = db.gamesForPlayer(playerB.id)
-    const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
-    return {
-      player: playerB,
-      fide,
-      age: ageFromBirthYear(fide?.birthYear ?? playerB.birthYear),
-      profile: buildPlayerCoachingProfile(playerB, games, analyses)
-    }
-  }, [db, playerB, revision])
+  const dataA = useMemo(() => buildCompareData(playerA), [db, playerA, revision])
+  const dataB = useMemo(() => buildCompareData(playerB), [db, playerB, revision])
 
   const sharedTournaments = useMemo(() => {
     if (!playerA || !playerB) return []
@@ -314,9 +345,14 @@ export function ComparePlayersPage() {
             b: `${dataB.fide?.standard ?? '—'} / ${dataB.fide?.rapid ?? '—'} / ${dataB.fide?.blitz ?? '—'}`
           },
           {
-            label: isEs ? 'Elo estimado (Stockfish)' : 'Estimated Elo (Stockfish)',
-            a: dataA.profile.estimatedElo !== null ? `~${dataA.profile.estimatedElo}` : '—',
-            b: dataB.profile.estimatedElo !== null ? `~${dataB.profile.estimatedElo}` : '—'
+            label: isEs ? 'Elo estimado (FIDE + Perf + Stockfish)' : 'Estimated Elo (FIDE + Perf + Stockfish)',
+            a: dataA.combinedElo.elo !== null ? `~${dataA.combinedElo.elo}` : '—',
+            b: dataB.combinedElo.elo !== null ? `~${dataB.combinedElo.elo}` : '—'
+          },
+          {
+            label: isEs ? 'Performance media / Podios' : 'Avg performance / Podiums',
+            a: `${dataA.tournamentProfile.averagePerformance !== null ? Math.round(dataA.tournamentProfile.averagePerformance) : '—'} · ${dataA.tournamentProfile.podiumFinishes} 🏆`,
+            b: `${dataB.tournamentProfile.averagePerformance !== null ? Math.round(dataB.tournamentProfile.averagePerformance) : '—'} · ${dataB.tournamentProfile.podiumFinishes} 🏆`
           },
           {
             label: isEs ? 'Torneos / Puntuación media' : 'Tournaments / Avg score',
@@ -442,22 +478,34 @@ export function ComparePlayersPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {sharedTournaments.map((item) => (
-                      <tr key={item.tournament.id}>
-                        <td className="align-left">
-                          <Link to={`/tournament/${item.tournament.id}`} className="text-link">
-                            {item.tournament.name}
-                          </Link>
-                        </td>
-                        <td>{formatDate(item.tournament.dateText, locale)}</td>
-                        <td>
-                          #{item.rankA ?? '—'} ({item.ptsA ?? '—'} pts)
-                        </td>
-                        <td>
-                          #{item.rankB ?? '—'} ({item.ptsB ?? '—'} pts)
-                        </td>
-                      </tr>
-                    ))}
+                    {sharedTournaments.map((item) => {
+                      const unstarted = isTournamentUnstarted(item.tournament)
+                      return (
+                        <tr key={item.tournament.id}>
+                          <td className="align-left">
+                            <Link to={`/tournament/${item.tournament.id}`} className="text-link">
+                              {item.tournament.name}
+                            </Link>
+                            {unstarted ? (
+                              <span className="soft-badge" style={{ marginLeft: 8 }}>
+                                {isEs ? 'Lista inicial' : 'Starting rank'}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td>{formatDate(item.tournament.dateText, locale)}</td>
+                          <td>
+                            {unstarted
+                              ? `${isEs ? 'Preclasif.' : 'Seed'} #${item.rankA ?? '—'}`
+                              : `#${item.rankA ?? '—'} (${item.ptsA ?? '—'} pts)`}
+                          </td>
+                          <td>
+                            {unstarted
+                              ? `${isEs ? 'Preclasif.' : 'Seed'} #${item.rankB ?? '—'}`
+                              : `#${item.rankB ?? '—'} (${item.ptsB ?? '—'} pts)`}
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

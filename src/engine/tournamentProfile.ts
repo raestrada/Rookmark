@@ -89,29 +89,37 @@ function rankPercentileOf(rank: number | null, playersCount: number): number | n
   return round1(clamp(((playersCount - rank) / (playersCount - 1)) * 100, 0, 100))
 }
 
+export function isTournamentUnstarted(t: Pick<TournamentHistoryPoint, 'isFinal' | 'currentRound'>): boolean {
+  return t.isFinal === false && (t.currentRound === undefined || t.currentRound === null || t.currentRound <= 0)
+}
+
 /**
  * Builds tournament-only metrics. Everything here can be computed from imported
  * Chess-Results snapshots, without PGN files or a Stockfish analysis.
  */
 export function buildTournamentProfile(tournaments: TournamentHistoryPoint[]): TournamentProfile {
   const results: TournamentResult[] = tournaments
-    .map((tournament) => ({
-      ...tournament,
-      scorePercent: scorePercentOf(tournament.points, tournament.totalRounds, tournament.scorePercent),
-      rankPercentile: rankPercentileOf(tournament.rank, tournament.playersCount)
-    }))
+    .map((tournament) => {
+      const unstarted = isTournamentUnstarted(tournament)
+      return {
+        ...tournament,
+        scorePercent: unstarted ? null : scorePercentOf(tournament.points, tournament.totalRounds, tournament.scorePercent),
+        rankPercentile: unstarted ? null : rankPercentileOf(tournament.rank, tournament.playersCount)
+      }
+    })
     .sort((a, b) => {
       const dateDiff = parseDateTimestamp(b.dateText) - parseDateTimestamp(a.dateText)
       return dateDiff !== 0 ? dateDiff : a.name.localeCompare(b.name)
     })
 
-  const scored = results.filter((tournament) => tournament.scorePercent !== null)
+  const startedResults = results.filter((tournament) => !isTournamentUnstarted(tournament))
+  const scored = startedResults.filter((tournament) => tournament.scorePercent !== null)
   const chronological = [...scored].sort((a, b) => {
     const dateDiff = parseDateTimestamp(a.dateText) - parseDateTimestamp(b.dateText)
     return dateDiff !== 0 ? dateDiff : a.name.localeCompare(b.name)
   })
 
-  const weighted = results.filter(
+  const weighted = startedResults.filter(
     (tournament) => tournament.points !== null && tournament.totalRounds !== null && tournament.totalRounds > 0
   )
   const totalPoints = weighted.reduce((sum, tournament) => sum + (tournament.points ?? 0), 0)
@@ -121,17 +129,15 @@ export function buildTournamentProfile(tournaments: TournamentHistoryPoint[]): T
 
   const scorePercents = scored.map((tournament) => tournament.scorePercent as number)
   const averageScorePercent = average(scorePercents)
-  const averagePerformance = average(
-    results.map((tournament) => tournament.performance).filter((value): value is number => value !== null)
-  )
-  const performances = results
+  const performances = startedResults
     .map((tournament) => tournament.performance)
     .filter((value): value is number => value !== null)
-  const percentileValues = results
+  const averagePerformance = average(performances)
+  const percentileValues = startedResults
     .map((tournament) => tournament.rankPercentile)
     .filter((value): value is number => value !== null)
 
-  const ranked = results.filter((tournament) => tournament.rank !== null && tournament.playersCount > 0)
+  const ranked = startedResults.filter((tournament) => tournament.rank !== null && tournament.playersCount > 0)
   let bestRank: BestRank | null = null
   for (const tournament of ranked) {
     const candidate: BestRank = {
@@ -188,7 +194,7 @@ export function buildTournamentProfile(tournaments: TournamentHistoryPoint[]): T
     averageRankPercentile: percentileValues.length
       ? round1(percentileValues.reduce((sum, value) => sum + value, 0) / percentileValues.length)
       : null,
-    podiumFinishes: results.filter((tournament) => tournament.rank !== null && tournament.rank <= 3).length,
+    podiumFinishes: startedResults.filter((tournament) => tournament.rank !== null && tournament.rank <= 3).length,
     top10PercentFinishes: percentileValues.filter((value) => value >= 90).length,
     top25PercentFinishes: percentileValues.filter((value) => value >= 75).length,
     scoreSpread,

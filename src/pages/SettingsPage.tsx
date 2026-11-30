@@ -224,7 +224,9 @@ export function SettingsPage() {
           <Info size={20} />
           <div>
             <h2>{intl.formatMessage({ id: 'settings.about' })}</h2>
-            <p>{intl.formatMessage({ id: 'settings.version' })}</p>
+            <p>
+              v{__APP_VERSION__} ({__APP_COMMIT__}) · {intl.formatMessage({ id: 'settings.version' })}
+            </p>
           </div>
         </div>
         <div className="about-grid">

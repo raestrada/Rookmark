@@ -38,7 +38,14 @@ import { AiCoachPanel } from '../components/AiCoachPanel'
 import { PlayerEvolutionCharts, type TournamentHistoryPoint } from '../components/PlayerEvolutionCharts'
 import { TournamentRecord } from '../components/TournamentRecord'
 import { DeleteGameButton } from '../components/DeleteGameButton'
-import { ageFromBirthYear, cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
+import {
+  ageFromBirthYear,
+  cleanFideId,
+  estimateCombinedElo,
+  fetchFideProfile,
+  syncPlayerFideProfileIfNeeded,
+  type PlayerFideProfile
+} from '../lib/fide'
 
 const DEPTHS = { quick: 8, standard: 12, deep: 16 } as const
 
@@ -133,6 +140,24 @@ export function PlayerDashboardPage() {
   }, [db, playerId, revision])
 
   useEffect(() => {
+    if (!player?.fideId) return
+    let active = true
+    void syncPlayerFideProfileIfNeeded(db, player.id, player.fideId).then(({ profile: synced, updated }) => {
+      if (!active || !updated || !synced) return
+      setFideProfile(synced)
+      setFideIdInput(synced.fideId)
+      setBirthYearInput(synced.birthYear ? String(synced.birthYear) : '')
+      setStdInput(synced.standard ? String(synced.standard) : '')
+      setRpdInput(synced.rapid ? String(synced.rapid) : '')
+      setBlzInput(synced.blitz ? String(synced.blitz) : '')
+      refresh()
+    })
+    return () => {
+      active = false
+    }
+  }, [db, player?.id, player?.fideId])
+
+  useEffect(() => {
     return () => {
       stopRef.current = true
       engineRef.current?.destroy()
@@ -148,6 +173,16 @@ export function PlayerDashboardPage() {
   const tournamentProfile = useMemo(
     () => buildTournamentProfile(tournamentHistory),
     [tournamentHistory]
+  )
+
+  const combinedElo = useMemo(
+    () =>
+      estimateCombinedElo({
+        stockfishElo: profile?.estimatedElo ?? null,
+        fideProfile,
+        averagePerformance: tournamentProfile.averagePerformance
+      }),
+    [profile?.estimatedElo, fideProfile, tournamentProfile.averagePerformance]
   )
 
   const defaultTabSetRef = useRef(false)
@@ -303,8 +338,48 @@ export function PlayerDashboardPage() {
   }
 
   const insights = useMemo(() => {
-    if (!profile || profile.analyzedGames === 0) return []
+    if (!profile) return []
     const items: string[] = []
+
+    if (fideProfile && (fideProfile.standard || fideProfile.rapid || fideProfile.blitz)) {
+      const parts = [
+        fideProfile.standard ? `${isEs ? 'Clásico' : 'STD'} ${fideProfile.standard}` : null,
+        fideProfile.rapid ? `${isEs ? 'Rápido' : 'RPD'} ${fideProfile.rapid}` : null,
+        fideProfile.blitz ? `Blitz ${fideProfile.blitz}` : null
+      ].filter(Boolean)
+      if (parts.length) {
+        items.push(
+          isEs
+            ? `Rating oficial FIDE (${fideProfile.fideId}): ${parts.join(' · ')}.`
+            : `Official FIDE rating (${fideProfile.fideId}): ${parts.join(' · ')}.`
+        )
+      }
+    }
+
+    if (tournamentProfile.scoredTournaments > 0) {
+      const perfText =
+        tournamentProfile.averagePerformance !== null
+          ? isEs
+            ? ` · performance media ${Math.round(tournamentProfile.averagePerformance)}`
+            : ` · avg performance ${Math.round(tournamentProfile.averagePerformance)}`
+          : ''
+      items.push(
+        isEs
+          ? `Rendimiento en torneos: ${tournamentProfile.totalPoints}/${tournamentProfile.totalRounds} pts (${tournamentProfile.overallScorePercent ?? '—'}%) en ${tournamentProfile.scoredTournaments} torneos${perfText}${tournamentProfile.podiumFinishes > 0 ? ` · ${tournamentProfile.podiumFinishes} podios` : ''}.`
+          : `Tournament record: ${tournamentProfile.totalPoints}/${tournamentProfile.totalRounds} pts (${tournamentProfile.overallScorePercent ?? '—'}%) across ${tournamentProfile.scoredTournaments} events${perfText}${tournamentProfile.podiumFinishes > 0 ? ` · ${tournamentProfile.podiumFinishes} podiums` : ''}.`
+      )
+    }
+
+    if (combinedElo.elo !== null) {
+      items.push(
+        isEs
+          ? `Fuerza de juego estimada: ~${combinedElo.elo} Elo (combinando ${profile.analyzedGames > 0 ? 'Stockfish, ' : ''}FIDE y performances de torneo).`
+          : `Estimated playing strength: ~${combinedElo.elo} Elo (combining ${profile.analyzedGames > 0 ? 'Stockfish, ' : ''}FIDE & tournament performances).`
+      )
+    }
+
+    if (profile.analyzedGames === 0) return items
+
     const phaseEntries = [
       { key: 'opening' as const, label: phaseLabel('opening', isEs), acc: profile.phases.opening.avgAccuracy },
       { key: 'middlegame' as const, label: phaseLabel('middlegame', isEs), acc: profile.phases.middlegame.avgAccuracy },
@@ -360,7 +435,7 @@ export function PlayerDashboardPage() {
     )
 
     return items
-  }, [profile, isEs])
+  }, [profile, fideProfile, tournamentProfile, combinedElo.elo, isEs])
 
   if (!player || !profile) {
     return (
@@ -696,7 +771,7 @@ export function PlayerDashboardPage() {
               <strong>{profile.overall.avgAcpl !== null ? `${profile.overall.avgAcpl} CP` : '—'}</strong>
               <span>
                 {isEs ? 'ACPL medio' : 'Avg ACPL'}
-                {profile.estimatedElo ? ` · ~${profile.estimatedElo} Elo` : ''}
+                {combinedElo.elo ? ` · ~${combinedElo.elo} Elo` : ''}
               </span>
             </div>
             <div className="stat-card">
@@ -817,12 +892,19 @@ export function PlayerDashboardPage() {
           ) : (
             <article className="coach-card engine-empty">
               <h3>
-                <Target size={17} /> {isEs ? 'Sin partidas analizadas' : 'No analyzed games yet'}
+                <Target size={17} /> {isEs ? 'Lectura competitiva (FIDE + Torneos)' : 'Competitive profile (FIDE + Tournaments)'}
               </h3>
+              {insights.length ? (
+                <ul className="coach-insights">
+                  {insights.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : null}
               <p className="empty-copy">
                 {isEs
-                  ? 'El score y el historial de torneos están en la pestaña Torneos. Vincula un PGN y ejecuta Stockfish para desbloquear precisión, ACPL, fases y estilo.'
-                  : 'Competition score and tournament history live in the Tournaments tab. Link a PGN and run Stockfish to unlock accuracy, ACPL, phases and style.'}
+                  ? 'El detalle completo de torneos está en la pestaña Torneos. Si además vinculas un PGN y ejecutas Stockfish, desbloquearás precisión, ACPL, fases y estilo.'
+                  : 'Full tournament details live in the Tournaments tab. Linking a PGN and running Stockfish will also unlock accuracy, ACPL, phases and style.'}
               </p>
               <div className="engine-empty__actions">
                 {tournamentProfile.totalTournaments > 0 ? (

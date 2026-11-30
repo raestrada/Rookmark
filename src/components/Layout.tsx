@@ -59,7 +59,9 @@ export function Layout() {
             <span className="privacy-dot" />
             <span>
               <strong>{intl.formatMessage({ id: 'common.localOnly' })}</strong>
-              <small>{intl.formatMessage({ id: 'footer.local' })}</small>
+              <small>
+                {intl.formatMessage({ id: 'footer.local' })} · v{__APP_VERSION__} ({__APP_COMMIT__})
+              </small>
             </span>
           </div>
           <div className="sidebar__controls">
@@ -89,7 +91,9 @@ export function Layout() {
         <header className="mobile-header">
           <NavLink to="/" className="mobile-brand">
             <img src={asset('icons/rookmark-mark.png')} alt="" />
-            <strong>Rookmark</strong>
+            <strong>
+              Rookmark <small style={{ fontWeight: 500, opacity: 0.72 }}>v{__APP_VERSION__}</small>
+            </strong>
           </NavLink>
           <div className="mobile-header__actions">
             <NavLink to="/tournaments?import=1" className="icon-button" aria-label={intl.formatMessage({ id: 'common.import' })}>

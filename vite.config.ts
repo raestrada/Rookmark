@@ -1,9 +1,23 @@
+import { readFileSync } from 'node:fs'
+import { execSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string }
+let commitSha = 'dev'
+try {
+  commitSha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || 'dev'
+} catch {
+  commitSha = 'dev'
+}
+
 export default defineConfig({
   base: './',
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version ?? '0.2.0'),
+    __APP_COMMIT__: JSON.stringify(commitSha)
+  },
   build: {
     chunkSizeWarningLimit: 650
   },

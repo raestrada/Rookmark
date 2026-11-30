@@ -3,7 +3,8 @@ import type { FollowedPlayer } from '../types'
 import { buildPlayerCoachingProfile } from '../engine/playerProfile'
 import { buildReplay } from './pgn'
 import { enrichGameAnalysis } from '../engine/analysis'
-import { ageFromBirthYear } from './fide'
+import { ageFromBirthYear, estimateCombinedElo } from './fide'
+import { buildTournamentProfile, isTournamentUnstarted } from '../engine/tournamentProfile'
 
 export interface AiCoachResponse {
   html: string
@@ -68,15 +69,22 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
   const tournaments = db.tournamentsForPlayer(player.id)
   const tournamentRows = tournaments.map((t) => {
     const entry = db.getTournamentPlayers(t.id).find((p) => p.id === player.id)
+    const unstarted = isTournamentUnstarted(t)
     return {
       torneo: t.name,
       fecha: t.dateText,
-      ronda: t.isFinal ? 'Final' : t.currentRound ? `R${t.currentRound}/${t.totalRounds ?? '?'}` : 'Lista inicial',
-      pos: entry?.rank ?? null,
-      puntos: entry?.points ?? null,
+      estado: t.isFinal
+        ? 'Finalizado'
+        : t.currentRound && t.currentRound > 0
+          ? `En curso (R${t.currentRound}/${t.totalRounds ?? '?'})`
+          : 'Lista inicial (no iniciado)',
+      posFinal: unstarted ? null : (entry?.rank ?? null),
+      rankingInicialSeed: unstarted ? (entry?.rank ?? null) : null,
+      puntos: unstarted ? null : (entry?.points ?? null),
+      rondas: t.totalRounds ?? null,
       eloUsado: entry?.ratingUsed ?? null,
       eloFide: entry?.fideRating ?? null,
-      performance: entry?.performance ?? null,
+      performance: unstarted ? null : (entry?.performance ?? null),
       jugadores: t.playersCount
     }
   })
@@ -162,6 +170,30 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
   const fideProfile = db.getPlayerFideProfile(player.id)
   const birthYear = fideProfile?.birthYear ?? player.birthYear ?? null
   const currentAge = ageFromBirthYear(birthYear)
+  const tournamentProfile = buildTournamentProfile(
+    tournaments.map((t, i) => ({
+      id: t.id,
+      name: t.name,
+      dateText: t.dateText,
+      rank: tournamentRows[i].posFinal,
+      playersCount: t.playersCount,
+      points: tournamentRows[i].puntos,
+      totalRounds: t.totalRounds,
+      performance: tournamentRows[i].performance,
+      scorePercent:
+        tournamentRows[i].puntos !== null && t.totalRounds && t.totalRounds > 0
+          ? Math.round((tournamentRows[i].puntos! / t.totalRounds) * 1000) / 10
+          : null,
+      isFinal: t.isFinal,
+      currentRound: t.currentRound,
+      federation: t.federation
+    }))
+  )
+  const combinedElo = estimateCombinedElo({
+    stockfishElo: profile.estimatedElo,
+    fideProfile,
+    averagePerformance: tournamentProfile.averagePerformance
+  })
 
   return JSON.stringify({
     jugador: {
@@ -175,6 +207,9 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
       eloFideClasico: fideProfile?.standard ?? null,
       eloFideRapido: fideProfile?.rapid ?? null,
       eloFideBlitz: fideProfile?.blitz ?? null,
+      eloEstimadoCombinado: combinedElo.elo,
+      performanceMediaTorneos: tournamentProfile.averagePerformance ? Math.round(tournamentProfile.averagePerformance) : null,
+      podiosTorneos: tournamentProfile.podiumFinishes,
       torneosRegistrados: player.tournamentsCount,
       puntuacionMedia: player.averageScore,
       puntuacionMediaPorcentaje: player.averageScorePercent
@@ -206,6 +241,8 @@ VOZ Y CRITERIO AJEDRECÍSTICO:
 - Habla como un maestro humano, brillante, cercano y con opinión propia: constructivo y positivo, pero NUNCA falsamente optimista ni complaciente.
 - Di las cosas claras con respeto y criterio técnico: celebra lo que de verdad funciona (con pruebas de sus partidas) y señala con honestidad qué le está costando puntos y por qué pasa en el tablero (falta de profilaxis, cálculo precipitado, comodidad con un color, transición apertura-medio juego, técnica de finales).
 - Conecta sus resultados de torneos reales con sus partidas analizadas, aperturas ECO y jugadas concretas. No repitas números en frío: interprétalos como en una sesión privada de entrenamiento.
+- Si el jugador aún tiene 0 partidas PGN analizadas, NO digas que falta información: apóyate a fondo en su Elo FIDE oficial (Clásico/Rápido/Blitz), edad, performances por torneo, puestos, podios y % de puntos reales para evaluar su fuerza y armar su plan.
+- REGLA CRÍTICA SOBRE TORNEOS: los torneos con estado "Lista inicial (no iniciado)" todavía NO se han jugado; "rankingInicialSeed" es solo el preclasificado inicial, NUNCA un puesto final ni un podio. Solo cuenta como resultados reales los torneos con estado "Finalizado" o "En curso". Destaca explícitamente sus podios reales (1.º, 2.º, 3.º) por categoría de edad y ritmo (Clásico / Rápido / Blitz).
 
 ESTRUCTURA DEL DIAGNÓSTICO INICIAL (usa HTML limpio y semántico, SIN <html>, <head>, <body>, <script> ni <style>):
 1. <div class="ai-card ai-card--lead">: **Opinión del Maestro y Elo estimado** — 2 a 3 párrafos humanos y sustanciosos evaluando su momento ajedrecístico actual, techo potencial y carácter en el tablero, incluyendo una **estimación razonada de su Elo de juego real** (rango estimado comparando su Elo FIDE oficial, performances y nivel Stockfish/ACPL).
@@ -260,6 +297,57 @@ export function buildAiCompareContext(
     const games = db.gamesForPlayer(player.id)
     const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
     const profile = buildPlayerCoachingProfile(player, games, analyses)
+    const playerTournaments = db.tournamentsForPlayer(player.id)
+    const tournamentHistory = playerTournaments.map((t) => {
+      const entry = db.getTournamentPlayers(t.id).find((p) => p.id === player.id)
+      const unstarted = isTournamentUnstarted(t)
+      const pts = unstarted ? null : (entry?.points ?? null)
+      const rounds = t.totalRounds ?? null
+      return {
+        id: t.id,
+        name: t.name,
+        dateText: t.dateText,
+        rank: unstarted ? null : (entry?.rank ?? null),
+        seed: unstarted ? (entry?.rank ?? null) : null,
+        unstarted,
+        estado: t.isFinal
+          ? 'Finalizado'
+          : t.currentRound && t.currentRound > 0
+            ? `En curso (R${t.currentRound}/${t.totalRounds ?? '?'})`
+            : 'Lista inicial (no iniciado)',
+        playersCount: t.playersCount,
+        points: pts,
+        totalRounds: rounds,
+        performance: unstarted ? null : (entry?.performance ?? null),
+        eloFide: entry?.fideRating ?? null,
+        scorePercent: pts !== null && rounds && rounds > 0 ? Math.round((pts / rounds) * 1000) / 10 : null,
+        isFinal: t.isFinal,
+        currentRound: t.currentRound,
+        federation: t.federation
+      }
+    })
+    const tournamentProfile = buildTournamentProfile(tournamentHistory)
+    const combinedElo = estimateCombinedElo({
+      stockfishElo: profile.estimatedElo,
+      fideProfile: fide,
+      averagePerformance: tournamentProfile.averagePerformance
+    })
+
+    const podiosReales = tournamentHistory
+      .filter((t) => !t.unstarted && t.rank !== null && t.rank <= 3)
+      .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
+      .map((t) => ({
+        torneo: t.name,
+        fecha: t.dateText,
+        posFinal: t.rank,
+        jugadores: t.playersCount,
+        pts: t.points,
+        rondas: t.totalRounds,
+        performance: t.performance
+      }))
+
+    const sortedHistory = [...tournamentHistory].sort((a, b) => Number(a.unstarted) - Number(b.unstarted))
+
     return {
       nombre: player.name,
       fideId: fide?.fideId ?? player.fideId,
@@ -268,8 +356,14 @@ export function buildAiCompareContext(
       eloClasico: fide?.standard ?? null,
       eloRapido: fide?.rapid ?? null,
       eloBlitz: fide?.blitz ?? null,
+      eloEstimadoCombinado: combinedElo.elo,
+      performanceMediaTorneos: tournamentProfile.averagePerformance ? Math.round(tournamentProfile.averagePerformance) : null,
+      mejorPerformance: tournamentProfile.bestPerformance,
+      podios: tournamentProfile.podiumFinishes,
+      podiosReales,
       torneos: player.tournamentsCount,
       puntuacionMedia: player.averageScore,
+      puntuacionMediaPorcentaje: tournamentProfile.overallScorePercent,
       partidasAnalizadas: profile.analyzedGames,
       partidasTotales: profile.totalGames,
       eloEstimadoLocal: profile.estimatedElo,
@@ -278,7 +372,19 @@ export function buildAiCompareContext(
       fases: profile.phases,
       estilo: profile.style,
       repertorioBlancas: profile.repertoireWhite.slice(0, 6),
-      defensasNegras: profile.repertoireBlack.slice(0, 6)
+      defensasNegras: profile.repertoireBlack.slice(0, 6),
+      historialTorneos: sortedHistory.slice(0, 25).map((t) => ({
+        torneo: t.name,
+        fecha: t.dateText,
+        estado: t.estado,
+        posFinal: t.rank,
+        rankingInicialSeed: t.seed,
+        jugadores: t.playersCount,
+        pts: t.points,
+        rondas: t.totalRounds,
+        eloFide: t.eloFide,
+        performance: t.performance
+      }))
     }
   }
 
@@ -290,13 +396,21 @@ export function buildAiCompareContext(
       const players = db.getTournamentPlayers(t.id)
       const entryA = players.find((p) => p.id === playerA.id)
       const entryB = players.find((p) => p.id === playerB.id)
+      const unstarted = isTournamentUnstarted(t)
       return {
         torneo: t.name,
         fecha: t.dateText,
-        posA: entryA?.rank ?? null,
-        ptsA: entryA?.points ?? null,
-        posB: entryB?.rank ?? null,
-        ptsB: entryB?.points ?? null,
+        estado: t.isFinal
+          ? 'Finalizado'
+          : t.currentRound && t.currentRound > 0
+            ? `En curso (R${t.currentRound}/${t.totalRounds ?? '?'})`
+            : 'Lista inicial (no iniciado)',
+        posA: unstarted ? null : (entryA?.rank ?? null),
+        ptsA: unstarted ? null : (entryA?.points ?? null),
+        posB: unstarted ? null : (entryB?.rank ?? null),
+        ptsB: unstarted ? null : (entryB?.points ?? null),
+        seedA: unstarted ? (entryA?.rank ?? null) : null,
+        seedB: unstarted ? (entryB?.rank ?? null) : null,
         jugadores: t.playersCount
       }
     })
@@ -314,7 +428,9 @@ export function buildAiCompareSystemPrompt(isEs: boolean): string {
 
 VOZ Y CRITERIO:
 - Habla como un entrenador experto: constructivo, humano, preciso y directo.
-- Contrasta estilos (táctica vs posición, agresividad vs profilaxis), madurez en apertura/medio juego/final, brecha de Elo/edad y desempeño en los torneos donde coincidieron.
+- Contrasta estilos (táctica vs posición, agresividad vs profilaxis), madurez en apertura/medio juego/final, brecha de Elo FIDE/edad, performances de sus torneos individuales (historialTorneos) y desempeño en torneosEnComun. Si alguno tiene 0 partidas PGN, usa su Elo FIDE oficial, eloEstimadoCombinado, performances, podiosReales y resultados de torneo para compararlos con rigor.
+- REGLA CRÍTICA DE TORNEOS: los torneos con estado "Lista inicial (no iniciado)" aún NO comienzan (rankingInicialSeed / seedA / seedB es solo el preclasificado inicial, NUNCA una posición obtenida ni un podio). Jamás digas que alguien salió 1.º, 2.º o X.º en un torneo no iniciado.
+- LOGROS POR EDAD Y CATEGORÍA: destaca explícitamente los podios reales (podiosReales: campeonatos nacionales, subcampeonatos, medallas en Clásico vs Blitz/Rápido) y evalúa objetivamente si un jugador menor con títulos/podios nacionales en su categoría está rindiendo al mismo nivel competitivo que un rival mayor o con más Elo.
 - Explica qué puede aprender cada uno del otro y cómo sería un eventual duelo entre ambos (qué aperturas chocarían y dónde se decidiría la partida).
 
 FORMATO HTML LIMPIO (SIN <html>, <head>, <body>, <script> ni <style>):
