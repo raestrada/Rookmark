@@ -11,6 +11,7 @@ export interface TournamentHistoryPoint {
   isFinal?: boolean
   currentRound?: number | null
   federation?: string | null
+  opponentElo?: number | null
 }
 
 export interface TournamentResult extends TournamentHistoryPoint {
@@ -48,6 +49,15 @@ export interface TournamentProfile {
   previous5ScorePercent: number | null
   trend: number | null
   bestScore: TournamentResult | null
+  startedTournaments: number
+  firstYear: number | null
+  lastYear: number | null
+  yearsPlaying: number | null
+  totalTournamentGames: number
+  avgTournamentsPerYear: number | null
+  avgGamesPerYear: number | null
+  averageOpponentElo: number | null
+  opponentEloSamples: number
 }
 
 function round1(value: number): number {
@@ -178,6 +188,57 @@ export function buildTournamentProfile(tournaments: TournamentHistoryPoint[]): T
         (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER)
     )[0] ?? null
 
+  const validTimestamps = startedResults
+    .map((t) => parseDateTimestamp(t.dateText))
+    .filter((ts) => ts > 0)
+  const validYears = validTimestamps.map((ts) => new Date(ts).getFullYear())
+  const firstYear = validYears.length ? Math.min(...validYears) : null
+  const lastYear = validYears.length ? Math.max(...validYears) : null
+  const yearsPlaying =
+    firstYear !== null && lastYear !== null ? Math.max(1, lastYear - firstYear + 1) : null
+  const spanYearsForAvg =
+    validTimestamps.length >= 2
+      ? Math.max(1, (Math.max(...validTimestamps) - Math.min(...validTimestamps)) / (365.25 * 86400 * 1000))
+      : yearsPlaying ?? 1
+
+  const totalTournamentGames = startedResults.reduce((sum, t) => {
+    const r = t.isFinal ? (t.totalRounds ?? t.currentRound ?? null) : (t.currentRound ?? null)
+    if (r !== null && r > 0) return sum + r
+    if (t.points !== null && t.points > 0) return sum + Math.ceil(t.points)
+    return sum
+  }, 0)
+
+  const avgTournamentsPerYear =
+    startedResults.length > 0 && yearsPlaying !== null
+      ? round1(startedResults.length / spanYearsForAvg)
+      : null
+  const avgGamesPerYear =
+    totalTournamentGames > 0 && yearsPlaying !== null
+      ? round1(totalTournamentGames / spanYearsForAvg)
+      : null
+
+  // Opponent Elo estimation: direct opponentElo if present, else FIDE Rp - dp(p) inversion
+  const fideDp = (scoreRatio: number): number => {
+    if (scoreRatio >= 0.999) return 800
+    if (scoreRatio <= 0.001) return -800
+    return -400 * Math.log10(1 / scoreRatio - 1)
+  }
+  const opponentElos: number[] = []
+  for (const t of startedResults) {
+    if (t.opponentElo && t.opponentElo >= 400 && t.opponentElo <= 2900) {
+      opponentElos.push(t.opponentElo)
+      continue
+    }
+    if (t.performance && t.scorePercent !== null) {
+      const p = clamp(t.scorePercent / 100, 0, 1)
+      const inferred = Math.round(t.performance - fideDp(p))
+      if (inferred >= 400 && inferred <= 2900) {
+        opponentElos.push(inferred)
+      }
+    }
+  }
+  const avgOpp = average(opponentElos)
+
   return {
     results,
     totalTournaments: results.length,
@@ -201,6 +262,15 @@ export function buildTournamentProfile(tournaments: TournamentHistoryPoint[]): T
     last5ScorePercent: last5ScorePercent !== null ? round1(last5ScorePercent) : null,
     previous5ScorePercent: previous5ScorePercent !== null ? round1(previous5ScorePercent) : null,
     trend,
-    bestScore
+    bestScore,
+    startedTournaments: startedResults.length,
+    firstYear,
+    lastYear,
+    yearsPlaying,
+    totalTournamentGames,
+    avgTournamentsPerYear,
+    avgGamesPerYear,
+    averageOpponentElo: avgOpp !== null ? Math.round(avgOpp) : null,
+    opponentEloSamples: opponentElos.length
   }
 }

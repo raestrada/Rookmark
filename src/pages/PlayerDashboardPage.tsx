@@ -373,6 +373,15 @@ export function PlayerDashboardPage() {
       )
     }
 
+    if (tournamentProfile.yearsPlaying !== null) {
+      const oppElo = tournamentProfile.averageOpponentElo ?? profile.avgOpponentElo
+      items.push(
+        isEs
+          ? `Actividad: ${tournamentProfile.yearsPlaying} años jugando (${tournamentProfile.firstYear}–${tournamentProfile.lastYear}) · ${tournamentProfile.avgTournamentsPerYear ?? '—'} torneos/año · ${tournamentProfile.avgGamesPerYear ?? '—'} partidas/año${oppElo ? ` · Elo promedio de rivales ~${oppElo}` : ''}.`
+          : `Activity: ${tournamentProfile.yearsPlaying} years active (${tournamentProfile.firstYear}–${tournamentProfile.lastYear}) · ${tournamentProfile.avgTournamentsPerYear ?? '—'} tournaments/yr · ${tournamentProfile.avgGamesPerYear ?? '—'} games/yr${oppElo ? ` · Avg opponent Elo ~${oppElo}` : ''}.`
+      )
+    }
+
     if (combinedElo.elo !== null) {
       items.push(
         isEs
@@ -522,6 +531,11 @@ export function PlayerDashboardPage() {
             <span>
               {player.tournamentsCount} {intl.formatMessage({ id: 'following.tournaments' }).toLocaleLowerCase()}
             </span>
+            {tournamentProfile.yearsPlaying !== null ? (
+              <span>
+                {tournamentProfile.yearsPlaying} {isEs ? 'años jugando' : 'yrs active'} ({tournamentProfile.firstYear}–{tournamentProfile.lastYear})
+              </span>
+            ) : null}
             <span>
               {isEs ? 'Score total' : 'Overall score'}:{' '}
               {tournamentProfile.overallScorePercent !== null
@@ -925,7 +939,9 @@ export function PlayerDashboardPage() {
       ) : null}
 
       {/* Tournament-only score and results */}
-      {activeTab === 'tournaments' ? <TournamentRecord profile={tournamentProfile} /> : null}
+      {activeTab === 'tournaments' ? (
+        <TournamentRecord profile={tournamentProfile} pgnAvgOpponentElo={profile.avgOpponentElo} />
+      ) : null}
 
       {/* Evolution Charts tab */}
       {activeTab === 'evolution' ? (

@@ -355,6 +355,28 @@ export function ComparePlayersPage() {
             b: `${dataB.tournamentProfile.averagePerformance !== null ? Math.round(dataB.tournamentProfile.averagePerformance) : '—'} · ${dataB.tournamentProfile.podiumFinishes} 🏆`
           },
           {
+            label: isEs ? 'Años jugando / Ritmo anual' : 'Years active / Yearly pace',
+            a:
+              dataA.tournamentProfile.yearsPlaying !== null
+                ? `${dataA.tournamentProfile.yearsPlaying} (${dataA.tournamentProfile.firstYear}–${dataA.tournamentProfile.lastYear}) · ${formatNumber(dataA.tournamentProfile.avgTournamentsPerYear, locale)} T/a · ${formatNumber(dataA.tournamentProfile.avgGamesPerYear, locale)} P/a`
+                : '—',
+            b:
+              dataB.tournamentProfile.yearsPlaying !== null
+                ? `${dataB.tournamentProfile.yearsPlaying} (${dataB.tournamentProfile.firstYear}–${dataB.tournamentProfile.lastYear}) · ${formatNumber(dataB.tournamentProfile.avgTournamentsPerYear, locale)} T/a · ${formatNumber(dataB.tournamentProfile.avgGamesPerYear, locale)} P/a`
+                : '—'
+          },
+          {
+            label: isEs ? 'Elo promedio de rivales' : 'Avg opponent Elo',
+            a:
+              (dataA.tournamentProfile.averageOpponentElo ?? dataA.profile.avgOpponentElo) !== null
+                ? `~${dataA.tournamentProfile.averageOpponentElo ?? dataA.profile.avgOpponentElo}`
+                : '—',
+            b:
+              (dataB.tournamentProfile.averageOpponentElo ?? dataB.profile.avgOpponentElo) !== null
+                ? `~${dataB.tournamentProfile.averageOpponentElo ?? dataB.profile.avgOpponentElo}`
+                : '—'
+          },
+          {
             label: isEs ? 'Torneos / Puntuación media' : 'Tournaments / Avg score',
             a: `${dataA.player.tournamentsCount} · ${formatNumber(dataA.player.averageScore, locale)}`,
             b: `${dataB.player.tournamentsCount} · ${formatNumber(dataB.player.averageScore, locale)}`

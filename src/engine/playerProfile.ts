@@ -60,6 +60,8 @@ export interface PlayerCoachingProfile {
   analyzedGames: number
   pendingGames: number
   estimatedElo: number | null
+  avgOpponentElo: number | null
+  opponentEloCount: number
   overall: SideRecord
   asWhite: SideRecord
   asBlack: SideRecord
@@ -343,11 +345,25 @@ export function buildPlayerCoachingProfile(
   const estimatedElo =
     analyzedGames > 0 && overall.avgAcpl !== null ? estimateEloFromAcpl(overall.avgAcpl) : null
 
+  const pgnOpponentElos: number[] = []
+  for (const s of summaries) {
+    if (!s.side) continue
+    const tag = s.side === 'w' ? 'BlackElo' : 'WhiteElo'
+    const match = s.game.pgn.match(new RegExp(`\\[${tag}\\s+"(\\d{3,4})"\\]`))
+    const elo = match ? Number(match[1]) : NaN
+    if (Number.isFinite(elo) && elo >= 400 && elo <= 2900) pgnOpponentElos.push(elo)
+  }
+  const avgOpponentElo = pgnOpponentElos.length
+    ? Math.round(pgnOpponentElos.reduce((sum, v) => sum + v, 0) / pgnOpponentElos.length)
+    : null
+
   return {
     totalGames: games.length,
     analyzedGames,
     pendingGames: games.length - analyzedGames,
     estimatedElo,
+    avgOpponentElo,
+    opponentEloCount: pgnOpponentElos.length,
     overall,
     asWhite: buildSideRecord(summaries.filter((s) => s.side === 'w')),
     asBlack: buildSideRecord(summaries.filter((s) => s.side === 'b')),

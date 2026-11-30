@@ -24,10 +24,20 @@ function statusLabel(tournament: TournamentResult, isEs: boolean): string {
   return isEs ? 'Lista inicial' : 'Starting list'
 }
 
-export function TournamentRecord({ profile }: { profile: TournamentProfile }) {
+export function TournamentRecord({
+  profile,
+  pgnAvgOpponentElo = null
+}: {
+  profile: TournamentProfile
+  pgnAvgOpponentElo?: number | null
+}) {
   const { locale } = useLocale()
   const isEs = locale.startsWith('es')
   const pager = usePagination(profile.results, 15, profile.totalTournaments)
+  const resolvedOpponentElo =
+    profile.averageOpponentElo !== null && pgnAvgOpponentElo !== null
+      ? Math.round((profile.averageOpponentElo + pgnAvgOpponentElo) / 2)
+      : (profile.averageOpponentElo ?? pgnAvgOpponentElo)
 
   if (profile.totalTournaments === 0) {
     return (
@@ -115,6 +125,39 @@ export function TournamentRecord({ profile }: { profile: TournamentProfile }) {
         </div>
 
         <div className="tournament-facts">
+          {profile.yearsPlaying !== null ? (
+            <span className="snapshot-chip">
+              {isEs ? 'Años jugando' : 'Years active'}{' '}
+              <strong>
+                {profile.yearsPlaying} ({profile.firstYear === profile.lastYear ? profile.firstYear : `${profile.firstYear}–${profile.lastYear}`})
+              </strong>
+            </span>
+          ) : null}
+          {profile.avgTournamentsPerYear !== null ? (
+            <span className="snapshot-chip">
+              {isEs ? 'Torneos / año' : 'Tournaments / yr'} <strong>{formatNumber(profile.avgTournamentsPerYear, locale)}</strong>
+            </span>
+          ) : null}
+          {profile.avgGamesPerYear !== null ? (
+            <span className="snapshot-chip" title={isEs ? `${profile.totalTournamentGames} partidas en torneos (con o sin PGN)` : `${profile.totalTournamentGames} tournament games (with or without PGN)`}>
+              {isEs ? 'Partidas / año' : 'Games / yr'}{' '}
+              <strong>
+                {formatNumber(profile.avgGamesPerYear, locale)} ({profile.totalTournamentGames} tot.)
+              </strong>
+            </span>
+          ) : null}
+          {resolvedOpponentElo !== null ? (
+            <span
+              className="snapshot-chip"
+              title={
+                isEs
+                  ? 'Estimado a partir de las performances FIDE en torneos y rivales en PGNs.'
+                  : 'Estimated from tournament FIDE performances and PGN opponent ratings.'
+              }
+            >
+              {isEs ? 'Elo prom. rivales' : 'Avg opponent Elo'} <strong>~{resolvedOpponentElo}</strong>
+            </span>
+          ) : null}
           <span className="snapshot-chip">
             {isEs ? 'Podios' : 'Podiums'} <strong>{profile.podiumFinishes}</strong>
           </span>

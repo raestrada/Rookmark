@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
-import { ArrowRight, Target, TrendingUp, Trophy } from 'lucide-react'
+import { ArrowRight, Calendar, Target, TrendingUp, Trophy } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useLocale } from '../contexts/LocaleContext'
 import { formatDate } from '../lib/utils'
 import type { PlayerGameSummary } from '../engine/playerProfile'
-import type { TournamentHistoryPoint } from '../engine/tournamentProfile'
+import { isTournamentUnstarted, type TournamentHistoryPoint } from '../engine/tournamentProfile'
 
 export type { TournamentHistoryPoint }
 
@@ -43,6 +43,37 @@ export function PlayerEvolutionCharts({ tournaments, games }: PlayerEvolutionCha
 
   const [hoveredTournamentIdx, setHoveredTournamentIdx] = useState<number | null>(null)
   const [hoveredGameIdx, setHoveredGameIdx] = useState<number | null>(null)
+  const [selectedYear, setSelectedYear] = useState<string>('all')
+
+  const monthlyData = useMemo(() => {
+    const dated = tournaments
+      .filter((t) => !isTournamentUnstarted(t))
+      .map((t) => ({ t, ts: parseDateTimestamp(t.dateText) }))
+      .filter((item) => item.ts > 0)
+    const yearsSet = new Set<number>()
+    for (const item of dated) {
+      yearsSet.add(new Date(item.ts).getFullYear())
+    }
+    const years = [...yearsSet].sort((a, b) => b - a)
+    const activeYear = selectedYear === 'all' || years.includes(Number(selectedYear)) ? selectedYear : 'all'
+    const counts = Array.from({ length: 12 }, () => 0)
+    let totalSelected = 0
+    for (const item of dated) {
+      const d = new Date(item.ts)
+      if (activeYear !== 'all' && d.getFullYear() !== Number(activeYear)) continue
+      counts[d.getMonth()] += 1
+      totalSelected += 1
+    }
+    const maxCount = Math.max(1, ...counts)
+    const monthLabels = Array.from({ length: 12 }, (_, m) => {
+      try {
+        return new Intl.DateTimeFormat(locale, { month: 'short' }).format(new Date(2025, m, 1))
+      } catch {
+        return String(m + 1)
+      }
+    })
+    return { years, activeYear, counts, maxCount, totalSelected, monthLabels }
+  }, [tournaments, selectedYear, locale])
 
   const tournamentSeries = useMemo(() => {
     return tournaments
@@ -358,6 +389,111 @@ export function PlayerEvolutionCharts({ tournaments, games }: PlayerEvolutionCha
             {isEs
               ? 'Analiza al menos 2 partidas con Stockfish en lote para ver la curva de precisión.'
               : 'Analyze at least 2 games with Stockfish to display the accuracy curve.'}
+          </p>
+        )}
+      </article>
+
+      {/* Chart 3: Tournaments per month by year */}
+      <article className="coach-card chart-card">
+        <div className="coach-card__head">
+          <div>
+            <h3>
+              <Calendar size={17} /> {isEs ? 'Torneos por mes (por año)' : 'Tournaments per month (by year)'}
+            </h3>
+            <p className="muted chart-sub">
+              {isEs
+                ? 'Frecuencia mensual de torneos jugados según la fecha de cada torneo.'
+                : 'Monthly frequency of played tournaments by event date.'}
+            </p>
+          </div>
+          <div className="player-filter-bar" role="group" aria-label={isEs ? 'Año' : 'Year'}>
+            <button
+              type="button"
+              className={`filter-pill ${monthlyData.activeYear === 'all' ? 'is-active' : ''}`}
+              onClick={() => setSelectedYear('all')}
+            >
+              {isEs ? 'Todos' : 'All'} ({monthlyData.years.length > 0 ? `${monthlyData.years[monthlyData.years.length - 1]}–${monthlyData.years[0]}` : '0'})
+            </button>
+            {monthlyData.years.map((yr) => (
+              <button
+                key={yr}
+                type="button"
+                className={`filter-pill ${monthlyData.activeYear === String(yr) ? 'is-active' : ''}`}
+                onClick={() => setSelectedYear(String(yr))}
+              >
+                {yr}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {monthlyData.totalSelected > 0 ? (
+          <>
+            <div className="chart-kpis">
+              <div className="chart-kpi">
+                <span>{isEs ? 'Torneos en período' : 'Tournaments in period'}</span>
+                <strong>{monthlyData.totalSelected}</strong>
+              </div>
+              <div className="chart-kpi">
+                <span>{isEs ? 'Promedio mensual' : 'Monthly average'}</span>
+                <strong>{(monthlyData.totalSelected / 12).toFixed(1)}</strong>
+              </div>
+              <div className="chart-kpi">
+                <span>{isEs ? 'Mes con más torneos' : 'Peak month'}</span>
+                <strong>
+                  {monthlyData.monthLabels[monthlyData.counts.indexOf(monthlyData.maxCount)]} ({monthlyData.maxCount})
+                </strong>
+              </div>
+            </div>
+
+            <div className="chart-wrap">
+              <svg viewBox={`0 0 ${W} ${H}`} className="evolution-svg" role="img" aria-label={isEs ? 'Torneos por mes' : 'Tournaments per month'}>
+                {[0, 0.5, 1].map((ratio) => {
+                  const val = Math.round(monthlyData.maxCount * ratio)
+                  const y = PAD_T + plotH - ratio * plotH
+                  return (
+                    <g key={ratio}>
+                      <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} className="chart-grid" />
+                      <text x={PAD_L - 8} y={y + 4} textAnchor="end" className="chart-axis-text">
+                        {val}
+                      </text>
+                    </g>
+                  )
+                })}
+                {monthlyData.counts.map((count, m) => {
+                  const slotW = plotW / 12
+                  const barW = Math.min(34, slotW * 0.62)
+                  const bx = PAD_L + m * slotW + (slotW - barW) / 2
+                  const barH = (count / monthlyData.maxCount) * plotH
+                  const by = PAD_T + plotH - barH
+                  return (
+                    <g key={m}>
+                      <rect
+                        x={bx}
+                        y={by}
+                        width={barW}
+                        height={Math.max(count > 0 ? 4 : 0, barH)}
+                        rx={5}
+                        fill={count > 0 ? 'var(--accent)' : 'var(--line-soft)'}
+                        opacity={count > 0 ? 0.9 : 0.4}
+                      />
+                      {count > 0 ? (
+                        <text x={bx + barW / 2} y={Math.max(PAD_T + 10, by - 5)} textAnchor="middle" className="chart-axis-text">
+                          {count}
+                        </text>
+                      ) : null}
+                      <text x={bx + barW / 2} y={H - 10} textAnchor="middle" className="chart-axis-text">
+                        {monthlyData.monthLabels[m]}
+                      </text>
+                    </g>
+                  )
+                })}
+              </svg>
+            </div>
+          </>
+        ) : (
+          <p className="empty-copy">
+            {isEs ? 'Sin torneos iniciados con fecha registrada.' : 'No started tournaments with a recorded date.'}
           </p>
         )}
       </article>
