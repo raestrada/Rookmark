@@ -61,6 +61,7 @@ interface ChatTurn {
   rawContent: string
   html?: string
   suggestions?: string[]
+  model?: string
 }
 
 interface MatchPrepTabProps {
@@ -421,7 +422,8 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
         role: 'assistant',
         rawContent: full,
         html: parsed.html,
-        suggestions: parsed.suggestions
+        suggestions: parsed.suggestions,
+        model
       }
       await saveTurns([...nextTurns, assistantTurn])
       setStreamingText('')
@@ -1116,6 +1118,14 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                   <div className="ai-user-bubble">{turn.userText ?? turn.rawContent}</div>
                 ) : (
                   <>
+                    {turn.model ? (
+                      <div className="ai-model-badge">
+                        <Sparkles size={12} />
+                        <span>
+                          {isEs ? 'Generado con' : 'Generated with'} <strong>{turn.model}</strong>
+                        </span>
+                      </div>
+                    ) : null}
                     <div
                       className="ai-report-body"
                       dangerouslySetInnerHTML={{ __html: turn.html ?? '' }}

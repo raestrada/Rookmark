@@ -52,6 +52,7 @@ interface ChatTurn {
   rawContent: string
   html?: string
   suggestions?: string[]
+  model?: string
 }
 
 interface AiCoachPanelProps {
@@ -236,12 +237,14 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
       })
 
       const parsed = parseAiCoachOutput(full || accumulated)
+      const modelLabel = models.find((m) => m.id === model)?.name ?? model
       const assistantTurn: ChatTurn = {
         id: `a-${Date.now()}`,
         role: 'assistant',
         rawContent: full || accumulated,
         html: parsed.html,
-        suggestions: parsed.suggestions
+        suggestions: parsed.suggestions,
+        model: modelLabel
       }
       persistTurns(selectedPlayer.id, [...baseTurns, assistantTurn])
       setStreamingText('')
@@ -417,11 +420,20 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
                 <span>{turn.userText}</span>
               </div>
             ) : (
-              <div
-                className="ai-html-report"
-                key={turn.id}
-                dangerouslySetInnerHTML={{ __html: turn.html ?? '' }}
-              />
+              <div className="ai-assistant-block" key={turn.id}>
+                {turn.model ? (
+                  <div className="ai-model-badge">
+                    <Sparkles size={12} />
+                    <span>
+                      {isEs ? 'Generado con' : 'Generated with'} <strong>{turn.model}</strong>
+                    </span>
+                  </div>
+                ) : null}
+                <div
+                  className="ai-html-report"
+                  dangerouslySetInnerHTML={{ __html: turn.html ?? '' }}
+                />
+              </div>
             )
           )}
 

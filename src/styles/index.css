@@ -8286,3 +8286,30 @@ h3 {
   font-size: 13px;
   color: var(--ink);
 }
+
+/* =========================================================
+   AI Model Attribution Badge
+   ========================================================= */
+.ai-assistant-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-model-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.ai-model-badge strong {
+  color: var(--ink);
+  font-weight: 700;
+}
