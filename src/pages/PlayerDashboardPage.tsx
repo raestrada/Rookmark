@@ -7,6 +7,7 @@ import {
   BookOpen,
   CheckCircle2,
   Clock3,
+  Crosshair,
   Download,
   ExternalLink,
   Flame,
@@ -41,6 +42,7 @@ import { PlayerEvolutionCharts, type TournamentHistoryPoint } from '../component
 import { TournamentRecord } from '../components/TournamentRecord'
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { OpeningTreeCard } from '../components/OpeningTreeCard'
+import { MatchPrepTab } from '../components/MatchPrepTab'
 import { Pagination, usePagination } from '../components/Pagination'
 import {
   ageFromBirthYear,
@@ -70,7 +72,7 @@ export function PlayerDashboardPage() {
   const [player, setPlayer] = useState<FollowedPlayer | null>(null)
   const [games, setGames] = useState<Game[]>([])
   const [tournamentHistory, setTournamentHistory] = useState<TournamentHistoryPoint[]>([])
-  const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'openings' | 'evolution' | 'ai' | 'games'>('overview')
+  const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'openings' | 'evolution' | 'prep' | 'ai' | 'games'>('overview')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
   )
@@ -699,6 +701,15 @@ export function PlayerDashboardPage() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'prep'}
+          className={cx('dash-tab', activeTab === 'prep' && 'is-active')}
+          onClick={() => setActiveTab('prep')}
+        >
+          <Crosshair size={15} /> {isEs ? 'Preparar' : 'Prep'}
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'ai'}
           className={cx('dash-tab', activeTab === 'ai' && 'is-active')}
           onClick={() => setActiveTab('ai')}
@@ -979,6 +990,9 @@ export function PlayerDashboardPage() {
       {activeTab === 'evolution' ? (
         <PlayerEvolutionCharts tournaments={tournamentHistory} games={profile.games} />
       ) : null}
+
+      {/* Pre-game Opponent Preparation Room */}
+      {activeTab === 'prep' ? <MatchPrepTab player={player} /> : null}
 
       {/* AI Coach (OpenRouter) tab */}
       {activeTab === 'ai' ? <AiCoachPanel fixedPlayerId={player.id} /> : null}

@@ -6,6 +6,7 @@ import { enrichGameAnalysis } from '../engine/analysis'
 import { ageFromBirthYear, estimateCombinedElo } from './fide'
 import { buildTournamentProfile, isTournamentUnstarted } from '../engine/tournamentProfile'
 import { findHeadToHeadMatchups } from '../engine/headToHead'
+import type { MatchPrepReport, PrepColor } from '../engine/matchPrep'
 
 export interface AiCoachResponse {
   html: string
@@ -484,6 +485,120 @@ CLEAN SEMANTIC HTML (NO <html>, <head>, <body>, <script>, or <style>):
 
 At the VERY END, ALWAYS include:
 <suggestions>["Follow-up 1", "Follow-up 2", "Follow-up 3", "Follow-up 4"]</suggestions>`
+}
+
+export function buildMatchPrepAiContext(
+  db: RookmarkDatabase,
+  player: FollowedPlayer,
+  opponent: FollowedPlayer,
+  ourColor: PrepColor,
+  report: MatchPrepReport
+): string {
+  const ourFide = db.getPlayerFideProfile(player.id)
+  const oppFide = db.getPlayerFideProfile(opponent.id)
+  const h2h = findHeadToHeadMatchups(db, player, opponent)
+
+  return JSON.stringify({
+    nuestroColor: ourColor === 'w' ? 'Blancas' : 'Negras',
+    colorRival: ourColor === 'w' ? 'Negras' : 'Blancas',
+    nuestroJugador: {
+      nombre: player.name,
+      federacion: ourFide?.federation ?? player.federation,
+      edad: ageFromBirthYear(ourFide?.birthYear ?? player.birthYear ?? null),
+      eloFide: ourFide
+        ? { clasico: ourFide.standard, rapido: ourFide.rapid, blitz: ourFide.blitz }
+        : null,
+      eloEstimadoStockfish: report.ourProfile.estimatedElo,
+      partidasAnalizadas: report.ourProfile.analyzedGames,
+      precisionGlobal: report.ourProfile.overall.avgAccuracy,
+      estilo: report.ourProfile.style,
+      fases: report.ourProfile.phases,
+      rendimientoConEsteColor: ourColor === 'w' ? report.ourProfile.asWhite : report.ourProfile.asBlack,
+      nuestroRepertorioConEsteColor: report.ourRepertoire
+    },
+    rival: {
+      nombre: opponent.name,
+      federacion: oppFide?.federation ?? opponent.federation,
+      edad: ageFromBirthYear(oppFide?.birthYear ?? opponent.birthYear ?? null),
+      eloFide: oppFide
+        ? { clasico: oppFide.standard, rapido: oppFide.rapid, blitz: oppFide.blitz }
+        : null,
+      eloEstimadoStockfish: report.oppProfile.estimatedElo,
+      partidasAnalizadas: report.oppProfile.analyzedGames,
+      precisionGlobal: report.oppProfile.overall.avgAccuracy,
+      estilo: report.oppProfile.style,
+      fases: report.oppProfile.phases,
+      rendimientoConSuColor: ourColor === 'w' ? report.oppProfile.asBlack : report.oppProfile.asWhite,
+      repertorioEsperadoDelRival: report.repertoireTargets.slice(0, 10).map((t) => ({
+        eco: t.eco,
+        apertura: t.name,
+        partidas: t.games,
+        scoreRivalPct: t.scorePercent,
+        precisionRival: t.avgAccuracy,
+        etiqueta: t.verdict,
+        lineaEjemplo: t.sampleSans.join(' ')
+      }))
+    },
+    ventajasAsimetricasDetectadas: report.edges.map((e) => ({
+      tipo: e.tone,
+      titulo: e.titleEs,
+      detalle: e.detailEs,
+      nuestro: e.ourValue,
+      rival: e.oppValue
+    })),
+    talonDeAquilesRival: report.vulnerabilities.slice(0, 8).map((v) => ({
+      apertura: v.openingEco ? `${v.openingEco} ${v.openingName}` : null,
+      evento: v.event,
+      fecha: v.date,
+      fase: v.phase,
+      jugadaDelRival: `${v.moveNumber}${ourColor === 'w' ? '...' : '.'} ${v.playedSan}`,
+      mejorJugadaQueOmitio: v.bestMoveSan,
+      perdidaCP: v.centipawnLoss,
+      lineaHastaElError: v.lineSans.join(' ')
+    })),
+    enfrentamientosDirectos: {
+      total: h2h.total,
+      victoriasNuestras: h2h.winsA,
+      tablas: h2h.draws,
+      victoriasRival: h2h.winsB
+    }
+  })
+}
+
+export function buildMatchPrepSystemPrompt(isEs: boolean): string {
+  if (isEs) {
+    return `Eres un Gran Maestro y Segundo Profesional de élite preparando a tu pupilo para una partida real contra un rival concreto, usando toda la inteligencia acumulada en su base SQLite local de Rookmark (repertorios reales, estilo Stockfish calibrado, vulnerabilidades exactas en apertura/medio juego y torneos).
+
+VOZ Y ENFOQUE:
+- Escribe como un segundo profesional en la sala de preparación antes de la ronda: directo, práctico, accionable y sin paja teórica.
+- Aprovecha la ventaja única de estos datos: cruza el repertorio real del rival con el repertorio que tu jugador ya domina, sus brechas de estilo (Táctica / Posicional / Profilaxis / Finales / Agresividad) y los errores concretos del Talón de Aquiles del rival.
+- Si el rival tiene pocas o 0 partidas PGN, construye un plan sólido basado en su Elo FIDE, edad, perfil competitivo y cómo maximizar las fortalezas propias con el color asignado.
+- Da recomendaciones concretas (códigos ECO, ideas de plan, estructuras, qué piezas cambiar o conservar).
+
+FORMATO HTML LIMPIO (SIN <html>, <head>, <body>, <script> ni <style>):
+1. <div class="ai-card ai-card--lead">: **Plan Maestro de Batalla** — 2 párrafos claros con la tesis ganadora para hoy (qué tipo de partida imponer, dónde se decide el punto y el peligro #1 del rival).
+2. <div class="ai-grid"> con dos <div class="ai-card">: **Armas de Apertura (Principal + Sorpresa)** vs **Qué Evitar contra este Rival** (usando badges <span class="ai-badge ai-badge--ok"> y <span class="ai-badge ai-badge--warn"> con sus ECO reales).
+3. <div class="ai-card">: **Explotando su Talón de Aquiles** — analiza 2 o 3 patrones/errores concretos del rival en el JSON y explica cómo provocar posiciones donde repita ese tipo de fallo.
+4. <div class="ai-card">: **Guion de Partida por Fases y Checklist Pre-Ronda** usando <table class="ai-table"> con columnas: Fase | Objetivo práctico | Qué buscar | Alerta.
+
+Al FINAL incluye SIEMPRE:
+<suggestions>["Pregunta práctica de prep 1", "Pregunta práctica de prep 2", "Pregunta práctica de prep 3", "Pregunta práctica de prep 4"]</suggestions>`
+  }
+
+  return `You are a Grandmaster and elite second preparing your player for a real tournament game against a specific opponent using Rookmark's local SQLite intelligence (real ECO repertoires, calibrated Stockfish style profiles, and concrete opening/middlegame vulnerabilities).
+
+VOICE & APPROACH:
+- Write like a pro second before the round: sharp, practical, actionable, zero fluff.
+- Cross-reference the opponent's expected repertoire with your player's existing weapons, style asymmetries (Tactics / Positional / Prophylaxis / Endgames / Aggressiveness), and the opponent's concrete Achilles-heel mistakes.
+
+CLEAN SEMANTIC HTML (NO <html>, <head>, <body>, <script>, or <style>):
+1. <div class="ai-card ai-card--lead">: **Master Game Plan**
+2. <div class="ai-grid"> with two <div class="ai-card">: **Opening Weapons (Main + Surprise)** vs **What to Avoid Against This Opponent**
+3. <div class="ai-card">: **Exploiting Their Achilles Heel**
+4. <div class="ai-card">: **Phase-by-Phase Game Script & Pre-Round Checklist** using <table class="ai-table"> (Phase | Practical Goal | What to Look For | Red Flag).
+
+At the VERY END, ALWAYS include:
+<suggestions>["Prep follow-up 1", "Prep follow-up 2", "Prep follow-up 3", "Prep follow-up 4"]</suggestions>`
 }
 
 export function exportStandaloneHtmlReport(title: string, bodyHtml: string): void {
