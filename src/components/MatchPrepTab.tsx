@@ -106,6 +106,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
 
   const [opponentId, setOpponentId] = useState<string>(() => opponents[0]?.id ?? '')
   const [ourColor, setOurColor] = useState<PrepColor>('w')
+  const [prepSection, setPrepSection] = useState<'edges' | 'lab' | 'ai'>('edges')
   const [labPanel, setLabPanel] = useState<LabPanel>('tree')
 
   // Board explorer state
@@ -565,8 +566,41 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
         />
       ) : null}
 
+      {!reportLoading && opponent && report ? (
+        <nav className="dash-tabs" role="tablist" aria-label={isEs ? 'Subsecciones de preparación' : 'Preparation sections'}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={prepSection === 'edges'}
+            className={cx('dash-tab', prepSection === 'edges' && 'is-active')}
+            onClick={() => setPrepSection('edges')}
+          >
+            <TrendingUp size={15} /> {isEs ? 'Claves del duelo' : 'Matchup edges'} ({report.edges.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={prepSection === 'lab'}
+            className={cx('dash-tab', prepSection === 'lab' && 'is-active')}
+            onClick={() => setPrepSection('lab')}
+          >
+            <Target size={15} /> {isEs ? 'Laboratorio' : 'Prep lab'} ({report.vulnerabilities.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={prepSection === 'ai'}
+            className={cx('dash-tab', prepSection === 'ai' && 'is-active')}
+            onClick={() => setPrepSection('ai')}
+          >
+            <Sparkles size={15} /> {isEs ? 'Plan GM (IA)' : 'GM Plan (AI)'}
+            {turns.length > 0 ? ' ✓' : ''}
+          </button>
+        </nav>
+      ) : null}
+
       {/* 2. Asymmetric Edges Matrix */}
-      {!reportLoading && opponent && report && report.edges.length > 0 ? (
+      {!reportLoading && opponent && report && prepSection === 'edges' ? (
         <section className="coach-card">
           <div className="coach-card__head">
             <div>
@@ -581,24 +615,32 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
               </p>
             </div>
           </div>
-          <div className="prep-edges-grid">
-            {report.edges.map((edge) => (
-              <div key={edge.id} className={cx('prep-edge-card', `prep-edge-card--${edge.tone}`)}>
-                <div className="prep-edge-card__head">
-                  <strong>{isEs ? edge.titleEs : edge.titleEn}</strong>
-                  <span className="prep-edge-score">
-                    {edge.ourValue} <span className="muted">vs</span> {edge.oppValue}
-                  </span>
+          {report.edges.length > 0 ? (
+            <div className="prep-edges-grid">
+              {report.edges.map((edge) => (
+                <div key={edge.id} className={cx('prep-edge-card', `prep-edge-card--${edge.tone}`)}>
+                  <div className="prep-edge-card__head">
+                    <strong>{isEs ? edge.titleEs : edge.titleEn}</strong>
+                    <span className="prep-edge-score">
+                      {edge.ourValue} <span className="muted">vs</span> {edge.oppValue}
+                    </span>
+                  </div>
+                  <p>{isEs ? edge.detailEs : edge.detailEn}</p>
                 </div>
-                <p>{isEs ? edge.detailEs : edge.detailEn}</p>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <p className="empty-copy">
+              {isEs
+                ? 'No hay suficientes partidas analizadas con Stockfish para detectar brechas asimétricas entre ambos jugadores. Explora el Laboratorio o genera el Plan GM (IA) con sus datos FIDE y torneos.'
+                : 'Not enough Stockfish-analyzed games yet to detect asymmetric style edges. Explore the Prep Lab or generate the GM Plan (AI) using FIDE and tournament records.'}
+            </p>
+          )}
         </section>
       ) : null}
 
       {/* 3. Interactive Prep Lab: Board + Live Stockfish + Opponent Tree / Targets / Achilles Heel */}
-      {!reportLoading && opponent && report ? (
+      {!reportLoading && opponent && report && prepSection === 'lab' ? (
         <section className="coach-card prep-lab-card">
           <div className="coach-card__head">
             <div>
@@ -975,7 +1017,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
       ) : null}
 
       {/* 4. GM Battle Plan (AI Second Dossier persisted in SQLite) */}
-      {!reportLoading && opponent && report ? (
+      {!reportLoading && opponent && report && prepSection === 'ai' ? (
         <section className="coach-card prep-ai-card">
           <div className="coach-card__head">
             <div>
