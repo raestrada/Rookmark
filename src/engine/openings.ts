@@ -180,3 +180,21 @@ export function detectOpening(
 
   return null
 }
+
+/**
+ * Returns the maximum number of opening plies from move 1 that match
+ * any known opening book prefix (Chessis/Chess.com-style "Book move" detection).
+ */
+export function getBookPlyCount(sanMoves: string[]): number {
+  const cleanMoves = sanMoves.slice(0, 18).map((m) => m.replace(/[+#?!]+$/g, ''))
+  let maxMatched = 0
+  for (const entry of BOOK_INDEX) {
+    let matched = 0
+    const limit = Math.min(entry.tokens.length, cleanMoves.length)
+    while (matched < limit && cleanMoves[matched] === entry.tokens[matched].replace(/[+#?!]+$/g, '')) {
+      matched += 1
+    }
+    if (matched > maxMatched) maxMatched = matched
+  }
+  return maxMatched
+}

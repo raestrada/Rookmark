@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Chess } from 'chess.js'
 import {
   Activity,
   AlertTriangle,
+  BookOpen,
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
@@ -11,9 +13,12 @@ import {
   Database,
   Download,
   ExternalLink,
+  Eye,
   FlipVertical2,
   Gauge,
+  GitBranch,
   Link2,
+  RotateCcw,
   Search,
   ShieldAlert,
   Sparkles,
@@ -23,23 +28,26 @@ import {
   Zap
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
-import type { EngineEvaluation, FollowedPlayer, Game, MoveAnalysis } from '../types'
+import type { EngineEvaluation, EngineLine, FollowedPlayer, Game, MoveAnalysis } from '../types'
 import { buildReplay } from '../lib/pgn'
 import { useLocale } from '../contexts/LocaleContext'
 import { cx, formatDate, formatNumber } from '../lib/utils'
 import { StockfishEngine } from '../engine/stockfish'
 import {
   analyzeFullGame,
+  DISPLAY_MOVE_GLYPH,
   evaluationWhite,
   formatEvaluation,
+  getDisplayMoveCategory,
   lineToWhite,
-  MOVE_NOTATION,
   uciToSan,
   uciVariationToSan,
+  type DisplayMoveCategory,
   type FullGameAnalysis
 } from '../engine/analysis'
+import { detectOpening, getBookPlyCount } from '../engine/openings'
 import { findLichessMasterGame, type LichessMasterMatch } from '../lib/lichess'
-import { Chessboard, EvaluationBar } from './Chessboard'
+import { Chessboard, EvaluationBar, type BoardArrow } from './Chessboard'
 import { AnalysisProgress } from './AnalysisProgress'
 import { Modal } from './Modal'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -52,16 +60,75 @@ interface AnalysisWorkspaceProps {
 
 const DEPTHS = { quick: 8, standard: 12, deep: 16 } as const
 
-function classificationIcon(classification: MoveAnalysis['classification']) {
-  if (classification === 'blunder') return <ShieldAlert size={14} />
-  if (classification === 'mistake') return <AlertTriangle size={14} />
-  if (classification === 'inaccuracy') return <TriangleAlert size={14} />
-  if (classification === 'best') return <Sparkles size={14} />
+function categoryIcon(cat: DisplayMoveCategory) {
+  if (cat === 'brilliant') return <Sparkles size={14} />
+  if (cat === 'great') return <Zap size={14} />
+  if (cat === 'book') return <BookOpen size={14} />
+  if (cat === 'blunder') return <ShieldAlert size={14} />
+  if (cat === 'mistake') return <AlertTriangle size={14} />
+  if (cat === 'inaccuracy') return <TriangleAlert size={14} />
+  if (cat === 'best') return <Sparkles size={14} />
   return <Activity size={14} />
 }
 
-function classificationLabel(classification: MoveAnalysis['classification']): string {
-  return `analysis.class.${classification}`
+function categoryLabel(cat: DisplayMoveCategory, isEs: boolean): string {
+  const mapEs: Record<DisplayMoveCategory, string> = {
+    brilliant: 'Brillante (!!)',
+    great: 'Gran jugada (!)',
+    book: 'Jugada de libro',
+    best: 'Mejor jugada',
+    good: 'Buena jugada',
+    inaccuracy: 'Imprecisión',
+    mistake: 'Error',
+    blunder: 'Error grave (Blunder)',
+    unknown: 'Sin clasificar'
+  }
+  const mapEn: Record<DisplayMoveCategory, string> = {
+    brilliant: 'Brilliant (!!)',
+    great: 'Great move (!)',
+    book: 'Book move',
+    best: 'Best move',
+    good: 'Good move',
+    inaccuracy: 'Inaccuracy',
+    mistake: 'Mistake',
+    blunder: 'Blunder',
+    unknown: 'Unclassified'
+  }
+  return isEs ? mapEs[cat] : mapEn[cat]
+}
+
+interface VariationExplorer {
+  baseFen: string
+  sans: string[]
+  fens: string[]
+  moves: Array<{ from: string; to: string }>
+  step: number
+  evalLabel: string
+}
+
+function buildVariationFromUci(baseFen: string, pv: string[], evalLabel: string): VariationExplorer | null {
+  try {
+    const chess = new Chess(baseFen)
+    const sans: string[] = []
+    const fens: string[] = [baseFen]
+    const moves: Array<{ from: string; to: string }> = []
+    for (const uci of pv.slice(0, 10)) {
+      if (uci.length < 4) break
+      const m = chess.move({
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        promotion: uci.length > 4 ? uci[4] : undefined
+      })
+      if (!m) break
+      sans.push(m.san)
+      fens.push(chess.fen())
+      moves.push({ from: m.from, to: m.to })
+    }
+    if (!sans.length) return null
+    return { baseFen, sans, fens, moves, step: 1, evalLabel }
+  } catch {
+    return null
+  }
 }
 
 export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
@@ -89,6 +156,11 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
   const [linkedIds, setLinkedIds] = useState<Set<string>>(new Set())
   const [mobileTab, setMobileTab] = useState<'moves' | 'engine' | 'report'>('moves')
+  const [arrowMode, setArrowMode] = useState<'top3' | 'best' | 'off'>('top3')
+  const [hoveredLine, setHoveredLine] = useState<number | null>(null)
+  const [previewBetter, setPreviewBetter] = useState(false)
+  const [variation, setVariation] = useState<VariationExplorer | null>(null)
+  const isEs = locale.startsWith('es')
 
   const replayResult = useMemo(() => {
     try {
@@ -111,26 +183,54 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     setMasterMatch(null)
     setAnalyzing(false)
     setLiveMoves([])
+    setPreviewBetter(false)
+    setVariation(null)
   }, [db, game.id])
+
+  useEffect(() => {
+    setPreviewBetter(false)
+    setVariation(null)
+    setHoveredLine(null)
+  }, [currentPly])
 
   useEffect(() => {
     setFollowing(db.listFollowing())
     setLinkedIds(db.linkedPlayerIds(game.id))
   }, [db, game.id, revision])
 
+  const bookPlies = useMemo(
+    () => (replay ? getBookPlyCount(replay.moves.map((m) => m.san)) : 0),
+    [replay]
+  )
+  const detectedOpening = useMemo(
+    () => analysis?.opening ?? (replay ? detectOpening(replay.moves.map((m) => m.san), replay.headers) : null),
+    [analysis, replay]
+  )
+
   const currentFen = replay?.positions[currentPly] ?? ''
   const currentMove = currentPly > 0 ? replay?.moves[currentPly - 1] : null
   const currentMoveAnalysis = currentPly > 0 ? analysis?.moves[currentPly - 1] : null
+  const currentCategory: DisplayMoveCategory | null = currentMoveAnalysis
+    ? getDisplayMoveCategory(currentMoveAnalysis, bookPlies)
+    : currentPly > 0 && currentPly <= bookPlies
+      ? 'book'
+      : null
+
+  const boardFen = variation
+    ? variation.fens[variation.step] ?? currentFen
+    : previewBetter && currentMoveAnalysis
+      ? currentMoveAnalysis.fenBefore
+      : currentFen
+
   const boardAnnotation =
-    currentMoveAnalysis &&
-    currentMoveAnalysis.classification !== 'good' &&
-    currentMoveAnalysis.classification !== 'unknown'
+    !variation && !previewBetter && currentCategory && currentCategory !== 'good' && currentCategory !== 'unknown' && currentMove
       ? {
-          square: currentMoveAnalysis.uci.slice(2, 4),
-          glyph: MOVE_NOTATION[currentMoveAnalysis.classification],
-          tone: currentMoveAnalysis.classification
+          square: currentMove.to,
+          glyph: DISPLAY_MOVE_GLYPH[currentCategory],
+          tone: currentCategory
         }
       : null
+
   const shownEvaluation = evaluation?.fen === currentFen ? evaluation.data : null
   const lastEvaluatedScore = evaluation ? evaluationWhite(evaluation.data, evaluation.fen) : 0
   const whiteScore =
@@ -138,9 +238,102 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const engineLines = shownEvaluation?.lines.slice(0, 3) ?? []
   const bestMoveUci = shownEvaluation?.bestMove ?? null
   const bestMoveSan = uciToSan(currentFen, bestMoveUci)
-  const bestMove = bestMoveUci
-    ? { from: bestMoveUci.slice(0, 2), to: bestMoveUci.slice(2, 4) }
-    : null
+  const bestMove = null
+
+  const boardArrows = useMemo<BoardArrow[]>(() => {
+    if (variation) return []
+    if (previewBetter && currentMoveAnalysis) {
+      const list: BoardArrow[] = []
+      if (currentMoveAnalysis.uci.length >= 4) {
+        list.push({
+          from: currentMoveAnalysis.uci.slice(0, 2),
+          to: currentMoveAnalysis.uci.slice(2, 4),
+          color: '#c9433b',
+          opacity: 0.72,
+          width: 14
+        })
+      }
+      if (currentMoveAnalysis.bestMoveUci && currentMoveAnalysis.bestMoveUci.length >= 4) {
+        list.push({
+          from: currentMoveAnalysis.bestMoveUci.slice(0, 2),
+          to: currentMoveAnalysis.bestMoveUci.slice(2, 4),
+          color: '#2e9d68',
+          opacity: 0.94,
+          width: 19,
+          label: '★'
+        })
+      }
+      return list
+    }
+    if (arrowMode === 'off') return []
+    const linesToDraw = arrowMode === 'best' ? engineLines.slice(0, 1) : engineLines.slice(0, 3)
+    const palette = [
+      { color: '#2e9d68', width: 18, opacity: 0.88, label: '1' },
+      { color: '#2f80ed', width: 14, opacity: 0.68, label: '2' },
+      { color: '#d49b2a', width: 12, opacity: 0.56, label: '3' }
+    ]
+    const arrows: BoardArrow[] = []
+    linesToDraw.forEach((line: EngineLine, idx: number) => {
+      const uci = line.pv[0]
+      if (!uci || uci.length < 4) return
+      const style = palette[idx] ?? palette[2]
+      const isHovered = hoveredLine === idx
+      const dimmed = hoveredLine !== null && !isHovered
+      arrows.push({
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        color: style.color,
+        width: isHovered ? style.width + 3 : style.width,
+        opacity: isHovered ? 0.98 : dimmed ? 0.22 : style.opacity,
+        label: arrowMode === 'top3' ? style.label : undefined
+      })
+    })
+    return arrows
+  }, [variation, previewBetter, currentMoveAnalysis, arrowMode, engineLines, hoveredLine])
+
+  const chessisCounts = useMemo(() => {
+    const empty = () => ({
+      brilliant: 0,
+      great: 0,
+      book: 0,
+      best: 0,
+      good: 0,
+      inaccuracy: 0,
+      mistake: 0,
+      blunder: 0
+    })
+    const w = empty()
+    const b = empty()
+    if (!analysis) return { w, b }
+    for (const m of analysis.moves) {
+      const cat = getDisplayMoveCategory(m, bookPlies)
+      if (cat === 'unknown') continue
+      if (m.color === 'w') w[cat] += 1
+      else b[cat] += 1
+    }
+    return { w, b }
+  }, [analysis, bookPlies])
+
+  const criticalPlies = useMemo(() => {
+    if (!analysis) return []
+    return analysis.moves
+      .filter((m) => {
+        const cat = getDisplayMoveCategory(m, bookPlies)
+        return cat === 'blunder' || cat === 'mistake' || cat === 'brilliant'
+      })
+      .map((m) => m.ply)
+  }, [analysis, bookPlies])
+
+  const jumpToCritical = (dir: -1 | 1) => {
+    if (!criticalPlies.length) return
+    if (dir === 1) {
+      const next = criticalPlies.find((p) => p > currentPly)
+      if (next !== undefined) setCurrentPly(next)
+    } else {
+      const prev = [...criticalPlies].reverse().find((p) => p < currentPly)
+      if (prev !== undefined) setCurrentPly(prev)
+    }
+  }
   const advantageSide = !shownEvaluation || evalBusy
     ? null
     : whiteScore > 30
@@ -419,15 +612,90 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                     orientation={boardOrientation}
                   />
                   <Chessboard
-                    fen={currentFen}
-                    lastMove={lastMove}
+                    fen={boardFen}
+                    lastMove={
+                      variation
+                        ? variation.moves[variation.step - 1] ?? null
+                        : previewBetter
+                          ? null
+                          : lastMove
+                    }
                     bestMove={bestMove}
+                    arrows={boardArrows}
                     annotation={boardAnnotation}
                     orientation={boardOrientation}
                     onOrientationChange={setBoardOrientation}
                   />
                 </div>
                 {renderPlayerBar(bottomPlayer, 'bottom')}
+                {detectedOpening ? (
+                  <div className="opening-banner">
+                    <BookOpen size={14} />
+                    <span className="opening-banner__eco">{detectedOpening.eco}</span>
+                    <strong>{detectedOpening.name}</strong>
+                    {bookPlies > 0 ? (
+                      <span className="opening-banner__book">
+                        {isEs
+                          ? `Libro hasta jug. ${Math.ceil(bookPlies / 2)}`
+                          : `Book through move ${Math.ceil(bookPlies / 2)}`}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+                {variation ? (
+                  <div className="variation-banner">
+                    <div className="variation-banner__head">
+                      <span>
+                        <GitBranch size={14} />{' '}
+                        <strong>{isEs ? 'Explorando variante del motor' : 'Exploring engine line'}</strong>{' '}
+                        <span className="ai-badge ai-badge--ok">{variation.evalLabel}</span>
+                      </span>
+                      <div className="variation-banner__nav">
+                        <button
+                          type="button"
+                          className="button button--outline button--sm"
+                          onClick={() =>
+                            setVariation((v) => (v ? { ...v, step: Math.max(0, v.step - 1) } : null))
+                          }
+                          disabled={variation.step === 0}
+                        >
+                          <ChevronLeft size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--outline button--sm"
+                          onClick={() =>
+                            setVariation((v) =>
+                              v ? { ...v, step: Math.min(v.sans.length, v.step + 1) } : null
+                            )
+                          }
+                          disabled={variation.step >= variation.sans.length}
+                        >
+                          <ChevronRight size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--primary button--sm"
+                          onClick={() => setVariation(null)}
+                        >
+                          <RotateCcw size={13} /> {isEs ? 'Volver' : 'Back'}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="variation-banner__moves">
+                      {variation.sans.map((san, idx) => (
+                        <button
+                          key={`${idx}-${san}`}
+                          type="button"
+                          className={cx('prep-move-chip', variation.step === idx + 1 && 'is-active')}
+                          onClick={() => setVariation((v) => (v ? { ...v, step: idx + 1 } : null))}
+                        >
+                          {san}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </>
             )
           })()}
@@ -456,6 +724,46 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
               title="End"
             >
               <ChevronLast size={18} />
+            </button>
+            {criticalPlies.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  className="button button--outline button--sm"
+                  onClick={() => jumpToCritical(-1)}
+                  title={isEs ? 'Momento crítico anterior' : 'Previous critical moment'}
+                >
+                  ← {isEs ? 'Clave' : 'Key'}
+                </button>
+                <button
+                  type="button"
+                  className="button button--outline button--sm"
+                  onClick={() => jumpToCritical(1)}
+                  title={isEs ? 'Siguiente momento crítico' : 'Next critical moment'}
+                >
+                  {isEs ? 'Clave' : 'Key'} →
+                </button>
+              </>
+            ) : null}
+            <button
+              type="button"
+              className={cx('button button--outline button--sm', arrowMode !== 'off' && 'is-arrow-active')}
+              onClick={() =>
+                setArrowMode((m) => (m === 'top3' ? 'best' : m === 'best' ? 'off' : 'top3'))
+              }
+              title={isEs ? 'Flechas de mejores líneas en el tablero' : 'Best-line arrows on board'}
+            >
+              {arrowMode === 'top3'
+                ? isEs
+                  ? 'Flechas: Top 3'
+                  : 'Arrows: Top 3'
+                : arrowMode === 'best'
+                  ? isEs
+                    ? 'Flechas: #1'
+                    : 'Arrows: #1'
+                  : isEs
+                    ? 'Flechas: Off'
+                    : 'Arrows: Off'}
             </button>
             <button
               className="icon-button move-controls__flip"
@@ -546,18 +854,32 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                 </div>
                 {engineLines.length ? (
                   <div className="engine-lines">
-                    {engineLines.map((line) => {
+                    {engineLines.map((line, idx) => {
                       const sanLine = uciVariationToSan(currentFen, line.pv)
+                      const evalLabel = formatEvaluation(lineToWhite(line, currentFen))
                       return (
-                        <div className="engine-line" key={line.multipv}>
-                          <span className="engine-line__score">
-                            {formatEvaluation(lineToWhite(line, currentFen))}
-                          </span>
+                        <button
+                          type="button"
+                          className={cx('engine-line engine-line--interactive', hoveredLine === idx && 'is-hovered')}
+                          key={line.multipv}
+                          onMouseEnter={() => setHoveredLine(idx)}
+                          onMouseLeave={() => setHoveredLine(null)}
+                          onClick={() => {
+                            const nextVar = buildVariationFromUci(currentFen, line.pv, evalLabel)
+                            if (nextVar) {
+                              setPreviewBetter(false)
+                              setVariation(nextVar)
+                            }
+                          }}
+                          title={isEs ? 'Clic para explorar esta línea en el tablero' : 'Click to explore this line on board'}
+                        >
+                          <span className={`engine-line__rank engine-line__rank--${idx + 1}`}>{idx + 1}</span>
+                          <span className="engine-line__score">{evalLabel}</span>
                           <span className="engine-line__pv">
                             {sanLine.length ? sanLine.join(' ') : '—'}
                             <small>D{line.depth}</small>
                           </span>
-                        </div>
+                        </button>
                       )
                     })}
                   </div>
@@ -597,24 +919,60 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
         </section>
 
         <section className="analysis-panel">
-          {currentMoveAnalysis ? (
-            <div className={`move-verdict move-verdict--${currentMoveAnalysis.classification}`}>
-              <div className="move-verdict__icon">{classificationIcon(currentMoveAnalysis.classification)}</div>
-              <div>
-                <span>{intl.formatMessage({ id: classificationLabel(currentMoveAnalysis.classification) })}</span>
+          {currentMoveAnalysis && currentCategory ? (
+            <div className={`move-verdict move-verdict--${currentCategory}`}>
+              <div className="move-verdict__icon">{categoryIcon(currentCategory)}</div>
+              <div className="move-verdict__body">
+                <span>{categoryLabel(currentCategory, isEs)}</span>
                 <strong>
                   {currentMoveAnalysis.moveNumber}
                   {currentMoveAnalysis.color === 'w' ? '.' : '…'} {currentMoveAnalysis.san}
                 </strong>
-                {currentMoveAnalysis.bestMoveSan && currentMoveAnalysis.classification !== 'best' ? (
+                {currentMoveAnalysis.bestMoveSan &&
+                currentCategory !== 'best' &&
+                currentCategory !== 'brilliant' &&
+                currentCategory !== 'great' &&
+                currentCategory !== 'book' ? (
                   <small>
-                    {intl.formatMessage({ id: 'analysis.bestMove' })}: {currentMoveAnalysis.bestMoveSan}
+                    {intl.formatMessage({ id: 'analysis.bestMove' })}: <strong>{currentMoveAnalysis.bestMoveSan}</strong>
                   </small>
                 ) : null}
               </div>
-              <div className="move-verdict__loss">
-                −{(currentMoveAnalysis.centipawnLoss ?? 0) / 100}
+              <div className="move-verdict__right">
+                {currentMoveAnalysis.bestMoveUci &&
+                (currentCategory === 'inaccuracy' || currentCategory === 'mistake' || currentCategory === 'blunder') ? (
+                  <button
+                    type="button"
+                    className={cx('button button--outline button--sm', previewBetter && 'is-arrow-active')}
+                    onClick={() => {
+                      setVariation(null)
+                      setPreviewBetter((v) => !v)
+                    }}
+                    title={isEs ? 'Comparar en el tablero con la mejor jugada' : 'Compare on board with the best move'}
+                  >
+                    <Eye size={13} /> {previewBetter ? (isEs ? 'Ocultar' : 'Hide') : isEs ? 'Ver mejor' : 'Show best'}
+                  </button>
+                ) : null}
+                <div className="move-verdict__loss">
+                  {currentCategory === 'book'
+                    ? '📖'
+                    : `−${((currentMoveAnalysis.centipawnLoss ?? 0) / 100).toFixed(2)}`}
+                </div>
               </div>
+            </div>
+          ) : currentMove && currentCategory === 'book' ? (
+            <div className="move-verdict move-verdict--book">
+              <div className="move-verdict__icon">
+                <BookOpen size={14} />
+              </div>
+              <div className="move-verdict__body">
+                <span>{categoryLabel('book', isEs)}</span>
+                <strong>
+                  {Math.ceil(currentPly / 2)}
+                  {currentMove.color === 'w' ? '.' : '…'} {currentMove.san}
+                </strong>
+              </div>
+              <div className="move-verdict__loss">📖</div>
             </div>
           ) : null}
 
@@ -625,7 +983,18 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
               <span>{intl.formatMessage({ id: 'analysis.black' })}</span>
             </div>
             <div className="move-sheet__body">
-              {movePairs.map((pair) => (
+              {movePairs.map((pair) => {
+                const wCat = pair.white?.analyzed
+                  ? getDisplayMoveCategory(pair.white.analyzed, bookPlies)
+                  : pair.white && pair.white.ply <= bookPlies
+                    ? 'book'
+                    : null
+                const bCat = pair.black?.analyzed
+                  ? getDisplayMoveCategory(pair.black.analyzed, bookPlies)
+                  : pair.black && pair.black.ply <= bookPlies
+                    ? 'book'
+                    : null
+                return (
                 <div className="move-sheet__row" key={pair.moveNumber}>
                   <span className="move-sheet__num">{pair.moveNumber}.</span>
                   {pair.white ? (
@@ -634,14 +1003,14 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                       className={cx(
                         'move-sheet__cell',
                         currentPly === pair.white.ply && 'is-current',
-                        pair.white.analyzed && `is-${pair.white.analyzed.classification}`
+                        wCat && `is-${wCat}`
                       )}
                       onClick={() => setCurrentPly(pair.white!.ply)}
                     >
                       <span>{pair.white.san}</span>
-                      {pair.white.analyzed && pair.white.analyzed.classification !== 'good' && pair.white.analyzed.classification !== 'unknown' ? (
-                        <em className={`move-glyph move-glyph--${pair.white.analyzed.classification}`}>
-                          {MOVE_NOTATION[pair.white.analyzed.classification]}
+                      {wCat && wCat !== 'good' && wCat !== 'unknown' ? (
+                        <em className={`move-glyph move-glyph--${wCat}`}>
+                          {DISPLAY_MOVE_GLYPH[wCat]}
                         </em>
                       ) : null}
                       {pair.white.analyzed ? (
@@ -657,14 +1026,14 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                       className={cx(
                         'move-sheet__cell',
                         currentPly === pair.black.ply && 'is-current',
-                        pair.black.analyzed && `is-${pair.black.analyzed.classification}`
+                        bCat && `is-${bCat}`
                       )}
                       onClick={() => setCurrentPly(pair.black!.ply)}
                     >
                       <span>{pair.black.san}</span>
-                      {pair.black.analyzed && pair.black.analyzed.classification !== 'good' && pair.black.analyzed.classification !== 'unknown' ? (
-                        <em className={`move-glyph move-glyph--${pair.black.analyzed.classification}`}>
-                          {MOVE_NOTATION[pair.black.analyzed.classification]}
+                      {bCat && bCat !== 'good' && bCat !== 'unknown' ? (
+                        <em className={`move-glyph move-glyph--${bCat}`}>
+                          {DISPLAY_MOVE_GLYPH[bCat]}
                         </em>
                       ) : null}
                       {pair.black.analyzed ? (
@@ -675,7 +1044,8 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                     <span className="move-sheet__empty" />
                   )}
                 </div>
-              ))}
+                )
+              })}
             </div>
           </div>
 
@@ -747,7 +1117,40 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                   ))}
                 </div>
 
-                <div className="eval-graph">
+                <div className="chessis-summary-table">
+                  {(
+                    [
+                      { key: 'brilliant', glyph: '!!', label: isEs ? 'Brillantes' : 'Brilliant' },
+                      { key: 'great', glyph: '!', label: isEs ? 'Gran jugada' : 'Great' },
+                      { key: 'book', glyph: '📖', label: isEs ? 'Libro' : 'Book' },
+                      { key: 'best', glyph: '★', label: isEs ? 'Mejores' : 'Best' },
+                      { key: 'inaccuracy', glyph: '?!', label: isEs ? 'Imprecisiones' : 'Inaccuracies' },
+                      { key: 'mistake', glyph: '?', label: isEs ? 'Errores' : 'Mistakes' },
+                      { key: 'blunder', glyph: '??', label: isEs ? 'Blunders' : 'Blunders' }
+                    ] as const
+                  ).map((row) => (
+                    <div className="chessis-summary-row" key={row.key}>
+                      <strong className="chessis-summary-val">{chessisCounts.w[row.key]}</strong>
+                      <span className="chessis-summary-label">
+                        <em className={`move-glyph move-glyph--${row.key}`}>{row.glyph}</em>
+                        {row.label}
+                      </span>
+                      <strong className="chessis-summary-val">{chessisCounts.b[row.key]}</strong>
+                    </div>
+                  ))}
+                </div>
+
+                <div
+                  className="eval-graph eval-graph--interactive"
+                  onClick={(e) => {
+                    if (!graphMoves.length) return
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+                    const targetPly = Math.max(1, Math.min(graphMoves.length, Math.round(ratio * (graphMoves.length - 1)) + 1))
+                    setCurrentPly(targetPly)
+                  }}
+                  title={isEs ? 'Clic para saltar a cualquier jugada' : 'Click to jump to any move'}
+                >
                   <div className="eval-graph__labels">
                     <span>+6</span>
                     <span>0</span>
@@ -757,6 +1160,15 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                     <line x1="0" y1="50" x2="600" y2="50" className="graph-mid" />
                     <polyline points={graphPoints.join(' ')} className="graph-line" />
                     <polygon points={`0,50 ${graphPoints.join(' ')} 600,50`} className="graph-fill" />
+                    {currentPly > 0 && graphMoves.length > 1 ? (
+                      <line
+                        x1={((currentPly - 1) / (graphMoves.length - 1)) * 600}
+                        y1="0"
+                        x2={((currentPly - 1) / (graphMoves.length - 1)) * 600}
+                        y2="100"
+                        className="graph-cursor"
+                      />
+                    ) : null}
                   </svg>
                 </div>
 
