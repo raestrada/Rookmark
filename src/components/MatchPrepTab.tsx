@@ -27,10 +27,12 @@ import { useToast } from '../contexts/ToastContext'
 import type { EngineEvaluation, FollowedPlayer } from '../types'
 import {
   buildMatchPrepReport,
+  type MatchPrepReport,
   type OpponentRepertoireTarget,
   type OpponentVulnerability,
   type PrepColor
 } from '../engine/matchPrep'
+import { LoadingState } from './LoadingState'
 import { getOpeningTreePath } from '../engine/openingTree'
 import { findHeadToHeadMatchups } from '../engine/headToHead'
 import { StockfishEngine } from '../engine/stockfish'
@@ -155,21 +157,40 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
     }
   }, [])
 
-  const report = useMemo(() => {
-    if (!opponent) return null
-    const playerGames = db.gamesForPlayer(player.id)
-    const opponentGames = db.gamesForPlayer(opponent.id)
-    const playerAnalyses = db.getGameAnalysesMap(playerGames.map((g) => g.id))
-    const opponentAnalyses = db.getGameAnalysesMap(opponentGames.map((g) => g.id))
-    return buildMatchPrepReport({
-      player,
-      opponent,
-      ourColor,
-      playerGames,
-      opponentGames,
-      playerAnalyses,
-      opponentAnalyses
-    })
+  const [report, setReport] = useState<MatchPrepReport | null>(null)
+  const [reportLoading, setReportLoading] = useState(false)
+
+  useEffect(() => {
+    if (!opponent) {
+      setReport(null)
+      setReportLoading(false)
+      return
+    }
+    let active = true
+    setReportLoading(true)
+    const timer = window.setTimeout(() => {
+      if (!active) return
+      const playerGames = db.gamesForPlayer(player.id)
+      const opponentGames = db.gamesForPlayer(opponent.id)
+      const playerAnalyses = db.getGameAnalysesMap(playerGames.map((g) => g.id))
+      const opponentAnalyses = db.getGameAnalysesMap(opponentGames.map((g) => g.id))
+      setReport(
+        buildMatchPrepReport({
+          player,
+          opponent,
+          ourColor,
+          playerGames,
+          opponentGames,
+          playerAnalyses,
+          opponentAnalyses
+        })
+      )
+      setReportLoading(false)
+    }, 0)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
   }, [db, player, opponent, ourColor, revision])
 
   const h2h = useMemo(
@@ -533,8 +554,19 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
         ) : null}
       </section>
 
+      {reportLoading ? (
+        <LoadingState
+          title={isEs ? `Preparando informe contra ${opponent?.name ?? ''}...` : `Building prep report vs ${opponent?.name ?? ''}...`}
+          subtitle={
+            isEs
+              ? 'Analizando árbol de aperturas, perfiles Stockfish y errores explotables.'
+              : 'Analyzing opening tree, Stockfish profiles, and exploitable mistakes.'
+          }
+        />
+      ) : null}
+
       {/* 2. Asymmetric Edges Matrix */}
-      {opponent && report && report.edges.length > 0 ? (
+      {!reportLoading && opponent && report && report.edges.length > 0 ? (
         <section className="coach-card">
           <div className="coach-card__head">
             <div>
@@ -566,7 +598,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
       ) : null}
 
       {/* 3. Interactive Prep Lab: Board + Live Stockfish + Opponent Tree / Targets / Achilles Heel */}
-      {opponent && report ? (
+      {!reportLoading && opponent && report ? (
         <section className="coach-card prep-lab-card">
           <div className="coach-card__head">
             <div>
@@ -943,7 +975,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
       ) : null}
 
       {/* 4. GM Battle Plan (AI Second Dossier persisted in SQLite) */}
-      {opponent && report ? (
+      {!reportLoading && opponent && report ? (
         <section className="coach-card prep-ai-card">
           <div className="coach-card__head">
             <div>

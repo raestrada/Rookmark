@@ -1,7 +1,7 @@
 import type { FollowedPlayer, Game, GamePhase } from '../types'
 import { buildReplay } from '../lib/pgn'
 import { normalizeName } from '../lib/utils'
-import { enrichGameAnalysis, type FullGameAnalysis } from './analysis'
+import { enrichGameAnalysis, isAnalysisEnriched, type FullGameAnalysis } from './analysis'
 import type { OpeningFamily } from './openings'
 
 export type PlayerSide = 'w' | 'b'
@@ -204,10 +204,14 @@ export function buildPlayerCoachingProfile(
 
     let enriched: FullGameAnalysis | null = null
     if (cached) {
-      try {
-        enriched = enrichGameAnalysis(buildReplay(game.pgn), cached.analysis)
-      } catch {
+      if (isAnalysisEnriched(cached.analysis)) {
         enriched = cached.analysis
+      } else {
+        try {
+          enriched = enrichGameAnalysis(buildReplay(game.pgn), cached.analysis)
+        } catch {
+          enriched = cached.analysis
+        }
       }
     }
 

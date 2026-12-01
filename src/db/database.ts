@@ -172,6 +172,7 @@ CREATE TABLE IF NOT EXISTS tournament_players (
   snapshot_round INTEGER,
   PRIMARY KEY (tournament_id, player_id)
 );
+CREATE INDEX IF NOT EXISTS idx_tp_player ON tournament_players(player_id);
 CREATE TABLE IF NOT EXISTS tournament_snapshots (
   id TEXT PRIMARY KEY,
   tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
@@ -412,6 +413,7 @@ export class RookmarkDatabase {
       ensureColumn(service.db, 'games', 'identity_key', 'TEXT')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_tournaments_source_key ON tournaments(source_key)')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_games_identity ON games(identity_key)')
+      service.db.run('CREATE INDEX IF NOT EXISTS idx_tp_player ON tournament_players(player_id)')
       const missingIdentities =
         service.one<{ count: number }>(`SELECT COUNT(*) AS count FROM games WHERE identity_key IS NULL`)?.count ?? 0
       if (missingIdentities > 0) {
@@ -540,7 +542,9 @@ export class RookmarkDatabase {
     return !following
   }
 
-  listFollowing(): FollowedPlayer[] {
+  listFollowing(playerIdFilter?: string): FollowedPlayer[] {
+    const whereClause = playerIdFilter ? `WHERE f.player_id = ?` : ''
+    const params = playerIdFilter ? [playerIdFilter] : []
     const rows = this.query<FollowedPlayerRow>(
       `SELECT p.*, f.note, f.created_at,
         COUNT(DISTINCT tp.tournament_id) AS tournaments_count,
@@ -558,8 +562,10 @@ export class RookmarkDatabase {
        JOIN players p ON p.id = f.player_id
        LEFT JOIN tournament_players tp ON tp.player_id = p.id
        LEFT JOIN tournaments tour ON tour.id = tp.tournament_id
+       ${whereClause}
        GROUP BY p.id
-       ORDER BY f.created_at DESC`
+       ORDER BY f.created_at DESC`,
+      params
     )
     const primaryId = this.getPrimaryFavoriteId()
     const mapped = rows.map((row) => ({
@@ -791,7 +797,72 @@ export class RookmarkDatabase {
   }
 
   getFollowedPlayer(playerIdValue: string): FollowedPlayer | null {
-    return this.listFollowing().find((player) => player.id === playerIdValue) ?? null
+    return this.listFollowing(playerIdValue)[0] ?? null
+  }
+
+  getFollowedGamesCount(): number {
+    return (
+      this.one<{ count: number }>(
+        `SELECT COUNT(*) AS count FROM game_player_links l JOIN follows f ON f.player_id = l.player_id`
+      )?.count ?? 0
+    )
+  }
+
+  getPlayerTournamentHistory(playerIdValue: string): Array<{
+    id: string
+    name: string
+    dateText: string | null
+    rank: number | null
+    playersCount: number
+    points: number | null
+    totalRounds: number | null
+    performance: number | null
+    scorePercent: number | null
+    isFinal: boolean
+    currentRound: number | null
+    federation: string | null
+  }> {
+    const rows = this.query<{
+      id: string
+      name: string
+      date_text: string | null
+      rank: number | null
+      players_count: number
+      points: number | null
+      total_rounds: number | null
+      current_round: number | null
+      performance: number | null
+      is_final: number
+      federation: string | null
+    }>(
+      `SELECT t.id, t.name, t.date_text, tp.rank, t.players_count, tp.points,
+              t.total_rounds, t.current_round, tp.performance, t.is_final, t.federation
+       FROM tournament_players tp
+       JOIN tournaments t ON t.id = tp.tournament_id
+       WHERE tp.player_id = ?
+       ORDER BY t.imported_at DESC`,
+      [playerIdValue]
+    )
+    return rows.map((row) => {
+      const rounds = row.total_rounds ?? row.current_round ?? null
+      const pts = row.points ?? null
+      const scorePercent =
+        pts !== null && rounds && rounds > 0 ? Math.min(100, Math.round((pts / rounds) * 100)) : null
+      return {
+        id: row.id,
+        name: row.name,
+        dateText: row.date_text,
+        rank: row.rank ?? null,
+        playersCount: row.players_count,
+        points: pts,
+        totalRounds: rounds,
+        performance: row.performance ?? null,
+        scorePercent,
+        isFinal: Boolean(row.is_final),
+        currentRound: row.current_round ?? null,
+        federation: row.federation ?? null
+      }
+    })
   }
 
   gamesForPlayer(playerIdValue: string): Game[] {
