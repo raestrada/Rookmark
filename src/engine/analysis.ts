@@ -78,6 +78,44 @@ export const MOVE_NOTATION: Record<MoveClassification, string> = {
   unknown: '·'
 }
 
+export type DisplayMoveCategory =
+  | 'brilliant'
+  | 'great'
+  | 'book'
+  | 'best'
+  | 'good'
+  | 'inaccuracy'
+  | 'mistake'
+  | 'blunder'
+  | 'unknown'
+
+export const DISPLAY_MOVE_GLYPH: Record<DisplayMoveCategory, string> = {
+  brilliant: '!!',
+  great: '!',
+  book: '📖',
+  best: '★',
+  good: '✓',
+  inaccuracy: '?!',
+  mistake: '?',
+  blunder: '??',
+  unknown: '·'
+}
+
+export function getDisplayMoveCategory(move: MoveAnalysis, bookPlies: number): DisplayMoveCategory {
+  if (move.tags?.includes('brilliant')) return 'brilliant'
+  if (move.ply <= bookPlies && move.classification !== 'blunder' && move.classification !== 'mistake') {
+    return 'book'
+  }
+  if (
+    move.classification === 'best' &&
+    (move.secondBestGap ?? 0) >= 140 &&
+    Math.abs(move.scoreBeforeWhite ?? 0) < 450
+  ) {
+    return 'great'
+  }
+  return move.classification
+}
+
 export function lineToCentipawns(line: EngineLine): number {
   if (line.scoreType === 'cp') return line.score
   if (line.score > 0) return 10_000 - Math.min(line.score, 100) * 10

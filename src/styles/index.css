@@ -7914,3 +7914,214 @@ h3 {
   margin: 0;
   font-size: 12.5px;
 }
+
+/* =========================================================
+   Chessis-level Board Arrows, Book/Brilliant Badges & Review
+   ========================================================= */
+.chessboard {
+  position: relative;
+}
+
+.board-arrows {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.square__notation--brilliant { background: #14969e; }
+.square__notation--great { background: #2670c7; }
+.square__notation--book { background: #8c6239; }
+
+.move-glyph--brilliant {
+  background: rgba(20, 150, 158, 0.16);
+  color: #0e7c83;
+}
+
+.move-glyph--great {
+  background: rgba(38, 112, 199, 0.16);
+  color: #1f5ca8;
+}
+
+.move-glyph--book {
+  background: rgba(140, 98, 57, 0.16);
+  color: #754e29;
+}
+
+.move-verdict--brilliant {
+  border-color: rgba(20, 150, 158, 0.4);
+  background: rgba(20, 150, 158, 0.08);
+}
+
+.move-verdict--great {
+  border-color: rgba(38, 112, 199, 0.4);
+  background: rgba(38, 112, 199, 0.08);
+}
+
+.move-verdict--book {
+  border-color: rgba(140, 98, 57, 0.35);
+  background: rgba(140, 98, 57, 0.08);
+}
+
+.move-verdict__body {
+  min-width: 0;
+  flex: 1;
+}
+
+.move-verdict__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.opening-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.opening-banner__eco {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(140, 98, 57, 0.14);
+  color: #754e29;
+  font-weight: 800;
+  font-size: 11.5px;
+}
+
+.opening-banner__book {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.variation-banner {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(46, 157, 104, 0.08);
+  border: 1px solid rgba(46, 157, 104, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.variation-banner__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.variation-banner__head > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.variation-banner__nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.variation-banner__moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.engine-line--interactive {
+  width: 100%;
+  border: 1px solid transparent;
+  background: var(--surface-soft);
+  border-radius: 8px;
+  padding: 6px 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.engine-line--interactive:hover,
+.engine-line--interactive.is-hovered {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.engine-line__rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.engine-line__rank--1 { background: #2e9d68; }
+.engine-line__rank--2 { background: #2f80ed; }
+.engine-line__rank--3 { background: #d49b2a; }
+
+.button.is-arrow-active {
+  border-color: #2e9d68;
+  color: #1f764c;
+  background: rgba(46, 157, 104, 0.1);
+}
+
+.chessis-summary-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.chessis-summary-row {
+  display: grid;
+  grid-template-columns: 36px 1fr 36px;
+  align-items: center;
+  font-size: 12.5px;
+  padding: 3px 0;
+}
+
+.chessis-summary-val {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.chessis-summary-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.eval-graph--interactive {
+  cursor: pointer;
+}
+
+.graph-cursor {
+  stroke: var(--accent-strong);
+  stroke-width: 2.5;
+  stroke-dasharray: 4 2;
+}

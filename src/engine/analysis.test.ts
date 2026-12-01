@@ -5,6 +5,7 @@ import {
   enrichGameAnalysis,
   evaluationBarPercent,
   formatEvaluation,
+  getDisplayMoveCategory,
   lineToCentipawns,
   MOVE_NOTATION,
   STYLE_METRICS_VERSION,
@@ -12,7 +13,7 @@ import {
   uciVariationToSan,
   type FullGameAnalysis
 } from './analysis'
-import { detectOpening } from './openings'
+import { detectOpening, getBookPlyCount } from './openings'
 import { detectPlayerSide } from './playerProfile'
 import type { EngineEvaluation } from '../types'
 import type { StockfishEngine } from './stockfish'
@@ -239,5 +240,30 @@ describe('engine analysis helpers', () => {
     // Black's only tactical/endgame move was in an already decided (+800) position -> excluded from tactical & endgame
     expect(upgraded.style?.black.tacticalScore).toBeNull()
     expect(upgraded.style?.black.endgameScore).toBeNull()
+  })
+
+  it('detects opening book ply counts and Chessis-style display categories', () => {
+    expect(getBookPlyCount(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'a5'])).toBe(7)
+    const baseMove = {
+      ply: 3,
+      moveNumber: 2,
+      color: 'w' as const,
+      san: 'Nf3',
+      uci: 'g1f3',
+      fenBefore: '',
+      fenAfter: '',
+      scoreBeforeWhite: 20,
+      scoreAfterWhite: 20,
+      bestMoveUci: 'g1f3',
+      bestMoveSan: 'Nf3',
+      centipawnLoss: 0,
+      winPercentDrop: 0,
+      classification: 'best' as const,
+      secondBestGap: 30
+    }
+    expect(getDisplayMoveCategory(baseMove, 6)).toBe('book')
+    expect(getDisplayMoveCategory({ ...baseMove, ply: 12, secondBestGap: 180 }, 6)).toBe('great')
+    expect(getDisplayMoveCategory({ ...baseMove, ply: 12, tags: ['brilliant'] }, 6)).toBe('brilliant')
+    expect(getDisplayMoveCategory({ ...baseMove, ply: 3, classification: 'blunder' }, 6)).toBe('blunder')
   })
 })

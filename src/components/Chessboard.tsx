@@ -7,20 +7,41 @@ import { asset } from '../lib/assets'
 import { evaluationBarPercent } from '../engine/analysis'
 import { cx } from '../lib/utils'
 
+export interface BoardArrow {
+  from: string
+  to: string
+  color?: string
+  opacity?: number
+  width?: number
+  label?: string
+}
+
 interface ChessboardProps {
   fen: string
   lastMove?: { from: string; to: string } | null
   bestMove?: { from: string; to: string } | null
+  arrows?: BoardArrow[]
   orientation?: 'white' | 'black'
   onOrientationChange?: (orientation: 'white' | 'black') => void
   annotation?: { square: string; glyph: string; tone: string } | null
   showFlipButton?: boolean
 }
 
+function squareToCoords(square: string, flipped: boolean): { x: number; y: number } | null {
+  if (!square || square.length < 2) return null
+  const fileIdx = square.charCodeAt(0) - 97
+  const rankNum = Number(square[1])
+  if (fileIdx < 0 || fileIdx > 7 || !Number.isFinite(rankNum) || rankNum < 1 || rankNum > 8) return null
+  const col = flipped ? 7 - fileIdx : fileIdx
+  const row = flipped ? rankNum - 1 : 8 - rankNum
+  return { x: col * 100 + 50, y: row * 100 + 50 }
+}
+
 export function Chessboard({
   fen,
   lastMove,
   bestMove,
+  arrows,
   orientation = 'white',
   onOrientationChange,
   annotation,
@@ -101,6 +122,66 @@ export function Chessboard({
             )
           })
         })}
+        {arrows && arrows.length > 0 ? (
+          <svg className="board-arrows" viewBox="0 0 800 800" aria-hidden="true">
+            {arrows.map((arrow, index) => {
+              const start = squareToCoords(arrow.from, flipped)
+              const end = squareToCoords(arrow.to, flipped)
+              if (!start || !end || (start.x === end.x && start.y === end.y)) return null
+              const dx = end.x - start.x
+              const dy = end.y - start.y
+              const len = Math.hypot(dx, dy)
+              const ux = dx / len
+              const uy = dy / len
+              const strokeWidth = arrow.width ?? 16
+              const headLen = Math.min(34, Math.max(24, strokeWidth * 2.1))
+              const headHalf = strokeWidth * 1.15
+              const shaftStartX = start.x + ux * 16
+              const shaftStartY = start.y + uy * 16
+              const shaftEndX = end.x - ux * (headLen - 4)
+              const shaftEndY = end.y - uy * (headLen - 4)
+              const baseX = end.x - ux * headLen
+              const baseY = end.y - uy * headLen
+              const px = -uy
+              const py = ux
+              const p1 = `${end.x},${end.y}`
+              const p2 = `${baseX + px * headHalf},${baseY + py * headHalf}`
+              const p3 = `${baseX - px * headHalf},${baseY - py * headHalf}`
+              const color = arrow.color ?? '#2e9d68'
+              const opacity = arrow.opacity ?? 0.85
+              return (
+                <g key={`${arrow.from}-${arrow.to}-${index}`} opacity={opacity}>
+                  <line
+                    x1={shaftStartX}
+                    y1={shaftStartY}
+                    x2={shaftEndX}
+                    y2={shaftEndY}
+                    stroke={color}
+                    strokeWidth={strokeWidth}
+                    strokeLinecap="round"
+                  />
+                  <polygon points={`${p1} ${p2} ${p3}`} fill={color} />
+                  {arrow.label ? (
+                    <g transform={`translate(${end.x - ux * 14}, ${end.y - uy * 14})`}>
+                      <circle r="13" fill={color} stroke="#ffffff" strokeWidth="2.5" />
+                      <text
+                        x="0"
+                        y="4.5"
+                        textAnchor="middle"
+                        fill="#ffffff"
+                        fontSize="14"
+                        fontWeight="800"
+                        fontFamily="system-ui, sans-serif"
+                      >
+                        {arrow.label}
+                      </text>
+                    </g>
+                  ) : null}
+                </g>
+              )
+            })}
+          </svg>
+        ) : null}
       </div>
       {showFlipButton ? (
         <button
