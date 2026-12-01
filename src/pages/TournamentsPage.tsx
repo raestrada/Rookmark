@@ -7,7 +7,7 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import { seedDemoData } from '../db/demo'
 import type { FollowedPlayer, Tournament } from '../types'
-import { formatDate } from '../lib/utils'
+import { formatDate, normalizeName } from '../lib/utils'
 import { ImportDialog } from '../components/ImportDialog'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { Pagination, usePagination } from '../components/Pagination'
@@ -68,19 +68,19 @@ export function TournamentsPage() {
   }, [db, favFilter, revision])
 
   const filtered = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase()
+    const normalizedQuery = normalizeName(query).replace(/\bsub\s+0?(\d+)\b/g, 'sub$1')
     const expandAlias = (text: string) =>
       text
-        .replace(/\bsub\s*-?\s*0?(\d+)\b/g, 'sub$1 u$1 u0$1')
-        .replace(/\bu0?(\d+)f?\b/g, 'u$1 u0$1 sub$1')
-    const queryTokens = normalized ? normalized.split(/\s+/).filter(Boolean) : []
+        .replace(/\bsub\s*-?\s*0?(\d+)\b/g, '$& sub$1 u$1 u0$1')
+        .replace(/\bu0?(\d+)f?\b/g, '$& u$1 u0$1 sub$1')
+    const queryTokens = normalizedQuery ? normalizedQuery.split(/\s+/).filter(Boolean) : []
     return tournaments.filter((tournament) => {
       if (allowedIds && !allowedIds.has(tournament.id)) return false
       if (!queryTokens.length) return true
       const haystack = expandAlias(
-        `${tournament.name} ${tournament.federation ?? ''} ${tournament.dateText ?? ''}`.toLocaleLowerCase()
+        normalizeName(`${tournament.name} ${tournament.federation ?? ''} ${tournament.dateText ?? ''} ${tournament.year ?? ''}`)
       )
-      return queryTokens.every((token) => haystack.includes(token.replace(/^sub\s*-?\s*0?(\d+)$/, 'sub$1')))
+      return queryTokens.every((token) => haystack.includes(token))
     })
   }, [tournaments, query, allowedIds])
 

@@ -20,7 +20,7 @@ import type { FollowedPlayer, Game, ParsedGame } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
 import { parsePgnGames } from '../lib/pgn'
 import { fetchLichessGame } from '../lib/lichess'
-import { formatDate } from '../lib/utils'
+import { formatDate, normalizeName } from '../lib/utils'
 import { Modal } from '../components/Modal'
 import { AnalysisWorkspace } from '../components/AnalysisWorkspace'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
@@ -53,10 +53,9 @@ export function AnalysisPage() {
   const uploadRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    const list = db.listGames()
+    const list = db.listGames('', 5000)
     setGames(list)
     setFollowing(db.listFollowing())
-    setAnalyses(db.getGameAnalysesMap(list.map((g) => g.id)))
     setGame(selectedId ? db.getGame(selectedId) : null)
   }, [db, selectedId, revision])
 
@@ -67,15 +66,21 @@ export function AnalysisPage() {
   }, [db, favFilter, revision])
 
   const filteredGames = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase()
+    const tokens = normalizeName(query).split(/\s+/).filter(Boolean)
     return games.filter((item) => {
       if (allowedGameIds && !allowedGameIds.has(item.id)) return false
-      if (!normalized) return true
-      return `${item.white} ${item.black} ${item.event ?? ''} ${item.date ?? ''}`.toLocaleLowerCase().includes(normalized)
+      if (!tokens.length) return true
+      const haystack = normalizeName(`${item.white} ${item.black} ${item.event ?? ''} ${item.date ?? ''}`)
+      return tokens.every((t) => haystack.includes(t))
     })
   }, [games, query, allowedGameIds])
 
   const gamesPager = usePagination(filteredGames, 20, `${favFilter}:${query}`)
+
+  useEffect(() => {
+    const ids = gamesPager.pagedItems.map((g) => g.id)
+    setAnalyses(ids.length ? db.getGameAnalysesMap(ids) : new Map())
+  }, [db, gamesPager.pagedItems, revision])
 
   const closeModal = () => {
     if (busy) return
