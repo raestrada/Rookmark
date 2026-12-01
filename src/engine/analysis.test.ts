@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest'
 import {
   analyzeFullGame,
   detectGamePhases,
+  enrichGameAnalysis,
   evaluationBarPercent,
   formatEvaluation,
   lineToCentipawns,
   MOVE_NOTATION,
+  STYLE_METRICS_VERSION,
   uciToSan,
-  uciVariationToSan
+  uciVariationToSan,
+  type FullGameAnalysis
 } from './analysis'
 import { detectOpening } from './openings'
 import { detectPlayerSide } from './playerProfile'
@@ -126,5 +129,115 @@ describe('engine analysis helpers', () => {
     const asBlack = { ...asWhite, white: 'Opponent Name', black: 'Estrada Cortes, Victoria Sofia' }
     expect(detectPlayerSide(player, asWhite)).toBe('w')
     expect(detectPlayerSide(player, asBlack)).toBe('b')
+  })
+
+  it('upgrades legacy style metrics without ratio-crushing prophylaxis or inflating decided positions', () => {
+    const replay = buildReplay('1. e4 e5 2. Nf3 Nc6')
+    const legacy: FullGameAnalysis = {
+      moves: [
+        {
+          ply: 1,
+          moveNumber: 1,
+          color: 'w',
+          san: 'e4',
+          uci: 'e2e4',
+          fenBefore: replay.positions[0],
+          fenAfter: replay.positions[1],
+          scoreBeforeWhite: -120,
+          scoreAfterWhite: -120,
+          bestMoveUci: 'e2e4',
+          bestMoveSan: 'e4',
+          centipawnLoss: 0,
+          winPercentDrop: 0,
+          classification: 'best',
+          phase: 'middlegame',
+          secondBestGap: 80
+        },
+        {
+          ply: 2,
+          moveNumber: 1,
+          color: 'b',
+          san: 'e5',
+          uci: 'e7e5',
+          fenBefore: replay.positions[1],
+          fenAfter: replay.positions[2],
+          scoreBeforeWhite: 800,
+          scoreAfterWhite: 800,
+          bestMoveUci: 'e7e5',
+          bestMoveSan: 'e5',
+          centipawnLoss: 0,
+          winPercentDrop: 0,
+          classification: 'best',
+          phase: 'endgame',
+          secondBestGap: 300
+        },
+        {
+          ply: 3,
+          moveNumber: 2,
+          color: 'w',
+          san: 'Nf3',
+          uci: 'g1f3',
+          fenBefore: replay.positions[2],
+          fenAfter: replay.positions[3],
+          scoreBeforeWhite: 20,
+          scoreAfterWhite: -260,
+          bestMoveUci: 'f3e5',
+          bestMoveSan: 'Nxe5',
+          centipawnLoss: 280,
+          winPercentDrop: 25,
+          classification: 'blunder',
+          phase: 'middlegame',
+          secondBestGap: 200
+        }
+      ],
+      whiteAccuracy: 70,
+      blackAccuracy: 95,
+      whiteAcpl: 140,
+      blackAcpl: 0,
+      whiteBlunders: 1,
+      blackBlunders: 0,
+      whiteMistakes: 0,
+      blackMistakes: 0,
+      whiteInaccuracies: 0,
+      blackInaccuracies: 0,
+      keyMoment: null,
+      depth: 12,
+      opening: null,
+      reachedPhase: 'endgame',
+      style: {
+        white: {
+          tacticalScore: 99,
+          positionalScore: 70,
+          aggressiveness: 10,
+          prophylaxisScore: 5,
+          endgameScore: 95,
+          brilliantMoves: 0,
+          prophylacticMoves: 0,
+          tacticalOpportunities: 0,
+          sacrifices: 0
+        },
+        black: {
+          tacticalScore: 99,
+          positionalScore: 95,
+          aggressiveness: 10,
+          prophylaxisScore: 5,
+          endgameScore: 99,
+          brilliantMoves: 0,
+          prophylacticMoves: 0,
+          tacticalOpportunities: 0,
+          sacrifices: 0
+        }
+      }
+    }
+
+    const upgraded = enrichGameAnalysis(replay, legacy)
+    expect(upgraded.styleVersion).toBe(STYLE_METRICS_VERSION)
+    // White defended accurately on move 1 (-120 cp) -> prophylaxis should not be crushed to 5
+    expect(upgraded.style?.white.prophylaxisScore).toBeGreaterThanOrEqual(80)
+    // White blundered on a disputed tactical move (gap=200, drop=25) -> tacticalScore must reflect the miss
+    expect(upgraded.style?.white.tacticalScore).toBeLessThan(50)
+    // Black's only tactical/endgame move was in an already decided (+800) position -> excluded from tactical & endgame
+    expect(upgraded.style?.black.tacticalScore).toBeNull()
+    expect(upgraded.style?.black.endgameScore).toBeNull()
   })
 })

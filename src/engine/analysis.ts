@@ -30,6 +30,8 @@ export interface StyleMetrics {
   sacrifices: number
 }
 
+export const STYLE_METRICS_VERSION = 2
+
 export interface FullGameAnalysis {
   moves: MoveAnalysis[]
   whiteAccuracy: number
@@ -44,6 +46,7 @@ export interface FullGameAnalysis {
   blackInaccuracies: number
   keyMoment: MoveAnalysis | null
   depth: number
+  styleVersion?: number
   opening?: DetectedOpening | null
   reachedPhase?: GamePhase
   phaseTransitions?: {
@@ -256,6 +259,54 @@ function isInEnemyHalf(square: string, color: 'w' | 'b'): boolean {
   return color === 'w' ? rank >= 5 : rank <= 4
 }
 
+const DISPUTED_EVAL_CAP = 450
+
+function isQuietSan(san: string | null | undefined): boolean {
+  if (!san) return false
+  return !san.includes('x') && !san.includes('+') && !san.includes('#')
+}
+
+function isLuftOrCastleSan(san: string | null | undefined, color: 'w' | 'b'): boolean {
+  if (!san) return false
+  if (san === 'O-O' || san === 'O-O-O') return true
+  if (color === 'w') return san === 'h3' || san === 'a3' || san === 'Kh1' || san === 'Kh2'
+  return san === 'h6' || san === 'a6' || san === 'Kh8' || san === 'Kh7'
+}
+
+/**
+ * Unbiased tactical opportunity detector: determined strictly by the position
+ * before the move (disputed evaluation + sharp gap or forcing best move),
+ * independent of whether the player found or missed the tactic.
+ */
+function isTacticalOpportunity(move: MoveAnalysis, secondBestGap: number | null): boolean {
+  if (Math.abs(move.scoreBeforeWhite ?? 0) >= DISPUTED_EVAL_CAP) return false
+  if (secondBestGap === null) return false
+  if (secondBestGap >= 140) return true
+  const bestSan = move.bestMoveSan ?? ''
+  const bestForcing = bestSan.includes('x') || bestSan.includes('+') || bestSan.includes('#')
+  return bestForcing && secondBestGap >= 90
+}
+
+/**
+ * Unbiased prophylaxis/defense opportunity detector: determined by the position
+ * before the move (defending under pressure or needing a preventive quiet move),
+ * capturing both accurate defenses and missed threats without survivorship bias.
+ */
+function isProphylaxisOrDefenseOpportunity(move: MoveAnalysis, secondBestGap: number | null): boolean {
+  if (Math.abs(move.scoreBeforeWhite ?? 0) >= DISPUTED_EVAL_CAP) return false
+  const moverBefore = move.color === 'w' ? (move.scoreBeforeWhite ?? 0) : -(move.scoreBeforeWhite ?? 0)
+  // 1. Defending under real opponent pressure (-400 to -40 cp)
+  if (moverBefore <= -40 && moverBefore >= -400) return true
+  // 2. Preventive / prophylactic quiet move required in balanced or slightly better position
+  if (moverBefore > -40 && moverBefore <= 250) {
+    const bestSan = move.bestMoveSan ?? ''
+    if (isQuietSan(bestSan) && ((secondBestGap ?? 0) >= 60 || isLuftOrCastleSan(bestSan, move.color))) {
+      return true
+    }
+  }
+  return false
+}
+
 function computeMoveTags(
   move: MoveAnalysis,
   fenBefore: string,
@@ -315,8 +366,8 @@ function computeMoveTags(
     tags.push('brilliant')
   }
 
-  // Tactical: sharp position (high 2nd-best gap) or forcing move with significant stakes
-  if ((secondBestGap !== null && secondBestGap >= 140) || isCheck || isSacrifice) {
+  // Tactical: disputed sharp position or forcing best move (unbiased: includes missed tactics too)
+  if (isTacticalOpportunity(move, secondBestGap)) {
     tags.push('tactical')
   }
 
@@ -325,12 +376,9 @@ function computeMoveTags(
     tags.push('aggressive')
   }
 
-  // Prophylactic / preventive quiet move: castling, luft (h3/a3/h6/a6), or accurate quiet move under pressure
-  const isLuft =
-    (move.color === 'w' && (move.san === 'h3' || move.san === 'a3' || move.san === 'Kh1' || move.san === 'Kh2')) ||
-    (move.color === 'b' && (move.san === 'h6' || move.san === 'a6' || move.san === 'Kh8' || move.san === 'Kh7'))
+  // Prophylactic / preventive quiet move executed accurately
   const isQuietGood = !isCapture && !isCheck && drop <= 2.5 && (move.classification === 'best' || move.classification === 'good')
-  if (isQuietGood && (isCastle || isLuft || (moverScoreBefore <= 80 && moverScoreBefore >= -300 && !isInEnemyHalf(toSquare, move.color)))) {
+  if (isQuietGood && isProphylaxisOrDefenseOpportunity(move, secondBestGap)) {
     tags.push('prophylactic')
   }
 
@@ -360,12 +408,21 @@ function buildPhaseBreakdown(moves: MoveAnalysis[], color: 'w' | 'b'): PhaseBrea
   }
 }
 
-function buildStyleMetrics(moves: MoveAnalysis[], color: 'w' | 'b', phases: PhaseBreakdown): StyleMetrics {
+function buildStyleMetrics(moves: MoveAnalysis[], color: 'w' | 'b', _phases: PhaseBreakdown): StyleMetrics {
   const sideMoves = moves.filter((m) => m.color === color)
   const total = sideMoves.length || 1
+  const disputedMoves = sideMoves.filter((m) => Math.abs(m.scoreBeforeWhite ?? 0) < DISPUTED_EVAL_CAP)
 
-  const tacticalMoves = sideMoves.filter((m) => m.tags?.includes('tactical'))
-  const positionalMoves = sideMoves.filter((m) => !m.tags?.includes('tactical'))
+  const tacticalMoves = disputedMoves.filter((m) => isTacticalOpportunity(m, m.secondBestGap ?? null))
+  const positionalDisputed = disputedMoves.filter((m) => !isTacticalOpportunity(m, m.secondBestGap ?? null))
+  const positionalMoves = positionalDisputed.length
+    ? positionalDisputed
+    : sideMoves.filter((m) => !isTacticalOpportunity(m, m.secondBestGap ?? null))
+  const prophylaxisOpportunities = disputedMoves.filter((m) =>
+    isProphylaxisOrDefenseOpportunity(m, m.secondBestGap ?? null)
+  )
+  const endgameDisputed = disputedMoves.filter((m) => m.phase === 'endgame')
+
   const aggressiveMoves = sideMoves.filter((m) => m.tags?.includes('aggressive'))
   const prophylacticMoves = sideMoves.filter((m) => m.tags?.includes('prophylactic'))
   const brilliantMoves = sideMoves.filter((m) => m.tags?.includes('brilliant')).length
@@ -381,17 +438,12 @@ function buildStyleMetrics(moves: MoveAnalysis[], color: 'w' | 'b', phases: Phas
   const checksBonus = sideMoves.filter((m) => m.san.includes('+') || m.san.includes('#')).length / total
   const aggressiveness = Math.max(0, Math.min(100, Math.round((aggressiveRatio * 1.45 + checksBonus * 0.9 + (sacrifices / total) * 1.5) * 100)))
 
-  const prophylaxisRatio = prophylacticMoves.length / total
-  const prophylaxisScore = prophylacticMoves.length
-    ? Math.max(0, Math.min(100, Math.round(Math.min(1, prophylaxisRatio * 3.2) * (accFor(prophylacticMoves) ?? 75))))
-    : 0
-
   return {
     tacticalScore: accFor(tacticalMoves),
     positionalScore: accFor(positionalMoves),
     aggressiveness,
-    prophylaxisScore,
-    endgameScore: phases.endgame.accuracy !== null ? Math.round(phases.endgame.accuracy) : null,
+    prophylaxisScore: accFor(prophylaxisOpportunities),
+    endgameScore: endgameDisputed.length >= 2 ? accFor(endgameDisputed) : null,
     brilliantMoves,
     prophylacticMoves: prophylacticMoves.length,
     tacticalOpportunities: tacticalMoves.length,
@@ -458,19 +510,21 @@ function buildMoveAnalysis(
  * without re-running Stockfish.
  */
 export function enrichGameAnalysis(replay: GameReplay, analysis: FullGameAnalysis): FullGameAnalysis {
-  if (analysis.opening !== undefined && analysis.phaseStats && analysis.style && analysis.reachedPhase) {
+  const needsStyleUpgrade = analysis.styleVersion !== STYLE_METRICS_VERSION
+  if (!needsStyleUpgrade && analysis.opening !== undefined && analysis.phaseStats && analysis.style && analysis.reachedPhase) {
     return analysis
   }
   const phaseInfo = detectGamePhases(replay.positions)
   const enrichedMoves = analysis.moves.map((m, idx) => {
     const phase = m.phase ?? phaseInfo.phases[idx] ?? 'opening'
-    const tags = m.tags ?? computeMoveTags(m, m.fenBefore, m.fenAfter, m.secondBestGap ?? null)
+    const tags = needsStyleUpgrade || !m.tags ? computeMoveTags(m, m.fenBefore, m.fenAfter, m.secondBestGap ?? null) : m.tags
     return { ...m, phase, tags }
   })
   const whitePhases = buildPhaseBreakdown(enrichedMoves, 'w')
   const blackPhases = buildPhaseBreakdown(enrichedMoves, 'b')
   return {
     ...analysis,
+    styleVersion: STYLE_METRICS_VERSION,
     moves: enrichedMoves,
     opening: analysis.opening !== undefined ? analysis.opening : detectOpening(replay.moves.map((m) => m.san), replay.headers),
     reachedPhase: phaseInfo.reachedPhase,
@@ -559,6 +613,7 @@ export async function analyzeFullGame(
     blackInaccuracies: count('b', 'inaccuracy'),
     keyMoment,
     depth,
+    styleVersion: STYLE_METRICS_VERSION,
     opening,
     reachedPhase: phaseInfo.reachedPhase,
     phaseTransitions: {
