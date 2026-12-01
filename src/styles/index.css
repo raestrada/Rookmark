@@ -8699,3 +8699,183 @@ h3 {
 :where(html[data-force-tablet='true']) .board-column {
   position: static;
 }
+
+/* =========================================================
+   Tournament Prediction Tab (Monte Carlo + GM AI)
+   ========================================================= */
+.prediction-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.pred-header-card__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.pred-followed-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.pred-followed-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.pred-followed-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, transform 140ms ease;
+}
+
+.pred-followed-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.pred-followed-card.is-primary {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+
+.pred-followed-card__head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.pred-followed-card__rank {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent-strong);
+  flex: 0 0 auto;
+}
+
+.pred-followed-card__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.pred-followed-card__probs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pred-followed-card__probs small {
+  display: block;
+  font-size: 9.5px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.pred-followed-card__probs strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.pred-followed-card__probs em {
+  font-style: normal;
+  font-size: 10px;
+  margin-left: 3px;
+}
+
+.pred-followed-card__probs em.is-pos {
+  color: var(--success);
+}
+
+.pred-followed-card__probs em.is-neg {
+  color: var(--danger);
+}
+
+.pred-followed-card__signals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pred-signal-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.pred-player-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pred-star {
+  color: #d49b2a;
+  flex: 0 0 auto;
+}
+
+.pred-heart {
+  color: var(--accent-strong);
+  flex: 0 0 auto;
+}
+
+.pred-bar-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 120px;
+}
+
+.pred-bar {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.pred-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--success));
+}
+
+.pred-table tr.is-followed-row td {
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+
+.pred-table tr.is-primary-row td {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}

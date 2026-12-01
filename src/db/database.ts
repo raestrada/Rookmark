@@ -1190,7 +1190,10 @@ export class RookmarkDatabase {
   async removeTournament(id: string): Promise<void> {
     this.db.run(`DELETE FROM tournaments WHERE id = ?`, [id])
     this.db.run(`DELETE FROM players WHERE id NOT IN (SELECT DISTINCT player_id FROM tournament_players)`)
-    this.db.run(`DELETE FROM settings WHERE key = ?`, [`tournament_r1_pairing:${id}`])
+    this.db.run(
+      `DELETE FROM settings WHERE key IN (?, ?, ?)`,
+      [`tournament_r1_pairing:${id}`, `tournament_prediction:${id}`, `ai_tournament_prediction:${id}`]
+    )
     await this.persist()
   }
 
@@ -1199,7 +1202,7 @@ export class RookmarkDatabase {
       `DELETE FROM game_player_links; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM players; DELETE FROM saved_filters;`
     )
     this.db.exec(
-      `DELETE FROM settings WHERE key = 'primary_favorite_player_id' OR key LIKE 'player_fide:%' OR key LIKE 'ai_coach_thread:%' OR key LIKE 'ai_compare_thread:%' OR key LIKE 'ai_match_prep:%' OR key LIKE 'ai_game_commentary:%' OR key LIKE 'tournament_r1_pairing:%';`
+      `DELETE FROM settings WHERE key = 'primary_favorite_player_id' OR key LIKE 'player_fide:%' OR key LIKE 'ai_coach_thread:%' OR key LIKE 'ai_compare_thread:%' OR key LIKE 'ai_match_prep:%' OR key LIKE 'ai_game_commentary:%' OR key LIKE 'tournament_r1_pairing:%' OR key LIKE 'tournament_prediction:%' OR key LIKE 'ai_tournament_prediction:%';`
     )
     await this.persist()
   }
