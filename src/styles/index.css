@@ -8879,3 +8879,140 @@ h3 {
 .pred-table tr.is-primary-row td {
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
+
+.pred-subtabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.pred-subtab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 140ms ease;
+}
+
+.pred-subtab:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+}
+
+.pred-subtab.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+  box-shadow: 0 2px 8px rgba(17, 42, 36, 0.06);
+}
+
+.pred-subtab--ai.is-active {
+  color: var(--accent-strong);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+.pred-subtab__badge {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+.pred-podium-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pred-podium-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.pred-podium-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, transform 140ms ease;
+}
+
+.pred-podium-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.pred-podium-card--1 {
+  border-color: color-mix(in srgb, #d49b2a 55%, var(--line));
+  background: color-mix(in srgb, #d49b2a 7%, var(--surface));
+}
+
+.pred-podium-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pred-podium-medal {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--accent-strong);
+}
+
+.pred-podium-card__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14.5px;
+  color: var(--ink);
+}
+
+.pred-podium-card__kpis {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.pred-podium-card__kpis small {
+  display: block;
+  font-size: 9.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.pred-podium-card__kpis strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+@media (max-width: 680px) {
+  .pred-subtabs {
+    grid-template-columns: 1fr;
+  }
+}

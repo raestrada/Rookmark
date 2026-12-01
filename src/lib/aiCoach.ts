@@ -1061,6 +1061,253 @@ At the VERY END, ALWAYS include:
 <suggestions>["Scenario follow-up 1", "Follow-up 2", "Follow-up 3", "Follow-up 4"]</suggestions>`
 }
 
+export function exportTournamentPredictionHtmlReport(params: {
+  tournament: Tournament
+  prediction: TournamentPredictionResult
+  aiTurns: Array<{ role: 'user' | 'assistant'; html?: string; model?: string }>
+  isEs: boolean
+}): void {
+  const { tournament, prediction, aiTurns, isEs } = params
+  const esc = (s: string | number | null | undefined) =>
+    String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+
+  const modeText =
+    prediction.mode === 'pre-tournament'
+      ? isEs
+        ? `Pre-torneo · ${prediction.totalRounds} rondas`
+        : `Pre-tournament · ${prediction.totalRounds} rounds`
+      : prediction.mode === 'live'
+        ? isEs
+          ? `En curso · Ronda ${prediction.completedRounds}/${prediction.totalRounds} (${prediction.remainingRounds} restantes)`
+          : `Live · Round ${prediction.completedRounds}/${prediction.totalRounds} (${prediction.remainingRounds} left)`
+        : isEs
+          ? `Modelo vs Realidad · ${prediction.totalRounds} rondas`
+          : `Model vs Actual · ${prediction.totalRounds} rounds`
+
+  const top3 = prediction.players.slice(0, 3)
+  const medals = ['🥇 1.º Proyectado', '🥈 2.º Proyectado', '🥉 3.º Proyectado']
+  const medalsEn = ['🥇 Projected 1st', '🥈 Projected 2nd', '🥉 Projected 3rd']
+
+  const podiumHtml = top3.length
+    ? `<section class="section">
+        <div class="section-title">${isEs ? 'Podio Proyectado (Top 3)' : 'Projected Podium (Top 3)'}</div>
+        <div class="podium-grid">
+          ${top3
+            .map((p, idx) => {
+              const label = isEs ? medals[idx] : medalsEn[idx]
+              return `<div class="podium-card podium-card--${idx + 1}">
+                <span class="podium-medal">${label}</span>
+                <h3>${p.isPrimaryFavorite ? '★ ' : ''}${esc(p.name)}</h3>
+                <div class="podium-meta">${esc(p.federation ?? '—')}${p.title ? ` · ${esc(p.title)}` : ''} · Elo real ${p.effectiveElo}</div>
+                <div class="podium-kpis">
+                  <div><small>${isEs ? 'Pts esp.' : 'Exp. pts'}</small><strong>${p.expectedPoints.toFixed(2)}</strong></div>
+                  <div><small>${isEs ? 'Campeón' : '1st'}</small><strong>${p.winProb.toFixed(1)}%</strong></div>
+                  <div><small>${isEs ? 'Podio' : 'Top 3'}</small><strong>${p.podiumProb.toFixed(1)}%</strong></div>
+                </div>
+              </div>`
+            })
+            .join('\n')}
+        </div>
+      </section>`
+    : ''
+
+  const followedHtml = prediction.followedSummary.length
+    ? `<section class="section">
+        <div class="section-title">${isEs ? `Pronóstico para tus jugadoras seguidas (${prediction.followedSummary.length})` : `Outlook for Followed Players (${prediction.followedSummary.length})`}</div>
+        <div class="followed-grid">
+          ${prediction.followedSummary
+            .map((row) => {
+              const rank = prediction.players.findIndex((x) => x.playerId === row.playerId) + 1
+              const delta = row.fideElo ? row.effectiveElo - row.fideElo : null
+              const deltaHtml =
+                delta !== null && Math.abs(delta) >= 15
+                  ? ` <span class="${delta > 0 ? 'delta-pos' : 'delta-neg'}">(${delta > 0 ? '+' : ''}${delta})</span>`
+                  : ''
+              return `<div class="followed-card${row.isPrimaryFavorite ? ' is-primary' : ''}">
+                <div class="followed-head">
+                  <span class="rank-pill">#${rank}</span>
+                  <strong>${row.isPrimaryFavorite ? '★ ' : ''}${esc(row.name)}</strong>
+                  <span class="pts-pill">${row.expectedPoints.toFixed(2)} pts</span>
+                </div>
+                <div class="followed-kpis">
+                  <div><small>${isEs ? 'Campeón' : '1st'}</small><strong>${row.winProb.toFixed(1)}%</strong></div>
+                  <div><small>${isEs ? 'Podio' : 'Top 3'}</small><strong>${row.podiumProb.toFixed(1)}%</strong></div>
+                  <div><small>Top 5</small><strong>${row.top5Prob.toFixed(1)}%</strong></div>
+                  <div><small>${isEs ? 'Elo real' : 'True Elo'}</small><strong>${row.effectiveElo}${deltaHtml}</strong></div>
+                </div>
+                <div class="signal-row">
+                  ${row.signals.map((s) => `<span class="sig">${esc(s)}</span>`).join('')}
+                  ${row.actualRank ? `<span class="sig">${isEs ? `Actual #${row.actualRank}` : `Cur #${row.actualRank}`}</span>` : ''}
+                </div>
+              </div>`
+            })
+            .join('\n')}
+        </div>
+      </section>`
+    : ''
+
+  const assistantTurns = aiTurns.filter((t) => t.role === 'assistant' && t.html)
+  const aiSectionHtml = assistantTurns.length
+    ? `<section class="section">
+        <div class="section-title">${isEs ? 'Pronóstico Analítico GM IA' : 'GM AI Analytical Forecast'}</div>
+        ${assistantTurns
+          .map(
+            (t) =>
+              `${t.model ? `<div class="model-pill">${isEs ? 'Generado con' : 'Generated with'} <strong>${esc(t.model)}</strong></div>` : ''}${sanitizeReportHtml(t.html ?? '')}`
+          )
+          .join('\n<hr class="divider" />\n')}
+      </section>`
+    : `<section class="section">
+        <div class="section-title">${isEs ? 'Pronóstico Analítico GM IA' : 'GM AI Analytical Forecast'}</div>
+        <div class="ai-card"><p style="margin:0;color:var(--muted);">${isEs ? 'Aún no se ha generado el análisis narrativo GM IA para este torneo. Puedes generarlo en la pestaña "Pronóstico GM IA" y volver a exportar.' : 'No GM AI narrative forecast has been generated yet for this tournament.'}</p></div>
+      </section>`
+
+  const tableRowsHtml = prediction.players
+    .map((row, idx) => {
+      const cls = row.isPrimaryFavorite ? ' class="row-primary"' : row.isFollowed ? ' class="row-followed"' : ''
+      const badge = row.isPrimaryFavorite ? '★ ' : row.isFollowed ? '♥ ' : ''
+      const fideSub = row.fideElo && row.fideElo !== row.effectiveElo ? ` <small>(${row.fideElo})</small>` : ''
+      return `<tr${cls}>
+        <td><strong>${idx + 1}</strong></td>
+        <td>${badge}<strong>${esc(row.name)}</strong>${row.federation ? ` <small>${esc(row.federation)}</small>` : ''}${row.actualRank ? ` <span class="sig">#${row.actualRank}</span>` : ''}</td>
+        <td><strong>${row.effectiveElo}</strong>${fideSub}</td>
+        <td><strong>${row.expectedPoints.toFixed(2)}</strong></td>
+        <td><strong>${row.winProb.toFixed(1)}%</strong></td>
+        <td>
+          <div class="bar-wrap">
+            <div class="bar"><span style="width:${Math.min(100, row.podiumProb)}%"></span></div>
+            <strong>${row.podiumProb.toFixed(1)}%</strong>
+          </div>
+        </td>
+        <td>${row.top5Prob.toFixed(1)}%</td>
+        <td class="muted">#${row.bestRank}–#${row.worstRank}</td>
+      </tr>`
+    })
+    .join('\n')
+
+  const tableHtml = `<section class="section">
+    <div class="section-title">${isEs ? `Tabla completa de probabilidades (${prediction.players.length} jugadores)` : `Full Probability Table (${prediction.players.length} players)`}</div>
+    <div class="ai-card" style="padding:12px 14px;overflow-x:auto;">
+      <table class="ai-table pred-report-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>${isEs ? 'Jugador' : 'Player'}</th>
+            <th>${isEs ? 'Elo real' : 'True Elo'}</th>
+            <th>${isEs ? 'Pts esp.' : 'Exp. pts'}</th>
+            <th>${isEs ? '1.º %' : '1st %'}</th>
+            <th>${isEs ? 'Podio (Top 3)' : 'Podium (Top 3)'}</th>
+            <th>Top 5</th>
+            <th>${isEs ? 'Rango' : 'Range'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${tableRowsHtml}
+        </tbody>
+      </table>
+    </div>
+  </section>`
+
+  const safeTitle = esc(`Rookmark Predicción — ${tournament.name}`)
+  const generatedDate = esc(prediction.generatedAt.slice(0, 16).replace('T', ' '))
+
+  const doc = `<!doctype html>
+<html lang="${isEs ? 'es' : 'en'}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${safeTitle}</title>
+<style>
+  :root { --bg:#f4efe3; --surface:#fffdf7; --surface-soft:#f7f2e7; --ink:#172a24; --muted:#6b7772; --line:#dcd5c5; --accent:#ed795d; --accent-strong:#d85e43; --forest:#112a24; --success:#2e7d5b; --danger:#c9433b; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px 20px; background:var(--bg); color:var(--ink); font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; line-height:1.55; }
+  .wrap { max-width:1040px; margin:0 auto; display:flex; flex-direction:column; gap:24px; }
+  .hero { padding:26px 28px; border-radius:18px; background:linear-gradient(135deg, var(--forest) 0%, #1a3d34 100%); color:#f7f1e2; box-shadow:0 12px 32px rgba(17,42,36,0.16); }
+  .hero small { display:inline-block; font-size:11px; font-weight:800; letter-spacing:0.09em; text-transform:uppercase; color:#f2c79d; }
+  .hero h1 { margin:6px 0 10px; font-size:28px; line-height:1.2; }
+  .hero-meta { display:flex; flex-wrap:wrap; gap:10px; font-size:12.5px; color:rgba(247,241,226,0.85); }
+  .hero-pill { padding:3px 10px; border-radius:999px; background:rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.18); font-weight:600; }
+  .section { display:flex; flex-direction:column; gap:12px; }
+  .section-title { font-size:13px; font-weight:800; text-transform:uppercase; letter-spacing:0.07em; color:var(--muted); border-bottom:2px solid var(--line); padding-bottom:6px; }
+  .podium-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px; }
+  .podium-card { padding:18px; border-radius:14px; background:var(--surface); border:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
+  .podium-card--1 { border-color:#d49b2a; background:linear-gradient(180deg, #fffaf0 0%, var(--surface) 100%); }
+  .podium-medal { font-size:11px; font-weight:800; text-transform:uppercase; color:var(--accent-strong); }
+  .podium-card h3 { margin:0; font-size:17px; }
+  .podium-meta { font-size:12px; color:var(--muted); }
+  .podium-kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding-top:8px; border-top:1px solid var(--line); }
+  .podium-kpis small, .followed-kpis small { display:block; font-size:10px; text-transform:uppercase; color:var(--muted); }
+  .podium-kpis strong, .followed-kpis strong { font-size:15px; }
+  .followed-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:12px; }
+  .followed-card { padding:14px; border-radius:12px; background:var(--surface); border:1px solid var(--line); display:flex; flex-direction:column; gap:10px; }
+  .followed-card.is-primary { border-color:var(--accent); background:#fff9f6; }
+  .followed-head { display:flex; align-items:center; gap:8px; }
+  .rank-pill { font-size:11px; font-weight:800; color:var(--accent-strong); }
+  .pts-pill { margin-left:auto; font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:var(--surface-soft); border:1px solid var(--line); }
+  .followed-kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .delta-pos { color:var(--success); font-size:11px; }
+  .delta-neg { color:var(--danger); font-size:11px; }
+  .signal-row { display:flex; flex-wrap:wrap; gap:5px; }
+  .sig { display:inline-block; padding:1px 7px; border-radius:999px; background:var(--surface-soft); border:1px solid var(--line); font-size:10px; font-weight:700; color:var(--muted); }
+  .model-pill { display:inline-block; align-self:flex-start; padding:3px 10px; border-radius:999px; background:var(--surface-soft); border:1px solid var(--line); font-size:11.5px; color:var(--muted); margin-bottom:6px; }
+  .ai-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px,1fr)); gap:14px; }
+  .ai-card { padding:18px; border-radius:14px; background:var(--surface); border:1px solid var(--line); }
+  .ai-card--lead { border-left:4px solid var(--accent); }
+  .ai-card h3 { margin:0 0 8px; font-size:16px; }
+  .ai-badge { display:inline-block; padding:2px 8px; border-radius:6px; font-size:11px; font-weight:700; background:var(--surface-soft); border:1px solid var(--line); }
+  .ai-badge--accent { background:#fbe7df; color:var(--accent-strong); border-color:transparent; }
+  .ai-badge--ok { background:#e3f3eb; color:var(--success); border-color:transparent; }
+  .ai-badge--warn { background:#fef3d6; color:#9a6700; border-color:transparent; }
+  .ai-table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  .ai-table th, .ai-table td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; }
+  .ai-table th { font-size:10.5px; text-transform:uppercase; color:var(--muted); letter-spacing:0.04em; }
+  .row-followed td { background:rgba(237,121,93,0.05); }
+  .row-primary td { background:rgba(237,121,93,0.11); }
+  .bar-wrap { display:flex; align-items:center; gap:8px; min-width:130px; }
+  .bar { flex:1; height:7px; border-radius:999px; background:var(--surface-soft); border:1px solid var(--line); overflow:hidden; }
+  .bar span { display:block; height:100%; background:linear-gradient(90deg, var(--accent), var(--success)); }
+  .muted { color:var(--muted); }
+  .divider { border:none; border-top:1px solid var(--line); margin:12px 0; }
+  footer { text-align:center; font-size:11.5px; color:var(--muted); padding-top:8px; }
+  @media print { body { background:#fff; padding:0; } .hero { box-shadow:none; } }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <small>ROOKMARK · ${isEs ? 'INFORME COMPLETO DE PREDICCIÓN DE TORNEO' : 'COMPLETE TOURNAMENT PREDICTION REPORT'}</small>
+      <h1>${esc(tournament.name)}</h1>
+      <div class="hero-meta">
+        <span class="hero-pill">${esc(modeText)}</span>
+        <span class="hero-pill">${isEs ? 'Ritmo' : 'Pace'}: ${esc(prediction.timeControl.toUpperCase())}</span>
+        <span class="hero-pill">${prediction.players.length} ${isEs ? 'jugadores' : 'players'}</span>
+        <span class="hero-pill">${prediction.iterations} ${isEs ? 'simulaciones suizas' : 'Swiss sims'}</span>
+        ${tournament.federation ? `<span class="hero-pill">${esc(tournament.federation)}</span>` : ''}
+        <span class="hero-pill">${generatedDate}</span>
+      </div>
+    </header>
+    ${podiumHtml}
+    ${followedHtml}
+    ${aiSectionHtml}
+    ${tableHtml}
+    <footer>Rookmark · ${isEs ? 'Generado localmente con datos FIDE, Stockfish y simulación Suiza Monte Carlo' : 'Generated locally with FIDE, Stockfish & Swiss Monte Carlo simulation'}</footer>
+  </div>
+</body>
+</html>`
+
+  const blob = new Blob([doc], { type: 'text/html;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `rookmark-prediccion-${tournament.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}.html`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 export function exportStandaloneHtmlReport(title: string, bodyHtml: string): void {
   const safeTitle = title
     .replace(/&/g, '&amp;')

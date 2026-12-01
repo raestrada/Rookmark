@@ -4,6 +4,7 @@ import {
   Download,
   Heart,
   KeyRound,
+  ListOrdered,
   LoaderCircle,
   RefreshCw,
   Send,
@@ -37,7 +38,7 @@ import {
 import {
   buildTournamentPredictionAiContext,
   buildTournamentPredictionSystemPrompt,
-  exportStandaloneHtmlReport,
+  exportTournamentPredictionHtmlReport,
   parseAiCoachOutput
 } from '../lib/aiCoach'
 import { Pagination, usePagination } from './Pagination'
@@ -91,6 +92,7 @@ export function TournamentPredictionTab({
   const aiKey = `ai_tournament_prediction:${tournament.id}`
 
   const [prediction, setPrediction] = useState<TournamentPredictionResult | null>(null)
+  const [subTab, setSubTab] = useState<'summary' | 'ai' | 'table'>('summary')
   const [simBusy, setSimBusy] = useState(false)
   const [fideBusy, setFideBusy] = useState(false)
   const [fideProgress, setFideProgress] = useState<{ done: number; total: number } | null>(null)
@@ -388,14 +390,19 @@ export function TournamentPredictionTab({
     return []
   }, [turns])
 
-  const combinedAiHtml = useMemo(
-    () =>
-      turns
-        .filter((t) => t.role === 'assistant' && t.html)
-        .map((t) => t.html!)
-        .join('\n<hr class="ai-divider" />\n'),
-    [turns]
-  )
+  const handleDownloadFullReport = () => {
+    if (!prediction) return
+    exportTournamentPredictionHtmlReport({
+      tournament,
+      prediction,
+      aiTurns: turns,
+      isEs
+    })
+    showToast(
+      isEs ? 'Informe HTML completo descargado.' : 'Complete HTML report downloaded.',
+      'success'
+    )
+  }
 
   const modeLabel = !prediction
     ? ''
@@ -422,7 +429,7 @@ export function TournamentPredictionTab({
 
   return (
     <div className="prediction-tab">
-      {/* Top Control Card */}
+      {/* Top Control Card + Sub-Tabs */}
       <section className="coach-card pred-header-card">
         <div className="coach-card__head">
           <div>
@@ -459,43 +466,95 @@ export function TournamentPredictionTab({
             >
               {fideBusy ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
               {fideBusy && fideProgress
-                ? isEs
-                  ? `FIDE ${fideProgress.done}/${fideProgress.total}...`
-                  : `FIDE ${fideProgress.done}/${fideProgress.total}...`
+                ? `FIDE ${fideProgress.done}/${fideProgress.total}...`
                 : isEs
-                  ? 'Refrescar FIDE y recalcular'
-                  : 'Refresh FIDE & recalculate'}
+                  ? 'Refrescar FIDE'
+                  : 'Refresh FIDE'}
             </button>
+            {prediction ? (
+              <button
+                type="button"
+                className="button button--outline button--sm"
+                onClick={handleDownloadFullReport}
+                title={isEs ? 'Descargar informe HTML bonito con todas las sub-pestañas' : 'Download full structured HTML report with all sub-tabs'}
+              >
+                <Download size={14} /> {isEs ? 'Informe completo HTML' : 'Full HTML report'}
+              </button>
+            ) : null}
           </div>
         </div>
 
-        {/* Followed Players Outlook Strip */}
-        {prediction && prediction.followedSummary.length > 0 ? (
-          <div className="pred-followed-block">
+        {/* Sub-Tabs Navigation */}
+        <div className="pred-subtabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'summary'}
+            className={cx('pred-subtab', subTab === 'summary' && 'is-active')}
+            onClick={() => setSubTab('summary')}
+          >
+            <Trophy size={14} />
+            <span>{isEs ? 'Podio y Seguidas' : 'Podium & Followed'}</span>
+            {prediction && prediction.followedSummary.length > 0 ? (
+              <em className="pred-subtab__badge">{prediction.followedSummary.length}</em>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'ai'}
+            className={cx('pred-subtab pred-subtab--ai', subTab === 'ai' && 'is-active')}
+            onClick={() => setSubTab('ai')}
+          >
+            <Sparkles size={14} />
+            <span>{isEs ? 'Pronóstico GM IA' : 'GM AI Forecast'}</span>
+            {turns.length > 0 ? <em className="pred-subtab__badge">✓</em> : null}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'table'}
+            className={cx('pred-subtab', subTab === 'table' && 'is-active')}
+            onClick={() => setSubTab('table')}
+          >
+            <ListOrdered size={14} />
+            <span>{isEs ? 'Tabla de Probabilidades' : 'Probability Table'}</span>
+            {prediction ? <em className="pred-subtab__badge">{prediction.players.length}</em> : null}
+          </button>
+        </div>
+      </section>
+
+      {/* SUB-TAB 1: Projected Podium (Top 3) + Followed Players Outlook */}
+      {subTab === 'summary' && prediction ? (
+        <section className="coach-card pred-summary-card">
+          <div className="pred-podium-block">
             <span className="filter-label">
-              <Heart size={12} /> {isEs ? `Pronóstico para tus seguidas (${prediction.followedSummary.length})` : `Outlook for your followed players (${prediction.followedSummary.length})`}
+              <Trophy size={12} /> {isEs ? 'Podio proyectado (Top 3)' : 'Projected Podium (Top 3)'}
             </span>
-            <div className="pred-followed-grid">
-              {prediction.followedSummary.map((row) => {
-                const projRank = prediction.players.findIndex((p) => p.playerId === row.playerId) + 1
+            <div className="pred-podium-grid">
+              {prediction.players.slice(0, 3).map((row, idx) => {
                 const rawPlayer = playerMap.get(row.playerId)
-                const eloDelta = row.fideElo ? row.effectiveElo - row.fideElo : null
+                const medal = idx === 0 ? '🥇 1.º' : idx === 1 ? '🥈 2.º' : '🥉 3.º'
                 return (
                   <button
                     key={row.playerId}
                     type="button"
-                    className={cx('pred-followed-card', row.isPrimaryFavorite && 'is-primary')}
+                    className={cx('pred-podium-card', `pred-podium-card--${idx + 1}`)}
                     onClick={() => rawPlayer && onSelectPlayer(rawPlayer)}
                   >
-                    <div className="pred-followed-card__head">
-                      <span className="pred-followed-card__rank">#{projRank}</span>
-                      <strong className="pred-followed-card__name">
-                        {row.isPrimaryFavorite ? <Star size={12} fill="currentColor" /> : null}
-                        {row.name}
-                      </strong>
-                      <span className="soft-badge">{row.expectedPoints.toFixed(1)} pts</span>
+                    <div className="pred-podium-card__top">
+                      <span className="pred-podium-medal">{medal}</span>
+                      <span className="soft-badge">{row.expectedPoints.toFixed(2)} pts</span>
                     </div>
-                    <div className="pred-followed-card__probs">
+                    <strong className="pred-podium-card__name">
+                      {row.isPrimaryFavorite ? <Star size={13} fill="currentColor" className="pred-star" /> : null}
+                      {row.name}
+                    </strong>
+                    <small className="muted">
+                      {row.federation ?? '—'}
+                      {row.title ? ` · ${row.title}` : ''} · {isEs ? 'Elo real' : 'True Elo'} {row.effectiveElo}
+                    </small>
+                    <div className="pred-podium-card__kpis">
                       <div>
                         <small>{isEs ? 'Campeón' : '1st'}</small>
                         <strong>{row.winProb.toFixed(1)}%</strong>
@@ -508,39 +567,86 @@ export function TournamentPredictionTab({
                         <small>Top 5</small>
                         <strong>{row.top5Prob.toFixed(1)}%</strong>
                       </div>
-                      <div>
-                        <small>{isEs ? 'Elo real' : 'True Elo'}</small>
-                        <strong>
-                          {row.effectiveElo}
-                          {eloDelta !== null && Math.abs(eloDelta) >= 15 ? (
-                            <em className={eloDelta > 0 ? 'is-pos' : 'is-neg'}>
-                              {eloDelta > 0 ? `+${eloDelta}` : eloDelta}
-                            </em>
-                          ) : null}
-                        </strong>
-                      </div>
-                    </div>
-                    <div className="pred-followed-card__signals">
-                      {row.signals.map((sig) => (
-                        <span key={sig} className="pred-signal-chip">
-                          {sig}
-                        </span>
-                      ))}
-                      {row.actualRank ? (
-                        <span className="pred-signal-chip">
-                          {isEs ? `Real: #${row.actualRank}` : `Actual: #${row.actualRank}`}
-                        </span>
-                      ) : null}
                     </div>
                   </button>
                 )
               })}
             </div>
           </div>
-        ) : null}
-      </section>
 
-      {/* GM AI Tournament Analyst Section */}
+          {prediction.followedSummary.length > 0 ? (
+            <div className="pred-followed-block">
+              <span className="filter-label">
+                <Heart size={12} /> {isEs ? `Pronóstico para tus seguidas (${prediction.followedSummary.length})` : `Outlook for your followed players (${prediction.followedSummary.length})`}
+              </span>
+              <div className="pred-followed-grid">
+                {prediction.followedSummary.map((row) => {
+                  const projRank = prediction.players.findIndex((p) => p.playerId === row.playerId) + 1
+                  const rawPlayer = playerMap.get(row.playerId)
+                  const eloDelta = row.fideElo ? row.effectiveElo - row.fideElo : null
+                  return (
+                    <button
+                      key={row.playerId}
+                      type="button"
+                      className={cx('pred-followed-card', row.isPrimaryFavorite && 'is-primary')}
+                      onClick={() => rawPlayer && onSelectPlayer(rawPlayer)}
+                    >
+                      <div className="pred-followed-card__head">
+                        <span className="pred-followed-card__rank">#{projRank}</span>
+                        <strong className="pred-followed-card__name">
+                          {row.isPrimaryFavorite ? <Star size={12} fill="currentColor" /> : null}
+                          {row.name}
+                        </strong>
+                        <span className="soft-badge">{row.expectedPoints.toFixed(1)} pts</span>
+                      </div>
+                      <div className="pred-followed-card__probs">
+                        <div>
+                          <small>{isEs ? 'Campeón' : '1st'}</small>
+                          <strong>{row.winProb.toFixed(1)}%</strong>
+                        </div>
+                        <div>
+                          <small>{isEs ? 'Podio' : 'Top 3'}</small>
+                          <strong>{row.podiumProb.toFixed(1)}%</strong>
+                        </div>
+                        <div>
+                          <small>Top 5</small>
+                          <strong>{row.top5Prob.toFixed(1)}%</strong>
+                        </div>
+                        <div>
+                          <small>{isEs ? 'Elo real' : 'True Elo'}</small>
+                          <strong>
+                            {row.effectiveElo}
+                            {eloDelta !== null && Math.abs(eloDelta) >= 15 ? (
+                              <em className={eloDelta > 0 ? 'is-pos' : 'is-neg'}>
+                                {eloDelta > 0 ? `+${eloDelta}` : eloDelta}
+                              </em>
+                            ) : null}
+                          </strong>
+                        </div>
+                      </div>
+                      <div className="pred-followed-card__signals">
+                        {row.signals.map((sig) => (
+                          <span key={sig} className="pred-signal-chip">
+                            {sig}
+                          </span>
+                        ))}
+                        {row.actualRank ? (
+                          <span className="pred-signal-chip">
+                            {isEs ? `Real: #${row.actualRank}` : `Actual: #${row.actualRank}`}
+                          </span>
+                        ) : null}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* SUB-TAB 2: GM AI Tournament Analyst Section */}
+      {subTab === 'ai' ? (
       <section className="coach-card pred-ai-card">
         <div className="coach-card__head">
           <div>
@@ -562,16 +668,6 @@ export function TournamentPredictionTab({
               <KeyRound size={13} />
               {apiKey.trim() ? (isEs ? 'Modelo / API' : 'Model / API') : isEs ? 'Configurar IA' : 'Set up AI'}
             </button>
-            {combinedAiHtml ? (
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => exportStandaloneHtmlReport(`Rookmark Prediccion - ${tournament.name}`, combinedAiHtml)}
-                title={isEs ? 'Descargar pronóstico HTML' : 'Download HTML forecast'}
-              >
-                <Download size={15} />
-              </button>
-            ) : null}
             {turns.length > 0 && !aiBusy ? (
               <button
                 type="button"
@@ -729,9 +825,10 @@ export function TournamentPredictionTab({
           </div>
         ) : null}
       </section>
+      ) : null}
 
-      {/* Full Probability Standings Table */}
-      {prediction ? (
+      {/* SUB-TAB 3: Full Probability Standings Table */}
+      {subTab === 'table' && prediction ? (
         <section className="coach-card">
           <div className="coach-card__head">
             <div>
