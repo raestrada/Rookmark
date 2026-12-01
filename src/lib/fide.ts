@@ -8,6 +8,7 @@ export interface PlayerFideProfile {
   rapid: number | null
   blitz: number | null
   updatedAt: string
+  manual?: boolean
 }
 
 export interface FideProfileStore {
@@ -99,6 +100,9 @@ export async function syncPlayerFideProfileIfNeeded(
   const existing = store.getPlayerFideProfile(playerId)
   const fideId = cleanFideId(rawFideId ?? existing?.fideId ?? '')
   if (!fideId) return { profile: existing, updated: false }
+  if (existing?.manual) {
+    return { profile: existing, updated: false }
+  }
   if (existing && existing.fideId === fideId && !isFideProfileStale(existing, maxAgeHours)) {
     return { profile: existing, updated: false }
   }

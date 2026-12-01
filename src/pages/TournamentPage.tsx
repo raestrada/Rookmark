@@ -96,6 +96,14 @@ export function TournamentPage() {
         const chunk = fideTargets.slice(i, i + BATCH_SIZE)
         const results = await Promise.all(
           chunk.map(async ({ player, fideId }) => {
+            const existing = db.getPlayerFideProfile(player.id)
+            if (existing?.manual && existing.fideId === fideId) {
+              return {
+                playerId: player.id,
+                profile: existing,
+                ratingForEvent: pickRatingForTimeControl(existing, timeControl)
+              }
+            }
             try {
               const profile = await fetchFideProfile(fideId)
               return {
@@ -104,6 +112,13 @@ export function TournamentPage() {
                 ratingForEvent: pickRatingForTimeControl(profile, timeControl)
               }
             } catch {
+              if (existing && existing.fideId === fideId) {
+                return {
+                  playerId: player.id,
+                  profile: existing,
+                  ratingForEvent: pickRatingForTimeControl(existing, timeControl)
+                }
+              }
               return null
             }
           })
