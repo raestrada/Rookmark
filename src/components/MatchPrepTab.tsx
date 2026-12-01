@@ -24,6 +24,7 @@ import {
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
+import { ArchetypeIcon } from './ArchetypeIcon'
 import type { EngineEvaluation, FollowedPlayer } from '../types'
 import {
   buildMatchPrepReport,
@@ -636,11 +637,13 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
             <div className="archetype-clash-banner">
               <div className="archetype-clash-banner__head">
                 <span className="archetype-pill">
+                  <ArchetypeIcon id={report.oppProfile.archetype.id} size={13} />
                   {isEs ? 'Rival:' : 'Opponent:'}{' '}
                   {isEs ? report.oppProfile.archetype.nameEs : report.oppProfile.archetype.nameEn}
                 </span>
                 {report.ourProfile.archetype ? (
-                  <span className="soft-badge">
+                  <span className="soft-badge archetype-pill--inline">
+                    <ArchetypeIcon id={report.ourProfile.archetype.id} size={12} />
                     {isEs ? 'Tú:' : 'You:'}{' '}
                     {isEs ? report.ourProfile.archetype.nameEs : report.ourProfile.archetype.nameEn}
                   </span>

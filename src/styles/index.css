@@ -9016,3 +9016,32 @@ h3 {
     grid-template-columns: 1fr;
   }
 }
+
+.fed-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+}
+
+.fed-flag {
+  display: inline-block;
+  flex: 0 0 auto;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.pred-meta-inline {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.filter-pill,
+.archetype-pill,
+.archetype-pill--inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}

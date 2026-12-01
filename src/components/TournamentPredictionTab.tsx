@@ -42,6 +42,7 @@ import {
   parseAiCoachOutput
 } from '../lib/aiCoach'
 import { Pagination, usePagination } from './Pagination'
+import { FederationFlag } from './FederationFlag'
 import { cx, formatDate } from '../lib/utils'
 
 const KEY_STORAGE = 'rookmark.openrouter.key'
@@ -550,8 +551,8 @@ export function TournamentPredictionTab({
                       {row.isPrimaryFavorite ? <Star size={13} fill="currentColor" className="pred-star" /> : null}
                       {row.name}
                     </strong>
-                    <small className="muted">
-                      {row.federation ?? '—'}
+                    <small className="muted pred-meta-inline">
+                      <FederationFlag code={row.federation} />
                       {row.title ? ` · ${row.title}` : ''} · {isEs ? 'Elo real' : 'True Elo'} {row.effectiveElo}
                     </small>
                     <div className="pred-podium-card__kpis">
@@ -903,7 +904,11 @@ export function TournamentPredictionTab({
                           {!row.isPrimaryFavorite && row.isFollowed ? <Heart size={12} fill="currentColor" className="pred-heart" /> : null}
                           {row.title ? <span className="title-badge">{row.title}</span> : null}
                           <strong>{row.name}</strong>
-                          {row.federation ? <small className="muted">{row.federation}</small> : null}
+                          {row.federation ? (
+                            <small className="muted">
+                              <FederationFlag code={row.federation} />
+                            </small>
+                          ) : null}
                           {row.actualRank ? (
                             <span className="pred-signal-chip">
                               {isEs ? `Act #${row.actualRank}` : `Cur #${row.actualRank}`}
