@@ -8,7 +8,7 @@ import type { FollowedPlayer, Game } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
 import { buildPlayerCoachingProfile, detectPlayerSide } from '../engine/playerProfile'
 import { ARCHETYPE_LABELS, type ArchetypeId, type PlayerArchetype } from '../engine/playerArchetype'
-import { cx, formatDate, formatNumber } from '../lib/utils'
+import { cx, formatDate, formatNumber, normalizeName } from '../lib/utils'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { LoadingState } from '../components/LoadingState'
@@ -74,10 +74,8 @@ export function FollowingPage() {
     setGamesLoading(true)
     const timer = window.setTimeout(() => {
       if (!active) return
-      const linked = db.gamesForFollowedPlayers(200)
-      const map = db.getGameAnalysesMap(linked.map((g) => g.id))
+      const linked = db.gamesForFollowedPlayers(5000)
       setLinkedGames(linked)
-      setAnalyses(map)
       setGamesLoadedKey(revKey)
       setGamesLoading(false)
     }, 0)
@@ -97,14 +95,15 @@ export function FollowingPage() {
   }, [players, archetypeMap])
 
   const filteredPlayers = useMemo(() => {
-    const q = playerSearch.trim().toLowerCase()
+    const tokens = normalizeName(playerSearch).split(/\s+/).filter(Boolean)
     return players.filter((p) => {
       if (archetypeFilter !== 'all') {
         const arch = archetypeMap.get(p.id)
         if (!arch || arch.id !== archetypeFilter) return false
       }
-      if (!q) return true
-      return `${p.name} ${p.federation ?? ''} ${p.club ?? ''}`.toLowerCase().includes(q)
+      if (!tokens.length) return true
+      const haystack = normalizeName(`${p.name} ${p.federation ?? ''} ${p.club ?? ''} ${p.fideId ?? ''}`)
+      return tokens.every((t) => haystack.includes(t))
     })
   }, [players, archetypeMap, archetypeFilter, playerSearch])
 
@@ -121,6 +120,12 @@ export function FollowingPage() {
     `${filteredPlayers.length}:${archetypeFilter}:${playerSearch}:${primaryId ?? ''}`
   )
   const gamesPager = usePagination(filteredLinkedGames, 20, `${favFilter}:${filteredLinkedGames.length}`)
+
+  useEffect(() => {
+    if (activeTab !== 'games') return
+    const ids = gamesPager.pagedItems.map((g) => g.id)
+    setAnalyses(ids.length ? db.getGameAnalysesMap(ids) : new Map())
+  }, [db, activeTab, gamesPager.pagedItems, revision])
 
   const unfollow = async (id: string) => {
     await db.toggleFollow(id)

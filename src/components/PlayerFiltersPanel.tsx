@@ -1,6 +1,7 @@
 import { SlidersHorizontal, X } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import type { PlayerFilters, TournamentPlayer } from '../types'
+import { normalizeName } from '../lib/utils'
 
 interface PlayerFiltersPanelProps {
   players: TournamentPlayer[]
@@ -251,7 +252,7 @@ export function filterPlayers(
   filters: PlayerFilters,
   followed: Set<string>
 ): TournamentPlayer[] {
-  const query = filters.query.trim().toLocaleLowerCase()
+  const queryTokens = normalizeName(filters.query).split(/\s+/).filter(Boolean)
   const number = (value: string) => (value === '' ? null : Number(value))
   const minAge = number(filters.minAge)
   const maxAge = number(filters.maxAge)
@@ -263,7 +264,12 @@ export function filterPlayers(
   const maxRating = number(filters.maxRating)
 
   return players.filter((player) => {
-    if (query && !`${player.name} ${player.club ?? ''} ${player.federation ?? ''}`.toLocaleLowerCase().includes(query)) return false
+    if (queryTokens.length) {
+      const haystack = normalizeName(
+        `${player.name} ${player.club ?? ''} ${player.federation ?? ''} ${player.fideId ?? ''}`
+      )
+      if (!queryTokens.every((t) => haystack.includes(t))) return false
+    }
     if (minAge !== null && (player.age === null || player.age < minAge)) return false
     if (maxAge !== null && (player.age === null || player.age > maxAge)) return false
     if (minFide !== null && (player.fideRating === null || player.fideRating < minFide)) return false
@@ -275,7 +281,14 @@ export function filterPlayers(
     if (filters.federation && player.federation !== filters.federation) return false
     if (filters.title && player.title !== filters.title) return false
     if (filters.followedOnly && !followed.has(player.id)) return false
-    if (filters.unratedOnly && player.fideRating !== null && player.nationalRating !== null) return false
+    if (
+      filters.unratedOnly &&
+      ((player.fideRating !== null && player.fideRating > 0) ||
+        (player.nationalRating !== null && player.nationalRating > 0) ||
+        (player.ratingUsed !== null && player.ratingUsed > 0))
+    ) {
+      return false
+    }
     return true
   })
 }
