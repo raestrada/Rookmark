@@ -1,12 +1,21 @@
 import type { RookmarkDatabase } from '../db/database'
-import type { FollowedPlayer } from '../types'
+import type { EngineLine, FollowedPlayer, Game } from '../types'
 import { buildPlayerCoachingProfile } from '../engine/playerProfile'
-import { buildReplay } from './pgn'
-import { enrichGameAnalysis } from '../engine/analysis'
+import { buildReplay, type GameReplay } from './pgn'
+import {
+  enrichGameAnalysis,
+  formatEvaluation,
+  getDisplayMoveCategory,
+  lineToWhite,
+  uciVariationToSan,
+  type FullGameAnalysis
+} from '../engine/analysis'
+import { detectOpening, getBookPlyCount } from '../engine/openings'
 import { ageFromBirthYear, estimateCombinedElo } from './fide'
 import { buildTournamentProfile, isTournamentUnstarted } from '../engine/tournamentProfile'
 import { findHeadToHeadMatchups } from '../engine/headToHead'
 import type { MatchPrepReport, PrepColor } from '../engine/matchPrep'
+import { normalizeName } from './utils'
 
 export interface AiCoachResponse {
   html: string
@@ -607,6 +616,230 @@ CLEAN SEMANTIC HTML (NO <html>, <head>, <body>, <script>, or <style>):
 
 At the VERY END, ALWAYS include:
 <suggestions>["Prep follow-up 1", "Prep follow-up 2", "Prep follow-up 3", "Prep follow-up 4"]</suggestions>`
+}
+
+export function detectPlayerSideInGame(game: Game, player: FollowedPlayer): 'w' | 'b' | null {
+  const targetTokens = normalizeName(player.name)
+    .split(/\s+/)
+    .filter((t) => t.length >= 2)
+  if (!targetTokens.length) return null
+  const scoreMatch = (sideName: string) => {
+    const norm = normalizeName(sideName)
+    if (!norm) return 0
+    const hits = targetTokens.filter((t) => norm.includes(t)).length
+    return hits / targetTokens.length
+  }
+  const wScore = scoreMatch(game.white)
+  const bScore = scoreMatch(game.black)
+  if (wScore >= 0.5 && wScore >= bScore) return 'w'
+  if (bScore >= 0.5 && bScore > wScore) return 'b'
+  return null
+}
+
+export function buildGameCommentaryContext(
+  db: RookmarkDatabase,
+  game: Game,
+  replay: GameReplay,
+  analysis: FullGameAnalysis | null,
+  focusPlayer: FollowedPlayer | null
+): string {
+  const sans = replay.moves.map((m) => m.san)
+  const bookPlies = getBookPlyCount(sans)
+  const opening = analysis?.opening ?? detectOpening(sans, replay.headers)
+
+  const compactMoves: string[] = []
+  replay.moves.forEach((m, idx) => {
+    if (m.color === 'w') compactMoves.push(`${Math.floor(idx / 2) + 1}.${m.san}`)
+    else compactMoves.push(m.san)
+  })
+
+  const enriched = analysis ? enrichGameAnalysis(replay, analysis) : null
+  const criticalMoments = enriched
+    ? enriched.moves
+        .map((m) => ({
+          move: m,
+          cat: getDisplayMoveCategory(m, bookPlies)
+        }))
+        .filter(({ cat }) => cat === 'blunder' || cat === 'mistake' || cat === 'brilliant' || cat === 'great')
+        .sort((a, b) => (b.move.centipawnLoss ?? 0) - (a.move.centipawnLoss ?? 0))
+        .slice(0, 10)
+        .sort((a, b) => a.move.ply - b.move.ply)
+        .map(({ move, cat }) => ({
+          ply: move.ply,
+          jugada: `${move.moveNumber}${move.color === 'w' ? '.' : '...'} ${move.san}`,
+          bando: move.color === 'w' ? 'Blancas' : 'Negras',
+          categoria: cat,
+          fase: move.phase ?? null,
+          evalAntes: formatEvaluation(move.scoreBeforeWhite),
+          evalDespues: formatEvaluation(move.scoreAfterWhite ?? move.scoreBeforeWhite),
+          perdidaCP: move.centipawnLoss,
+          mejorJugada: move.bestMoveSan,
+          fenAntes: move.fenBefore
+        }))
+    : []
+
+  let studentProfile: Record<string, unknown> | null = null
+  if (focusPlayer) {
+    const fide = db.getPlayerFideProfile(focusPlayer.id)
+    const side = detectPlayerSideInGame(game, focusPlayer)
+    const games = db.gamesForPlayer(focusPlayer.id)
+    const analysesMap = db.getGameAnalysesMap(games.map((g) => g.id))
+    const profile = buildPlayerCoachingProfile(focusPlayer, games, analysesMap)
+    studentProfile = {
+      nombre: focusPlayer.name,
+      edad: ageFromBirthYear(fide?.birthYear ?? focusPlayer.birthYear ?? null),
+      federacion: fide?.federation ?? focusPlayer.federation,
+      eloFideClasico: fide?.standard ?? null,
+      eloFideRapido: fide?.rapid ?? null,
+      eloFideBlitz: fide?.blitz ?? null,
+      eloEstimadoStockfish: profile.estimatedElo,
+      arquetipo: profile.archetype?.nameEs ?? null,
+      rolEnEstaPartida:
+        side === 'w'
+          ? 'Juega con Blancas'
+          : side === 'b'
+            ? 'Juega con Negras'
+            : 'Estudia esta partida de terceros como material didáctico',
+      precisionHabitual: profile.overall.avgAccuracy,
+      acplHabitual: profile.overall.avgAcpl
+    }
+  }
+
+  return JSON.stringify({
+    partida: {
+      evento: game.event ?? 'Partida PGN',
+      fecha: game.date ?? null,
+      ronda: game.round ?? null,
+      blancas: game.white,
+      eloBlancas: replay.headers.WhiteElo ?? null,
+      negras: game.black,
+      eloNegras: replay.headers.BlackElo ?? null,
+      resultado: game.result,
+      apertura: opening ? `${opening.eco} ${opening.name}` : null,
+      jugadasDeLibroHasta: bookPlies > 0 ? Math.ceil(bookPlies / 2) : 0,
+      totalMediasJugadas: replay.moves.length,
+      notacionSAN: compactMoves.join(' ')
+    },
+    stockfish: enriched
+      ? {
+          precisionBlancas: Math.round(enriched.whiteAccuracy * 10) / 10,
+          precisionNegras: Math.round(enriched.blackAccuracy * 10) / 10,
+          acplBlancas: Math.round(enriched.whiteAcpl),
+          acplNegras: Math.round(enriched.blackAcpl),
+          blundersBlancas: enriched.whiteBlunders,
+          erroresBlancas: enriched.whiteMistakes,
+          imprecisionesBlancas: enriched.whiteInaccuracies,
+          blundersNegras: enriched.blackBlunders,
+          erroresNegras: enriched.blackMistakes,
+          imprecisionesNegras: enriched.blackInaccuracies,
+          momentoClave: enriched.keyMoment
+            ? {
+                jugada: `${enriched.keyMoment.moveNumber}${enriched.keyMoment.color === 'w' ? '.' : '...'} ${enriched.keyMoment.san}`,
+                mejorJugada: enriched.keyMoment.bestMoveSan,
+                perdidaCP: enriched.keyMoment.centipawnLoss
+              }
+            : null,
+          momentosCriticos: criticalMoments
+        }
+      : { disponible: false, nota: 'Sin análisis completo de Stockfish aún; analiza en base al PGN.' },
+    alumnoPersonalizado: studentProfile
+  })
+}
+
+export function buildGameCommentarySystemPrompt(isEs: boolean, focusPlayerName: string | null): string {
+  if (isEs) {
+    const focusRule = focusPlayerName
+      ? `ALUMNO PERSONALIZADO: Estás enseñando directamente a ${focusPlayerName}. Adapta tu lenguaje a su edad y nivel Elo del JSON (si es juvenil, sé cercano, motivador y muy visual; si es avanzado, profundiza en técnica y cálculo). Habla directamente pensando en lo que ${focusPlayerName} puede aprender y aplicar en su próximo torneo.`
+      : `PÚBLICO: Estás comentando esta partida de forma didáctica para un alumno de ajedrez que quiere entender el porqué de las jugadas (no solo ver números de módulo).`
+
+    return `Eres un Gran Maestro y comentarista didáctico de ajedrez (al estilo de las mejores clases magistrales). Explicas la partida de forma clara, amena, estructurada y profundamente instructiva para un alumno.
+
+${focusRule}
+
+REGLAS PEDAGÓGICAS:
+- Traduce la evaluación de Stockfish a **ideas humanas**: planes, casillas débiles, coordinación de piezas, seguridad del rey, táctica concreta y técnica de finales.
+- Cita siempre las jugadas exactas con su número (ej. 14. Cxd5, 22... Db6) y compara lo jugado con la mejor jugada del motor cuando sea un momento crítico.
+- Sé constructivo y claro: celebra los aciertos reales y explica *por qué* ocurrió cada error y *qué pregunta mental* habría ayudado a evitarlo.
+- No inventes jugadas que no estén en el PGN ni cambies el resultado real.
+
+ESTRUCTURA HTML LIMPIA (SIN <html>, <head>, <body>, <script> ni <style>):
+1. <div class="ai-card ai-card--lead">: **Historia de la partida y veredicto GM** — resumen ameno en 2 párrafos de cómo se decidió la partida, el duelo estratégico y una calificación didáctica de ambos bandos.
+2. <div class="ai-card">: **Apertura y transición al medio juego** — explica qué pasó en la apertura (con su ECO y hasta dónde llegó el libro), quién salió más cómodo y qué plan correspondía.
+3. <div class="ai-card">: **Momentos críticos explicados paso a paso** — comenta los 3 a 5 momentos más instructivos (errores decisivos, oportunidades perdidas o jugadas brillantes) usando <table class="ai-table"> con columnas: Jugada | Qué pasó | Mejor idea | Lección clave.
+4. <div class="ai-grid"> con dos <div class="ai-card">: **Lo que se hizo muy bien** vs **Qué corregir para la próxima partida** (listas concretas).
+5. <div class="ai-card">: **3 Reglas de oro y tarea práctica** — 3 principios concretos para recordar en el tablero y 1 ejercicio práctico breve inspirado en esta partida.
+
+CLASES CSS DISPONIBLES:
+- <div class="ai-grid">, <div class="ai-card">, <div class="ai-card ai-card--lead">
+- <span class="ai-badge ai-badge--accent"> | <span class="ai-badge ai-badge--ok"> | <span class="ai-badge ai-badge--warn">
+- <table class="ai-table">
+
+AL FINAL incluye SIEMPRE exactamente:
+<suggestions>["Pregunta didáctica 1 sobre esta partida", "Pregunta didáctica 2", "Pregunta didáctica 3", "Pregunta didáctica 4"]</suggestions>`
+  }
+
+  const focusRuleEn = focusPlayerName
+    ? `PERSONALIZED STUDENT: You are coaching ${focusPlayerName} directly. Tailor your tone and depth to their age and Elo in the JSON, focusing on actionable lessons they can use in their next tournament.`
+    : `AUDIENCE: You are commenting on this game didactically for a chess student who wants to understand the human ideas behind the moves, not just engine numbers.`
+
+  return `You are a Grandmaster and master chess teacher giving a didactic, engaging, crystal-clear game commentary to a student.
+
+${focusRuleEn}
+
+PEDAGOGICAL RULES:
+- Translate Stockfish evaluations into **human chess ideas**: plans, weak squares, piece coordination, king safety, tactics, and endgame technique.
+- Always cite exact move numbers (e.g. 14. Nxd5, 22... Qb6) and explain *why* a mistake happened and what mental habit prevents it.
+- Never invent moves outside the PGN or alter the real result.
+
+CLEAN SEMANTIC HTML (NO <html>, <head>, <body>, <script>, or <style>):
+1. <div class="ai-card ai-card--lead">: **Story of the Game & GM Verdict**
+2. <div class="ai-card">: **Opening & Middlegame Transition**
+3. <div class="ai-card">: **Critical Moments Step-by-Step** using <table class="ai-table"> (Move | What Happened | Better Idea | Key Lesson)
+4. <div class="ai-grid"> with two <div class="ai-card">: **What Worked Well** vs **What to Fix Next Time**
+5. <div class="ai-card">: **3 Golden Rules & Practical Drill**
+
+At the VERY END, ALWAYS include:
+<suggestions>["Didactic follow-up 1", "Didactic follow-up 2", "Didactic follow-up 3", "Didactic follow-up 4"]</suggestions>`
+}
+
+export function buildCurrentMoveCommentaryPrompt(params: {
+  isEs: boolean
+  ply: number
+  moveLabel: string | null
+  fen: string
+  categoryLabelText: string | null
+  bestMoveSan: string | null
+  cpLoss: number | null
+  engineLines: EngineLine[]
+}): string {
+  const linesText = params.engineLines
+    .slice(0, 3)
+    .map((line, idx) => {
+      const san = uciVariationToSan(params.fen, line.pv).slice(0, 8).join(' ')
+      const evalStr = formatEvaluation(lineToWhite(line, params.fen))
+      return `#${idx + 1} (${evalStr}, D${line.depth}): ${san || '—'}`
+    })
+    .join('\n')
+
+  if (params.isEs) {
+    return `Explícame de forma muy didáctica la posición actual del tablero (media jugada ${params.ply}${params.moveLabel ? `, última jugada: ${params.moveLabel}` : ', posición inicial'}).
+FEN actual: ${params.fen}
+${params.categoryLabelText ? `Clasificación de la jugada: ${params.categoryLabelText}` : ''}
+${params.bestMoveSan ? `Mejor jugada del motor en la jugada anterior: ${params.bestMoveSan}` : ''}
+${params.cpLoss !== null ? `Pérdida estimada: ${(params.cpLoss / 100).toFixed(2)} peones` : ''}
+${linesText ? `Mejores líneas de Stockfish ahora:\n${linesText}` : ''}
+
+Explícame: 1) Qué está pasando en esta posición (amenazas y plan de ambos bandos), 2) Por qué la jugada realizada fue buena o imprecisa, y 3) Cómo debería pensar el alumno aquí. Responde en HTML limpio (<div class="ai-card">) y cierra con <suggestions>.`
+  }
+
+  return `Explain the current board position didactically (ply ${params.ply}${params.moveLabel ? `, last move: ${params.moveLabel}` : ', starting position'}).
+Current FEN: ${params.fen}
+${params.categoryLabelText ? `Move classification: ${params.categoryLabelText}` : ''}
+${params.bestMoveSan ? `Engine best move on the previous turn: ${params.bestMoveSan}` : ''}
+${params.cpLoss !== null ? `Centipawn loss: ${(params.cpLoss / 100).toFixed(2)} pawns` : ''}
+${linesText ? `Top Stockfish lines right now:\n${linesText}` : ''}
+
+Explain: 1) What is happening in this position (threats & plans), 2) Why the played move worked or faltered, and 3) How the student should think here. Reply in clean HTML (<div class="ai-card">) and end with <suggestions>.`
 }
 
 export function exportStandaloneHtmlReport(title: string, bodyHtml: string): void {

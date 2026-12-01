@@ -17,7 +17,10 @@ import {
   FlipVertical2,
   Gauge,
   GitBranch,
+  GraduationCap,
   Link2,
+  ListOrdered,
+  BarChart3,
   RotateCcw,
   Search,
   ShieldAlert,
@@ -49,6 +52,7 @@ import { detectOpening, getBookPlyCount } from '../engine/openings'
 import { findLichessMasterGame, type LichessMasterMatch } from '../lib/lichess'
 import { Chessboard, EvaluationBar, type BoardArrow } from './Chessboard'
 import { AnalysisProgress } from './AnalysisProgress'
+import { GameAiCommentator } from './GameAiCommentator'
 import { Modal } from './Modal'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useToast } from '../contexts/ToastContext'
@@ -155,7 +159,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const [linkOpen, setLinkOpen] = useState(false)
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
   const [linkedIds, setLinkedIds] = useState<Set<string>>(new Set())
-  const [mobileTab, setMobileTab] = useState<'moves' | 'engine' | 'report'>('moves')
+  const [activeTab, setActiveTab] = useState<'moves' | 'report' | 'ai'>('moves')
   const [arrowMode, setArrowMode] = useState<'top3' | 'best' | 'off'>('top3')
   const [hoveredLine, setHoveredLine] = useState<number | null>(null)
   const [previewBetter, setPreviewBetter] = useState(false)
@@ -519,10 +523,14 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     )
   }
 
+  const currentMoveLabel = currentMove
+    ? `${Math.ceil(currentPly / 2)}${currentMove.color === 'w' ? '.' : '…'} ${currentMove.san}`
+    : null
+
   return (
-    <div className="analysis-workspace" data-mobile-tab={mobileTab}>
-      <header className="game-header">
-        <div>
+    <div className="analysis-workspace">
+      <header className="game-header game-header--compact">
+        <div className="game-header__info">
           <span className="kicker">
             {game.event ?? intl.formatMessage({ id: 'analysis.title' })} · {game.date ? formatDate(game.date, locale) : '—'}
           </span>
@@ -530,11 +538,11 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             {game.white} <span className="vs">vs</span> {game.black}
           </h1>
           <div className="meta-row">
-            <span>{game.result}</span>
+            <span className="soft-badge">{game.result}</span>
             {displayRound ? <span>{intl.formatMessage({ id: 'analysis.round' })} {displayRound}</span> : null}
-            {analysis?.opening ? (
-              <span>
-                {analysis.opening.eco} · {analysis.opening.name}
+            {detectedOpening ? (
+              <span title={detectedOpening.name}>
+                {detectedOpening.eco} · {detectedOpening.name}
               </span>
             ) : null}
             <span>
@@ -569,13 +577,13 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             </a>
           ) : null}
           <button className="icon-button" onClick={copyPgn} title={intl.formatMessage({ id: 'analysis.copyPgn' })} aria-label={intl.formatMessage({ id: 'analysis.copyPgn' })}>
-            <Clipboard size={17} />
+            <Clipboard size={16} />
           </button>
           <button className="icon-button" onClick={downloadPgn} title={intl.formatMessage({ id: 'analysis.downloadPgn' })} aria-label={intl.formatMessage({ id: 'analysis.downloadPgn' })}>
-            <Download size={17} />
+            <Download size={16} />
           </button>
           <button className="icon-button icon-button--danger" onClick={onDelete} title={intl.formatMessage({ id: 'analysis.deleteGame' })} aria-label={intl.formatMessage({ id: 'analysis.deleteGame' })}>
-            <Trash2 size={16} />
+            <Trash2 size={15} />
           </button>
         </div>
       </header>
@@ -628,20 +636,6 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                   />
                 </div>
                 {renderPlayerBar(bottomPlayer, 'bottom')}
-                {detectedOpening ? (
-                  <div className="opening-banner">
-                    <BookOpen size={14} />
-                    <span className="opening-banner__eco">{detectedOpening.eco}</span>
-                    <strong>{detectedOpening.name}</strong>
-                    {bookPlies > 0 ? (
-                      <span className="opening-banner__book">
-                        {isEs
-                          ? `Libro hasta jug. ${Math.ceil(bookPlies / 2)}`
-                          : `Book through move ${Math.ceil(bookPlies / 2)}`}
-                      </span>
-                    ) : null}
-                  </div>
-                ) : null}
                 {variation ? (
                   <div className="variation-banner">
                     <div className="variation-banner__head">
@@ -699,12 +693,13 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
               </>
             )
           })()}
+
           <div className="move-controls">
             <button className="icon-button" onClick={() => setCurrentPly(0)} aria-label="First move" title="Home">
-              <ChevronFirst size={18} />
+              <ChevronFirst size={17} />
             </button>
             <button className="icon-button" onClick={() => setCurrentPly((value) => Math.max(0, value - 1))} aria-label="Previous move" title="←">
-              <ChevronLeft size={18} />
+              <ChevronLeft size={17} />
             </button>
             <span className="ply-counter">
               {currentPly} / {replay.moves.length}
@@ -715,7 +710,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
               aria-label="Next move"
               title="→"
             >
-              <ChevronRight size={18} />
+              <ChevronRight size={17} />
             </button>
             <button
               className="icon-button"
@@ -723,7 +718,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
               aria-label="Last move"
               title="End"
             >
-              <ChevronLast size={18} />
+              <ChevronLast size={17} />
             </button>
             {criticalPlies.length > 0 ? (
               <>
@@ -775,150 +770,73 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             </button>
           </div>
 
-          <div className="analysis-mobile-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mobileTab === 'moves'}
-              className={cx('analysis-mobile-tab', mobileTab === 'moves' && 'is-active')}
-              onClick={() => setMobileTab('moves')}
-            >
-              {intl.formatMessage({ id: 'analysis.moves' })}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mobileTab === 'engine'}
-              className={cx('analysis-mobile-tab', mobileTab === 'engine' && 'is-active')}
-              onClick={() => setMobileTab('engine')}
-            >
-              {intl.formatMessage({ id: 'analysis.evaluation' })}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mobileTab === 'report'}
-              className={cx('analysis-mobile-tab', mobileTab === 'report' && 'is-active')}
-              onClick={() => setMobileTab('report')}
-            >
-              {intl.formatMessage({ id: 'analysis.accuracy' })}
-            </button>
-          </div>
-
-          <div className="engine-section">
-            <div className="engine-status-row">
-              <span className={`engine-dot engine-dot--${engineState}`} />
-              <span>
-                {engineState === 'ready'
-                  ? intl.formatMessage({ id: 'analysis.engineReady' })
-                  : engineState === 'error'
-                    ? intl.formatMessage({ id: 'analysis.engineError' })
-                    : intl.formatMessage({ id: 'analysis.engineLoading' })}
-              </span>
-              <span className="engine-name">Stockfish WASM</span>
-            </div>
-
-            <div className="eval-card">
-              <div className="eval-card__head">
-                <span>
-                  <Gauge size={16} /> {intl.formatMessage({ id: 'analysis.evaluation' })}
-                  {advantageSide ? (
-                    <em>
-                      ·{' '}
-                      {intl.formatMessage({
-                        id:
-                          advantageSide === 'white'
-                            ? 'analysis.white'
-                            : advantageSide === 'black'
-                              ? 'analysis.black'
-                              : 'analysis.levelPosition'
-                      })}
-                    </em>
-                  ) : null}
+          {detectedOpening ? (
+            <div className="opening-banner">
+              <BookOpen size={14} />
+              <span className="opening-banner__eco">{detectedOpening.eco}</span>
+              <strong>{detectedOpening.name}</strong>
+              {bookPlies > 0 ? (
+                <span className="opening-banner__book">
+                  {isEs
+                    ? `Libro hasta jug. ${Math.ceil(bookPlies / 2)}`
+                    : `Book through move ${Math.ceil(bookPlies / 2)}`}
                 </span>
-                <strong
-                  className={cx(
-                    'eval-card__score',
-                    advantageSide === 'white' && 'is-white',
-                    advantageSide === 'black' && 'is-black'
-                  )}
-                  title={intl.formatMessage({ id: 'analysis.evalPerspective' })}
-                >
-                  {evalBusy ? '…' : formatEvaluation(whiteScore)}
-                </strong>
-              </div>
-              <div className="eval-lines">
-                <div className="eval-line">
-                  <span>{intl.formatMessage({ id: 'analysis.bestMove' })}</span>
-                  <strong>{bestMoveSan ?? '—'}</strong>
-                </div>
-                {engineLines.length ? (
-                  <div className="engine-lines">
-                    {engineLines.map((line, idx) => {
-                      const sanLine = uciVariationToSan(currentFen, line.pv)
-                      const evalLabel = formatEvaluation(lineToWhite(line, currentFen))
-                      return (
-                        <button
-                          type="button"
-                          className={cx('engine-line engine-line--interactive', hoveredLine === idx && 'is-hovered')}
-                          key={line.multipv}
-                          onMouseEnter={() => setHoveredLine(idx)}
-                          onMouseLeave={() => setHoveredLine(null)}
-                          onClick={() => {
-                            const nextVar = buildVariationFromUci(currentFen, line.pv, evalLabel)
-                            if (nextVar) {
-                              setPreviewBetter(false)
-                              setVariation(nextVar)
-                            }
-                          }}
-                          title={isEs ? 'Clic para explorar esta línea en el tablero' : 'Click to explore this line on board'}
-                        >
-                          <span className={`engine-line__rank engine-line__rank--${idx + 1}`}>{idx + 1}</span>
-                          <span className="engine-line__score">{evalLabel}</span>
-                          <span className="engine-line__pv">
-                            {sanLine.length ? sanLine.join(' ') : '—'}
-                            <small>D{line.depth}</small>
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                ) : (
-                  <div className="principal-variation">
-                    {intl.formatMessage({ id: 'analysis.analysisIntro' })}
-                  </div>
-                )}
-              </div>
-              <div className="eval-card__controls">
-                <label className="depth-select">
-                  <span>{intl.formatMessage({ id: 'analysis.depth' })}</span>
-                  <select value={depthKey} onChange={(event) => setDepthKey(event.target.value as keyof typeof DEPTHS)}>
-                    <option value="quick">{intl.formatMessage({ id: 'analysis.quick' })} · 8</option>
-                    <option value="standard">{intl.formatMessage({ id: 'analysis.standard' })} · 12</option>
-                    <option value="deep">{intl.formatMessage({ id: 'analysis.deep' })} · 16</option>
-                  </select>
-                </label>
-                <button
-                  className="button button--outline button--sm"
-                  onClick={() => {
-                    if (!engineRef.current) return
-                    setEvalBusy(true)
-                    engineRef.current
-                      .evaluate(currentFen, depth)
-                      .then((data) => setEvaluation({ fen: currentFen, data }))
-                      .catch(() => undefined)
-                      .finally(() => setEvalBusy(false))
-                  }}
-                  disabled={engineState !== 'ready' || evalBusy}
-                >
-                  <Zap size={14} /> {intl.formatMessage({ id: 'analysis.evaluate' })}
-                </button>
-              </div>
+              ) : null}
             </div>
-          </div>
+          ) : null}
         </section>
 
         <section className="analysis-panel">
+          {/* Compact Stockfish Command Strip */}
+          <div className="analysis-command-strip">
+            <div className="analysis-command-strip__status">
+              <span className={`engine-dot engine-dot--${engineState}`} />
+              <div>
+                <strong>Stockfish WASM</strong>
+                {analysisMeta ? (
+                  <small className="analysis-cache-note">
+                    <Database size={12} />
+                    {intl.formatMessage({ id: 'analysis.cachedAnalysis' }, { depth: analysisMeta.depth })}
+                  </small>
+                ) : (
+                  <small>
+                    {engineState === 'ready'
+                      ? intl.formatMessage({ id: 'analysis.engineReady' })
+                      : engineState === 'error'
+                        ? intl.formatMessage({ id: 'analysis.engineError' })
+                        : intl.formatMessage({ id: 'analysis.engineLoading' })}
+                  </small>
+                )}
+              </div>
+            </div>
+            <div className="analysis-command-strip__actions">
+              <label className="depth-select">
+                <span>{intl.formatMessage({ id: 'analysis.depth' })}</span>
+                <select value={depthKey} onChange={(event) => setDepthKey(event.target.value as keyof typeof DEPTHS)}>
+                  <option value="quick">{intl.formatMessage({ id: 'analysis.quick' })} · 8</option>
+                  <option value="standard">{intl.formatMessage({ id: 'analysis.standard' })} · 12</option>
+                  <option value="deep">{intl.formatMessage({ id: 'analysis.deep' })} · 16</option>
+                </select>
+              </label>
+              {analyzing ? (
+                <>
+                  <span className="progress-label">
+                    {progress.current}/{progress.total}
+                  </span>
+                  <button className="button button--outline button--sm" onClick={stopAnalysis}>
+                    <Square size={13} /> {intl.formatMessage({ id: 'analysis.stop' })}
+                  </button>
+                </>
+              ) : (
+                <button className="button button--primary button--sm" onClick={runAnalysis} disabled={engineState !== 'ready'}>
+                  <Zap size={14} />
+                  {intl.formatMessage({ id: analysisMeta ? 'analysis.analyzeAgain' : 'analysis.analyze' })}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Active Move Verdict Banner (always visible when stepping through moves) */}
           {currentMoveAnalysis && currentCategory ? (
             <div className={`move-verdict move-verdict--${currentCategory}`}>
               <div className="move-verdict__icon">{categoryIcon(currentCategory)}</div>
@@ -967,258 +885,394 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
               </div>
               <div className="move-verdict__body">
                 <span>{categoryLabel('book', isEs)}</span>
-                <strong>
-                  {Math.ceil(currentPly / 2)}
-                  {currentMove.color === 'w' ? '.' : '…'} {currentMove.san}
-                </strong>
+                <strong>{currentMoveLabel}</strong>
               </div>
               <div className="move-verdict__loss">📖</div>
             </div>
           ) : null}
 
-          <div className="move-sheet">
-            <div className="move-sheet__head">
-              <span>#</span>
-              <span>{intl.formatMessage({ id: 'analysis.white' })}</span>
-              <span>{intl.formatMessage({ id: 'analysis.black' })}</span>
-            </div>
-            <div className="move-sheet__body">
-              {movePairs.map((pair) => {
-                const wCat = pair.white?.analyzed
-                  ? getDisplayMoveCategory(pair.white.analyzed, bookPlies)
-                  : pair.white && pair.white.ply <= bookPlies
-                    ? 'book'
-                    : null
-                const bCat = pair.black?.analyzed
-                  ? getDisplayMoveCategory(pair.black.analyzed, bookPlies)
-                  : pair.black && pair.black.ply <= bookPlies
-                    ? 'book'
-                    : null
-                return (
-                <div className="move-sheet__row" key={pair.moveNumber}>
-                  <span className="move-sheet__num">{pair.moveNumber}.</span>
-                  {pair.white ? (
-                    <button
-                      type="button"
-                      className={cx(
-                        'move-sheet__cell',
-                        currentPly === pair.white.ply && 'is-current',
-                        wCat && `is-${wCat}`
-                      )}
-                      onClick={() => setCurrentPly(pair.white!.ply)}
-                    >
-                      <span>{pair.white.san}</span>
-                      {wCat && wCat !== 'good' && wCat !== 'unknown' ? (
-                        <em className={`move-glyph move-glyph--${wCat}`}>
-                          {DISPLAY_MOVE_GLYPH[wCat]}
-                        </em>
-                      ) : null}
-                      {pair.white.analyzed ? (
-                        <small>{formatEvaluation(pair.white.analyzed.scoreAfterWhite ?? pair.white.analyzed.scoreBeforeWhite)}</small>
-                      ) : null}
-                    </button>
-                  ) : (
-                    <span className="move-sheet__empty" />
-                  )}
-                  {pair.black ? (
-                    <button
-                      type="button"
-                      className={cx(
-                        'move-sheet__cell',
-                        currentPly === pair.black.ply && 'is-current',
-                        bCat && `is-${bCat}`
-                      )}
-                      onClick={() => setCurrentPly(pair.black!.ply)}
-                    >
-                      <span>{pair.black.san}</span>
-                      {bCat && bCat !== 'good' && bCat !== 'unknown' ? (
-                        <em className={`move-glyph move-glyph--${bCat}`}>
-                          {DISPLAY_MOVE_GLYPH[bCat]}
-                        </em>
-                      ) : null}
-                      {pair.black.analyzed ? (
-                        <small>{formatEvaluation(pair.black.analyzed.scoreAfterWhite ?? pair.black.analyzed.scoreBeforeWhite)}</small>
-                      ) : null}
-                    </button>
-                  ) : (
-                    <span className="move-sheet__empty" />
-                  )}
-                </div>
-                )
-              })}
-            </div>
+          {/* Focused 3-Tab Navigation (reduces cognitive load on desktop & mobile) */}
+          <div className="analysis-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'moves'}
+              className={cx('analysis-tab', activeTab === 'moves' && 'is-active')}
+              onClick={() => setActiveTab('moves')}
+            >
+              <ListOrdered size={14} />
+              <span>{isEs ? 'Jugadas y Motor' : 'Moves & Engine'}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'report'}
+              className={cx('analysis-tab', activeTab === 'report' && 'is-active')}
+              onClick={() => setActiveTab('report')}
+            >
+              <BarChart3 size={14} />
+              <span>{isEs ? 'Resumen' : 'Summary'}</span>
+              {analysis ? (
+                <em className="analysis-tab__badge">
+                  {Math.round(analysis.whiteAccuracy)}% / {Math.round(analysis.blackAccuracy)}%
+                </em>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'ai'}
+              className={cx('analysis-tab analysis-tab--ai', activeTab === 'ai' && 'is-active')}
+              onClick={() => setActiveTab('ai')}
+            >
+              <GraduationCap size={14} />
+              <span>{isEs ? 'Comentarista GM IA' : 'GM AI Commentator'}</span>
+            </button>
           </div>
 
-          <div className="report-section">
-            <div className="analysis-action-bar">
-              <div className="analysis-action-bar__info">
-                <strong>
-                  {intl.formatMessage({ id: analysisMeta ? 'analysis.analyzeAgain' : 'analysis.analyze' })}
-                </strong>
-                {analysisMeta ? (
-                  <small className="analysis-cache-note">
-                    <Database size={13} />
-                    {intl.formatMessage({ id: 'analysis.cachedAnalysis' }, { depth: analysisMeta.depth })}
-                  </small>
-                ) : (
-                  <small>{intl.formatMessage({ id: 'analysis.engine' })} · D{depth}</small>
-                )}
-              </div>
-              <div className="analysis-action-bar__controls">
-                {analyzing ? (
-                  <>
-                    <span className="progress-label">
-                      {progress.current}/{progress.total}
-                    </span>
-                    <button className="button button--outline button--sm" onClick={stopAnalysis}>
-                      <Square size={14} /> {intl.formatMessage({ id: 'analysis.stop' })}
-                    </button>
-                  </>
-                ) : (
-                  <button className="button button--primary button--sm" onClick={runAnalysis} disabled={engineState !== 'ready'}>
-                    <Zap size={15} />
-                    {intl.formatMessage({ id: analysisMeta ? 'analysis.analyzeAgain' : 'analysis.analyze' })}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {analysis ? (
-              <>
-                <div className="accuracy-grid">
-                  {[
-                    {
-                      label: 'analysis.accuracyWhite',
-                      accuracy: analysis.whiteAccuracy,
-                      acpl: analysis.whiteAcpl,
-                      blunders: analysis.whiteBlunders,
-                      mistakes: analysis.whiteMistakes,
-                      inaccuracies: analysis.whiteInaccuracies
-                    },
-                    {
-                      label: 'analysis.accuracyBlack',
-                      accuracy: analysis.blackAccuracy,
-                      acpl: analysis.blackAcpl,
-                      blunders: analysis.blackBlunders,
-                      mistakes: analysis.blackMistakes,
-                      inaccuracies: analysis.blackInaccuracies
-                    }
-                  ].map((item) => (
-                    <article className="accuracy-card" key={item.label}>
-                      <span>{intl.formatMessage({ id: item.label })}</span>
-                      <strong>{formatNumber(item.accuracy, locale)}%</strong>
-                      <div className="accuracy-meta">
-                        <span>{formatNumber(item.acpl, locale)} CP</span>
-                        <span className="mistake-chip">{item.blunders} ✕</span>
-                        <span>{item.mistakes} !?</span>
-                        <span>{item.inaccuracies} ?!</span>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-
-                <div className="chessis-summary-table">
-                  {(
-                    [
-                      { key: 'brilliant', glyph: '!!', label: isEs ? 'Brillantes' : 'Brilliant' },
-                      { key: 'great', glyph: '!', label: isEs ? 'Gran jugada' : 'Great' },
-                      { key: 'book', glyph: '📖', label: isEs ? 'Libro' : 'Book' },
-                      { key: 'best', glyph: '★', label: isEs ? 'Mejores' : 'Best' },
-                      { key: 'inaccuracy', glyph: '?!', label: isEs ? 'Imprecisiones' : 'Inaccuracies' },
-                      { key: 'mistake', glyph: '?', label: isEs ? 'Errores' : 'Mistakes' },
-                      { key: 'blunder', glyph: '??', label: isEs ? 'Blunders' : 'Blunders' }
-                    ] as const
-                  ).map((row) => (
-                    <div className="chessis-summary-row" key={row.key}>
-                      <strong className="chessis-summary-val">{chessisCounts.w[row.key]}</strong>
-                      <span className="chessis-summary-label">
-                        <em className={`move-glyph move-glyph--${row.key}`}>{row.glyph}</em>
-                        {row.label}
-                      </span>
-                      <strong className="chessis-summary-val">{chessisCounts.b[row.key]}</strong>
-                    </div>
-                  ))}
-                </div>
-
-                <div
-                  className="eval-graph eval-graph--interactive"
-                  onClick={(e) => {
-                    if (!graphMoves.length) return
-                    const rect = e.currentTarget.getBoundingClientRect()
-                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-                    const targetPly = Math.max(1, Math.min(graphMoves.length, Math.round(ratio * (graphMoves.length - 1)) + 1))
-                    setCurrentPly(targetPly)
-                  }}
-                  title={isEs ? 'Clic para saltar a cualquier jugada' : 'Click to jump to any move'}
-                >
-                  <div className="eval-graph__labels">
-                    <span>+6</span>
-                    <span>0</span>
-                    <span>−6</span>
-                  </div>
-                  <svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
-                    <line x1="0" y1="50" x2="600" y2="50" className="graph-mid" />
-                    <polyline points={graphPoints.join(' ')} className="graph-line" />
-                    <polygon points={`0,50 ${graphPoints.join(' ')} 600,50`} className="graph-fill" />
-                    {currentPly > 0 && graphMoves.length > 1 ? (
-                      <line
-                        x1={((currentPly - 1) / (graphMoves.length - 1)) * 600}
-                        y1="0"
-                        x2={((currentPly - 1) / (graphMoves.length - 1)) * 600}
-                        y2="100"
-                        className="graph-cursor"
-                      />
+          {/* TAB 1: Moves & Live Engine Lines */}
+          {activeTab === 'moves' ? (
+            <div className="analysis-tab-pane">
+              <div className="eval-card eval-card--compact">
+                <div className="eval-card__head">
+                  <span>
+                    <Gauge size={15} /> {intl.formatMessage({ id: 'analysis.evaluation' })}
+                    {advantageSide ? (
+                      <em>
+                        ·{' '}
+                        {intl.formatMessage({
+                          id:
+                            advantageSide === 'white'
+                              ? 'analysis.white'
+                              : advantageSide === 'black'
+                                ? 'analysis.black'
+                                : 'analysis.levelPosition'
+                        })}
+                      </em>
                     ) : null}
-                  </svg>
+                  </span>
+                  <div className="eval-card__head-right">
+                    <span className="eval-card__best-pill">
+                      {intl.formatMessage({ id: 'analysis.bestMove' })}: <strong>{bestMoveSan ?? '—'}</strong>
+                    </span>
+                    <strong
+                      className={cx(
+                        'eval-card__score',
+                        advantageSide === 'white' && 'is-white',
+                        advantageSide === 'black' && 'is-black'
+                      )}
+                      title={intl.formatMessage({ id: 'analysis.evalPerspective' })}
+                    >
+                      {evalBusy ? '…' : formatEvaluation(whiteScore)}
+                    </strong>
+                    <button
+                      className="button button--outline button--sm"
+                      onClick={() => {
+                        if (!engineRef.current) return
+                        setEvalBusy(true)
+                        engineRef.current
+                          .evaluate(currentFen, depth)
+                          .then((data) => setEvaluation({ fen: currentFen, data }))
+                          .catch(() => undefined)
+                          .finally(() => setEvalBusy(false))
+                      }}
+                      disabled={engineState !== 'ready' || evalBusy}
+                      title={intl.formatMessage({ id: 'analysis.evaluate' })}
+                    >
+                      <Zap size={13} />
+                    </button>
+                  </div>
                 </div>
-
-                {analysis.keyMoment ? (
-                  <button
-                    className="key-moment"
-                    onClick={() => setCurrentPly(analysis.keyMoment?.ply ?? 0)}
-                  >
-                    <span className="key-moment__icon">
-                      <ShieldAlert size={18} />
-                    </span>
-                    <span>
-                      <small>{intl.formatMessage({ id: 'analysis.keyMoment' })}</small>
-                      <strong>
-                        {analysis.keyMoment.moveNumber}
-                        {analysis.keyMoment.color === 'w' ? '.' : '…'} {analysis.keyMoment.san}
-                      </strong>
-                    </span>
-                    <span className="key-moment__loss">−{(analysis.keyMoment.centipawnLoss ?? 0) / 100}</span>
-                  </button>
-                ) : null}
-              </>
-            ) : null}
-
-            <div className="lichess-bar">
-              <div className="lichess-bar__info">
-                <strong>{intl.formatMessage({ id: 'analysis.masterLookup' })}</strong>
-                {masterState !== 'idle' ? (
-                  <small>
-                    {masterState === 'found'
-                      ? intl.formatMessage({ id: 'analysis.masterFound' })
-                      : masterState === 'none'
-                        ? intl.formatMessage({ id: 'analysis.masterNoMatch' })
-                        : intl.formatMessage({ id: 'analysis.searching' })}
-                  </small>
-                ) : null}
+                {engineLines.length ? (
+                  <div className="engine-lines">
+                    {engineLines.map((line, idx) => {
+                      const sanLine = uciVariationToSan(currentFen, line.pv)
+                      const evalLabel = formatEvaluation(lineToWhite(line, currentFen))
+                      return (
+                        <button
+                          type="button"
+                          className={cx('engine-line engine-line--interactive', hoveredLine === idx && 'is-hovered')}
+                          key={line.multipv}
+                          onMouseEnter={() => setHoveredLine(idx)}
+                          onMouseLeave={() => setHoveredLine(null)}
+                          onClick={() => {
+                            const nextVar = buildVariationFromUci(currentFen, line.pv, evalLabel)
+                            if (nextVar) {
+                              setPreviewBetter(false)
+                              setVariation(nextVar)
+                            }
+                          }}
+                          title={isEs ? 'Clic para explorar esta línea en el tablero' : 'Click to explore this line on board'}
+                        >
+                          <span className={`engine-line__rank engine-line__rank--${idx + 1}`}>{idx + 1}</span>
+                          <span className="engine-line__score">{evalLabel}</span>
+                          <span className="engine-line__pv">
+                            {sanLine.length ? sanLine.join(' ') : '—'}
+                            <small>D{line.depth}</small>
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="principal-variation">
+                    {intl.formatMessage({ id: 'analysis.analysisIntro' })}
+                  </div>
+                )}
               </div>
-              {masterState === 'searching' ? (
-                <span className="inline-loading">{intl.formatMessage({ id: 'analysis.searching' })}</span>
-              ) : masterMatch ? (
-                <a className="button button--primary button--sm" href={masterMatch.url} target="_blank" rel="noreferrer">
-                  <ExternalLink size={14} /> {intl.formatMessage({ id: 'analysis.openLichess' })}
-                </a>
-              ) : (
-                <button className="button button--outline button--sm" onClick={lookupMasters}>
-                  <Search size={14} /> {intl.formatMessage({ id: 'analysis.checkLichess' })}
-                </button>
-              )}
+
+              <div className="move-sheet">
+                <div className="move-sheet__head">
+                  <span>#</span>
+                  <span>{intl.formatMessage({ id: 'analysis.white' })}</span>
+                  <span>{intl.formatMessage({ id: 'analysis.black' })}</span>
+                </div>
+                <div className="move-sheet__body">
+                  {movePairs.map((pair) => {
+                    const wCat = pair.white?.analyzed
+                      ? getDisplayMoveCategory(pair.white.analyzed, bookPlies)
+                      : pair.white && pair.white.ply <= bookPlies
+                        ? 'book'
+                        : null
+                    const bCat = pair.black?.analyzed
+                      ? getDisplayMoveCategory(pair.black.analyzed, bookPlies)
+                      : pair.black && pair.black.ply <= bookPlies
+                        ? 'book'
+                        : null
+                    return (
+                      <div className="move-sheet__row" key={pair.moveNumber}>
+                        <span className="move-sheet__num">{pair.moveNumber}.</span>
+                        {pair.white ? (
+                          <button
+                            type="button"
+                            className={cx(
+                              'move-sheet__cell',
+                              currentPly === pair.white.ply && 'is-current',
+                              wCat && `is-${wCat}`
+                            )}
+                            onClick={() => setCurrentPly(pair.white!.ply)}
+                          >
+                            <span>{pair.white.san}</span>
+                            {wCat && wCat !== 'good' && wCat !== 'unknown' ? (
+                              <em className={`move-glyph move-glyph--${wCat}`}>
+                                {DISPLAY_MOVE_GLYPH[wCat]}
+                              </em>
+                            ) : null}
+                            {pair.white.analyzed ? (
+                              <small>{formatEvaluation(pair.white.analyzed.scoreAfterWhite ?? pair.white.analyzed.scoreBeforeWhite)}</small>
+                            ) : null}
+                          </button>
+                        ) : (
+                          <span className="move-sheet__empty" />
+                        )}
+                        {pair.black ? (
+                          <button
+                            type="button"
+                            className={cx(
+                              'move-sheet__cell',
+                              currentPly === pair.black.ply && 'is-current',
+                              bCat && `is-${bCat}`
+                            )}
+                            onClick={() => setCurrentPly(pair.black!.ply)}
+                          >
+                            <span>{pair.black.san}</span>
+                            {bCat && bCat !== 'good' && bCat !== 'unknown' ? (
+                              <em className={`move-glyph move-glyph--${bCat}`}>
+                                {DISPLAY_MOVE_GLYPH[bCat]}
+                              </em>
+                            ) : null}
+                            {pair.black.analyzed ? (
+                              <small>{formatEvaluation(pair.black.analyzed.scoreAfterWhite ?? pair.black.analyzed.scoreBeforeWhite)}</small>
+                            ) : null}
+                          </button>
+                        ) : (
+                          <span className="move-sheet__empty" />
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
             </div>
-          </div>
+          ) : null}
+
+          {/* TAB 2: Evaluation Summary, Graph, Chessis Breakdown & Lichess Masters */}
+          {activeTab === 'report' ? (
+            <div className="analysis-tab-pane report-section">
+              {analysis ? (
+                <>
+                  <div className="accuracy-grid">
+                    {[
+                      {
+                        label: 'analysis.accuracyWhite',
+                        accuracy: analysis.whiteAccuracy,
+                        acpl: analysis.whiteAcpl,
+                        blunders: analysis.whiteBlunders,
+                        mistakes: analysis.whiteMistakes,
+                        inaccuracies: analysis.whiteInaccuracies
+                      },
+                      {
+                        label: 'analysis.accuracyBlack',
+                        accuracy: analysis.blackAccuracy,
+                        acpl: analysis.blackAcpl,
+                        blunders: analysis.blackBlunders,
+                        mistakes: analysis.blackMistakes,
+                        inaccuracies: analysis.blackInaccuracies
+                      }
+                    ].map((item) => (
+                      <article className="accuracy-card" key={item.label}>
+                        <span>{intl.formatMessage({ id: item.label })}</span>
+                        <strong>{formatNumber(item.accuracy, locale)}%</strong>
+                        <div className="accuracy-meta">
+                          <span>{formatNumber(item.acpl, locale)} CP</span>
+                          <span className="mistake-chip">{item.blunders} ✕</span>
+                          <span>{item.mistakes} !?</span>
+                          <span>{item.inaccuracies} ?!</span>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+
+                  <div
+                    className="eval-graph eval-graph--interactive"
+                    onClick={(e) => {
+                      if (!graphMoves.length) return
+                      const rect = e.currentTarget.getBoundingClientRect()
+                      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+                      const targetPly = Math.max(1, Math.min(graphMoves.length, Math.round(ratio * (graphMoves.length - 1)) + 1))
+                      setCurrentPly(targetPly)
+                    }}
+                    title={isEs ? 'Clic para saltar a cualquier jugada' : 'Click to jump to any move'}
+                  >
+                    <div className="eval-graph__labels">
+                      <span>+6</span>
+                      <span>0</span>
+                      <span>−6</span>
+                    </div>
+                    <svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
+                      <line x1="0" y1="50" x2="600" y2="50" className="graph-mid" />
+                      <polyline points={graphPoints.join(' ')} className="graph-line" />
+                      <polygon points={`0,50 ${graphPoints.join(' ')} 600,50`} className="graph-fill" />
+                      {currentPly > 0 && graphMoves.length > 1 ? (
+                        <line
+                          x1={((currentPly - 1) / (graphMoves.length - 1)) * 600}
+                          y1="0"
+                          x2={((currentPly - 1) / (graphMoves.length - 1)) * 600}
+                          y2="100"
+                          className="graph-cursor"
+                        />
+                      ) : null}
+                    </svg>
+                  </div>
+
+                  {analysis.keyMoment ? (
+                    <button
+                      className="key-moment"
+                      onClick={() => setCurrentPly(analysis.keyMoment?.ply ?? 0)}
+                    >
+                      <span className="key-moment__icon">
+                        <ShieldAlert size={18} />
+                      </span>
+                      <span>
+                        <small>{intl.formatMessage({ id: 'analysis.keyMoment' })}</small>
+                        <strong>
+                          {analysis.keyMoment.moveNumber}
+                          {analysis.keyMoment.color === 'w' ? '.' : '…'} {analysis.keyMoment.san}
+                        </strong>
+                      </span>
+                      <span className="key-moment__loss">−{(analysis.keyMoment.centipawnLoss ?? 0) / 100}</span>
+                    </button>
+                  ) : null}
+
+                  <div className="chessis-summary-table">
+                    {(
+                      [
+                        { key: 'brilliant', glyph: '!!', label: isEs ? 'Brillantes' : 'Brilliant' },
+                        { key: 'great', glyph: '!', label: isEs ? 'Gran jugada' : 'Great' },
+                        { key: 'book', glyph: '📖', label: isEs ? 'Libro' : 'Book' },
+                        { key: 'best', glyph: '★', label: isEs ? 'Mejores' : 'Best' },
+                        { key: 'inaccuracy', glyph: '?!', label: isEs ? 'Imprecisiones' : 'Inaccuracies' },
+                        { key: 'mistake', glyph: '?', label: isEs ? 'Errores' : 'Mistakes' },
+                        { key: 'blunder', glyph: '??', label: isEs ? 'Blunders' : 'Blunders' }
+                      ] as const
+                    ).map((row) => (
+                      <div className="chessis-summary-row" key={row.key}>
+                        <strong className="chessis-summary-val">{chessisCounts.w[row.key]}</strong>
+                        <span className="chessis-summary-label">
+                          <em className={`move-glyph move-glyph--${row.key}`}>{row.glyph}</em>
+                          {row.label}
+                        </span>
+                        <strong className="chessis-summary-val">{chessisCounts.b[row.key]}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="empty-state empty-state--compact">
+                  <BarChart3 size={24} />
+                  <p>
+                    {isEs
+                      ? 'Ejecuta el análisis completo con Stockfish para ver precisión, gráfico de ventaja, momento clave y tabla de jugadas.'
+                      : 'Run full Stockfish analysis to see accuracy, evaluation graph, key moment, and move breakdown.'}
+                  </p>
+                  <button
+                    className="button button--primary button--sm"
+                    onClick={runAnalysis}
+                    disabled={engineState !== 'ready' || analyzing}
+                  >
+                    <Zap size={14} /> {intl.formatMessage({ id: 'analysis.analyze' })}
+                  </button>
+                </div>
+              )}
+
+              <div className="lichess-bar">
+                <div className="lichess-bar__info">
+                  <strong>{intl.formatMessage({ id: 'analysis.masterLookup' })}</strong>
+                  {masterState !== 'idle' ? (
+                    <small>
+                      {masterState === 'found'
+                        ? intl.formatMessage({ id: 'analysis.masterFound' })
+                        : masterState === 'none'
+                          ? intl.formatMessage({ id: 'analysis.masterNoMatch' })
+                          : intl.formatMessage({ id: 'analysis.searching' })}
+                    </small>
+                  ) : null}
+                </div>
+                {masterState === 'searching' ? (
+                  <span className="inline-loading">{intl.formatMessage({ id: 'analysis.searching' })}</span>
+                ) : masterMatch ? (
+                  <a className="button button--primary button--sm" href={masterMatch.url} target="_blank" rel="noreferrer">
+                    <ExternalLink size={14} /> {intl.formatMessage({ id: 'analysis.openLichess' })}
+                  </a>
+                ) : (
+                  <button className="button button--outline button--sm" onClick={lookupMasters}>
+                    <Search size={14} /> {intl.formatMessage({ id: 'analysis.checkLichess' })}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {/* TAB 3: Didactic GM AI Commentator */}
+          {activeTab === 'ai' ? (
+            <div className="analysis-tab-pane">
+              <GameAiCommentator
+                game={game}
+                replay={replay}
+                analysis={analysis}
+                bookPlies={bookPlies}
+                following={following}
+                linkedIds={linkedIds}
+                currentPly={currentPly}
+                currentFen={currentFen}
+                currentMoveLabel={currentMoveLabel}
+                currentMoveAnalysis={currentMoveAnalysis ?? null}
+                currentCategoryLabel={currentCategory ? categoryLabel(currentCategory, isEs) : null}
+                engineLines={engineLines}
+                onJumpToPly={(ply) => setCurrentPly(ply)}
+              />
+            </div>
+          ) : null}
         </section>
       </div>
 
