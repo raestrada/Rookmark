@@ -7,7 +7,7 @@ import { useLocale } from '../contexts/LocaleContext'
 import type { FollowedPlayer, Game } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
 import { detectPlayerSide } from '../engine/playerProfile'
-import { formatDate, formatNumber } from '../lib/utils'
+import { cx, formatDate, formatNumber } from '../lib/utils'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { Pagination, usePagination } from '../components/Pagination'
@@ -21,6 +21,7 @@ export function FollowingPage() {
   const [players, setPlayers] = useState<FollowedPlayer[]>([])
   const [linkedGames, setLinkedGames] = useState<LinkedGame[]>([])
   const [favFilter, setFavFilter] = useState<FavoriteFilterValue>('all')
+  const [activeTab, setActiveTab] = useState<'players' | 'games'>('players')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
   )
@@ -71,6 +72,30 @@ export function FollowingPage() {
       </header>
 
       {players.length ? (
+        <nav className="dash-tabs" role="tablist" aria-label={intl.formatMessage({ id: 'following.title' })}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'players'}
+            className={cx('dash-tab', activeTab === 'players' && 'is-active')}
+            onClick={() => setActiveTab('players')}
+          >
+            <Heart size={15} /> {isEs ? 'Seguidos' : 'Following'} ({players.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'games'}
+            className={cx('dash-tab', activeTab === 'games' && 'is-active')}
+            onClick={() => setActiveTab('games')}
+          >
+            <Link2 size={15} /> {intl.formatMessage({ id: 'following.linkedGames' })} ({linkedGames.length})
+          </button>
+        </nav>
+      ) : null}
+
+      {players.length ? (
+        activeTab === 'players' ? (
         <section className="follow-table-card">
           <div className="table-scroll">
             <table className="follow-table">
@@ -180,6 +205,7 @@ export function FollowingPage() {
             onPageChange={playersPager.setPage}
           />
         </section>
+        ) : null
       ) : (
         <div className="empty-state">
 
@@ -194,7 +220,7 @@ export function FollowingPage() {
         </div>
       )}
 
-      {players.length ? (
+      {players.length && activeTab === 'games' ? (
         <section className="library-section linked-games-section">
           <div className="section-heading">
             <div>
