@@ -210,6 +210,10 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
   const prepThreadKey = opponent ? `ai_prep_thread:${player.id}:${opponent.id}:${ourColor}` : null
 
   useEffect(() => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setStreamingText('')
+    setAiBusy(false)
     if (!prepThreadKey) {
       setTurns([])
       return
@@ -224,6 +228,9 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
       setTurns(Array.isArray(parsed) ? parsed : [])
     } catch {
       setTurns([])
+    }
+    return () => {
+      abortRef.current?.abort()
     }
   }, [db, prepThreadKey, revision])
 
@@ -327,6 +334,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
   }
 
   const runStockfishHere = async () => {
+    const targetFen = boardState.fen
     setSfBusy(true)
     setSfError(null)
     try {
@@ -334,10 +342,12 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
         engineRef.current = new StockfishEngine()
         await engineRef.current.init()
       }
-      const evaluation = await engineRef.current.evaluate(boardState.fen, 14)
-      setSfEval(evaluation)
+      const evaluation = await engineRef.current.evaluate(targetFen, 14)
+      if (boardState.fen === targetFen) setSfEval(evaluation)
     } catch (err) {
-      setSfError(err instanceof Error ? err.message : 'Stockfish error')
+      if (String((err as Error)?.message) !== 'analysis-stopped') {
+        setSfError(err instanceof Error ? err.message : 'Stockfish error')
+      }
     } finally {
       setSfBusy(false)
     }
@@ -382,25 +392,28 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
       }
     ]
 
-    for (const t of turns) {
-      messages.push({ role: t.role, content: t.role === 'user' ? (t.userText ?? t.rawContent) : t.rawContent })
-    }
-
-    const nextTurns = [...turns]
-    if (followUpPrompt) {
-      messages.push({ role: 'user', content: followUpPrompt })
-      nextTurns.push({
+    const isInitial = !followUpPrompt
+    const baseTurns = isInitial ? [] : [...turns]
+    if (isInitial) {
+      setTurns([])
+    } else {
+      baseTurns.push({
         id: `u-${Date.now()}`,
         role: 'user',
         userText: followUpPrompt,
         rawContent: followUpPrompt
       })
-      setTurns(nextTurns)
+      setTurns(baseTurns)
       setQuestion('')
+    }
+
+    for (const t of baseTurns) {
+      messages.push({ role: t.role, content: t.role === 'user' ? (t.userText ?? t.rawContent) : t.rawContent })
     }
 
     const controller = new AbortController()
     abortRef.current = controller
+    const targetKey = prepThreadKey
     setAiBusy(true)
     setStreamingText('')
 
@@ -412,10 +425,12 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
         messages,
         signal: controller.signal,
         onDelta: (chunk: string) => {
+          if (controller.signal.aborted) return
           full += chunk
           setStreamingText(full)
         }
       })
+      if (controller.signal.aborted || prepThreadKey !== targetKey) return
       const parsed = parseAiCoachOutput(full)
       const assistantTurn: ChatTurn = {
         id: `a-${Date.now()}`,
@@ -425,15 +440,15 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
         suggestions: parsed.suggestions,
         model
       }
-      await saveTurns([...nextTurns, assistantTurn])
+      await saveTurns([...baseTurns, assistantTurn])
       setStreamingText('')
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
         showToast(err instanceof Error ? err.message : 'OpenRouter error')
       }
     } finally {
+      if (abortRef.current === controller) abortRef.current = null
       setAiBusy(false)
-      abortRef.current = null
     }
   }
 
@@ -853,7 +868,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                         onClick={() => firstUci && playStockfishFirstMove(firstUci)}
                       >
                         <span className="prep-sf-score">{formatEvaluation(cpWhite)}</span>
-                        <span className="prep-sf-pv">{sanPv || line.pv.slice(0, 6).join(' ')}</span>
+                        <span className="prep-sf-pv">{sanPv.length ? sanPv.join(' ') : line.pv.slice(0, 6).join(' ')}</span>
                       </button>
                     )
                   })}

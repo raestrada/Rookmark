@@ -84,15 +84,14 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
         ? 'Rookmark — Chess-Results Viewer, Local Stockfish PGN Analyzer & AI Chess Coach'
         : `Rookmark — ${localized['brand.tagline'] ?? 'Your chess. Bookmarked.'}`
     const metaDesc = document.querySelector('meta[name="description"]')
-    if (metaDesc && isEs) {
+    if (metaDesc) {
       metaDesc.setAttribute(
         'content',
-        'Visor moderno y 100% local para torneos Chess-Results (Excel/CSV), análisis PGN en lote con Stockfish WASM, gráficos de evolución FIDE y Entrenador IA con OpenRouter. Gratis, SQLite privado en tu navegador.'
+        isEs
+          ? 'Visor moderno y 100% local para torneos Chess-Results (Excel/CSV), análisis PGN en lote con Stockfish WASM, gráficos de evolución FIDE y Entrenador IA con OpenRouter. Gratis, SQLite privado en tu navegador.'
+          : localized['home.subtitle'] ?? ''
       )
     }
-    document
-      .querySelector('meta[name="description"]')
-      ?.setAttribute('content', localized['home.subtitle'] ?? '')
     localStorage.setItem('rookmark.locale', locale)
     const url = new URL(window.location.href)
     if (locale === 'en') url.searchParams.delete('lang')

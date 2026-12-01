@@ -143,6 +143,10 @@ export function GameAiCommentator({
   const storageKey = `ai_game_commentary:${game.id}:${focusPlayerId || 'general'}`
 
   useEffect(() => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setStreamingText('')
+    setBusy(false)
     const raw = db.getSetting(storageKey)
     if (!raw) {
       setTurns([])
@@ -153,6 +157,9 @@ export function GameAiCommentator({
       setTurns(Array.isArray(parsed) ? parsed : [])
     } catch {
       setTurns([])
+    }
+    return () => {
+      abortRef.current?.abort()
     }
   }, [db, storageKey])
 

@@ -87,8 +87,8 @@ export function ComparePlayersPage() {
   useEffect(() => {
     const list = db.listFollowing()
     setFollowing(list)
-    if (list.length >= 1 && !idA) setIdA(list[0].id)
-    if (list.length >= 2 && !idB) setIdB(list[1].id)
+    if (list.length >= 1 && (!idA || !list.some((p) => p.id === idA))) setIdA(list[0].id)
+    if (list.length >= 2 && (!idB || !list.some((p) => p.id === idB))) setIdB(list[1].id)
   }, [db, revision, idA, idB])
 
   useEffect(() => {
@@ -131,6 +131,10 @@ export function ComparePlayersPage() {
   }, [playerA, playerB])
 
   useEffect(() => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setStreamingText('')
+    setBusy(false)
     if (!pairKey) {
       setTurns([])
       return
@@ -145,6 +149,9 @@ export function ComparePlayersPage() {
       setTurns(Array.isArray(parsed) ? parsed : [])
     } catch {
       setTurns([])
+    }
+    return () => {
+      abortRef.current?.abort()
     }
   }, [db, pairKey])
 
@@ -446,7 +453,7 @@ export function ComparePlayersPage() {
       <section className="compare-picker">
         <label className="field">
           <span>{isEs ? 'Jugador A' : 'Player A'}</span>
-          <select value={idA} onChange={(e) => setIdA(e.target.value)}>
+          <select value={idA} onChange={(e) => setIdA(e.target.value)} disabled={busy}>
             {following.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -457,7 +464,7 @@ export function ComparePlayersPage() {
         <span className="compare-vs">VS</span>
         <label className="field">
           <span>{isEs ? 'Jugador B' : 'Player B'}</span>
-          <select value={idB} onChange={(e) => setIdB(e.target.value)}>
+          <select value={idB} onChange={(e) => setIdB(e.target.value)} disabled={busy}>
             {following.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}

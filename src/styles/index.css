@@ -8691,3 +8691,11 @@ h3 {
     display: none;
   }
 }
+
+:where(html[data-force-tablet='true']) .analysis-layout {
+  grid-template-columns: 1fr;
+}
+
+:where(html[data-force-tablet='true']) .board-column {
+  position: static;
+}

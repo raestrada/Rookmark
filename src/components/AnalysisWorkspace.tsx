@@ -177,6 +177,8 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const depth = DEPTHS[depthKey]
 
   useEffect(() => {
+    stopRef.current = true
+    engineRef.current?.stop()
     const cached = db.getGameAnalysis(game.id)
     setAnalysis(cached?.analysis ?? null)
     setAnalysisMeta(cached ? { depth: cached.depth, analyzedAt: cached.analyzedAt } : null)
@@ -392,8 +394,16 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!replay) return
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+      if (!replay || analyzing) return
+      const target = event.target as HTMLElement | null
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target?.isContentEditable
+      ) {
+        return
+      }
       if (event.key === 'ArrowLeft') setCurrentPly((value) => Math.max(0, value - 1))
       if (event.key === 'ArrowRight') setCurrentPly((value) => Math.min(replay.moves.length, value + 1))
       if (event.key === 'Home') setCurrentPly(0)
@@ -401,11 +411,15 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [replay])
+  }, [replay, analyzing])
 
   const copyPgn = async () => {
-    await navigator.clipboard.writeText(game.pgn)
-    showToast(intl.formatMessage({ id: 'common.copied' }), 'success')
+    try {
+      await navigator.clipboard.writeText(game.pgn)
+      showToast(intl.formatMessage({ id: 'common.copied' }), 'success')
+    } catch {
+      showToast(intl.formatMessage({ id: 'common.error' }), 'error')
+    }
   }
 
   const downloadPgn = () => {

@@ -85,13 +85,19 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
     setFollowing(list)
     if (fixedPlayerId) {
       setSelectedPlayerId(fixedPlayerId)
-    } else if (!selectedPlayerId && list.length > 0) {
+    } else if ((!selectedPlayerId || !list.some((p) => p.id === selectedPlayerId)) && list.length > 0) {
       setSelectedPlayerId(list[0].id)
+    } else if (list.length === 0) {
+      setSelectedPlayerId('')
     }
   }, [db, revision, fixedPlayerId, selectedPlayerId])
 
   // Load persisted AI Coach thread for the selected player from SQLite
   useEffect(() => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setStreamingText('')
+    setBusy(false)
     if (!selectedPlayerId) {
       setTurns([])
       return
@@ -106,6 +112,9 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
       setTurns(Array.isArray(parsed) ? parsed : [])
     } catch {
       setTurns([])
+    }
+    return () => {
+      abortRef.current?.abort()
     }
   }, [db, selectedPlayerId])
 
@@ -376,7 +385,7 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
         {!fixedPlayerId ? (
           <label className="field ai-player-select">
             <span>{isEs ? 'Jugador seguido (SQLite)' : 'Followed player (SQLite)'}</span>
-            <select value={selectedPlayerId} onChange={(e) => setSelectedPlayerId(e.target.value)}>
+            <select value={selectedPlayerId} onChange={(e) => setSelectedPlayerId(e.target.value)} disabled={busy}>
               {following.length ? (
                 following.map((p) => (
                   <option key={p.id} value={p.id}>

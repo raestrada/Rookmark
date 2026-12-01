@@ -54,9 +54,11 @@ export function findHeadToHeadMatchups(
   const matchups: HeadToHeadMatchup[] = []
   const seenKeys = new Set<string>()
 
-  // 1. Direct PGN games between playerA and playerB
-  const gamesA = db.gamesForPlayer(playerA.id)
-  for (const g of gamesA) {
+  // 1. Direct PGN games between playerA and playerB (check links on either player)
+  const gamesMap = new Map<string, ReturnType<RookmarkDatabase['gamesForPlayer']>[number]>()
+  for (const g of db.gamesForPlayer(playerA.id)) gamesMap.set(g.id, g)
+  for (const g of db.gamesForPlayer(playerB.id)) gamesMap.set(g.id, g)
+  for (const g of gamesMap.values()) {
     const sideA = detectPlayerSide(playerA, g)
     const sideB = detectPlayerSide(playerB, g)
     if (!sideA || !sideB || sideA === sideB) continue

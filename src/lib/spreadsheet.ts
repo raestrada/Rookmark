@@ -134,7 +134,11 @@ function findHeaderRow(
   return null
 }
 
-function parsePlayerRow(row: unknown[], columns: Map<number, Field>): ParsedPlayer | null {
+function parsePlayerRow(
+  row: unknown[],
+  columns: Map<number, Field>,
+  headerRow?: unknown[]
+): ParsedPlayer | null {
   const values: Partial<Record<Field, unknown>> = {}
   for (const [index, field] of columns) values[field] = row[index]
 
@@ -153,6 +157,19 @@ function parsePlayerRow(row: unknown[], columns: Map<number, Field>): ParsedPlay
   const sex = sexRaw?.startsWith('f') || sexRaw === 'w' ? 'F' : sexRaw?.startsWith('m') ? 'M' : null
   const birthYear = extractYear(values.birthYear)
 
+  const raw: Record<string, unknown> = Object.fromEntries(
+    [...columns.entries()].map(([, field]) => [field, values[field] ?? null])
+  )
+  if (headerRow) {
+    headerRow.forEach((cell, idx) => {
+      if (columns.has(idx)) return
+      const label = cleanText(cell)
+      if (label && /^\d+\.?\s*rd$/i.test(label) && row[idx] !== undefined && row[idx] !== null && row[idx] !== '') {
+        raw[label] = row[idx]
+      }
+    })
+  }
+
   return {
     name,
     fideId: cleanText(values.fideId)?.replace(/\.0$/, '') ?? null,
@@ -168,9 +185,7 @@ function parsePlayerRow(row: unknown[], columns: Map<number, Field>): ParsedPlay
     points: parseFloatOrNull(values.points),
     performance: parseIntOrNull(values.performance),
     board: parseIntOrNull(values.board),
-    raw: Object.fromEntries(
-      [...columns.entries()].map(([index, field]) => [field, values[field] ?? null])
-    ) as Record<string, unknown>
+    raw
   }
 }
 
@@ -216,7 +231,7 @@ function mergePlayer(existing: ParsedPlayer, incoming: ParsedPlayer): ParsedPlay
       ;(merged as unknown as Record<string, unknown>)[key] = value
     }
   }
-  if (incoming.rank !== null && (existing.rank === null || incoming.rank > existing.rank)) merged.rank = incoming.rank
+  if (incoming.rank !== null && (existing.rank === null || incoming.rank < existing.rank)) merged.rank = incoming.rank
   merged.raw = { ...existing.raw, ...incoming.raw }
   return merged
 }
@@ -365,7 +380,7 @@ export function parseSpreadsheetBuffer(buffer: ArrayBuffer, metadata: ImportMeta
 
     let rowsAdded = 0
     for (let rowIndex = header.index + 1; rowIndex < rows.length; rowIndex += 1) {
-      const player = parsePlayerRow(rows[rowIndex], header.columns)
+      const player = parsePlayerRow(rows[rowIndex], header.columns, rows[header.index])
       if (!player) continue
       rowsAdded += 1
       const id = playerId(player.fideId, player.name, player.federation, player.birthYear)

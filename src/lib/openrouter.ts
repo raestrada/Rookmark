@@ -131,30 +131,47 @@ export async function streamOpenRouterChat(opts: StreamChatOptions): Promise<str
   let buffer = ''
   let content = ''
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = lines.pop() ?? ''
-    for (const rawLine of lines) {
-      const line = rawLine.trim()
-      if (!line.startsWith('data:')) continue
-      const data = line.slice(5).trim()
-      if (data === '[DONE]') continue
-      try {
-        const parsed = JSON.parse(data) as {
-          choices?: Array<{ delta?: { content?: string } }>
-        }
-        const delta = parsed.choices?.[0]?.delta?.content
-        if (delta) {
-          content += delta
-          opts.onDelta?.(delta)
-        }
-      } catch {
-        // Ignore partial SSE JSON chunks
-      }
+  const processLine = (rawLine: string) => {
+    const line = rawLine.trim()
+    if (!line.startsWith('data:')) return
+    const data = line.slice(5).trim()
+    if (!data || data === '[DONE]') return
+    let parsed: {
+      error?: { message?: string }
+      choices?: Array<{ delta?: { content?: string } }>
     }
+    try {
+      parsed = JSON.parse(data)
+    } catch {
+      return
+    }
+    if (parsed.error?.message) {
+      throw new Error(`OpenRouter: ${parsed.error.message}`)
+    }
+    const delta = parsed.choices?.[0]?.delta?.content
+    if (delta) {
+      content += delta
+      opts.onDelta?.(delta)
+    }
+  }
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) {
+        buffer += decoder.decode()
+        break
+      }
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const rawLine of lines) processLine(rawLine)
+    }
+    if (buffer.trim()) {
+      for (const rawLine of buffer.split('\n')) processLine(rawLine)
+    }
+  } finally {
+    reader.releaseLock()
   }
 
   return content

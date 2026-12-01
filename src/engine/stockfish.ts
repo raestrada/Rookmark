@@ -19,6 +19,7 @@ export class StockfishEngine {
   private search: SearchAccumulator | null = null
   private searchResolve: ((value: EngineEvaluation) => void) | null = null
   private searchReject: ((reason: Error) => void) | null = null
+  private pendingStops = 0
   private initTimer: number | null = null
   private destroyed = false
 
@@ -26,20 +27,43 @@ export class StockfishEngine {
     if (this.destroyed) throw new Error('engine-destroyed')
     if (this.readyPromise) return this.readyPromise
     this.readyPromise = new Promise<void>((resolve, reject) => {
+      let settled = false
+      const failInit = (err: Error) => {
+        if (settled) return
+        settled = true
+        if (this.initTimer !== null) {
+          window.clearTimeout(this.initTimer)
+          this.initTimer = null
+        }
+        this.worker?.terminate()
+        this.worker = null
+        this.readyPromise = null
+        reject(err)
+      }
+
       try {
         this.worker = new Worker(asset('engine/engine.worker.js'))
       } catch (error) {
-        reject(error instanceof Error ? error : new Error('worker'))
+        failInit(error instanceof Error ? error : new Error('worker'))
         return
       }
 
-      this.initTimer = window.setTimeout(() => reject(new Error('engine-timeout')), 20_000)
-      const timeout = this.initTimer
+      this.initTimer = window.setTimeout(() => failInit(new Error('engine-timeout')), 20_000)
       let uciReady = false
 
       this.worker.onerror = (event) => {
-        window.clearTimeout(this.initTimer ?? timeout)
-        reject(new Error(event.message || 'engine-worker-error'))
+        const err = new Error(event.message || 'engine-worker-error')
+        if (!settled) {
+          failInit(err)
+          return
+        }
+        if (this.searchReject) {
+          const rej = this.searchReject
+          this.search = null
+          this.searchResolve = null
+          this.searchReject = null
+          rej(err)
+        }
       }
 
       this.worker.onmessage = (event: MessageEvent) => {
@@ -51,13 +75,17 @@ export class StockfishEngine {
           this.worker?.postMessage('setoption name MultiPV value 3')
           this.worker?.postMessage('isready')
         } else if (line === 'readyok' && uciReady) {
-          window.clearTimeout(this.initTimer ?? timeout)
-          this.initTimer = null
+          if (this.initTimer !== null) {
+            window.clearTimeout(this.initTimer)
+            this.initTimer = null
+          }
+          settled = true
+          this.pendingStops = 0
           this.worker?.postMessage('ucinewgame')
           resolve()
         } else if (line.startsWith('bestmove')) {
           this.finishSearch(line)
-        } else if (line.startsWith('info') && this.search) {
+        } else if (line.startsWith('info') && this.search && this.pendingStops === 0) {
           this.parseInfo(line, this.search)
         }
       }
@@ -94,6 +122,10 @@ export class StockfishEngine {
   }
 
   private finishSearch(line: string): void {
+    if (this.pendingStops > 0) {
+      this.pendingStops -= 1
+      return
+    }
     if (!this.search) return
     const parts = line.split(/\s+/)
     this.search.bestMove = parts[1] && parts[1] !== '(none)' ? parts[1] : null
@@ -152,12 +184,14 @@ export class StockfishEngine {
   }
 
   stop(): void {
-    this.worker?.postMessage('stop')
-    if (this.searchReject) {
-      this.searchReject(new Error('analysis-stopped'))
+    if (this.search || this.searchReject) {
+      this.pendingStops += 1
+      this.worker?.postMessage('stop')
+      const rej = this.searchReject
       this.search = null
       this.searchResolve = null
       this.searchReject = null
+      rej?.(new Error('analysis-stopped'))
     }
   }
 

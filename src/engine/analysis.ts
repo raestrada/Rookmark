@@ -119,7 +119,7 @@ export function getDisplayMoveCategory(move: MoveAnalysis, bookPlies: number): D
 export function lineToCentipawns(line: EngineLine): number {
   if (line.scoreType === 'cp') return line.score
   if (line.score > 0) return 10_000 - Math.min(line.score, 100) * 10
-  if (line.score < 0) return -10_000 - Math.min(Math.abs(line.score), 100) * 10
+  if (line.score < 0) return -10_000 + Math.min(Math.abs(line.score), 100) * 10
   return 0
 }
 
@@ -155,8 +155,8 @@ export function uciVariationToSan(fen: string, pv: string[], limit = 12): string
 
 export function formatEvaluation(cpWhite: number): string {
   if (Math.abs(cpWhite) >= 9_000) {
-    const plies = Math.round((10_000 - Math.abs(cpWhite)) / 10)
-    return `${cpWhite > 0 ? '+' : '−'}M${Math.max(1, Math.ceil(plies / 2))}`
+    const moves = Math.max(1, Math.round((10_000 - Math.abs(cpWhite)) / 10))
+    return `${cpWhite > 0 ? '+' : '−'}M${moves}`
   }
   return `${cpWhite >= 0 ? '+' : '−'}${(Math.abs(cpWhite) / 100).toFixed(2)}`
 }

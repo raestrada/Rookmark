@@ -22,17 +22,77 @@ export interface AiCoachResponse {
   suggestions: string[]
 }
 
+const SAFE_HTML_TAGS = new Set([
+  'div', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'ul', 'ol', 'li', 'strong', 'b', 'em', 'i', 'u', 's',
+  'code', 'pre', 'blockquote', 'hr', 'br', 'span',
+  'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
+  'a', 'small', 'sup', 'sub'
+])
+
+const SAFE_HTML_ATTRS = new Set(['class', 'title', 'colspan', 'rowspan', 'scope', 'href', 'target', 'rel'])
+
 /**
  * Strip dangerous tags/attributes while keeping clean semantic HTML for Rookmark cards.
  */
 export function sanitizeReportHtml(rawHtml: string): string {
-  const cleaned = rawHtml
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<(iframe|object|embed|form|input|button)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(iframe|object|embed|input)[^>]*\/?>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/javascript:/gi, '')
+  const input = String(rawHtml || '').trim()
+  if (!input) return ''
+
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(input, 'text/html')
+    const walk = (node: Node) => {
+      for (const child of [...node.childNodes]) {
+        if (child.nodeType === Node.ELEMENT_NODE) {
+          const el = child as Element
+          const tag = el.tagName.toLowerCase()
+          if (['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'svg', 'math', 'meta', 'base', 'link'].includes(tag)) {
+            el.remove()
+            continue
+          }
+          if (!SAFE_HTML_TAGS.has(tag)) {
+            const frag = doc.createDocumentFragment()
+            while (el.firstChild) frag.appendChild(el.firstChild)
+            walk(frag)
+            el.replaceWith(frag)
+            continue
+          }
+          for (const attr of [...el.attributes]) {
+            const name = attr.name.toLowerCase()
+            if (!SAFE_HTML_ATTRS.has(name) || name.startsWith('on')) {
+              el.removeAttribute(attr.name)
+              continue
+            }
+            if (name === 'href') {
+              const val = attr.value.replace(/[\s\u0000-\u001f]+/g, '').toLowerCase()
+              if (!val.startsWith('https://') && !val.startsWith('http://') && !val.startsWith('#')) {
+                el.removeAttribute(attr.name)
+              }
+            }
+          }
+          if (tag === 'a' && el.getAttribute('target') === '_blank') {
+            el.setAttribute('rel', 'noopener noreferrer')
+          }
+          walk(el)
+        } else if (child.nodeType === Node.COMMENT_NODE) {
+          child.remove()
+        }
+      }
+    }
+    walk(doc.body)
+    return doc.body.innerHTML.trim()
+  }
+
+  let cleaned = input
+  let prev = ''
+  while (prev !== cleaned) {
+    prev = cleaned
+    cleaned = cleaned
+      .replace(/<(script|style|iframe|object|embed|form|input|button|svg|math|meta|base|link)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+      .replace(/<(script|style|iframe|object|embed|form|input|button|svg|math|meta|base|link)\b[^>]*\/?>/gi, '')
+      .replace(/[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/(?:javascript|vbscript|data\s*:\s*text\/html)\s*:/gi, '')
+  }
   return cleaned.trim()
 }
 
@@ -843,12 +903,18 @@ Explain: 1) What is happening in this position (threats & plans), 2) Why the pla
 }
 
 export function exportStandaloneHtmlReport(title: string, bodyHtml: string): void {
+  const safeTitle = title
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+  const safeBody = sanitizeReportHtml(bodyHtml)
   const doc = `<!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${title.replace(/</g, '&lt;')}</title>
+<title>${safeTitle}</title>
 <style>
   :root { --bg:#f4efe3; --surface:#fffdf7; --surface-soft:#f7f2e7; --ink:#172a24; --muted:#6b7772; --line:#dcd5c5; --accent:#ed795d; --accent-strong:#d85e43; --forest:#112a24; --success:#2e7d5b; }
   body { margin:0; padding:32px 20px; background:var(--bg); color:var(--ink); font-family: system-ui, -apple-system, sans-serif; line-height:1.55; }
@@ -870,9 +936,9 @@ export function exportStandaloneHtmlReport(title: string, bodyHtml: string): voi
   <div class="wrap">
     <header>
       <small>ROOKMARK · INFORME IA LOCAL</small>
-      <h1>${title.replace(/</g, '&lt;')}</h1>
+      <h1>${safeTitle}</h1>
     </header>
-    ${bodyHtml}
+    ${safeBody}
   </div>
 </body>
 </html>`

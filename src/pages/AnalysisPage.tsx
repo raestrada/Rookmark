@@ -357,7 +357,11 @@ export function AnalysisPage() {
             hidden
             type="file"
             accept=".pgn,application/x-chess-pgn,text/plain"
-            onChange={(event) => importUploaded(event.target.files?.[0])}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              void importUploaded(file)
+            }}
           />
         </button>
         {error ? <div className="inline-alert inline-alert--error">{error}</div> : null}

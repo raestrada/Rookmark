@@ -24,13 +24,17 @@ describe('engine analysis helpers', () => {
   it('normalizes centipawn and mate lines', () => {
     expect(lineToCentipawns({ multipv: 1, depth: 12, scoreType: 'cp', score: 42, pv: [] })).toBe(42)
     expect(lineToCentipawns({ multipv: 1, depth: 12, scoreType: 'mate', score: 2, pv: [] })).toBe(9980)
-    expect(lineToCentipawns({ multipv: 1, depth: 12, scoreType: 'mate', score: -3, pv: [] })).toBe(-10030)
+    expect(lineToCentipawns({ multipv: 1, depth: 12, scoreType: 'mate', score: -3, pv: [] })).toBe(-9970)
+    expect(lineToCentipawns({ multipv: 1, depth: 12, scoreType: 'mate', score: -1, pv: [] })).toBeLessThan(
+      lineToCentipawns({ multipv: 1, depth: 12, scoreType: 'mate', score: -3, pv: [] })
+    )
   })
 
   it('formats evaluations for display', () => {
     expect(formatEvaluation(125)).toBe('+1.25')
     expect(formatEvaluation(-40)).toBe('−0.40')
-    expect(formatEvaluation(9980)).toBe('+M1')
+    expect(formatEvaluation(9980)).toBe('+M2')
+    expect(formatEvaluation(-9970)).toBe('−M3')
   })
 
   it('maps evaluations to a White-perspective bar', () => {
@@ -39,7 +43,7 @@ describe('engine analysis helpers', () => {
     expect(evaluationBarPercent(-100)).toBeLessThan(50)
     expect(evaluationBarPercent(500)).toBeGreaterThan(evaluationBarPercent(300))
     expect(evaluationBarPercent(9_980)).toBe(99)
-    expect(evaluationBarPercent(-10_010)).toBe(1)
+    expect(evaluationBarPercent(-9_990)).toBe(1)
   })
 
   it('converts an engine move to SAN', () => {
