@@ -43,6 +43,8 @@ import { TournamentRecord } from '../components/TournamentRecord'
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { OpeningTreeCard } from '../components/OpeningTreeCard'
 import { MatchPrepTab } from '../components/MatchPrepTab'
+import { ArchetypeIcon } from '../components/ArchetypeIcon'
+import { FederationFlag } from '../components/FederationFlag'
 import { LoadingState } from '../components/LoadingState'
 import { Pagination, usePagination } from '../components/Pagination'
 import {
@@ -537,7 +539,9 @@ export function PlayerDashboardPage() {
         <div className="tournament-hero__body">
           <div className="title-row">
             {player.title ? <span className="title-badge">{player.title}</span> : null}
-            <span className="fed-badge">{player.federation ?? '—'}</span>
+            <span className="fed-badge">
+              <FederationFlag code={player.federation} />
+            </span>
             <span className="soft-badge">
               {profile.analyzedGames}/{profile.totalGames} {isEs ? 'analizadas' : 'analyzed'}
             </span>
@@ -925,7 +929,10 @@ export function PlayerDashboardPage() {
                 <div className="archetype-box">
                   <div className="archetype-box__head">
                     <div>
-                      <span className="archetype-pill">{isEs ? profile.archetype.nameEs : profile.archetype.nameEn}</span>
+                      <span className="archetype-pill">
+                        <ArchetypeIcon id={profile.archetype.id} size={13} />
+                        {isEs ? profile.archetype.nameEs : profile.archetype.nameEn}
+                      </span>
                       <small className="muted" style={{ marginLeft: 8 }}>
                         {isEs ? 'Ref.' : 'Ref.'} {profile.archetype.reference}
                       </small>

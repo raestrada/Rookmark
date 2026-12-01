@@ -7,6 +7,7 @@ import type { Tournament, TournamentPlayer } from '../types'
 import { formatDate, formatNumber } from '../lib/utils'
 import { useLocale } from '../contexts/LocaleContext'
 import { Modal } from './Modal'
+import { FederationFlag } from './FederationFlag'
 
 interface PlayerDrawerProps {
   player: TournamentPlayer | null
@@ -53,7 +54,9 @@ export function PlayerDrawer({ player, followed, onClose, onToggleFollow }: Play
           <div>
             <div className="title-row">
               {player.title ? <span className="title-badge">{player.title}</span> : null}
-              <span className="fed-badge">{player.federation ?? '—'}</span>
+              <span className="fed-badge">
+                <FederationFlag code={player.federation} />
+              </span>
             </div>
             {player.club ? (
               <p>

@@ -16,6 +16,7 @@ import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import { seedDemoData } from '../db/demo'
+import { FederationFlag } from '../components/FederationFlag'
 import type { DatabaseStats } from '../db/database'
 import type { FollowedPlayer, Tournament } from '../types'
 import { asset } from '../lib/assets'
@@ -213,7 +214,7 @@ export function DashboardPage() {
                     <div>
                       <strong>{player.name}</strong>
                       <span>
-                        {player.federation ?? '—'} · {player.tournamentsCount}{' '}
+                        <FederationFlag code={player.federation} /> · {player.tournamentsCount}{' '}
                         {intl.formatMessage({ id: 'following.tournaments' }).toLocaleLowerCase()}
                       </span>
                     </div>

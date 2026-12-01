@@ -8,6 +8,8 @@ import type { FollowedPlayer, Game } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
 import { buildPlayerCoachingProfile, detectPlayerSide } from '../engine/playerProfile'
 import { ARCHETYPE_LABELS, type ArchetypeId, type PlayerArchetype } from '../engine/playerArchetype'
+import { ArchetypeIcon } from '../components/ArchetypeIcon'
+import { FederationFlag } from '../components/FederationFlag'
 import { cx, formatDate, formatNumber, normalizeName } from '../lib/utils'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
@@ -214,7 +216,8 @@ export function FollowingPage() {
                       className={cx('filter-pill', archetypeFilter === id && 'is-active')}
                       onClick={() => setArchetypeFilter(id)}
                     >
-                      {isEs ? ARCHETYPE_LABELS[id].es : ARCHETYPE_LABELS[id].en} ({archetypeCounts.get(id)})
+                      <ArchetypeIcon id={id} size={13} />
+                      <span>{isEs ? ARCHETYPE_LABELS[id].es : ARCHETYPE_LABELS[id].en} ({archetypeCounts.get(id)})</span>
                     </button>
                   ))}
               </div>
@@ -264,6 +267,7 @@ export function FollowingPage() {
                             <small>
                               {arch ? (
                                 <span className="archetype-pill archetype-pill--sm" style={{ marginRight: 6 }}>
+                                  <ArchetypeIcon id={arch.id} size={11} />
                                   {isEs ? arch.nameEs : arch.nameEn}
                                 </span>
                               ) : null}
@@ -273,7 +277,9 @@ export function FollowingPage() {
                         </Link>
                       </td>
                       <td>
-                        <span className="fed-badge">{player.federation ?? '—'}</span>
+                        <span className="fed-badge">
+                          <FederationFlag code={player.federation} />
+                        </span>
                       </td>
                       <td className="follow-table__hide-mobile">{eloText}</td>
                       <td>

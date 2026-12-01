@@ -42,6 +42,7 @@ import {
 import { cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
 import { ImportDialog } from '../components/ImportDialog'
 import { TournamentPredictionTab } from '../components/TournamentPredictionTab'
+import { FederationFlag } from '../components/FederationFlag'
 
 type SortKey = 'rank' | 'name' | 'rating' | 'fide' | 'national' | 'age' | 'points'
 
@@ -629,7 +630,11 @@ export function TournamentPage() {
                             </span>
                           </button>
                         </td>
-                        <td><span className="fed-badge">{player.federation ?? '—'}</span></td>
+                        <td>
+                          <span className="fed-badge">
+                            <FederationFlag code={player.federation} />
+                          </span>
+                        </td>
                         <td>{player.age ?? '—'}</td>
                         <td>{formatNumber(player.ratingUsed, locale)}</td>
                         <td>{formatNumber(player.fideRating, locale)}</td>
