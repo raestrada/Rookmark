@@ -4598,22 +4598,30 @@ h3 {
     display: inline-flex;
   }
   .analysis-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(320px, 430px) minmax(0, 1fr);
+    gap: 16px;
   }
   .board-column {
-    position: static;
+    position: sticky;
+    top: 72px;
   }
   .board-wrap {
-    max-width: 580px;
+    max-width: min(100%, 430px);
   }
   .game-header {
     flex-direction: column;
+  }
+  .game-header.game-header--compact {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
   }
   .game-header__actions {
     align-self: flex-end;
   }
   .analysis-panel {
-    max-width: 640px;
+    max-width: none;
+    width: 100%;
   }
   .follow-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -4813,19 +4821,27 @@ h3 {
 }
 
 :where(html[data-force-tablet='true']) .analysis-layout {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(320px, 430px) minmax(0, 1fr);
+  gap: 16px;
 }
 
 :where(html[data-force-tablet='true']) .board-column {
-  position: static;
+  position: sticky;
+  top: 72px;
 }
 
 :where(html[data-force-tablet='true']) .board-wrap {
-  max-width: 580px;
+  max-width: min(100%, 430px);
 }
 
 :where(html[data-force-tablet='true']) .game-header {
   flex-direction: column;
+}
+
+:where(html[data-force-tablet='true']) .game-header.game-header--compact {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
 :where(html[data-force-tablet='true']) .game-header__actions {
@@ -4833,7 +4849,8 @@ h3 {
 }
 
 :where(html[data-force-tablet='true']) .analysis-panel {
-  max-width: 640px;
+  max-width: none;
+  width: 100%;
 }
 
 :where(html[data-force-tablet='true']) .follow-grid {
@@ -8673,13 +8690,36 @@ h3 {
   padding-right: 4px;
 }
 
-@media (max-width: 960px) {
-  .analysis-layout {
+@media (max-width: 820px) {
+  .analysis-layout,
+  :where(html[data-force-tablet='true']) .analysis-layout {
     grid-template-columns: 1fr;
   }
 
-  .board-column {
+  .board-column,
+  :where(html[data-force-tablet='true']) .board-column {
     position: static;
+    align-items: center;
+  }
+
+  .board-column .board-and-eval,
+  .board-column .board-player-bar,
+  .board-column .move-controls,
+  .board-column .opening-banner,
+  .board-column .variation-banner {
+    width: 100%;
+    max-width: 580px;
+  }
+
+  .board-column .board-wrap,
+  :where(html[data-force-tablet='true']) .board-wrap {
+    max-width: min(100%, 540px);
+  }
+
+  .analysis-panel,
+  :where(html[data-force-tablet='true']) .analysis-panel {
+    max-width: none;
+    width: 100%;
   }
 
   .analysis-tab {
@@ -8690,14 +8730,6 @@ h3 {
   .analysis-tab__badge {
     display: none;
   }
-}
-
-:where(html[data-force-tablet='true']) .analysis-layout {
-  grid-template-columns: 1fr;
-}
-
-:where(html[data-force-tablet='true']) .board-column {
-  position: static;
 }
 
 /* =========================================================
