@@ -615,6 +615,28 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
               </p>
             </div>
           </div>
+          {report.oppProfile.archetype ? (
+            <div className="archetype-clash-banner">
+              <div className="archetype-clash-banner__head">
+                <span className="archetype-pill">
+                  {isEs ? 'Rival:' : 'Opponent:'}{' '}
+                  {isEs ? report.oppProfile.archetype.nameEs : report.oppProfile.archetype.nameEn}
+                </span>
+                {report.ourProfile.archetype ? (
+                  <span className="soft-badge">
+                    {isEs ? 'Tú:' : 'You:'}{' '}
+                    {isEs ? report.ourProfile.archetype.nameEs : report.ourProfile.archetype.nameEn}
+                  </span>
+                ) : null}
+              </div>
+              <p>
+                <strong>{isEs ? 'Cómo incomodar este arquetipo:' : 'How to counter this archetype:'}</strong>{' '}
+                {isEs
+                  ? report.oppProfile.archetype.howToPlayAgainstEs
+                  : report.oppProfile.archetype.howToPlayAgainstEn}
+              </p>
+            </div>
+          ) : null}
           {report.edges.length > 0 ? (
             <div className="prep-edges-grid">
               {report.edges.map((edge) => (

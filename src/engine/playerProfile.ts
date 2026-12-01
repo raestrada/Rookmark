@@ -2,6 +2,7 @@ import type { FollowedPlayer, Game, GamePhase } from '../types'
 import { buildReplay } from '../lib/pgn'
 import { normalizeName } from '../lib/utils'
 import { enrichGameAnalysis, isAnalysisEnriched, type FullGameAnalysis } from './analysis'
+import { classifyPlayerArchetype, type PlayerArchetype } from './playerArchetype'
 import type { OpeningFamily } from './openings'
 
 export type PlayerSide = 'w' | 'b'
@@ -88,6 +89,7 @@ export interface PlayerCoachingProfile {
     prophylaxis: number | null
     endgame: number | null
   }
+  archetype: PlayerArchetype | null
   repertoireWhite: OpeningRepertoireRow[]
   repertoireBlack: OpeningRepertoireRow[]
   games: PlayerGameSummary[]
@@ -361,6 +363,22 @@ export function buildPlayerCoachingProfile(
     ? Math.round(pgnOpponentElos.reduce((sum, v) => sum + v, 0) / pgnOpponentElos.length)
     : null
 
+  const style = {
+    tactical: avg(tacticalScores) !== null ? Math.round(avg(tacticalScores)!) : null,
+    positional: avg(positionalScores) !== null ? Math.round(avg(positionalScores)!) : null,
+    aggressiveness: avg(aggressivenessScores) !== null ? Math.round(avg(aggressivenessScores)!) : null,
+    prophylaxis: avg(prophylaxisScores) !== null ? Math.round(avg(prophylaxisScores)!) : null,
+    endgame: avg(endgameScores) !== null ? Math.round(avg(endgameScores)!) : null
+  }
+  const repertoireWhite = toRepRows(repWhite)
+  const repertoireBlack = toRepRows(repBlack)
+  const archetype = classifyPlayerArchetype({
+    analyzedGames,
+    style,
+    repertoireWhite,
+    repertoireBlack
+  })
+
   return {
     totalGames: games.length,
     analyzedGames,
@@ -383,15 +401,10 @@ export function buildPlayerCoachingProfile(
       endgame: makePhaseSummary('endgame')
     },
     reachedDistribution,
-    style: {
-      tactical: avg(tacticalScores) !== null ? Math.round(avg(tacticalScores)!) : null,
-      positional: avg(positionalScores) !== null ? Math.round(avg(positionalScores)!) : null,
-      aggressiveness: avg(aggressivenessScores) !== null ? Math.round(avg(aggressivenessScores)!) : null,
-      prophylaxis: avg(prophylaxisScores) !== null ? Math.round(avg(prophylaxisScores)!) : null,
-      endgame: avg(endgameScores) !== null ? Math.round(avg(endgameScores)!) : null
-    },
-    repertoireWhite: toRepRows(repWhite),
-    repertoireBlack: toRepRows(repBlack),
+    style,
+    archetype,
+    repertoireWhite,
+    repertoireBlack,
     games: summaries
   }
 }

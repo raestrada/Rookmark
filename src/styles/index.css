@@ -8125,3 +8125,164 @@ h3 {
   stroke-width: 2.5;
   stroke-dasharray: 4 2;
 }
+
+/* =========================================================
+   Player Archetype & Dorfman Axes
+   ========================================================= */
+.archetype-box {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.archetype-box__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.archetype-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--forest);
+  color: #f7f1e2;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.archetype-pill--sm {
+  padding: 1px 7px;
+  font-size: 10.5px;
+}
+
+.archetype-box__desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.dorfman-axes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.dorfman-axis {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dorfman-axis__labels {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dorfman-axis__labels strong {
+  color: var(--ink);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.dorfman-track {
+  position: relative;
+  height: 7px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(46, 125, 91, 0.25), rgba(220, 213, 197, 0.55), rgba(237, 121, 93, 0.35));
+  border: 1px solid var(--line);
+}
+
+.dorfman-mid {
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--muted);
+  opacity: 0.45;
+  transform: translateX(-50%);
+}
+
+.dorfman-dot {
+  position: absolute;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--accent-strong);
+  border: 2px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  transform: translate(-50%, -50%);
+}
+
+.archetype-clash-banner {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(17, 42, 36, 0.05);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--forest);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.archetype-clash-banner__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.archetype-clash-banner p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.follow-filter-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.follow-search-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  max-width: 340px;
+  width: 100%;
+  color: var(--muted);
+}
+
+.follow-search-input input {
+  border: none;
+  background: transparent;
+  outline: none;
+  width: 100%;
+  font-size: 13px;
+  color: var(--ink);
+}
