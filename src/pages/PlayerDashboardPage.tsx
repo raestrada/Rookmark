@@ -99,13 +99,24 @@ export function PlayerDashboardPage() {
 
   const engineRef = useRef<StockfishEngine | null>(null)
   const stopRef = useRef(false)
+  const loadedPlayerIdRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     if (!playerId) return
     let active = true
-    setLoadingPlayer(true)
+    const isNewPlayer = loadedPlayerIdRef.current !== playerId
+    if (isNewPlayer) {
+      setLoadingPlayer(true)
+      defaultTabSetRef.current = false
+      stopRef.current = true
+      engineRef.current?.destroy()
+      engineRef.current = null
+      setBatchRunning(false)
+      setBatchProgress(null)
+    }
     const timer = window.setTimeout(() => {
       if (!active) return
+      loadedPlayerIdRef.current = playerId
       const found = db.getFollowedPlayer(playerId)
       setPlayer(found)
       if (found) {

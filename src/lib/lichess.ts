@@ -32,13 +32,16 @@ export function parseLichessTarget(input: string): LichessTarget | null {
       }
       return null
     }
-    if (segments[0] === 'game' && segments[1] === 'export' && segments[2]) {
+    if (segments[0] === 'game' && segments[1] === 'export' && segments[2] && /^[A-Za-z0-9]{8,12}$/.test(segments[2])) {
       return { kind: 'game', gameId: segments[2], url: `${url.origin}/${segments[2]}` }
     }
-    if (segments[0] === 'game' && segments[1]) {
+    if (segments[0] === 'game' && segments[1] && /^[A-Za-z0-9]{8,12}$/.test(segments[1])) {
       return { kind: 'game', gameId: segments[1], url: `${url.origin}/${segments[1]}` }
     }
-    if (segments.length === 1 && /^[A-Za-z0-9]{8,12}$/.test(segments[0])) {
+    if (
+      (segments.length === 1 || (segments.length === 2 && /^(white|black)$/i.test(segments[1]))) &&
+      /^[A-Za-z0-9]{8,12}$/.test(segments[0])
+    ) {
       return { kind: 'game', gameId: segments[0], url: `${url.origin}/${segments[0]}` }
     }
   } catch {
@@ -98,9 +101,10 @@ function namesMatch(pgn: string, white: string, black: string): boolean {
   const { games } = parsePgnGames(pgn, 'lichess')
   const game = games[0]
   if (!game) return false
-  const a = new Set([normalizeName(game.white), normalizeName(game.black)])
-  const b = [normalizeName(white), normalizeName(black)]
-  return b.every((name) => [...a].some((candidate) => candidate.includes(name) || name.includes(candidate)))
+  const a = [normalizeName(game.white), normalizeName(game.black)].filter(Boolean)
+  const b = [normalizeName(white), normalizeName(black)].filter(Boolean)
+  if (!a.length || b.length < 2) return false
+  return b.every((name) => a.some((candidate) => candidate.includes(name) || name.includes(candidate)))
 }
 
 /**

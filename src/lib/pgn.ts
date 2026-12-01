@@ -34,22 +34,41 @@ export function getHeader(headers: Record<string, string>, name: string): string
 export function splitPgnText(pgn: string): string[] {
   const normalized = pgn.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
   if (!normalized) return []
-  const starts: number[] = []
-  const eventPattern = /^\[Event\s+"/gm
-  let match: RegExpExecArray | null
-  while ((match = eventPattern.exec(normalized)) !== null) starts.push(match.index)
-  if (starts.length === 0) return [normalized]
-  return starts
-    .map((start, index) => normalized.slice(start, starts[index + 1]).trim())
+  const chunks = normalized
+    .split(/\n{2,}(?=\[[A-Za-z0-9_]+\s+")/)
+    .map((chunk) => chunk.trim())
     .filter(Boolean)
+  const merged: string[] = []
+  for (const chunk of chunks) {
+    const prev = merged[merged.length - 1]
+    // If previous chunk is headers-only (no blank line + movetext yet), attach movetext/next headers to it
+    if (prev && !/\n\s*\n/.test(prev) && !/^\[[A-Za-z0-9_]+\s+"/m.test(chunk)) {
+      merged[merged.length - 1] = `${prev}\n\n${chunk}`
+    } else {
+      merged.push(chunk)
+    }
+  }
+  return merged
 }
 
 function stripCommentsAndVariations(pgn: string): string {
-  const headerEnd = pgn.search(/\n\s*\n/)
-  const headersPart = headerEnd >= 0 ? pgn.slice(0, headerEnd) : ''
+  let headerEnd = pgn.search(/\n\s*\n/)
+  let headersPart = headerEnd >= 0 ? pgn.slice(0, headerEnd) : ''
   let movesPart = headerEnd >= 0 ? pgn.slice(headerEnd) : pgn
-  // Remove { ... } comments
-  movesPart = movesPart.replace(/\{[^}]*\}/g, ' ')
+  if (headerEnd === -1 && /^\[[A-Za-z0-9_]+\s+"/m.test(pgn)) {
+    const lines = pgn.split('\n')
+    let lastHeaderIdx = -1
+    for (let i = 0; i < lines.length; i += 1) {
+      if (/^\[[A-Za-z0-9_]+\s+".*"\]\s*$/.test(lines[i].trim())) lastHeaderIdx = i
+      else break
+    }
+    if (lastHeaderIdx >= 0) {
+      headersPart = lines.slice(0, lastHeaderIdx + 1).join('\n')
+      movesPart = lines.slice(lastHeaderIdx + 1).join('\n')
+    }
+  }
+  // Remove { ... } comments and ; EOL comments
+  movesPart = movesPart.replace(/\{[^}]*\}/g, ' ').replace(/;[^\n]*/g, ' ')
   // Remove nested ( ... ) RAV variations iteratively
   let prev = ''
   while (prev !== movesPart) {

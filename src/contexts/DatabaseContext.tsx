@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Download, RefreshCw, RotateCcw } from 'lucide-react'
 import { RookmarkDatabase } from '../db/database'
 import { useIntl } from 'react-intl'
@@ -20,6 +20,11 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState(false)
   const [recovering, setRecovering] = useState(false)
 
+  const intlRef = useRef(intl)
+  const showToastRef = useRef(showToast)
+  intlRef.current = intl
+  showToastRef.current = showToast
+
   useEffect(() => {
     let active = true
     RookmarkDatabase.open()
@@ -27,8 +32,8 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
         if (!active) return
         setDb(instance)
         if (instance.dedupeRemoved > 0) {
-          showToast(
-            intl.formatMessage({ id: 'analysis.duplicatesCleaned' }, { count: instance.dedupeRemoved }),
+          showToastRef.current(
+            intlRef.current.formatMessage({ id: 'analysis.duplicatesCleaned' }, { count: instance.dedupeRemoved }),
             'info'
           )
           instance.dedupeRemoved = 0
@@ -44,7 +49,7 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false
     }
-  }, [intl, showToast])
+  }, [])
 
   const refresh = useCallback(() => setRevision((value) => value + 1), [])
   const value = useMemo(() => (db ? { db, revision, refresh } : null), [db, revision, refresh])

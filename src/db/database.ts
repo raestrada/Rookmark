@@ -387,6 +387,8 @@ export class RookmarkDatabase {
   private static openPromise: Promise<RookmarkDatabase> | null = null
   dedupeRemoved = 0
 
+  private persistQueue: Promise<void> = Promise.resolve()
+
   private constructor(private readonly db: Database) {}
 
   static open(): Promise<RookmarkDatabase> {
@@ -400,7 +402,12 @@ export class RookmarkDatabase {
       } catch {
         bytes = null
       }
-      const sqlite = bytes ? new SQL.Database(bytes) : new SQL.Database()
+      let sqlite: Database
+      try {
+        sqlite = bytes ? new SQL.Database(bytes) : new SQL.Database()
+      } catch {
+        sqlite = new SQL.Database()
+      }
       const service = new RookmarkDatabase(sqlite)
       service.db.exec(SCHEMA)
       ensureColumn(service.db, 'tournaments', 'current_round', 'INTEGER')
@@ -428,7 +435,10 @@ export class RookmarkDatabase {
       service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '4')`)
       await service.persist()
       return service
-    })()
+    })().catch((err) => {
+      this.openPromise = null
+      throw err
+    })
     return this.openPromise
   }
 
@@ -448,8 +458,10 @@ export class RookmarkDatabase {
     return this.query<T>(sql, params)[0] ?? null
   }
 
-  private async persist(): Promise<void> {
-    await writeStoredDatabase(this.db.export())
+  private persist(): Promise<void> {
+    const task = this.persistQueue.then(() => writeStoredDatabase(this.db.export()))
+    this.persistQueue = task.catch(() => undefined)
+    return task
   }
 
   async stats(): Promise<DatabaseStats> {
@@ -590,16 +602,20 @@ export class RookmarkDatabase {
   }
 
   listGames(query = '', limit = 50): Game[] {
-    const normalized = normalizeName(query)
-    const rows = normalized
-      ? this.query<GameRow>(
-          `SELECT * FROM games
-           WHERE lower(white) LIKE ? OR lower(black) LIKE ? OR lower(event) LIKE ?
-           ORDER BY imported_at DESC LIMIT ?`,
-          [`%${query.toLowerCase()}%`, `%${query.toLowerCase()}%`, `%${query.toLowerCase()}%`, limit]
-        )
-      : this.query<GameRow>(`SELECT * FROM games ORDER BY imported_at DESC LIMIT ?`, [limit])
-    return rows.map(asGame)
+    const tokens = normalizeName(query).split(/\s+/).filter(Boolean)
+    if (!tokens.length) {
+      return this.query<GameRow>(`SELECT * FROM games ORDER BY imported_at DESC LIMIT ?`, [limit]).map(asGame)
+    }
+    const allRows = this.query<GameRow>(`SELECT * FROM games ORDER BY imported_at DESC`)
+    const matched: Game[] = []
+    for (const row of allRows) {
+      const haystack = normalizeName(`${row.white} ${row.black} ${row.event ?? ''}`)
+      if (tokens.every((t) => haystack.includes(t))) {
+        matched.push(asGame(row))
+        if (matched.length >= limit) break
+      }
+    }
+    return matched
   }
 
   getGame(id: string): Game | null {
@@ -803,7 +819,7 @@ export class RookmarkDatabase {
   getFollowedGamesCount(): number {
     return (
       this.one<{ count: number }>(
-        `SELECT COUNT(*) AS count FROM game_player_links l JOIN follows f ON f.player_id = l.player_id`
+        `SELECT COUNT(DISTINCT l.game_id) AS count FROM game_player_links l JOIN follows f ON f.player_id = l.player_id`
       )?.count ?? 0
     )
   }
@@ -1174,12 +1190,16 @@ export class RookmarkDatabase {
   async removeTournament(id: string): Promise<void> {
     this.db.run(`DELETE FROM tournaments WHERE id = ?`, [id])
     this.db.run(`DELETE FROM players WHERE id NOT IN (SELECT DISTINCT player_id FROM tournament_players)`)
+    this.db.run(`DELETE FROM settings WHERE key = ?`, [`tournament_r1_pairing:${id}`])
     await this.persist()
   }
 
   async clearAllData(): Promise<void> {
     this.db.exec(
       `DELETE FROM game_player_links; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM players; DELETE FROM saved_filters;`
+    )
+    this.db.exec(
+      `DELETE FROM settings WHERE key = 'primary_favorite_player_id' OR key LIKE 'player_fide:%' OR key LIKE 'ai_coach_thread:%' OR key LIKE 'ai_compare_thread:%' OR key LIKE 'ai_match_prep:%' OR key LIKE 'ai_game_commentary:%' OR key LIKE 'tournament_r1_pairing:%';`
     )
     await this.persist()
   }

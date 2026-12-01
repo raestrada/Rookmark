@@ -222,7 +222,7 @@ export function buildPlayerCoachingProfile(
         game,
         side,
         outcome,
-        analyzed: Boolean(enriched),
+        analyzed: false,
         depth: cached?.depth ?? null,
         accuracy: enriched && side ? Math.round((side === 'w' ? enriched.whiteAccuracy : enriched.blackAccuracy) * 10) / 10 : null,
         acpl: enriched && side ? Math.round(side === 'w' ? enriched.whiteAcpl : enriched.blackAcpl) : null,

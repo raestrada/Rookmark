@@ -210,7 +210,11 @@ export function SettingsPage() {
             type="file"
             accept=".sqlite,.db,application/vnd.sqlite3"
             hidden
-            onChange={(event) => restore(event.target.files?.[0])}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              void restore(file)
+            }}
           />
           <button className="button button--danger-ghost" onClick={reset}>
             <RotateCcw size={17} />

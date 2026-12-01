@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowLeft,
@@ -65,6 +65,8 @@ export function TournamentPage() {
   const [r1Busy, setR1Busy] = useState(false)
   const [r1Progress, setR1Progress] = useState<{ done: number; total: number } | null>(null)
 
+  const prevTournamentIdRef = useRef<string | undefined>(undefined)
+
   useEffect(() => {
     if (!id) return
     setTournament(db.getTournament(id))
@@ -72,7 +74,12 @@ export function TournamentPage() {
     setSnapshots(db.listSnapshots(id))
     setFollowed(db.followedIds())
     setR1Pairing(db.getRound1Pairing(id))
-    setActiveTab('details')
+    if (prevTournamentIdRef.current !== id) {
+      prevTournamentIdRef.current = id
+      setActiveTab('details')
+      setFilters(EMPTY_FILTERS)
+      setSelected(null)
+    }
   }, [db, id, revision])
 
   const isEs = locale.startsWith('es')
