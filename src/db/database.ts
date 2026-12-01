@@ -426,6 +426,7 @@ export class RookmarkDatabase {
       if (missingIdentities > 0) {
         service.dedupeRemoved = await service.dedupeExistingGames()
       }
+      await service.dedupeTournamentPlayers()
       // Remove rows left behind by older deletions. Orphan analyses can be
       // reattached to a later import with the same game id and corrupt results.
       service.db.run(`DELETE FROM game_analyses WHERE game_id NOT IN (SELECT id FROM games)`)
@@ -516,7 +517,32 @@ export class RookmarkDatabase {
        ORDER BY CASE WHEN tp.rank IS NULL THEN 1 ELSE 0 END, tp.rank, p.name`,
       [tournamentId]
     )
-    return rows.map(asTournamentPlayer)
+    const followed = this.followedIds()
+    const mapped = rows.map(asTournamentPlayer)
+    const seenByFide = new Map<string, number>()
+    const seenByName = new Map<string, number>()
+    const deduped: TournamentPlayer[] = []
+    for (const player of mapped) {
+      const fideKey = player.fideId?.trim() || null
+      const nameKey = player.normalizedName
+      const existingIdx =
+        (fideKey ? seenByFide.get(fideKey) : undefined) ??
+        seenByName.get(nameKey)
+      if (existingIdx !== undefined) {
+        const current = deduped[existingIdx]
+        // Prefer followed player or row with lower (better) rank
+        const preferIncoming =
+          (!followed.has(current.id) && followed.has(player.id)) ||
+          (current.rank === null && player.rank !== null)
+        if (preferIncoming) deduped[existingIdx] = player
+        continue
+      }
+      const idx = deduped.length
+      deduped.push(player)
+      if (fideKey) seenByFide.set(fideKey, idx)
+      seenByName.set(nameKey, idx)
+    }
+    return deduped
   }
 
   followedIds(): Set<string> {
@@ -621,6 +647,46 @@ export class RookmarkDatabase {
   getGame(id: string): Game | null {
     const row = this.one<GameRow>(`SELECT * FROM games WHERE id = ?`, [id])
     return row ? asGame(row) : null
+  }
+
+  async dedupeTournamentPlayers(): Promise<number> {
+    const dupGroups = this.query<{ tournament_id: string; player_id: string; fide_id: string | null; normalized_name: string; is_followed: number; rank: number | null }>(
+      `SELECT tp.tournament_id, tp.player_id, p.fide_id, p.normalized_name,
+              CASE WHEN f.player_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed,
+              tp.rank
+       FROM tournament_players tp
+       JOIN players p ON p.id = tp.player_id
+       LEFT JOIN follows f ON f.player_id = p.id
+       ORDER BY tp.tournament_id, is_followed DESC, CASE WHEN tp.rank IS NULL THEN 1 ELSE 0 END, tp.rank ASC`
+    )
+    const seenByTournament = new Map<string, { fides: Set<string>; names: Set<string> }>()
+    const toDelete: Array<{ tournamentId: string; playerId: string }> = []
+    for (const row of dupGroups) {
+      let bucket = seenByTournament.get(row.tournament_id)
+      if (!bucket) {
+        bucket = { fides: new Set(), names: new Set() }
+        seenByTournament.set(row.tournament_id, bucket)
+      }
+      const fide = row.fide_id?.trim() || null
+      if ((fide && bucket.fides.has(fide)) || bucket.names.has(row.normalized_name)) {
+        toDelete.push({ tournamentId: row.tournament_id, playerId: row.player_id })
+        continue
+      }
+      if (fide) bucket.fides.add(fide)
+      bucket.names.add(row.normalized_name)
+    }
+    if (!toDelete.length) return 0
+    for (const item of toDelete) {
+      this.db.run(`DELETE FROM tournament_players WHERE tournament_id = ? AND player_id = ?`, [
+        item.tournamentId,
+        item.playerId
+      ])
+      this.db.run(
+        `UPDATE tournaments SET players_count = (SELECT COUNT(*) FROM tournament_players WHERE tournament_id = ?) WHERE id = ?`,
+        [item.tournamentId, item.tournamentId]
+      )
+    }
+    return toDelete.length
   }
 
   async dedupeExistingGames(): Promise<number> {
@@ -1050,17 +1116,37 @@ export class RookmarkDatabase {
         [id]
       )
       const existingPlayers = new Map(existingPlayerRows.map((row) => [row.player_id, row]))
-      const identities = this.query<{ player_id: string; normalized_name: string; federation: string | null; name: string }>(
-        `SELECT tp.player_id, p.normalized_name, p.federation, p.name
+      const identities = this.query<{
+        player_id: string
+        fide_id: string | null
+        normalized_name: string
+        federation: string | null
+        name: string
+      }>(
+        `SELECT tp.player_id, p.fide_id, p.normalized_name, p.federation, p.name
          FROM tournament_players tp JOIN players p ON p.id = tp.player_id
          WHERE tp.tournament_id = ?`,
         [id]
       )
+      const byFideInTournament = new Map<string, string>()
       const byName = new Map<string, Array<{ playerId: string; federation: string | null }>>()
       for (const identity of identities) {
+        if (identity.fide_id) byFideInTournament.set(identity.fide_id, identity.player_id)
         const list = byName.get(identity.normalized_name) ?? []
         list.push({ playerId: identity.player_id, federation: identity.federation })
         byName.set(identity.normalized_name, list)
+      }
+
+      // Also reuse an existing global player with the same FIDE ID (preferring followed players)
+      const globalByFide = new Map<string, string>()
+      for (const row of this.query<{ id: string; fide_id: string; is_followed: number }>(
+        `SELECT p.id, p.fide_id, CASE WHEN f.player_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed
+         FROM players p
+         LEFT JOIN follows f ON f.player_id = p.id
+         WHERE p.fide_id IS NOT NULL AND p.fide_id != ''
+         ORDER BY is_followed DESC`
+      )) {
+        if (!globalByFide.has(row.fide_id)) globalByFide.set(row.fide_id, row.id)
       }
 
       for (const player of parsed.players) {
@@ -1069,8 +1155,11 @@ export class RookmarkDatabase {
         const namedMatch =
           namedCandidates.find((candidate) => candidate.federation === player.federation) ??
           (namedCandidates.length === 1 ? namedCandidates[0] : undefined)
+        const fideMatch = player.fideId
+          ? byFideInTournament.get(player.fideId) ?? globalByFide.get(player.fideId)
+          : undefined
         const computedId = playerId(player.fideId, player.name, player.federation, player.birthYear)
-        const idForPlayer = namedMatch?.playerId ?? computedId
+        const idForPlayer = fideMatch ?? namedMatch?.playerId ?? computedId
         this.db.run(
           `INSERT INTO players(id, fide_id, name, normalized_name, federation, title, sex, birth_year, club)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
