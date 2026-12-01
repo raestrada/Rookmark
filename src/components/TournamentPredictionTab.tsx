@@ -20,8 +20,9 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { Tournament, TournamentPlayer } from '../types'
 import {
-  buildTournamentPrediction,
+  buildTournamentPredictionAsync,
   type PredictedPlayerRow,
+  type SimulationProgress,
   type TournamentPredictionResult
 } from '../engine/tournamentPrediction'
 import { cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
@@ -95,6 +96,7 @@ export function TournamentPredictionTab({
   const [prediction, setPrediction] = useState<TournamentPredictionResult | null>(null)
   const [subTab, setSubTab] = useState<'summary' | 'ai' | 'table'>('summary')
   const [simBusy, setSimBusy] = useState(false)
+  const [simProgress, setSimProgress] = useState<SimulationProgress | null>(null)
   const [fideBusy, setFideBusy] = useState(false)
   const [fideProgress, setFideProgress] = useState<{ done: number; total: number } | null>(null)
   const [onlyFollowed, setOnlyFollowed] = useState(false)
@@ -116,6 +118,7 @@ export function TournamentPredictionTab({
 
   // Load persisted prediction or compute automatically on first open
   useEffect(() => {
+    let active = true
     const raw = db.getSetting(predKey)
     if (raw) {
       try {
@@ -129,11 +132,29 @@ export function TournamentPredictionTab({
       }
     }
     if (players.length >= 2) {
-      const computed = buildTournamentPrediction(db, tournament, players)
-      setPrediction(computed)
-      void db.setSetting(predKey, JSON.stringify(computed))
+      setSimBusy(true)
+      setSimProgress(null)
+      void buildTournamentPredictionAsync(db, tournament, players, {
+        onProgress: (p) => {
+          if (active) setSimProgress(p)
+        }
+      })
+        .then((computed) => {
+          if (!active) return
+          setPrediction(computed)
+          void db.setSetting(predKey, JSON.stringify(computed))
+        })
+        .finally(() => {
+          if (active) {
+            setSimBusy(false)
+            setSimProgress(null)
+          }
+        })
     } else {
       setPrediction(null)
+    }
+    return () => {
+      active = false
     }
   }, [db, predKey, tournament, players])
 
@@ -185,9 +206,12 @@ export function TournamentPredictionTab({
   const handleRecalculate = async () => {
     if (simBusy || fideBusy || players.length < 2) return
     setSimBusy(true)
+    setSimProgress(null)
     try {
       const freshPlayers = db.getTournamentPlayers(tournament.id)
-      const next = buildTournamentPrediction(db, tournament, freshPlayers)
+      const next = await buildTournamentPredictionAsync(db, tournament, freshPlayers, {
+        onProgress: (p) => setSimProgress(p)
+      })
       setPrediction(next)
       await db.setSetting(predKey, JSON.stringify(next))
       showToast(
@@ -196,6 +220,7 @@ export function TournamentPredictionTab({
       )
     } finally {
       setSimBusy(false)
+      setSimProgress(null)
     }
   }
 
@@ -253,8 +278,10 @@ export function TournamentPredictionTab({
       }
       const freshPlayers = db.getTournamentPlayers(tournament.id)
       onPlayersRefreshed(freshPlayers)
-      const next = buildTournamentPrediction(db, tournament, freshPlayers, {
-        fideRefreshedCount: updates.length
+      setSimProgress(null)
+      const next = await buildTournamentPredictionAsync(db, tournament, freshPlayers, {
+        fideRefreshedCount: updates.length,
+        onProgress: (p) => setSimProgress(p)
       })
       setPrediction(next)
       await db.setSetting(predKey, JSON.stringify(next))
@@ -270,6 +297,7 @@ export function TournamentPredictionTab({
     } finally {
       setFideBusy(false)
       setFideProgress(null)
+      setSimProgress(null)
     }
   }
 
@@ -523,6 +551,75 @@ export function TournamentPredictionTab({
             {prediction ? <em className="pred-subtab__badge">{prediction.players.length}</em> : null}
           </button>
         </div>
+
+        {(simBusy || fideBusy) && (simProgress || fideProgress) ? (
+          <div className="pred-sim-progress" role="status" aria-live="polite">
+            {fideBusy && fideProgress && !simProgress ? (
+              <>
+                <div className="pred-sim-progress__head">
+                  <span className="pred-sim-progress__stage">
+                    <LoaderCircle size={14} className="spin" />
+                    {isEs ? 'Consultando ratings FIDE en vivo…' : 'Fetching live FIDE ratings…'}
+                  </span>
+                  <span className="pred-sim-progress__count">
+                    {fideProgress.done} / {fideProgress.total}
+                  </span>
+                </div>
+                <div className="pred-sim-progress__track">
+                  <div
+                    className="pred-sim-progress__fill"
+                    style={{
+                      width: `${fideProgress.total ? Math.round((fideProgress.done / fideProgress.total) * 100) : 10}%`
+                    }}
+                  />
+                </div>
+              </>
+            ) : simProgress ? (
+              (() => {
+                const pct = Math.min(100, Math.round((simProgress.done / Math.max(1, simProgress.total)) * 100))
+                const stageLabelsEs = [
+                  '♟️ Calibrando Elo FIDE, Stockfish y rendimiento…',
+                  '⚔️ Emparejando rondas suizas y calculando resultados…',
+                  '📊 Evaluando desempates Buchholz y sorpresas…',
+                  '🏆 Consolidando probabilidades de podio y título…'
+                ]
+                const stageLabelsEn = [
+                  '♟️ Calibrating FIDE, Stockfish & performance Elo…',
+                  '⚔️ Pairing Swiss rounds and simulating games…',
+                  '📊 Computing Buchholz tiebreaks & upsets…',
+                  '🏆 Consolidating title & podium probabilities…'
+                ]
+                const idx = Math.min(3, Math.floor((pct / 100) * 4))
+                const stageText = isEs ? stageLabelsEs[idx] : stageLabelsEn[idx]
+                return (
+                  <>
+                    <div className="pred-sim-progress__head">
+                      <span className="pred-sim-progress__stage">
+                        <LoaderCircle size={14} className="spin" />
+                        {stageText}
+                      </span>
+                      <span className="pred-sim-progress__count">
+                        {simProgress.done.toLocaleString()} / {simProgress.total.toLocaleString()} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="pred-sim-progress__track">
+                      <div className="pred-sim-progress__fill" style={{ width: `${pct}%` }} />
+                    </div>
+                    {simProgress.leaderName ? (
+                      <div className="pred-sim-progress__meta">
+                        <span>
+                          {isEs ? 'Líder provisional:' : 'Provisional leader:'}{' '}
+                          <strong>{simProgress.leaderName}</strong> ({simProgress.leaderWinProb.toFixed(1)}% 1.º)
+                        </span>
+                        <span>{isEs ? 'Simulación Suiza Monte Carlo' : 'Swiss Monte Carlo'}</span>
+                      </div>
+                    ) : null}
+                  </>
+                )
+              })()
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       {/* SUB-TAB 1: Projected Podium (Top 3) + Followed Players Outlook */}

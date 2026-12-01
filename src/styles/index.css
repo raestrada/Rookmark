@@ -8967,6 +8967,77 @@ h3 {
   color: var(--muted);
 }
 
+.pred-sim-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-soft));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+}
+
+.pred-sim-progress__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.pred-sim-progress__stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.pred-sim-progress__count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  color: var(--accent-strong);
+}
+
+.pred-sim-progress__track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.pred-sim-progress__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), #f2b705, var(--success));
+  background-size: 200% 100%;
+  transition: width 110ms linear;
+  animation: predShimmer 1.4s linear infinite;
+}
+
+@keyframes predShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+.pred-sim-progress__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pred-sim-progress__meta strong {
+  color: var(--ink);
+}
+
 .pred-podium-block {
   display: flex;
   flex-direction: column;
