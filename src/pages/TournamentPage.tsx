@@ -23,7 +23,7 @@ import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { Tournament, TournamentPlayer, TournamentSnapshot } from '../types'
-import { formatDate, formatNumber, formatScore, safeExternalUrl } from '../lib/utils'
+import { cx, formatDate, formatNumber, formatScore, safeExternalUrl } from '../lib/utils'
 import {
   EMPTY_FILTERS,
   PlayerFiltersPanel,
@@ -61,6 +61,7 @@ export function TournamentPage() {
   const [selected, setSelected] = useState<TournamentPlayer | null>(null)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [r1Pairing, setR1Pairing] = useState<PersistedRound1Pairing | null>(null)
+  const [activeTab, setActiveTab] = useState<'details' | 'pairing'>('details')
   const [r1Busy, setR1Busy] = useState(false)
   const [r1Progress, setR1Progress] = useState<{ done: number; total: number } | null>(null)
 
@@ -71,6 +72,7 @@ export function TournamentPage() {
     setSnapshots(db.listSnapshots(id))
     setFollowed(db.followedIds())
     setR1Pairing(db.getRound1Pairing(id))
+    setActiveTab('details')
   }, [db, id, revision])
 
   const isEs = locale.startsWith('es')
@@ -321,7 +323,31 @@ export function TournamentPage() {
         </div>
       ) : null}
 
-      {isUnstarted ? (
+      {isUnstarted || r1Pairing ? (
+        <nav className="dash-tabs" role="tablist" aria-label={tournament.name}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'details'}
+            className={cx('dash-tab', activeTab === 'details' && 'is-active')}
+            onClick={() => setActiveTab('details')}
+          >
+            <Trophy size={15} /> {isEs ? 'Detalle del torneo' : 'Tournament details'} ({players.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'pairing'}
+            className={cx('dash-tab', activeTab === 'pairing' && 'is-active')}
+            onClick={() => setActiveTab('pairing')}
+          >
+            <Swords size={15} /> {isEs ? 'Emparejamiento R1' : 'Round 1 pairing'}
+            {r1Pairing ? ` (${r1Pairing.boards.length})` : ''}
+          </button>
+        </nav>
+      ) : null}
+
+      {(isUnstarted || r1Pairing) && activeTab === 'pairing' ? (
         <section className="coach-card" style={{ marginBottom: 18 }}>
           <div className="coach-card__head">
             <div>
@@ -439,6 +465,7 @@ export function TournamentPage() {
         </section>
       ) : null}
 
+      {activeTab === 'details' || (!isUnstarted && !r1Pairing) ? (
       <div className="tournament-layout">
         <PlayerFiltersPanel
           players={players}
@@ -637,6 +664,7 @@ export function TournamentPage() {
           )}
         </section>
       </div>
+      ) : null}
 
       <PlayerDrawer
         player={selected}
