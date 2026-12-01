@@ -1,0 +1,862 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  CheckCircle2,
+  Download,
+  Heart,
+  KeyRound,
+  LoaderCircle,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Square,
+  Star,
+  Trash2,
+  TrendingUp,
+  Trophy
+} from 'lucide-react'
+import { useDatabase } from '../contexts/DatabaseContext'
+import { useLocale } from '../contexts/LocaleContext'
+import { useToast } from '../contexts/ToastContext'
+import type { Tournament, TournamentPlayer } from '../types'
+import {
+  buildTournamentPrediction,
+  type PredictedPlayerRow,
+  type TournamentPredictionResult
+} from '../engine/tournamentPrediction'
+import { cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
+import { detectTournamentTimeControl, pickRatingForTimeControl } from '../engine/swissPairing'
+import {
+  DEFAULT_OPENROUTER_MODEL,
+  listOpenRouterModels,
+  sanitizeApiKey,
+  streamOpenRouterChat,
+  testOpenRouterKey,
+  type OpenRouterMessage,
+  type OpenRouterModel
+} from '../lib/openrouter'
+import {
+  buildTournamentPredictionAiContext,
+  buildTournamentPredictionSystemPrompt,
+  exportStandaloneHtmlReport,
+  parseAiCoachOutput
+} from '../lib/aiCoach'
+import { Pagination, usePagination } from './Pagination'
+import { cx, formatDate } from '../lib/utils'
+
+const KEY_STORAGE = 'rookmark.openrouter.key'
+const MODEL_STORAGE = 'rookmark.openrouter.model'
+
+const SUGGESTED_MODELS: OpenRouterModel[] = [
+  { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek v4.1 Flash (Recomendado)', context: 128000 },
+  { id: 'deepseek/deepseek-v4.1-pro', name: 'DeepSeek v4.1 Pro', context: 128000 },
+  { id: 'moonshotai/kimi-k2.5', name: 'Kimi K2.5 (Moonshot)', context: 256000 },
+  { id: 'moonshotai/kimi-k2', name: 'Kimi K2 (Moonshot)', context: 128000 },
+  { id: 'z-ai/glm-5', name: 'GLM-5 (Z.ai)', context: 128000 },
+  { id: 'z-ai/glm-4.7', name: 'GLM-4.7 (Z.ai)', context: 128000 },
+  { id: 'google/gemini-2.5-flash', name: 'Gemini 2.5 Flash', context: 1000000 },
+  { id: 'google/gemini-2.5-pro', name: 'Gemini 2.5 Pro', context: 1000000 },
+  { id: 'anthropic/claude-sonnet-4', name: 'Claude Sonnet 4', context: 200000 },
+  { id: 'openai/gpt-4.1-mini', name: 'GPT-4.1 Mini', context: 1000000 }
+]
+
+interface ChatTurn {
+  id: string
+  role: 'user' | 'assistant'
+  userText?: string
+  rawContent: string
+  html?: string
+  suggestions?: string[]
+  model?: string
+}
+
+interface TournamentPredictionTabProps {
+  tournament: Tournament
+  players: TournamentPlayer[]
+  onSelectPlayer: (player: TournamentPlayer) => void
+  onPlayersRefreshed: (players: TournamentPlayer[]) => void
+}
+
+export function TournamentPredictionTab({
+  tournament,
+  players,
+  onSelectPlayer,
+  onPlayersRefreshed
+}: TournamentPredictionTabProps) {
+  const { locale } = useLocale()
+  const isEs = locale.startsWith('es')
+  const { db, refresh } = useDatabase()
+  const { showToast } = useToast()
+
+  const predKey = `tournament_prediction:${tournament.id}`
+  const aiKey = `ai_tournament_prediction:${tournament.id}`
+
+  const [prediction, setPrediction] = useState<TournamentPredictionResult | null>(null)
+  const [simBusy, setSimBusy] = useState(false)
+  const [fideBusy, setFideBusy] = useState(false)
+  const [fideProgress, setFideProgress] = useState<{ done: number; total: number } | null>(null)
+  const [onlyFollowed, setOnlyFollowed] = useState(false)
+
+  // AI state
+  const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem(KEY_STORAGE) ?? '')
+  const [model, setModel] = useState<string>(() => localStorage.getItem(MODEL_STORAGE) ?? DEFAULT_OPENROUTER_MODEL)
+  const [models, setModels] = useState<OpenRouterModel[]>(SUGGESTED_MODELS)
+  const [showKeyConfig, setShowKeyConfig] = useState<boolean>(() => !(localStorage.getItem(KEY_STORAGE) ?? '').trim())
+  const [testingKey, setTestingKey] = useState(false)
+  const [keyStatus, setKeyStatus] = useState<{ ok: boolean; text: string } | null>(null)
+  const [turns, setTurns] = useState<ChatTurn[]>([])
+  const [streamingText, setStreamingText] = useState('')
+  const [aiBusy, setAiBusy] = useState(false)
+  const [question, setQuestion] = useState('')
+  const abortRef = useRef<AbortController | null>(null)
+
+  const playerMap = useMemo(() => new Map(players.map((p) => [p.id, p])), [players])
+
+  // Load persisted prediction or compute automatically on first open
+  useEffect(() => {
+    const raw = db.getSetting(predKey)
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as TournamentPredictionResult
+        if (parsed && Array.isArray(parsed.players) && parsed.players.length > 0) {
+          setPrediction(parsed)
+          return
+        }
+      } catch {
+        // Recompute below
+      }
+    }
+    if (players.length >= 2) {
+      const computed = buildTournamentPrediction(db, tournament, players)
+      setPrediction(computed)
+      void db.setSetting(predKey, JSON.stringify(computed))
+    } else {
+      setPrediction(null)
+    }
+  }, [db, predKey, tournament, players])
+
+  // Load persisted AI forecast thread
+  useEffect(() => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setStreamingText('')
+    setAiBusy(false)
+    const raw = db.getSetting(aiKey)
+    if (!raw) {
+      setTurns([])
+      return
+    }
+    try {
+      const parsed = JSON.parse(raw) as ChatTurn[]
+      setTurns(Array.isArray(parsed) ? parsed : [])
+    } catch {
+      setTurns([])
+    }
+    return () => {
+      abortRef.current?.abort()
+    }
+  }, [db, aiKey])
+
+  useEffect(() => {
+    let active = true
+    listOpenRouterModels()
+      .then((live) => {
+        if (!active || !live.length) return
+        const favIds = new Set(SUGGESTED_MODELS.map((m) => m.id))
+        const pinned = SUGGESTED_MODELS.map((fav) => {
+          const found = live.find((m) => m.id === fav.id)
+          return found ? { ...found, name: `★ ${found.name}` } : { ...fav, name: `★ ${fav.name}` }
+        })
+        setModels([...pinned, ...live.filter((m) => !favIds.has(m.id))])
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const persistTurns = (nextTurns: ChatTurn[]) => {
+    setTurns(nextTurns)
+    void db.setSetting(aiKey, JSON.stringify(nextTurns))
+  }
+
+  const handleRecalculate = async () => {
+    if (simBusy || fideBusy || players.length < 2) return
+    setSimBusy(true)
+    try {
+      const freshPlayers = db.getTournamentPlayers(tournament.id)
+      const next = buildTournamentPrediction(db, tournament, freshPlayers)
+      setPrediction(next)
+      await db.setSetting(predKey, JSON.stringify(next))
+      showToast(
+        isEs ? 'Predicción recalculada con los datos locales más recientes.' : 'Prediction refreshed with latest local data.',
+        'success'
+      )
+    } finally {
+      setSimBusy(false)
+    }
+  }
+
+  const handleRefreshFideAndRecalculate = async () => {
+    if (fideBusy || simBusy || players.length < 2) return
+    setFideBusy(true)
+    const fideTargets = players
+      .map((p) => ({ player: p, fideId: cleanFideId(p.fideId ?? '') }))
+      .filter((x): x is { player: TournamentPlayer; fideId: string } => Boolean(x.fideId))
+    setFideProgress({ done: 0, total: fideTargets.length })
+    const timeControl = detectTournamentTimeControl(tournament.name)
+    try {
+      const updates: Array<{ playerId: string; profile: PlayerFideProfile; ratingForEvent: number | null }> = []
+
+      const batchSize = 4
+      for (let i = 0; i < fideTargets.length; i += batchSize) {
+        const batch = fideTargets.slice(i, i + batchSize)
+        const results = await Promise.all(
+          batch.map(async ({ player, fideId }) => {
+            const existing = db.getPlayerFideProfile(player.id)
+            if (existing?.manual && existing.fideId === fideId) {
+              return {
+                playerId: player.id,
+                profile: existing,
+                ratingForEvent: pickRatingForTimeControl(existing, timeControl)
+              }
+            }
+            try {
+              const profile = await fetchFideProfile(fideId)
+              return {
+                playerId: player.id,
+                profile,
+                ratingForEvent: pickRatingForTimeControl(profile, timeControl)
+              }
+            } catch {
+              if (existing && existing.fideId === fideId) {
+                return {
+                  playerId: player.id,
+                  profile: existing,
+                  ratingForEvent: pickRatingForTimeControl(existing, timeControl)
+                }
+              }
+              return null
+            }
+          })
+        )
+        for (const r of results) {
+          if (r) updates.push(r)
+        }
+        setFideProgress({ done: Math.min(i + batchSize, fideTargets.length), total: fideTargets.length })
+      }
+
+      if (updates.length > 0) {
+        await db.applyTournamentFideUpdates(tournament.id, updates)
+      }
+      const freshPlayers = db.getTournamentPlayers(tournament.id)
+      onPlayersRefreshed(freshPlayers)
+      const next = buildTournamentPrediction(db, tournament, freshPlayers, {
+        fideRefreshedCount: updates.length
+      })
+      setPrediction(next)
+      await db.setSetting(predKey, JSON.stringify(next))
+      refresh()
+      showToast(
+        isEs
+          ? `Predicción actualizada (${updates.length} perfiles FIDE al día).`
+          : `Prediction refreshed (${updates.length} FIDE profiles updated).`,
+        'success'
+      )
+    } catch (err) {
+      showToast((err as Error)?.message ?? 'Error', 'error')
+    } finally {
+      setFideBusy(false)
+      setFideProgress(null)
+    }
+  }
+
+  const saveKey = (value: string) => {
+    setApiKey(value)
+    const clean = sanitizeApiKey(value)
+    if (clean) localStorage.setItem(KEY_STORAGE, clean)
+    else localStorage.removeItem(KEY_STORAGE)
+  }
+
+  const saveModel = (value: string) => {
+    setModel(value)
+    localStorage.setItem(MODEL_STORAGE, value)
+  }
+
+  const handleTestKey = async () => {
+    setTestingKey(true)
+    setKeyStatus(null)
+    try {
+      const clean = sanitizeApiKey(apiKey)
+      saveKey(clean)
+      const res = await testOpenRouterKey(clean)
+      if (res.ok) {
+        const bal = res.balance !== undefined ? ` · $${res.balance.toFixed(2)}` : ''
+        setKeyStatus({ ok: true, text: (isEs ? 'Token válido' : 'Valid token') + bal })
+        setShowKeyConfig(false)
+      } else {
+        setKeyStatus({ ok: false, text: res.error ?? 'Error' })
+      }
+    } finally {
+      setTestingKey(false)
+    }
+  }
+
+  const sendAiForecast = async (promptText: string, isInitial = false) => {
+    if (!prediction || aiBusy) return
+    const cleanKey = sanitizeApiKey(apiKey)
+    if (!cleanKey) {
+      setShowKeyConfig(true)
+      showToast(isEs ? 'Ingresa tu token de OpenRouter primero.' : 'Enter your OpenRouter token first.', 'error')
+      return
+    }
+
+    const userTurn: ChatTurn | null = isInitial
+      ? null
+      : { id: `u-${Date.now()}`, role: 'user', userText: promptText, rawContent: promptText }
+    const baseTurns = isInitial ? [] : [...turns, ...(userTurn ? [userTurn] : [])]
+    persistTurns(baseTurns)
+
+    setAiBusy(true)
+    setStreamingText('')
+    const controller = new AbortController()
+    abortRef.current = controller
+
+    try {
+      const contextJson = buildTournamentPredictionAiContext(db, tournament, prediction)
+      const sys: OpenRouterMessage = {
+        role: 'system',
+        content: buildTournamentPredictionSystemPrompt(isEs)
+      }
+      const ctx: OpenRouterMessage = {
+        role: 'user',
+        content: isEs
+          ? `Datos completos del torneo, simulación Monte Carlo, perfiles FIDE, Stockfish y H2H de jugadoras seguidas:\n\n${contextJson}\n\nGenera un pronóstico profundo y realista en HTML siguiendo las 4 secciones y termina con 4 preguntas en <suggestions>.`
+          : `Complete tournament data, Monte Carlo simulation, FIDE profiles, Stockfish metrics, and H2H records:\n\n${contextJson}\n\nGenerate a deep, realistic HTML tournament forecast following all 4 sections and finish with 4 questions in <suggestions>.`
+      }
+      const hist: OpenRouterMessage[] = baseTurns.map((t) => ({ role: t.role, content: t.rawContent }))
+      const messages = isInitial ? [sys, ctx] : [sys, ctx, ...hist]
+
+      let acc = ''
+      const full = await streamOpenRouterChat({
+        key: cleanKey,
+        model,
+        messages,
+        signal: controller.signal,
+        onDelta: (chunk) => {
+          if (controller.signal.aborted) return
+          acc += chunk
+          setStreamingText(acc)
+        }
+      })
+      if (controller.signal.aborted) return
+
+      const parsed = parseAiCoachOutput(full || acc)
+      const modelLabel = models.find((m) => m.id === model)?.name ?? model
+      persistTurns([
+        ...baseTurns,
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          rawContent: full || acc,
+          html: parsed.html,
+          suggestions: parsed.suggestions,
+          model: modelLabel
+        }
+      ])
+      setStreamingText('')
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        showToast((err as Error)?.message ?? 'Error OpenRouter', 'error')
+      }
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null
+      setAiBusy(false)
+    }
+  }
+
+  const visibleRows = useMemo<PredictedPlayerRow[]>(() => {
+    if (!prediction) return []
+    return onlyFollowed ? prediction.followedSummary : prediction.players
+  }, [prediction, onlyFollowed])
+
+  const tablePager = usePagination(visibleRows, 25, `${tournament.id}:${onlyFollowed}:${prediction?.generatedAt ?? ''}`)
+
+  const latestSuggestions = useMemo(() => {
+    for (let i = turns.length - 1; i >= 0; i -= 1) {
+      if (turns[i].role === 'assistant' && turns[i].suggestions?.length) return turns[i].suggestions!
+    }
+    return []
+  }, [turns])
+
+  const combinedAiHtml = useMemo(
+    () =>
+      turns
+        .filter((t) => t.role === 'assistant' && t.html)
+        .map((t) => t.html!)
+        .join('\n<hr class="ai-divider" />\n'),
+    [turns]
+  )
+
+  const modeLabel = !prediction
+    ? ''
+    : prediction.mode === 'pre-tournament'
+      ? isEs
+        ? `Pre-torneo · ${prediction.totalRounds} rondas`
+        : `Pre-tournament · ${prediction.totalRounds} rounds`
+      : prediction.mode === 'live'
+        ? isEs
+          ? `En curso · R${prediction.completedRounds}/${prediction.totalRounds} (faltan ${prediction.remainingRounds})`
+          : `Live · R${prediction.completedRounds}/${prediction.totalRounds} (${prediction.remainingRounds} left)`
+        : isEs
+          ? `Modelo vs Realidad · ${prediction.totalRounds} rondas`
+          : `Model vs Actual · ${prediction.totalRounds} rounds`
+
+  if (players.length < 2) {
+    return (
+      <div className="empty-state empty-state--compact">
+        <TrendingUp size={26} />
+        <p>{isEs ? 'Se necesitan al menos 2 jugadores para simular el torneo.' : 'At least 2 players are needed to simulate the tournament.'}</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="prediction-tab">
+      {/* Top Control Card */}
+      <section className="coach-card pred-header-card">
+        <div className="coach-card__head">
+          <div>
+            <h3>
+              <TrendingUp size={17} /> {isEs ? 'Predicción del torneo (FIDE + Stockfish + Seguidas)' : 'Tournament Prediction (FIDE + Stockfish + Followed)'}
+            </h3>
+            {prediction ? (
+              <p className="muted chart-sub">
+                <span className="soft-badge">{modeLabel}</span> ·{' '}
+                {isEs ? 'Ritmo' : 'Pace'}: <strong>{prediction.timeControl.toUpperCase()}</strong> ·{' '}
+                {prediction.iterations} {isEs ? 'simulaciones suizas' : 'Swiss sims'} ·{' '}
+                {isEs ? 'Actualizado' : 'Updated'}: {formatDate(prediction.generatedAt, locale)}
+                {prediction.fideRefreshedCount > 0
+                  ? ` · ${prediction.fideRefreshedCount} FIDE`
+                  : ''}
+              </p>
+            ) : null}
+          </div>
+          <div className="pred-header-card__actions">
+            <button
+              type="button"
+              className="button button--outline button--sm"
+              onClick={handleRecalculate}
+              disabled={simBusy || fideBusy}
+            >
+              {simBusy ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
+              {isEs ? 'Recalcular' : 'Recalculate'}
+            </button>
+            <button
+              type="button"
+              className="button button--primary button--sm"
+              onClick={handleRefreshFideAndRecalculate}
+              disabled={fideBusy || simBusy}
+            >
+              {fideBusy ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
+              {fideBusy && fideProgress
+                ? isEs
+                  ? `FIDE ${fideProgress.done}/${fideProgress.total}...`
+                  : `FIDE ${fideProgress.done}/${fideProgress.total}...`
+                : isEs
+                  ? 'Refrescar FIDE y recalcular'
+                  : 'Refresh FIDE & recalculate'}
+            </button>
+          </div>
+        </div>
+
+        {/* Followed Players Outlook Strip */}
+        {prediction && prediction.followedSummary.length > 0 ? (
+          <div className="pred-followed-block">
+            <span className="filter-label">
+              <Heart size={12} /> {isEs ? `Pronóstico para tus seguidas (${prediction.followedSummary.length})` : `Outlook for your followed players (${prediction.followedSummary.length})`}
+            </span>
+            <div className="pred-followed-grid">
+              {prediction.followedSummary.map((row) => {
+                const projRank = prediction.players.findIndex((p) => p.playerId === row.playerId) + 1
+                const rawPlayer = playerMap.get(row.playerId)
+                const eloDelta = row.fideElo ? row.effectiveElo - row.fideElo : null
+                return (
+                  <button
+                    key={row.playerId}
+                    type="button"
+                    className={cx('pred-followed-card', row.isPrimaryFavorite && 'is-primary')}
+                    onClick={() => rawPlayer && onSelectPlayer(rawPlayer)}
+                  >
+                    <div className="pred-followed-card__head">
+                      <span className="pred-followed-card__rank">#{projRank}</span>
+                      <strong className="pred-followed-card__name">
+                        {row.isPrimaryFavorite ? <Star size={12} fill="currentColor" /> : null}
+                        {row.name}
+                      </strong>
+                      <span className="soft-badge">{row.expectedPoints.toFixed(1)} pts</span>
+                    </div>
+                    <div className="pred-followed-card__probs">
+                      <div>
+                        <small>{isEs ? 'Campeón' : '1st'}</small>
+                        <strong>{row.winProb.toFixed(1)}%</strong>
+                      </div>
+                      <div>
+                        <small>{isEs ? 'Podio' : 'Top 3'}</small>
+                        <strong>{row.podiumProb.toFixed(1)}%</strong>
+                      </div>
+                      <div>
+                        <small>Top 5</small>
+                        <strong>{row.top5Prob.toFixed(1)}%</strong>
+                      </div>
+                      <div>
+                        <small>{isEs ? 'Elo real' : 'True Elo'}</small>
+                        <strong>
+                          {row.effectiveElo}
+                          {eloDelta !== null && Math.abs(eloDelta) >= 15 ? (
+                            <em className={eloDelta > 0 ? 'is-pos' : 'is-neg'}>
+                              {eloDelta > 0 ? `+${eloDelta}` : eloDelta}
+                            </em>
+                          ) : null}
+                        </strong>
+                      </div>
+                    </div>
+                    <div className="pred-followed-card__signals">
+                      {row.signals.map((sig) => (
+                        <span key={sig} className="pred-signal-chip">
+                          {sig}
+                        </span>
+                      ))}
+                      {row.actualRank ? (
+                        <span className="pred-signal-chip">
+                          {isEs ? `Real: #${row.actualRank}` : `Actual: #${row.actualRank}`}
+                        </span>
+                      ) : null}
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      {/* GM AI Tournament Analyst Section */}
+      <section className="coach-card pred-ai-card">
+        <div className="coach-card__head">
+          <div>
+            <h3>
+              <Sparkles size={17} /> {isEs ? 'Pronóstico Analítico GM IA' : 'GM AI Analytical Forecast'}
+            </h3>
+            <p className="muted chart-sub">
+              {isEs
+                ? 'Cruza la simulación Monte Carlo con perfiles FIDE, precisión Stockfish, arquetipos, historial y duelos H2H de tus seguidas.'
+                : 'Combines the Monte Carlo simulation with FIDE profiles, Stockfish accuracy, archetypes, history, and H2H records.'}
+            </p>
+          </div>
+          <div className="pred-header-card__actions">
+            <button
+              type="button"
+              className="button button--outline button--sm"
+              onClick={() => setShowKeyConfig((v) => !v)}
+            >
+              <KeyRound size={13} />
+              {apiKey.trim() ? (isEs ? 'Modelo / API' : 'Model / API') : isEs ? 'Configurar IA' : 'Set up AI'}
+            </button>
+            {combinedAiHtml ? (
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => exportStandaloneHtmlReport(`Rookmark Prediccion - ${tournament.name}`, combinedAiHtml)}
+                title={isEs ? 'Descargar pronóstico HTML' : 'Download HTML forecast'}
+              >
+                <Download size={15} />
+              </button>
+            ) : null}
+            {turns.length > 0 && !aiBusy ? (
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => persistTurns([])}
+                title={isEs ? 'Limpiar pronóstico IA' : 'Clear AI forecast'}
+              >
+                <Trash2 size={15} />
+              </button>
+            ) : null}
+            {aiBusy ? (
+              <button
+                type="button"
+                className="button button--outline button--sm"
+                onClick={() => abortRef.current?.abort()}
+              >
+                <Square size={13} /> {isEs ? 'Detener' : 'Stop'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="button button--primary button--sm"
+                onClick={() => sendAiForecast('', true)}
+                disabled={!prediction}
+              >
+                <Sparkles size={14} />
+                {turns.length > 0
+                  ? isEs
+                    ? 'Refrescar pronóstico IA'
+                    : 'Refresh AI forecast'
+                  : isEs
+                    ? 'Generar pronóstico GM IA'
+                    : 'Generate GM AI forecast'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {showKeyConfig ? (
+          <div className="ai-key-box">
+            <div className="ai-key-box__row">
+              <label className="field">
+                <span>{isEs ? 'Token OpenRouter (solo local)' : 'OpenRouter token (local only)'}</span>
+                <input
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => saveKey(e.target.value)}
+                  placeholder="sk-or-v1-..."
+                  autoComplete="off"
+                />
+              </label>
+              <label className="field">
+                <span>{isEs ? 'Modelo' : 'Model'}</span>
+                <select value={model} onChange={(e) => saveModel(e.target.value)}>
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="button button--outline button--sm"
+                onClick={handleTestKey}
+                disabled={testingKey || !apiKey.trim()}
+              >
+                {testingKey ? <LoaderCircle size={14} className="spin" /> : <CheckCircle2 size={14} />}
+                {isEs ? 'Probar y guardar' : 'Test & save'}
+              </button>
+            </div>
+            {keyStatus ? (
+              <p className={keyStatus.ok ? 'ai-key-status is-ok' : 'ai-key-status is-err'}>{keyStatus.text}</p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {turns.length > 0 || streamingText ? (
+          <div className="ai-thread">
+            {turns.map((turn) =>
+              turn.role === 'user' ? (
+                <div className="ai-user-bubble" key={turn.id}>
+                  <span>{turn.userText}</span>
+                </div>
+              ) : (
+                <div className="ai-assistant-block" key={turn.id}>
+                  {turn.model ? (
+                    <div className="ai-model-badge">
+                      <Sparkles size={12} />
+                      <span>
+                        {isEs ? 'Generado con' : 'Generated with'} <strong>{turn.model}</strong>
+                      </span>
+                    </div>
+                  ) : null}
+                  <div
+                    className="ai-html-report"
+                    dangerouslySetInnerHTML={{ __html: turn.html ?? '' }}
+                  />
+                </div>
+              )
+            )}
+
+            {streamingText ? (
+              <div
+                className="ai-html-report is-streaming"
+                dangerouslySetInnerHTML={{ __html: parseAiCoachOutput(streamingText).html }}
+              />
+            ) : null}
+
+            {!aiBusy && latestSuggestions.length > 0 ? (
+              <div className="ai-suggestions">
+                <span className="filter-label">
+                  {isEs ? 'Escenarios sugeridos para explorar' : 'Suggested scenarios to explore'}
+                </span>
+                <div className="ai-suggestions__list">
+                  {latestSuggestions.map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      className="preset-chip"
+                      onClick={() => sendAiForecast(sug, false)}
+                    >
+                      {sug}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {!aiBusy && turns.length > 0 ? (
+              <form
+                className="ai-chat-form"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!question.trim()) return
+                  const q = question.trim()
+                  setQuestion('')
+                  void sendAiForecast(q, false)
+                }}
+              >
+                <input
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder={
+                    isEs
+                      ? 'Pregunta un escenario al GM (ej. "¿Cuántos puntos necesita Victoria para podio?")…'
+                      : 'Ask a scenario question (e.g. "How many points are needed for top 3?")…'
+                  }
+                />
+                <button type="submit" className="button button--primary button--sm" disabled={!question.trim()}>
+                  <Send size={14} /> {isEs ? 'Enviar' : 'Send'}
+                </button>
+              </form>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
+      {/* Full Probability Standings Table */}
+      {prediction ? (
+        <section className="coach-card">
+          <div className="coach-card__head">
+            <div>
+              <h3>
+                <Trophy size={17} /> {isEs ? 'Tabla de probabilidades proyectadas' : 'Projected Probabilities Table'}
+              </h3>
+              <p className="muted chart-sub">
+                {isEs
+                  ? 'Ordenado por puntos esperados. El "Elo real" combina FIDE, performance reciente y Elo Stockfish cuando están disponibles.'
+                  : 'Sorted by expected points. "True Elo" blends FIDE, recent performance, and Stockfish Elo when available.'}
+              </p>
+            </div>
+            {prediction.followedSummary.length > 0 ? (
+              <button
+                type="button"
+                className={cx('button button--outline button--sm', onlyFollowed && 'is-arrow-active')}
+                onClick={() => setOnlyFollowed((v) => !v)}
+              >
+                <Heart size={13} />
+                {onlyFollowed
+                  ? isEs
+                    ? `Solo seguidas (${prediction.followedSummary.length})`
+                    : `Followed only (${prediction.followedSummary.length})`
+                  : isEs
+                    ? 'Filtrar seguidas'
+                    : 'Filter followed'}
+              </button>
+            ) : null}
+          </div>
+
+          <div className="table-scroll">
+            <table className="compare-table pred-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th className="align-left">{isEs ? 'Jugador' : 'Player'}</th>
+                  <th>{isEs ? 'Elo real' : 'True Elo'}</th>
+                  <th>{isEs ? 'Pts esp.' : 'Exp. pts'}</th>
+                  <th>{isEs ? '1.º %' : '1st %'}</th>
+                  <th className="align-left">{isEs ? 'Podio (Top 3)' : 'Podium (Top 3)'}</th>
+                  <th>Top 5</th>
+                  <th>{isEs ? 'Rango' : 'Range'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tablePager.pagedItems.map((row) => {
+                  const globalRank = prediction.players.findIndex((p) => p.playerId === row.playerId) + 1
+                  const rawPlayer = playerMap.get(row.playerId)
+                  const eloTip = [
+                    row.fideElo ? `FIDE: ${row.fideElo}` : null,
+                    row.stockfishElo ? `Stockfish: ${row.stockfishElo}` : null,
+                    row.avgPerformance ? `Perf: ${row.avgPerformance}` : null
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                  return (
+                    <tr
+                      key={row.playerId}
+                      className={cx(
+                        row.isFollowed && 'is-followed-row',
+                        row.isPrimaryFavorite && 'is-primary-row'
+                      )}
+                      onClick={() => rawPlayer && onSelectPlayer(rawPlayer)}
+                      style={{ cursor: rawPlayer ? 'pointer' : undefined }}
+                    >
+                      <td>
+                        <strong>{globalRank}</strong>
+                      </td>
+                      <td className="align-left">
+                        <div className="pred-player-cell">
+                          {row.isPrimaryFavorite ? <Star size={12} fill="currentColor" className="pred-star" /> : null}
+                          {!row.isPrimaryFavorite && row.isFollowed ? <Heart size={12} fill="currentColor" className="pred-heart" /> : null}
+                          {row.title ? <span className="title-badge">{row.title}</span> : null}
+                          <strong>{row.name}</strong>
+                          {row.federation ? <small className="muted">{row.federation}</small> : null}
+                          {row.actualRank ? (
+                            <span className="pred-signal-chip">
+                              {isEs ? `Act #${row.actualRank}` : `Cur #${row.actualRank}`}
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td title={eloTip || undefined}>
+                        <strong>{row.effectiveElo}</strong>
+                        {row.fideElo && row.fideElo !== row.effectiveElo ? (
+                          <small className="muted"> ({row.fideElo})</small>
+                        ) : null}
+                      </td>
+                      <td>
+                        <strong>{row.expectedPoints.toFixed(2)}</strong>
+                        {row.currentPoints !== null && prediction.mode === 'live' ? (
+                          <small className="muted"> ({row.currentPoints})</small>
+                        ) : null}
+                      </td>
+                      <td>
+                        <strong>{row.winProb.toFixed(1)}%</strong>
+                      </td>
+                      <td className="align-left">
+                        <div className="pred-bar-cell">
+                          <div className="pred-bar">
+                            <span style={{ width: `${Math.min(100, row.podiumProb)}%` }} />
+                          </div>
+                          <strong>{row.podiumProb.toFixed(1)}%</strong>
+                        </div>
+                      </td>
+                      <td>{row.top5Prob.toFixed(1)}%</td>
+                      <td className="muted">
+                        #{row.bestRank}–#{row.worstRank}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <Pagination
+            page={tablePager.page}
+            totalPages={tablePager.totalPages}
+            totalItems={tablePager.totalItems}
+            pageSize={tablePager.pageSize}
+            onPageChange={tablePager.setPage}
+          />
+        </section>
+      ) : null}
+    </div>
+  )
+}

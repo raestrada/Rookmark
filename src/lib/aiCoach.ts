@@ -1,6 +1,7 @@
 import type { RookmarkDatabase } from '../db/database'
-import type { EngineLine, FollowedPlayer, Game } from '../types'
+import type { EngineLine, FollowedPlayer, Game, Tournament } from '../types'
 import { buildPlayerCoachingProfile } from '../engine/playerProfile'
+import type { TournamentPredictionResult } from '../engine/tournamentPrediction'
 import { buildReplay, type GameReplay } from './pgn'
 import {
   enrichGameAnalysis,
@@ -900,6 +901,164 @@ ${params.cpLoss !== null ? `Centipawn loss: ${(params.cpLoss / 100).toFixed(2)} 
 ${linesText ? `Top Stockfish lines right now:\n${linesText}` : ''}
 
 Explain: 1) What is happening in this position (threats & plans), 2) Why the played move worked or faltered, and 3) How the student should think here. Reply in clean HTML (<div class="ai-card">) and end with <suggestions>.`
+}
+
+export function buildTournamentPredictionAiContext(
+  db: RookmarkDatabase,
+  tournament: Tournament,
+  prediction: TournamentPredictionResult
+): string {
+  const followedList = db.listFollowing()
+  const followedMap = new Map(followedList.map((f) => [f.id, f]))
+
+  const topContenders = prediction.players.slice(0, 20).map((p, idx) => ({
+    puestoProyectado: idx + 1,
+    nombre: p.name,
+    fed: p.federation,
+    titulo: p.title,
+    seguida: p.isFollowed,
+    favoritaPrincipal: p.isPrimaryFavorite,
+    puestoActualOSemilla: p.actualRank ?? p.seedRank,
+    puntosActuales: p.currentPoints,
+    eloFide: p.fideElo,
+    eloSemilla: p.seedElo,
+    eloStockfish: p.stockfishElo,
+    performanceReciente: p.avgPerformance,
+    eloRealModelo: p.effectiveElo,
+    puntosEsperados: p.expectedPoints,
+    probCampeonPct: p.winProb,
+    probPodioPct: p.podiumProb,
+    probTop5Pct: p.top5Prob,
+    rangoSimulado: `${p.bestRank}–${p.worstRank}`,
+    fuentesDatos: p.signals
+  }))
+
+  const followedDossiers = prediction.followedSummary.map((row) => {
+    const f = followedMap.get(row.playerId)
+    if (!f) return null
+    const fide = db.getPlayerFideProfile(f.id)
+    const games = db.gamesForPlayer(f.id)
+    const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
+    const coach = buildPlayerCoachingProfile(f, games, analyses)
+    const history = db.getPlayerTournamentHistory(f.id).filter((h) => h.id !== tournament.id)
+    const tProfile = buildTournamentProfile(history)
+    return {
+      nombre: f.name,
+      favoritaPrincipal: row.isPrimaryFavorite,
+      edad: ageFromBirthYear(fide?.birthYear ?? f.birthYear ?? null),
+      fed: fide?.federation ?? f.federation,
+      eloFideClasico: fide?.standard ?? null,
+      eloFideRapido: fide?.rapid ?? null,
+      eloFideBlitz: fide?.blitz ?? null,
+      eloRealModelo: row.effectiveElo,
+      puntosActuales: row.currentPoints,
+      puntosEsperados: row.expectedPoints,
+      puestoEsperado: row.expectedRank,
+      probCampeonPct: row.winProb,
+      probPodioPct: row.podiumProb,
+      probTop5Pct: row.top5Prob,
+      partidasAnalizadas: coach.analyzedGames,
+      eloStockfish: coach.estimatedElo,
+      precisionGlobal: coach.overall.avgAccuracy,
+      acplMedio: coach.overall.avgAcpl,
+      arquetipo: coach.archetype?.nameEs ?? null,
+      estilo: coach.style,
+      fases: coach.phases,
+      torneosJugados: tProfile.totalTournaments,
+      podiosHistoricos: tProfile.podiumFinishes,
+      performanceMedia: tProfile.averagePerformance ? Math.round(tProfile.averagePerformance) : null,
+      scorePctHistorico: tProfile.overallScorePercent
+    }
+  }).filter(Boolean)
+
+  // Direct H2H among followed players inside this tournament
+  const h2hPairs: Array<{
+    jugadorA: string
+    jugadorB: string
+    total: number
+    victoriasA: number
+    tablas: number
+    victoriasB: number
+  }> = []
+  const followedInT = prediction.followedSummary
+    .map((r) => followedMap.get(r.playerId))
+    .filter((f): f is FollowedPlayer => Boolean(f))
+  for (let i = 0; i < followedInT.length; i += 1) {
+    for (let j = i + 1; j < followedInT.length; j += 1) {
+      const h2h = findHeadToHeadMatchups(db, followedInT[i], followedInT[j])
+      if (h2h.total > 0) {
+        h2hPairs.push({
+          jugadorA: followedInT[i].name,
+          jugadorB: followedInT[j].name,
+          total: h2h.total,
+          victoriasA: h2h.winsA,
+          tablas: h2h.draws,
+          victoriasB: h2h.winsB
+        })
+      }
+    }
+  }
+
+  return JSON.stringify({
+    torneo: {
+      nombre: tournament.name,
+      fecha: tournament.dateText,
+      federacion: tournament.federation,
+      ritmoDetectado: prediction.timeControl,
+      estadoModelo:
+        prediction.mode === 'pre-tournament'
+          ? 'Pre-torneo (lista inicial)'
+          : prediction.mode === 'live'
+            ? `En curso (Ronda ${prediction.completedRounds} de ${prediction.totalRounds}, faltan ${prediction.remainingRounds})`
+            : 'Finalizado (comparativa modelo vs realidad)',
+      jugadoresTotales: prediction.players.length,
+      rondasTotales: prediction.totalRounds,
+      simulacionesMonteCarlo: prediction.iterations
+    },
+    top20Proyectado: topContenders,
+    dossieresJugadorasSeguidas: followedDossiers,
+    enfrentamientosDirectosEntreSeguidas: h2hPairs
+  })
+}
+
+export function buildTournamentPredictionSystemPrompt(isEs: boolean): string {
+  if (isEs) {
+    return `Eres un Gran Maestro, analista estadístico de torneos FIDE y entrenador de élite. Acabas de recibir una simulación suiza Monte Carlo completa del torneo junto con los perfiles FIDE, métricas de Stockfish (precisión, ACPL, arquetipo, fases), historial de torneos y duelos directos (H2H) de las jugadoras seguidas en Rookmark.
+
+ENFOQUE REALISTA Y COMPLEJO:
+- No te limites a repetir la lista por Elo: detecta quién está **infravalorado** por su Elo FIDE (por ejemplo, si su Elo Stockfish o performance reciente es muy superior), quién sufre en torneos largos por tasa de blunders, quién tiene mejor técnica de finales y cómo influyen los enfrentamientos directos (H2H) entre seguidas.
+- Si el torneo está **en curso**, razona a partir de los puntos actuales y las rondas restantes (qué margen real de remontada existe). Si está **finalizado**, evalúa qué sorpresas ocurrieron frente a lo que predecía el modelo.
+- Sé honesto, preciso y realista con las probabilidades: distingue claramente entre favoritas al título, aspirantes reales al podio y candidatas a Top 5/Top 10.
+
+ESTRUCTURA HTML LIMPIA (SIN <html>, <head>, <body>, <script> ni <style>):
+1. <div class="ai-card ai-card--lead">: **Veredicto GM y Podio Proyectado** — 2 párrafos sustanciosos con el pronóstico principal del torneo, quién parte como favorita real al título y por qué el Elo oficial no cuenta toda la historia.
+2. <div class="ai-card">: **Radiografía de tus jugadoras seguidas en este torneo** — analiza a cada jugadora seguida presente (destacando a la favorita principal si participa): techo real, probabilidades de podio, fortaleza diferencial y riesgo #1 a cuidar.
+3. <div class="ai-grid"> con dos <div class="ai-card">: **Tapadas y amenazas silenciosas** (rivales peligrosas o con alta varianza) vs **Choques decisivos y factor H2H** (cruces clave entre seguidas y favoritas).
+4. <div class="ai-card">: **Matriz de escenarios proyectados** usando <table class="ai-table"> con columnas: Jugadora | Escenario óptimo | Esperado (Pts / Puesto) | Riesgo principal | Clave para rendir al máximo.
+
+CLASES CSS DISPONIBLES:
+- <div class="ai-grid">, <div class="ai-card">, <div class="ai-card ai-card--lead">
+- <span class="ai-badge ai-badge--accent"> | <span class="ai-badge ai-badge--ok"> | <span class="ai-badge ai-badge--warn">
+- <table class="ai-table">
+
+AL FINAL incluye SIEMPRE exactamente:
+<suggestions>["Pregunta táctica o de escenario 1", "Pregunta 2", "Pregunta 3", "Pregunta 4"]</suggestions>`
+  }
+
+  return `You are a Grandmaster, FIDE tournament statistical analyst, and elite coach. You are given a full Swiss Monte Carlo simulation combined with FIDE profiles, Stockfish accuracy/ACPL/archetype data, tournament history, and head-to-head records for followed players in Rookmark.
+
+REALISTIC ANALYTICAL APPROACH:
+- Go beyond raw seed Elo: identify underrated players (where Stockfish Elo or recent performance far exceeds FIDE rating), flag blunder volatility in long Swiss events, and factor in direct H2H matchups and remaining rounds.
+- Be honest and realistic about probabilities, clearly separating title favorites, podium contenders, and dark horses.
+
+CLEAN SEMANTIC HTML (NO <html>, <head>, <body>, <script>, or <style>):
+1. <div class="ai-card ai-card--lead">: **GM Verdict & Projected Podium**
+2. <div class="ai-card">: **Outlook for Your Followed Players**
+3. <div class="ai-grid"> with two <div class="ai-card">: **Dark Horses & Underrated Threats** vs **Decisive Matchups & H2H Factor**
+4. <div class="ai-card">: **Projected Scenarios Matrix** using <table class="ai-table"> (Player | Best Case | Expected Pts / Rank | Main Risk | Key to Overperform).
+
+At the VERY END, ALWAYS include:
+<suggestions>["Scenario follow-up 1", "Follow-up 2", "Follow-up 3", "Follow-up 4"]</suggestions>`
 }
 
 export function exportStandaloneHtmlReport(title: string, bodyHtml: string): void {

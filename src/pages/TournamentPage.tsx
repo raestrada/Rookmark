@@ -15,6 +15,7 @@ import {
   SlidersHorizontal,
   Swords,
   Trash2,
+  TrendingUp,
   Trophy
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
@@ -40,6 +41,7 @@ import {
 } from '../engine/swissPairing'
 import { cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
 import { ImportDialog } from '../components/ImportDialog'
+import { TournamentPredictionTab } from '../components/TournamentPredictionTab'
 
 type SortKey = 'rank' | 'name' | 'rating' | 'fide' | 'national' | 'age' | 'points'
 
@@ -61,7 +63,7 @@ export function TournamentPage() {
   const [selected, setSelected] = useState<TournamentPlayer | null>(null)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [r1Pairing, setR1Pairing] = useState<PersistedRound1Pairing | null>(null)
-  const [activeTab, setActiveTab] = useState<'details' | 'pairing'>('details')
+  const [activeTab, setActiveTab] = useState<'details' | 'pairing' | 'prediction'>('details')
   const [r1Busy, setR1Busy] = useState(false)
   const [r1Progress, setR1Progress] = useState<{ done: number; total: number } | null>(null)
 
@@ -345,7 +347,7 @@ export function TournamentPage() {
         </div>
       ) : null}
 
-      {isUnstarted || r1Pairing ? (
+      {players.length >= 2 || isUnstarted || r1Pairing ? (
         <nav className="dash-tabs" role="tablist" aria-label={tournament.name}>
           <button
             type="button"
@@ -356,16 +358,29 @@ export function TournamentPage() {
           >
             <Trophy size={15} /> {isEs ? 'Detalle del torneo' : 'Tournament details'} ({players.length})
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'pairing'}
-            className={cx('dash-tab', activeTab === 'pairing' && 'is-active')}
-            onClick={() => setActiveTab('pairing')}
-          >
-            <Swords size={15} /> {isEs ? 'Emparejamiento R1' : 'Round 1 pairing'}
-            {r1Pairing ? ` (${r1Pairing.boards.length})` : ''}
-          </button>
+          {isUnstarted || r1Pairing ? (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'pairing'}
+              className={cx('dash-tab', activeTab === 'pairing' && 'is-active')}
+              onClick={() => setActiveTab('pairing')}
+            >
+              <Swords size={15} /> {isEs ? 'Emparejamiento R1' : 'Round 1 pairing'}
+              {r1Pairing ? ` (${r1Pairing.boards.length})` : ''}
+            </button>
+          ) : null}
+          {players.length >= 2 ? (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'prediction'}
+              className={cx('dash-tab', activeTab === 'prediction' && 'is-active')}
+              onClick={() => setActiveTab('prediction')}
+            >
+              <TrendingUp size={15} /> {isEs ? 'Predicción IA' : 'AI Prediction'}
+            </button>
+          ) : null}
         </nav>
       ) : null}
 
@@ -487,7 +502,16 @@ export function TournamentPage() {
         </section>
       ) : null}
 
-      {activeTab === 'details' || (!isUnstarted && !r1Pairing) ? (
+      {activeTab === 'prediction' && players.length >= 2 ? (
+        <TournamentPredictionTab
+          tournament={tournament}
+          players={players}
+          onSelectPlayer={(player) => setSelected(player)}
+          onPlayersRefreshed={(fresh) => setPlayers(fresh)}
+        />
+      ) : null}
+
+      {activeTab === 'details' ? (
       <div className="tournament-layout">
         <PlayerFiltersPanel
           players={players}
