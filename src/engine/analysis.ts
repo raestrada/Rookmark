@@ -509,9 +509,19 @@ function buildMoveAnalysis(
  * Enrich an older cached FullGameAnalysis (saved before phase/opening/style existed)
  * without re-running Stockfish.
  */
+export function isAnalysisEnriched(analysis: FullGameAnalysis): boolean {
+  return Boolean(
+    analysis.styleVersion === STYLE_METRICS_VERSION &&
+      analysis.opening !== undefined &&
+      analysis.phaseStats &&
+      analysis.style &&
+      analysis.reachedPhase
+  )
+}
+
 export function enrichGameAnalysis(replay: GameReplay, analysis: FullGameAnalysis): FullGameAnalysis {
   const needsStyleUpgrade = analysis.styleVersion !== STYLE_METRICS_VERSION
-  if (!needsStyleUpgrade && analysis.opening !== undefined && analysis.phaseStats && analysis.style && analysis.reachedPhase) {
+  if (isAnalysisEnriched(analysis)) {
     return analysis
   }
   const phaseInfo = detectGamePhases(replay.positions)

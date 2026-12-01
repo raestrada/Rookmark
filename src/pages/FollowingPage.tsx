@@ -10,7 +10,9 @@ import { detectPlayerSide } from '../engine/playerProfile'
 import { cx, formatDate, formatNumber } from '../lib/utils'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
+import { LoadingState } from '../components/LoadingState'
 import { Pagination, usePagination } from '../components/Pagination'
+import type { PlayerFideProfile } from '../lib/fide'
 
 type LinkedGame = Game & { linkedPlayerName: string; linkedPlayerId: string }
 
@@ -19,7 +21,12 @@ export function FollowingPage() {
   const { locale } = useLocale()
   const { db, revision, refresh } = useDatabase()
   const [players, setPlayers] = useState<FollowedPlayer[]>([])
+  const [fideMap, setFideMap] = useState<Map<string, PlayerFideProfile | null>>(() => new Map())
+  const [playersLoading, setPlayersLoading] = useState(true)
+  const [linkedGamesCount, setLinkedGamesCount] = useState(0)
   const [linkedGames, setLinkedGames] = useState<LinkedGame[]>([])
+  const [gamesLoadedKey, setGamesLoadedKey] = useState<string | null>(null)
+  const [gamesLoading, setGamesLoading] = useState(false)
   const [favFilter, setFavFilter] = useState<FavoriteFilterValue>('all')
   const [activeTab, setActiveTab] = useState<'players' | 'games'>('players')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
@@ -27,11 +34,45 @@ export function FollowingPage() {
   )
 
   useEffect(() => {
-    setPlayers(db.listFollowing())
-    const linked = db.gamesForFollowedPlayers(200)
-    setLinkedGames(linked)
-    setAnalyses(db.getGameAnalysesMap(linked.map((g) => g.id)))
+    let active = true
+    setPlayersLoading(true)
+    const timer = window.setTimeout(() => {
+      if (!active) return
+      const list = db.listFollowing()
+      const map = new Map<string, PlayerFideProfile | null>()
+      for (const p of list) {
+        map.set(p.id, db.getPlayerFideProfile(p.id))
+      }
+      setPlayers(list)
+      setFideMap(map)
+      setLinkedGamesCount(db.getFollowedGamesCount())
+      setPlayersLoading(false)
+    }, 0)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
   }, [db, revision])
+
+  useEffect(() => {
+    const revKey = `${revision}`
+    if (activeTab !== 'games' || gamesLoadedKey === revKey) return
+    let active = true
+    setGamesLoading(true)
+    const timer = window.setTimeout(() => {
+      if (!active) return
+      const linked = db.gamesForFollowedPlayers(200)
+      const map = db.getGameAnalysesMap(linked.map((g) => g.id))
+      setLinkedGames(linked)
+      setAnalyses(map)
+      setGamesLoadedKey(revKey)
+      setGamesLoading(false)
+    }, 0)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [db, revision, activeTab, gamesLoadedKey])
 
   const filteredLinkedGames = useMemo(() => {
     if (favFilter === 'all' || favFilter === 'followed') return linkedGames
@@ -89,12 +130,17 @@ export function FollowingPage() {
             className={cx('dash-tab', activeTab === 'games' && 'is-active')}
             onClick={() => setActiveTab('games')}
           >
-            <Link2 size={15} /> {intl.formatMessage({ id: 'following.linkedGames' })} ({linkedGames.length})
+            <Link2 size={15} /> {intl.formatMessage({ id: 'following.linkedGames' })} ({linkedGamesCount})
           </button>
         </nav>
       ) : null}
 
-      {players.length ? (
+      {playersLoading ? (
+        <LoadingState
+          title={isEs ? 'Cargando jugadores seguidos...' : 'Loading followed players...'}
+          subtitle={isEs ? 'Consultando perfiles y estadísticas en SQLite.' : 'Reading profiles and statistics from SQLite.'}
+        />
+      ) : players.length ? (
         activeTab === 'players' ? (
         <section className="follow-table-card">
           <div className="table-scroll">
@@ -112,7 +158,7 @@ export function FollowingPage() {
               <tbody>
                 {playersPager.pagedItems.map((player) => {
                   const isPrimary = player.id === primaryId
-                  const fide = db.getPlayerFideProfile(player.id)
+                  const fide = fideMap.get(player.id) ?? null
                   const eloText = fide
                     ? [
                         fide.standard ? `S ${fide.standard}` : null,
@@ -220,7 +266,7 @@ export function FollowingPage() {
         </div>
       )}
 
-      {players.length && activeTab === 'games' ? (
+      {!playersLoading && players.length && activeTab === 'games' ? (
         <section className="library-section linked-games-section">
           <div className="section-heading">
             <div>
@@ -229,12 +275,18 @@ export function FollowingPage() {
               </span>
               <h2>{intl.formatMessage({ id: 'following.linkedGames' })}</h2>
             </div>
-            <span className="result-count">{filteredLinkedGames.length}</span>
+            <span className="result-count">{gamesLoading ? linkedGamesCount : filteredLinkedGames.length}</span>
           </div>
           {players.length > 1 ? (
             <PlayerFilterBar following={players} value={favFilter} onChange={setFavFilter} />
           ) : null}
-          {filteredLinkedGames.length ? (
+          {gamesLoading ? (
+            <LoadingState
+              compact
+              title={isEs ? 'Cargando partidas vinculadas...' : 'Loading linked games...'}
+              subtitle={isEs ? 'Leyendo PGNs y resúmenes de análisis.' : 'Reading PGNs and analysis summaries.'}
+            />
+          ) : filteredLinkedGames.length ? (
             <>
             <div className="linked-games-list">
               {gamesPager.pagedItems.map((savedGame) => {

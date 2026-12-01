@@ -1,6 +1,6 @@
 import type { FollowedPlayer, Game, GamePhase } from '../types'
 import type { FullGameAnalysis } from './analysis'
-import { enrichGameAnalysis } from './analysis'
+import { enrichGameAnalysis, isAnalysisEnriched } from './analysis'
 import { buildPlayerCoachingProfile, detectPlayerSide, type PlayerCoachingProfile } from './playerProfile'
 import { buildPlayerOpeningTree, type OpeningTreeNode } from './openingTree'
 import { buildReplay } from '../lib/pgn'
@@ -297,11 +297,15 @@ export function buildMatchPrepReport(params: {
     const cached = opponentAnalyses.get(game.id)
     if (!cached) continue
 
-    let replay
+    let replay: ReturnType<typeof buildReplay> | null = null
     let enriched: FullGameAnalysis
     try {
-      replay = buildReplay(game.pgn)
-      enriched = enrichGameAnalysis(replay, cached.analysis)
+      if (isAnalysisEnriched(cached.analysis)) {
+        enriched = cached.analysis
+      } else {
+        replay = buildReplay(game.pgn)
+        enriched = enrichGameAnalysis(replay, cached.analysis)
+      }
     } catch {
       continue
     }
@@ -317,6 +321,15 @@ export function buildMatchPrepReport(params: {
       )
       .sort((a, b) => (b.centipawnLoss ?? 0) - (a.centipawnLoss ?? 0))
       .slice(0, 2)
+
+    if (!oppMoveErrors.length) continue
+    if (!replay) {
+      try {
+        replay = buildReplay(game.pgn)
+      } catch {
+        continue
+      }
+    }
 
     for (const err of oppMoveErrors) {
       vulnerabilities.push({

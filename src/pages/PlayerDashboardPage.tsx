@@ -43,6 +43,7 @@ import { TournamentRecord } from '../components/TournamentRecord'
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { OpeningTreeCard } from '../components/OpeningTreeCard'
 import { MatchPrepTab } from '../components/MatchPrepTab'
+import { LoadingState } from '../components/LoadingState'
 import { Pagination, usePagination } from '../components/Pagination'
 import {
   ageFromBirthYear,
@@ -70,6 +71,7 @@ export function PlayerDashboardPage() {
   const { showToast } = useToast()
 
   const [player, setPlayer] = useState<FollowedPlayer | null>(null)
+  const [loadingPlayer, setLoadingPlayer] = useState(true)
   const [games, setGames] = useState<Game[]>([])
   const [tournamentHistory, setTournamentHistory] = useState<TournamentHistoryPoint[]>([])
   const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'openings' | 'evolution' | 'prep' | 'ai' | 'games'>('overview')
@@ -100,48 +102,35 @@ export function PlayerDashboardPage() {
 
   useEffect(() => {
     if (!playerId) return
-    const found = db.getFollowedPlayer(playerId)
-    setPlayer(found)
-    if (found) {
-      const playerGames = db.gamesForPlayer(found.id)
-      setGames(playerGames)
-      setAnalyses(db.getGameAnalysesMap(playerGames.map((g) => g.id)))
-      const tList = db.tournamentsForPlayer(found.id)
-      setTournamentHistory(
-        tList.map((t) => {
-          const entry = db.getTournamentPlayers(t.id).find((p) => p.id === found.id)
-          const rounds = t.totalRounds ?? t.currentRound ?? null
-          const pts = entry?.points ?? null
-          const scorePercent =
-            pts !== null && rounds && rounds > 0 ? Math.min(100, Math.round((pts / rounds) * 100)) : null
-          return {
-            id: t.id,
-            name: t.name,
-            dateText: t.dateText,
-            rank: entry?.rank ?? null,
-            playersCount: t.playersCount,
-            points: pts,
-            totalRounds: rounds,
-            performance: entry?.performance ?? null,
-            scorePercent,
-            isFinal: t.isFinal,
-            currentRound: t.currentRound,
-            federation: t.federation
-          }
-        })
-      )
-      const savedFide = db.getPlayerFideProfile(found.id)
-      setFideProfile(savedFide)
-      setFideIdInput(savedFide?.fideId ?? found.fideId ?? '')
-      setBirthYearInput(String(savedFide?.birthYear ?? found.birthYear ?? ''))
-      setStdInput(savedFide?.standard ? String(savedFide.standard) : '')
-      setRpdInput(savedFide?.rapid ? String(savedFide.rapid) : '')
-      setBlzInput(savedFide?.blitz ? String(savedFide.blitz) : '')
-    } else {
-      setGames([])
-      setTournamentHistory([])
-      setAnalyses(new Map())
-      setFideProfile(null)
+    let active = true
+    setLoadingPlayer(true)
+    const timer = window.setTimeout(() => {
+      if (!active) return
+      const found = db.getFollowedPlayer(playerId)
+      setPlayer(found)
+      if (found) {
+        const playerGames = db.gamesForPlayer(found.id)
+        setGames(playerGames)
+        setAnalyses(db.getGameAnalysesMap(playerGames.map((g) => g.id)))
+        setTournamentHistory(db.getPlayerTournamentHistory(found.id))
+        const savedFide = db.getPlayerFideProfile(found.id)
+        setFideProfile(savedFide)
+        setFideIdInput(savedFide?.fideId ?? found.fideId ?? '')
+        setBirthYearInput(String(savedFide?.birthYear ?? found.birthYear ?? ''))
+        setStdInput(savedFide?.standard ? String(savedFide.standard) : '')
+        setRpdInput(savedFide?.rapid ? String(savedFide.rapid) : '')
+        setBlzInput(savedFide?.blitz ? String(savedFide.blitz) : '')
+      } else {
+        setGames([])
+        setTournamentHistory([])
+        setAnalyses(new Map())
+        setFideProfile(null)
+      }
+      setLoadingPlayer(false)
+    }, 0)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
     }
   }, [db, playerId, revision])
 
@@ -453,6 +442,17 @@ export function PlayerDashboardPage() {
 
     return items
   }, [profile, fideProfile, tournamentProfile, combinedElo.elo, isEs])
+
+  if (loadingPlayer) {
+    return (
+      <div className="page">
+        <LoadingState
+          title={isEs ? 'Cargando perfil del jugador...' : 'Loading player profile...'}
+          subtitle={isEs ? 'Procesando torneos, partidas y análisis Stockfish.' : 'Processing tournaments, games, and Stockfish analyses.'}
+        />
+      </div>
+    )
+  }
 
   if (!player || !profile) {
     return (

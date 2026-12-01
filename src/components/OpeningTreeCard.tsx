@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, GitBranch, RotateCcw, Undo2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useLocale } from '../contexts/LocaleContext'
@@ -6,9 +6,11 @@ import type { FollowedPlayer, Game } from '../types'
 import {
   buildPlayerOpeningTree,
   getOpeningTreePath,
-  type OpeningColorFilter
+  type OpeningColorFilter,
+  type OpeningTreeNode
 } from '../engine/openingTree'
 import { Chessboard } from './Chessboard'
+import { LoadingState } from './LoadingState'
 import { formatDate } from '../lib/utils'
 
 interface OpeningTreeCardProps {
@@ -21,13 +23,46 @@ export function OpeningTreeCard({ player, games }: OpeningTreeCardProps) {
   const isEs = locale.startsWith('es')
   const [colorFilter, setColorFilter] = useState<OpeningColorFilter>('all')
   const [pathSans, setPathSans] = useState<string[]>([])
+  const [tree, setTree] = useState<OpeningTreeNode | null>(null)
+  const [loading, setLoading] = useState(true)
 
-  const tree = useMemo(
-    () => buildPlayerOpeningTree(player, games, colorFilter),
-    [player, games, colorFilter]
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    const timer = window.setTimeout(() => {
+      if (!active) return
+      setTree(buildPlayerOpeningTree(player, games, colorFilter))
+      setLoading(false)
+    }, 0)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [player, games, colorFilter])
+
+  const { node, trail } = useMemo(
+    () =>
+      tree
+        ? getOpeningTreePath(tree, pathSans)
+        : {
+            node: {
+              san: 'root',
+              from: null,
+              to: null,
+              fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+              ply: 0,
+              games: 0,
+              wins: 0,
+              draws: 0,
+              losses: 0,
+              scorePercent: 0,
+              sampleGames: [],
+              children: []
+            },
+            trail: []
+          },
+    [tree, pathSans]
   )
-
-  const { node, trail } = useMemo(() => getOpeningTreePath(tree, pathSans), [tree, pathSans])
 
   const changeColor = (next: OpeningColorFilter) => {
     setColorFilter(next)
@@ -70,7 +105,13 @@ export function OpeningTreeCard({ player, games }: OpeningTreeCardProps) {
         </div>
       </div>
 
-      {tree.games === 0 ? (
+      {loading || !tree ? (
+        <LoadingState
+          compact
+          title={isEs ? 'Construyendo árbol de aperturas...' : 'Building opening tree...'}
+          subtitle={isEs ? `Procesando ${games.length} partidas PGN.` : `Processing ${games.length} PGN games.`}
+        />
+      ) : tree.games === 0 ? (
         <p className="empty-copy">
           {isEs
             ? 'No hay partidas PGN con este filtro de color para construir el árbol.'
