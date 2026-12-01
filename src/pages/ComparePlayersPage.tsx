@@ -57,6 +57,7 @@ interface ChatTurn {
   rawContent: string
   html?: string
   suggestions?: string[]
+  model?: string
 }
 
 export function ComparePlayersPage() {
@@ -293,9 +294,10 @@ export function ComparePlayersPage() {
       })
 
       const parsed = parseAiCoachOutput(full || acc)
+      const modelLabel = models.find((m) => m.id === model)?.name ?? model
       persistTurns([
         ...baseTurns,
-        { id: `a-${Date.now()}`, role: 'assistant', rawContent: full || acc, html: parsed.html, suggestions: parsed.suggestions }
+        { id: `a-${Date.now()}`, role: 'assistant', rawContent: full || acc, html: parsed.html, suggestions: parsed.suggestions, model: modelLabel }
       ])
       setStreamingText('')
     } catch (err) {
@@ -698,7 +700,17 @@ export function ComparePlayersPage() {
                       <span>{t.userText}</span>
                     </div>
                   ) : (
-                    <div className="ai-html-report" key={t.id} dangerouslySetInnerHTML={{ __html: t.html ?? '' }} />
+                    <div className="ai-assistant-block" key={t.id}>
+                      {t.model ? (
+                        <div className="ai-model-badge">
+                          <Sparkles size={12} />
+                          <span>
+                            {isEs ? 'Generado con' : 'Generated with'} <strong>{t.model}</strong>
+                          </span>
+                        </div>
+                      ) : null}
+                      <div className="ai-html-report" dangerouslySetInnerHTML={{ __html: t.html ?? '' }} />
+                    </div>
                   )
                 )}
                 {streamingText ? (
