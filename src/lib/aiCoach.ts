@@ -231,6 +231,14 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
       fases: profile.phases,
       distribucionFaseAlcanzada: profile.reachedDistribution,
       estilo: profile.style,
+      arquetipo: profile.archetype
+        ? {
+            tipo: profile.archetype.nameEs,
+            referencia: profile.archetype.reference,
+            ejeDinamico: profile.archetype.dynamicAxis,
+            ejeIniciativa: profile.archetype.initiativeAxis
+          }
+        : null,
       repertorioBlancas: profile.repertoireWhite,
       defensasNegras: profile.repertoireBlack
     },

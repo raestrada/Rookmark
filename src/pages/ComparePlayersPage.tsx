@@ -411,6 +411,15 @@ export function ComparePlayersPage() {
             label: isEs ? 'Táctica / Posicional / Agresividad / Profilaxis' : 'Tactics / Positional / Aggr. / Prophylaxis',
             a: `${dataA.profile.style.tactical ?? '—'} / ${dataA.profile.style.positional ?? '—'} / ${dataA.profile.style.aggressiveness ?? '—'} / ${dataA.profile.style.prophylaxis ?? '—'}`,
             b: `${dataB.profile.style.tactical ?? '—'} / ${dataB.profile.style.positional ?? '—'} / ${dataB.profile.style.aggressiveness ?? '—'} / ${dataB.profile.style.prophylaxis ?? '—'}`
+          },
+          {
+            label: isEs ? 'Arquetipo de juego' : 'Playing archetype',
+            a: dataA.profile.archetype
+              ? `${isEs ? dataA.profile.archetype.nameEs : dataA.profile.archetype.nameEn} (${dataA.profile.archetype.reference})`
+              : '—',
+            b: dataB.profile.archetype
+              ? `${isEs ? dataB.profile.archetype.nameEs : dataB.profile.archetype.nameEn} (${dataB.profile.archetype.reference})`
+              : '—'
           }
         ]
       : []

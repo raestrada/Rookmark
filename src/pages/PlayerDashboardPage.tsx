@@ -910,6 +910,59 @@ export function PlayerDashboardPage() {
                 </span>
               </div>
 
+              {profile.archetype ? (
+                <div className="archetype-box">
+                  <div className="archetype-box__head">
+                    <div>
+                      <span className="archetype-pill">{isEs ? profile.archetype.nameEs : profile.archetype.nameEn}</span>
+                      <small className="muted" style={{ marginLeft: 8 }}>
+                        {isEs ? 'Ref.' : 'Ref.'} {profile.archetype.reference}
+                      </small>
+                    </div>
+                    <span className="soft-badge">
+                      {profile.archetype.confidence === 'high'
+                        ? isEs
+                          ? 'Confianza alta'
+                          : 'High confidence'
+                        : profile.archetype.confidence === 'medium'
+                          ? isEs
+                            ? 'Confianza media'
+                            : 'Medium confidence'
+                          : isEs
+                            ? 'Muestra inicial'
+                            : 'Early sample'}
+                    </span>
+                  </div>
+                  <p className="archetype-box__desc">
+                    {isEs ? profile.archetype.summaryEs : profile.archetype.summaryEn}
+                  </p>
+                  <div className="dorfman-axes">
+                    <div className="dorfman-axis">
+                      <div className="dorfman-axis__labels">
+                        <span>{isEs ? 'Estático' : 'Static'}</span>
+                        <strong>{isEs ? 'Eje Dorfman' : 'Dorfman Axis'}</strong>
+                        <span>{isEs ? 'Dinámico' : 'Dynamic'}</span>
+                      </div>
+                      <div className="dorfman-track">
+                        <span className="dorfman-mid" />
+                        <span className="dorfman-dot" style={{ left: `${profile.archetype.dynamicAxis}%` }} />
+                      </div>
+                    </div>
+                    <div className="dorfman-axis">
+                      <div className="dorfman-axis__labels">
+                        <span>{isEs ? 'Profiláctico' : 'Prophylactic'}</span>
+                        <strong>{isEs ? 'Iniciativa' : 'Initiative'}</strong>
+                        <span>{isEs ? 'Agresivo' : 'Aggressive'}</span>
+                      </div>
+                      <div className="dorfman-track">
+                        <span className="dorfman-mid" />
+                        <span className="dorfman-dot" style={{ left: `${profile.archetype.initiativeAxis}%` }} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
               <div className="meter-list">
                 {[
                   { icon: Swords, label: isEs ? 'Táctica' : 'Tactics', val: profile.style.tactical },

@@ -6,7 +6,8 @@ import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import type { FollowedPlayer, Game } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
-import { detectPlayerSide } from '../engine/playerProfile'
+import { buildPlayerCoachingProfile, detectPlayerSide } from '../engine/playerProfile'
+import { ARCHETYPE_LABELS, type ArchetypeId, type PlayerArchetype } from '../engine/playerArchetype'
 import { cx, formatDate, formatNumber } from '../lib/utils'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
@@ -22,6 +23,9 @@ export function FollowingPage() {
   const { db, revision, refresh } = useDatabase()
   const [players, setPlayers] = useState<FollowedPlayer[]>([])
   const [fideMap, setFideMap] = useState<Map<string, PlayerFideProfile | null>>(() => new Map())
+  const [archetypeMap, setArchetypeMap] = useState<Map<string, PlayerArchetype | null>>(() => new Map())
+  const [archetypeFilter, setArchetypeFilter] = useState<'all' | ArchetypeId>('all')
+  const [playerSearch, setPlayerSearch] = useState('')
   const [playersLoading, setPlayersLoading] = useState(true)
   const [linkedGamesCount, setLinkedGamesCount] = useState(0)
   const [linkedGames, setLinkedGames] = useState<LinkedGame[]>([])
@@ -40,11 +44,20 @@ export function FollowingPage() {
       if (!active) return
       const list = db.listFollowing()
       const map = new Map<string, PlayerFideProfile | null>()
+      const archMap = new Map<string, PlayerArchetype | null>()
       for (const p of list) {
         map.set(p.id, db.getPlayerFideProfile(p.id))
+        const pGames = db.gamesForPlayer(p.id)
+        if (pGames.length >= 2) {
+          const pAnalyses = db.getGameAnalysesMap(pGames.map((g) => g.id))
+          archMap.set(p.id, buildPlayerCoachingProfile(p, pGames, pAnalyses).archetype)
+        } else {
+          archMap.set(p.id, null)
+        }
       }
       setPlayers(list)
       setFideMap(map)
+      setArchetypeMap(archMap)
       setLinkedGamesCount(db.getFollowedGamesCount())
       setPlayersLoading(false)
     }, 0)
@@ -74,6 +87,27 @@ export function FollowingPage() {
     }
   }, [db, revision, activeTab, gamesLoadedKey])
 
+  const archetypeCounts = useMemo(() => {
+    const counts = new Map<ArchetypeId, number>()
+    for (const p of players) {
+      const arch = archetypeMap.get(p.id)
+      if (arch) counts.set(arch.id, (counts.get(arch.id) ?? 0) + 1)
+    }
+    return counts
+  }, [players, archetypeMap])
+
+  const filteredPlayers = useMemo(() => {
+    const q = playerSearch.trim().toLowerCase()
+    return players.filter((p) => {
+      if (archetypeFilter !== 'all') {
+        const arch = archetypeMap.get(p.id)
+        if (!arch || arch.id !== archetypeFilter) return false
+      }
+      if (!q) return true
+      return `${p.name} ${p.federation ?? ''} ${p.club ?? ''}`.toLowerCase().includes(q)
+    })
+  }, [players, archetypeMap, archetypeFilter, playerSearch])
+
   const filteredLinkedGames = useMemo(() => {
     if (favFilter === 'all' || favFilter === 'followed') return linkedGames
     return linkedGames.filter((g) => g.linkedPlayerId === favFilter)
@@ -81,7 +115,11 @@ export function FollowingPage() {
 
   const isEs = locale.startsWith('es')
   const primaryId = db.getPrimaryFavoriteId()
-  const playersPager = usePagination(players, 15, `${players.length}:${primaryId ?? ''}`)
+  const playersPager = usePagination(
+    filteredPlayers,
+    15,
+    `${filteredPlayers.length}:${archetypeFilter}:${playerSearch}:${primaryId ?? ''}`
+  )
   const gamesPager = usePagination(filteredLinkedGames, 20, `${favFilter}:${filteredLinkedGames.length}`)
 
   const unfollow = async (id: string) => {
@@ -143,6 +181,40 @@ export function FollowingPage() {
       ) : players.length ? (
         activeTab === 'players' ? (
         <section className="follow-table-card">
+          <div className="follow-filter-toolbar">
+            <label className="follow-search-input">
+              <Search size={14} />
+              <input
+                type="search"
+                value={playerSearch}
+                onChange={(e) => setPlayerSearch(e.target.value)}
+                placeholder={isEs ? 'Buscar jugador, país o club...' : 'Search player, country, or club...'}
+              />
+            </label>
+            {archetypeCounts.size > 0 ? (
+              <div className="player-filter-bar" role="group" aria-label={isEs ? 'Filtrar por arquetipo' : 'Filter by archetype'}>
+                <button
+                  type="button"
+                  className={cx('filter-pill', archetypeFilter === 'all' && 'is-active')}
+                  onClick={() => setArchetypeFilter('all')}
+                >
+                  {isEs ? 'Todos' : 'All'} ({players.length})
+                </button>
+                {(Object.keys(ARCHETYPE_LABELS) as ArchetypeId[])
+                  .filter((id) => (archetypeCounts.get(id) ?? 0) > 0)
+                  .map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={cx('filter-pill', archetypeFilter === id && 'is-active')}
+                      onClick={() => setArchetypeFilter(id)}
+                    >
+                      {isEs ? ARCHETYPE_LABELS[id].es : ARCHETYPE_LABELS[id].en} ({archetypeCounts.get(id)})
+                    </button>
+                  ))}
+              </div>
+            ) : null}
+          </div>
           <div className="table-scroll">
             <table className="follow-table">
               <thead>
@@ -159,6 +231,7 @@ export function FollowingPage() {
                 {playersPager.pagedItems.map((player) => {
                   const isPrimary = player.id === primaryId
                   const fide = fideMap.get(player.id) ?? null
+                  const arch = archetypeMap.get(player.id) ?? null
                   const eloText = fide
                     ? [
                         fide.standard ? `S ${fide.standard}` : null,
@@ -183,7 +256,14 @@ export function FollowingPage() {
                               {player.title ? <span className="title-badge" style={{ marginRight: 6 }}>{player.title}</span> : null}
                               {player.name}
                             </strong>
-                            <small>{player.club ?? player.latestTournament ?? '—'}</small>
+                            <small>
+                              {arch ? (
+                                <span className="archetype-pill archetype-pill--sm" style={{ marginRight: 6 }}>
+                                  {isEs ? arch.nameEs : arch.nameEn}
+                                </span>
+                              ) : null}
+                              {player.club ?? player.latestTournament ?? '—'}
+                            </small>
                           </span>
                         </Link>
                       </td>
