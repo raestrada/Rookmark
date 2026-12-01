@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { runSwissMonteCarlo, type SimulationInputPlayer } from './tournamentPrediction'
+import {
+  defaultIterationsForField,
+  runSwissMonteCarlo,
+  runSwissMonteCarloAsync,
+  type SimulationInputPlayer
+} from './tournamentPrediction'
 
 function makePlayer(id: string, elo: number, opts?: Partial<SimulationInputPlayer>): SimulationInputPlayer {
   return {
@@ -78,5 +83,34 @@ describe('tournament Swiss Monte Carlo prediction', () => {
     expect(result.players[0].playerId).toBe('leader')
     expect(result.players[0].expectedPoints).toBeGreaterThanOrEqual(5.0)
     expect(result.players[0].winProb).toBeGreaterThan(75)
+  })
+
+  it('scales default iterations adaptively and streams progress in async mode', async () => {
+    expect(defaultIterationsForField(18)).toBe(3000)
+    expect(defaultIterationsForField(60)).toBe(2500)
+    expect(defaultIterationsForField(120)).toBe(2000)
+
+    const players = [
+      makePlayer('a', 1800),
+      makePlayer('b', 1700),
+      makePlayer('c', 1650),
+      makePlayer('d', 1600)
+    ]
+    const updates: number[] = []
+    const res = await runSwissMonteCarloAsync({
+      tournamentId: 't3',
+      timeControl: 'standard',
+      mode: 'pre-tournament',
+      totalRounds: 7,
+      completedRounds: 0,
+      players,
+      iterations: 450,
+      seed: 99,
+      onProgress: (p) => updates.push(p.done)
+    })
+
+    expect(updates.length).toBeGreaterThanOrEqual(2)
+    expect(updates.at(-1)).toBe(450)
+    expect(res.iterations).toBe(450)
   })
 })
