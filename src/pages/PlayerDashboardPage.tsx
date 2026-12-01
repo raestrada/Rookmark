@@ -325,7 +325,8 @@ export function PlayerDashboardPage() {
       standard: toNum(stdInput),
       rapid: toNum(rpdInput),
       blitz: toNum(blzInput),
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      manual: true
     }
     await db.savePlayerFideProfile(player.id, nextProfile)
     setFideProfile(nextProfile)
@@ -651,8 +652,8 @@ export function PlayerDashboardPage() {
           <div className="fide-editor-card__foot">
             <small className="muted">
               {isEs
-                ? 'La edad y el Elo FIDE se guardan en SQLite y se envían automáticamente al Entrenador IA.'
-                : 'Age and FIDE ratings are saved to SQLite and automatically included in AI Coach analysis.'}
+                ? 'Nota: La descarga automática usa el espejo público de Lichess (puede tardar 24–72 h tras el cambio de mes de FIDE). Si guardas datos manualmente desde ratings.fide.com, se respetarán en los cálculos de emparejamiento.'
+                : 'Note: Auto-fetch uses Lichess’s public FIDE mirror (which can lag 24–72h on monthly FIDE updates). Manual edits from ratings.fide.com are preserved in pairings.'}
             </small>
             <button type="button" className="button button--outline button--sm" onClick={handleSaveFideManual}>
               {intl.formatMessage({ id: 'common.save' })}
