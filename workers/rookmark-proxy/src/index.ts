@@ -1,0 +1,541 @@
+/**
+ * Rookmark proxy worker.
+ *
+ * Solves two problems the browser can't solve on its own:
+ *  1. chess-results.com does not send CORS headers, so its pages/Excel exports
+ *     cannot be read by the PWA. Everything is streamed through here.
+ *  2. The official FIDE profile page is HTML; this worker parses it and returns
+ *     JSON (including "Not rated" players, which the Lichess mirror omits).
+ *
+ * Public, read-only endpoints:
+ *   GET  /health
+ *   GET  /fide/player/23930055           -> JSON profile
+ *   GET  /fide/calculations?id=..&period=2026-12-01&rating=0 -> HTML fragment
+ *   GET  /chess-results?path=/tnr123.aspx?lan=2&art=1...
+ *   POST /chess-results?path=/PartieSuche.aspx  (form body forwarded)
+ *   GET  /proxy?url=https://s2.chess-results.com/...  (allow-listed hosts)
+ */
+
+const ALLOWED_HOSTS = new Set([
+  'chess-results.com',
+  'www.chess-results.com',
+  's2.chess-results.com',
+  's3.chess-results.com',
+  'ratings.fide.com'
+])
+
+/** Browser origins that may call this worker. Localhost stays open for development. */
+const ALLOWED_ORIGINS = new Set([
+  'https://rookmark.app',
+  'https://www.rookmark.app',
+  'https://raestrada.github.io'
+])
+
+function isAllowedOrigin(origin: string): boolean {
+  if (ALLOWED_ORIGINS.has(origin)) return true
+  if (/^https:\/\/([a-z0-9-]+\.)*rookmark\.app$/.test(origin)) return true
+  return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+}
+
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept',
+  'Access-Control-Max-Age': '86400'
+}
+
+/** Cheap hardening headers applied to every response, including cached ones. */
+const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Resource-Policy': 'cross-origin'
+}
+
+const USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+
+function withCors(response: Response): Response {
+  const headers = new Headers(response.headers)
+  for (const [key, value] of Object.entries({ ...CORS_HEADERS, ...SECURITY_HEADERS })) headers.set(key, value)
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      ...CORS_HEADERS,
+      ...SECURITY_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store'
+    }
+  })
+}
+
+function text(body: string, status = 200, contentType = 'text/plain; charset=utf-8'): Response {
+  return new Response(body, {
+    status,
+    headers: {
+      ...CORS_HEADERS,
+      ...SECURITY_HEADERS,
+      'Content-Type': contentType,
+      'Cache-Control': 'no-store'
+    }
+  })
+}
+
+function rateLimited(retryAfter: number): Response {
+  return new Response(JSON.stringify({ error: 'rate-limited', retryAfter }), {
+    status: 429,
+    headers: {
+      ...CORS_HEADERS,
+      ...SECURITY_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Retry-After': String(retryAfter)
+    }
+  })
+}
+
+function decodeEntities(value: string): string {
+  return value
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function stripTags(value: string): string {
+  return decodeEntities(value.replace(/<[^>]*>/g, ' '))
+}
+
+interface FideProfile {
+  fideId: string
+  name: string | null
+  federation: string | null
+  federationName: string | null
+  title: string | null
+  sex: string | null
+  birthYear: number | null
+  standard: number | null
+  rapid: number | null
+  blitz: number | null
+  standardLabel: string | null
+  rapidLabel: string | null
+  blitzLabel: string | null
+  source: 'fide'
+  fetchedAt: string
+}
+
+export function parseFideProfile(html: string, fideId: string): FideProfile {
+  const ogTitle = html.match(/property="og:title"\s+content="([^"]+)"/i)?.[1]
+  const titleTag = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
+  const rawName = ogTitle ?? titleTag ?? ''
+  const name = decodeEntities(rawName)
+    .replace(/\s*FIDE (Chess )?Profile\s*$/i, '')
+    .trim() || null
+
+  const blockValue = (cls: string): string | null => {
+    const re = new RegExp(`class="profile-${cls} profile-game[^"]*"[\\s\\S]{0,400}?<p>([^<]*)</p>`, 'i')
+    const match = html.match(re)
+    return match ? decodeEntities(match[1]) : null
+  }
+  const toRating = (label: string | null): number | null => {
+    if (!label || /not rated/i.test(label)) return null
+    const digits = label.replace(/[^\d]/g, '')
+    if (!digits) return null
+    const value = Number(digits)
+    return Number.isFinite(value) && value > 0 ? value : null
+  }
+
+  const standardLabel = blockValue('standart')
+  const rapidLabel = blockValue('rapid')
+  const blitzLabel = blockValue('blitz')
+
+  const flag = html.match(/\/images\/flags\/([a-z]{2,3})\.svg/i)?.[1]?.toUpperCase() ?? null
+  const countryBlock = html.match(/class="profile-info-country\s*"[^>]*>([\s\S]*?)<\/div>/i)?.[1]
+  const federationName = countryBlock ? stripTags(countryBlock) || null : null
+
+  const birthYear = Number(html.match(/profile-info-byear\s*"[^>]*>\s*(\d{4})/i)?.[1] ?? '') || null
+  const sex = stripTags(html.match(/class="profile-info-sex\s*"[^>]*>([\s\S]*?)<\/p>/i)?.[1] ?? '') || null
+  const titleRaw = stripTags(html.match(/class="profile-info-title\s*"[^>]*>[\s\S]*?<p>([\s\S]*?)<\/p>/i)?.[1] ?? '')
+  const title = titleRaw && !/^none$/i.test(titleRaw) ? titleRaw : null
+
+  return {
+    fideId,
+    name,
+    federation: flag,
+    federationName,
+    title,
+    sex,
+    birthYear,
+    standard: toRating(standardLabel),
+    rapid: toRating(rapidLabel),
+    blitz: toRating(blitzLabel),
+    standardLabel,
+    rapidLabel,
+    blitzLabel,
+    source: 'fide',
+    fetchedAt: new Date().toISOString()
+  }
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit = {}, ms = 15000): Promise<Response> {
+  const signal = AbortSignal.timeout(ms)
+  return fetch(url, {
+    ...init,
+    signal,
+    headers: {
+      'User-Agent': USER_AGENT,
+      Accept: '*/*',
+      ...(init.headers as Record<string, string> | undefined)
+    }
+  })
+}
+
+/** FIDE throttles bursts from cloud IPs; retry a couple of times before giving up. */
+async function fetchFideWithRetry(url: string, init: RequestInit = {}): Promise<Response> {
+  let last: Response | null = null
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const res = await fetchWithTimeout(url, init)
+    if (res.status !== 429 && res.status < 500) return res
+    last = res
+    await new Promise((resolve) => setTimeout(resolve, 600 * 2 ** attempt))
+  }
+  return last as Response
+}
+
+interface MirrorProfile {
+  id?: number | string
+  name?: string
+  federation?: string
+  title?: string
+  year?: number
+  standard?: number
+  rapid?: number
+  blitz?: number
+}
+
+/** Lichess keeps a CORS-friendly mirror of the FIDE list; used when FIDE is throttling. */
+async function fallbackLichessMirror(fideId: string): Promise<Response> {
+  try {
+    // Lichess throttles anonymous bursts too; reuse the same backoff policy.
+    const res = await fetchFideWithRetry(`https://lichess.org/api/fide/player/${fideId}`, {
+      headers: { Accept: 'application/json' }
+    })
+    if (res.status === 404) return json({ error: 'not-found', fideId }, 404)
+    if (!res.ok) return json({ error: 'upstream', status: res.status }, 502)
+    const data = (await res.json()) as MirrorProfile
+    const n = (v: unknown): number | null => {
+      const value = Number(v)
+      return Number.isFinite(value) && value > 0 ? Math.round(value) : null
+    }
+    return json({
+      fideId,
+      name: data.name ?? null,
+      federation: data.federation ?? null,
+      federationName: null,
+      title: data.title ?? null,
+      sex: null,
+      birthYear: n(data.year),
+      standard: n(data.standard),
+      rapid: n(data.rapid),
+      blitz: n(data.blitz),
+      standardLabel: data.standard ? String(data.standard) : 'Not rated',
+      rapidLabel: data.rapid ? String(data.rapid) : 'Not rated',
+      blitzLabel: data.blitz ? String(data.blitz) : 'Not rated',
+      source: 'lichess-mirror',
+      degraded: true,
+      fetchedAt: new Date().toISOString()
+    })
+  } catch {
+    return json({ error: 'upstream-unreachable' }, 502)
+  }
+}
+
+async function handleFideProfile(id: string, debug = false): Promise<Response> {
+  const fideId = id.replace(/\D/g, '')
+  if (!fideId) return json({ error: 'invalid-fide-id' }, 400)
+  const cacheKey = new Request(`https://rookmark-proxy.internal/fide/v2/${fideId}`, { method: 'GET' })
+  const cache = caches.default
+  if (!debug) {
+    const cached = await cache.match(cacheKey)
+    if (cached) return withCors(cached)
+  }
+
+  // FIDE's own ratings page lists unrated players, but FIDE's WAF throttles
+  // datacenter IPs (including Cloudflare's), so the CORS mirror runs in parallel:
+  // it provides the FIDE 3-letter federation code and covers blocked requests.
+  const mirrorPromise = fallbackLichessMirror(fideId)
+
+  // FIDE's CDN occasionally serves a 3-byte BOM for a bare /profile/<id> URL
+  // (cache poisoning). A versioned query string bypasses that cache entry.
+  // FIDE's WAF also throttles datacenter IPs (including Cloudflare's), so the
+  // CORS mirror below is the practical source for ratings.
+  const attempts = [`https://ratings.fide.com/profile/${fideId}?v=2`]
+
+  let parsed: FideProfile | null = null
+  const trace: Array<{ url: string; status: number; bytes: number; ct: string | null; headers?: Record<string, string>; preview?: string }> = []
+  for (const upstreamUrl of attempts) {
+    // No retry here: if FIDE throttles the Cloudflare egress IP, the mirror below
+    // answers immediately and retrying only makes bulk syncs slower.
+    const upstream = await fetchWithTimeout(upstreamUrl)
+    const ct = upstream.headers.get('content-type')
+    const headers: Record<string, string> = {
+      server: upstream.headers.get('server') ?? '',
+      micro: upstream.headers.get('x-micro-cache') ?? '',
+      len: upstream.headers.get('content-length') ?? '',
+      cf: upstream.headers.get('cf-cache-status') ?? '',
+      enc: upstream.headers.get('content-encoding') ?? ''
+    }
+    if (upstream.status === 429 || upstream.status >= 500 || !upstream.ok) {
+      trace.push({ url: upstreamUrl, status: upstream.status, bytes: 0, ct, headers })
+      continue
+    }
+    const html = await upstream.text()
+    trace.push({ url: upstreamUrl, status: upstream.status, bytes: html.length, ct, headers, preview: html.slice(0, 160) })
+    // A tiny body is the rate-limited/poisoned response, not a real profile.
+    if (html.length < 1024) continue
+    const candidate = parseFideProfile(html, fideId)
+    if (candidate.federationName || candidate.birthYear || candidate.title || candidate.standard || candidate.rapid || candidate.blitz) {
+      parsed = candidate
+      break
+    }
+  }
+
+  // FIDE answers 200 with a generic page for unknown IDs, and its anti-bot layer is
+  // aggressive: let the Lichess FIDE mirror arbitrate "not found" vs "blocked".
+  if (!parsed) {
+    const mirror = await mirrorPromise
+    if (!mirror.ok) return mirror
+    // The mirror helper sets "no-store" (errors must not be cached); make the
+    // successful payload cacheable before storing it.
+    const cacheable = new Response(mirror.body, {
+      status: mirror.status,
+      headers: {
+        ...CORS_HEADERS,
+        ...SECURITY_HEADERS,
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'public, max-age=21600'
+      }
+    })
+    if (!debug) {
+      await cache.put(cacheKey, cacheable.clone())
+      return cacheable
+    }
+    const body = await cacheable.clone().json().catch(() => null)
+    return json({ trace, mirrorStatus: mirror.status, mirror: body }, mirror.status === 404 ? 404 : 200)
+  }
+
+  // The official page only exposes the ISO-2 flag code (e.g. "VE"); the rest of the
+  // app keys federation flags by FIDE's 3-letter code (e.g. "VEN").
+  try {
+    const mirror = await mirrorPromise
+    if (mirror.ok) {
+      const data = (await mirror.json()) as { federation?: string }
+      if (data.federation && /^[A-Z]{3}$/.test(data.federation)) parsed.federation = data.federation
+    }
+  } catch {
+    // Keep the ISO-2 code if the mirror is unavailable.
+  }
+
+  const response = new Response(JSON.stringify(parsed), {
+    headers: {
+      ...CORS_HEADERS,
+      ...SECURITY_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=21600'
+    }
+  })
+  if (!debug) await cache.put(cacheKey, response.clone())
+  return response
+}
+
+/**
+ * FIDE's individual rating calculation is loaded by AJAX and needs the referer +
+ * session cookie of the calculations page, so both requests are chained here.
+ */
+async function handleFideCalculations(url: URL): Promise<Response> {
+  const id = url.searchParams.get('id')?.replace(/\D/g, '')
+  const period = url.searchParams.get('period') ?? ''
+  const rating = url.searchParams.get('rating') ?? '0'
+  if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(period)) return json({ error: 'invalid-params' }, 400)
+
+  const pageUrl = `https://ratings.fide.com/calculations.phtml?id_number=${id}&period=${period}&rating=${rating}`
+  const warm = await fetchWithTimeout(pageUrl, { headers: { Accept: 'text/html' } })
+  const cookie = warm.headers.get('set-cookie')?.split(',').map((c) => c.split(';')[0]).join('; ') ?? ''
+
+  const ajaxUrl = `https://ratings.fide.com/a_indv_calculation.php?id_number=${id}&rating_period=${period}&t=${rating}`
+  const res = await fetchWithTimeout(ajaxUrl, {
+    headers: { Accept: 'text/html', Referer: pageUrl, 'X-Requested-With': 'XMLHttpRequest', ...(cookie ? { Cookie: cookie } : {}) }
+  })
+  const body = await res.text()
+  return text(body, res.ok ? 200 : 502, 'text/html; charset=utf-8')
+}
+
+function normalizeChessResultsPath(path: string): string {
+  if (!path.startsWith('/')) return `/${path}`
+  return path
+}
+
+async function handleChessResults(request: Request, url: URL): Promise<Response> {
+  const path = url.searchParams.get('path')
+  if (!path) return json({ error: 'missing-path' }, 400)
+  const upstreamUrl = new URL(`https://s2.chess-results.com${normalizeChessResultsPath(path)}`)
+
+  const init: RequestInit = {
+    method: request.method === 'POST' ? 'POST' : 'GET',
+    headers: {
+      Accept: 'text/html,application/xhtml+xml,application/vnd.ms-excel,*/*',
+      ...(request.method === 'POST' ? { 'Content-Type': request.headers.get('content-type') ?? 'application/x-www-form-urlencoded' } : {})
+    }
+  }
+  if (init.method === 'POST') init.body = await request.text()
+
+  const cache = caches.default
+  const cacheKey = new Request(`https://rookmark-proxy.internal/cr${upstreamUrl.pathname}${upstreamUrl.search}`, {
+    method: 'GET'
+  })
+  if (init.method === 'GET') {
+    const cached = await cache.match(cacheKey)
+    if (cached) return withCors(cached)
+  }
+
+  const upstream = await fetchWithTimeout(upstreamUrl.toString(), init, 25000)
+  if (!upstream.ok) return json({ error: 'upstream', status: upstream.status }, 502)
+
+  const contentType = upstream.headers.get('content-type') ?? 'application/octet-stream'
+  const buffer = await upstream.arrayBuffer()
+  const response = new Response(buffer, {
+    headers: {
+      ...CORS_HEADERS,
+      ...SECURITY_HEADERS,
+      'Content-Type': contentType,
+      'Cache-Control': 'public, max-age=300'
+    }
+  })
+  if (init.method === 'GET') await cache.put(cacheKey, response.clone())
+  return response
+}
+
+async function handleProxy(url: URL): Promise<Response> {
+  const target = url.searchParams.get('url')
+  if (!target) return json({ error: 'missing-url' }, 400)
+  let parsed: URL
+  try {
+    parsed = new URL(target)
+  } catch {
+    return json({ error: 'invalid-url' }, 400)
+  }
+  if (!ALLOWED_HOSTS.has(parsed.hostname.toLowerCase())) return json({ error: 'host-not-allowed' }, 403)
+
+  const upstream = await fetchWithTimeout(parsed.toString(), {}, 25000)
+  const contentType = upstream.headers.get('content-type') ?? 'application/octet-stream'
+  const buffer = await upstream.arrayBuffer()
+  return new Response(buffer, {
+    status: upstream.status,
+    headers: {
+      ...CORS_HEADERS,
+      ...SECURITY_HEADERS,
+      'Content-Type': contentType,
+      'Cache-Control': 'public, max-age=300'
+    }
+  })
+}
+
+interface RateLimiter {
+  limit(options: { key: string }): Promise<{ success: boolean }>
+}
+
+interface Env {
+  RATE_LIMITER?: RateLimiter
+}
+
+/**
+ * Strict burst guard, local to the Worker isolate. The platform limiter is
+ * eventually consistent and lets sequential bursts through, so this second layer
+ * stops a single client from hammering us in a tight loop. It is best-effort
+ * (isolates can be recycled) but costs nothing and never blocks normal syncs.
+ */
+const burstHits = new Map<string, number[]>()
+const BURST_LIMIT = 40
+const BURST_WINDOW_MS = 10_000
+
+function isBurstLimited(key: string): boolean {
+  const now = Date.now()
+  const hits = (burstHits.get(key) ?? []).filter((t) => now - t < BURST_WINDOW_MS)
+  if (hits.length >= BURST_LIMIT) {
+    burstHits.set(key, hits)
+    return true
+  }
+  hits.push(now)
+  burstHits.set(key, hits)
+  if (burstHits.size > 5000) {
+    for (const [k, v] of burstHits) {
+      if (!v.length || now - v[v.length - 1] > BURST_WINDOW_MS) burstHits.delete(k)
+    }
+  }
+  return false
+}
+
+export default {
+  async fetch(request: Request, env: Env = {}): Promise<Response> {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: { ...CORS_HEADERS, ...SECURITY_HEADERS } })
+    }
+    if (request.method !== 'GET' && request.method !== 'POST') {
+      return json({ error: 'method-not-allowed' }, 405)
+    }
+
+    const url = new URL(request.url)
+    const path = url.pathname.replace(/\/+$/, '') || '/'
+
+    // CORS is not a security boundary, but rejecting unknown browser origins stops
+    // other sites from embedding this proxy. Direct scripts are handled by the
+    // per-IP rate limiter below.
+    const origin = request.headers.get('Origin')
+    if (origin && !isAllowedOrigin(origin)) {
+      return json({ error: 'origin-not-allowed' }, 403)
+    }
+
+    if (path !== '/' && path !== '/health') {
+      const bucket = path.startsWith('/fide')
+        ? 'fide'
+        : path === '/proxy' || path.startsWith('/chess-results')
+          ? 'proxy'
+          : 'general'
+      const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown'
+      const key = `${bucket}:${ip}`
+
+      if (isBurstLimited(key)) return rateLimited(10)
+
+      if (env.RATE_LIMITER) {
+        const { success } = await env.RATE_LIMITER.limit({ key })
+        if (!success) return rateLimited(60)
+      }
+    }
+
+    try {
+      if (path === '/' || path === '/health') {
+        return json({ ok: true, service: 'rookmark-proxy', version: 1 })
+      }
+      if (path === '/fide/player') {
+        return await handleFideProfile(url.searchParams.get('id') ?? '', url.searchParams.get('debug') === '1')
+      }
+      const fidePlayer = path.match(/^\/fide\/player\/(\d{4,12})$/)
+      if (fidePlayer) return await handleFideProfile(fidePlayer[1], url.searchParams.get('debug') === '1')
+      if (path === '/fide/calculations') return await handleFideCalculations(url)
+      if (path === '/chess-results') return await handleChessResults(request, url)
+      if (path === '/proxy') return await handleProxy(url)
+      return json({ error: 'not-found' }, 404)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown'
+      return json({ error: 'worker-exception', message }, 500)
+    }
+  }
+}

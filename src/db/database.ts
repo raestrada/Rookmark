@@ -421,6 +421,15 @@ export class RookmarkDatabase {
       service.db.run('CREATE INDEX IF NOT EXISTS idx_tournaments_source_key ON tournaments(source_key)')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_games_identity ON games(identity_key)')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_tp_player ON tournament_players(player_id)')
+      const identityVersion = service.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, [
+        'identity_key_version'
+      ])?.value
+      if (identityVersion !== '2') {
+        // v0.9.17: identity keys are order-insensitive ("Name Surname" == "Surname, Name").
+        await service.rekeyGamesCanonical()
+        service.dedupeRemoved = await service.dedupeExistingGames()
+        service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('identity_key_version', '2')`)
+      }
       const missingIdentities =
         service.one<{ count: number }>(`SELECT COUNT(*) AS count FROM games WHERE identity_key IS NULL`)?.count ?? 0
       if (missingIdentities > 0) {
@@ -689,6 +698,29 @@ export class RookmarkDatabase {
     return toDelete.length
   }
 
+  /**
+   * Recomputes every stored identity key with the current (order-insensitive)
+   * algorithm. Run once after upgrading so games imported before v0.9.17 stop
+   * being duplicated when the only difference is the name order.
+   */
+  async rekeyGamesCanonical(): Promise<number> {
+    const games = this.query<GameRow>(`SELECT * FROM games`)
+    let changed = 0
+    for (const game of games) {
+      let key: string
+      try {
+        key = gameIdentityKey(game.pgn)
+      } catch {
+        continue
+      }
+      if (key !== game.identity_key) {
+        this.db.run(`UPDATE games SET identity_key = ? WHERE id = ?`, [key, game.id])
+        changed += 1
+      }
+    }
+    return changed
+  }
+
   async dedupeExistingGames(): Promise<number> {
     const games = this.query<GameRow>(`SELECT * FROM games ORDER BY imported_at`)
     if (!games.length) return 0
@@ -726,6 +758,17 @@ export class RookmarkDatabase {
       )
       for (const duplicate of group) {
         if (duplicate.id === keeper.id) continue
+        // Keep the links and analyses that only exist on the duplicate.
+        this.db.run(
+          `INSERT OR IGNORE INTO game_player_links(game_id, player_id, created_at)
+           SELECT ?, player_id, created_at FROM game_player_links WHERE game_id = ?`,
+          [keeper.id, duplicate.id]
+        )
+        this.db.run(
+          `INSERT OR IGNORE INTO game_analyses(game_id, depth, analysis_json, analyzed_at)
+           SELECT ?, depth, analysis_json, analyzed_at FROM game_analyses WHERE game_id = ?`,
+          [keeper.id, duplicate.id]
+        )
         this.db.run(`DELETE FROM game_analyses WHERE game_id = ?`, [duplicate.id])
         this.db.run(`DELETE FROM game_player_links WHERE game_id = ?`, [duplicate.id])
         this.db.run(`DELETE FROM games WHERE id = ?`, [duplicate.id])

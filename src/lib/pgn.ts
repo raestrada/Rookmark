@@ -116,6 +116,21 @@ export function parsePgnGames(
         ? gameUrl
         : site?.match(/https:\/\/lichess\.org\/(?:game\/export\/)?[A-Za-z0-9]{8,12}$/)?.[0] ?? null
       const urlId = lichessUrl?.match(/\/([A-Za-z0-9]{8,12})\/?$/)?.[1] ?? null
+      const plies = chess.history().length
+      const headerResult = header(headers, 'Result') ?? '*'
+      // The final position is ground truth: broadcasts and manual entries often
+      // store the opposite result. If the game ends in mate, trust the mate.
+      const mateResult = chess.isCheckmate() ? (chess.turn() === 'w' ? '0-1' : '1-0') : null
+      let result = headerResult
+      let storedPgn = loadedChunk
+      if (mateResult && mateResult !== headerResult) {
+        result = mateResult
+        storedPgn = loadedChunk.replace(/^\[Result\s+"[^"]*"\]$/m, `[Result "${mateResult}"]`)
+        if (storedPgn === loadedChunk) {
+          // No header line: fix the movetext terminator instead.
+          storedPgn = `${loadedChunk.trimEnd().replace(/\s*(1-0|0-1|1\/2-1\/2|\*)\s*$/, '')} ${mateResult}`
+        }
+      }
       games.push({
         id: `game-${hashString(normalized)}`,
         white,
@@ -124,11 +139,12 @@ export function parsePgnGames(
         site,
         date: header(headers, 'Date')?.replace(/\./g, '-') ?? null,
         round: header(headers, 'Round'),
-        result: header(headers, 'Result') ?? '*',
-        pgn: loadedChunk,
+        result,
+        pgn: storedPgn,
         source,
         lichessId: lichessId ?? urlId,
-        lichessUrl
+        lichessUrl,
+        plies
       })
     } catch (error) {
       errors.push(error instanceof Error ? error.message : 'Invalid PGN')
@@ -174,10 +190,25 @@ export function buildReplay(pgn: string): GameReplay {
   }
 }
 
+function canonicalName(value: string): string {
+  return normalizeName(value)
+    .split(' ')
+    .filter(Boolean)
+    .sort()
+    .join(' ')
+}
+
 export function gameIdentityKey(pgn: string): string {
   const replay = buildReplay(pgn)
   const moves = replay.moves.map((move) => move.uci).join(' ')
-  return hashString(`${normalizeName(replay.white)}|${normalizeName(replay.black)}|${moves}`)
+  // Name order varies between sources ("Name Surname" vs "Surname, Name"), so the
+  // identity uses the sorted token set to avoid the same game being stored twice.
+  return hashString(`${canonicalName(replay.white)}|${canonicalName(replay.black)}|${moves}`)
+}
+
+/** True when the movetext shows a game that ended on the clock (not a truncated feed). */
+export function isTimeForfeit(pgn: string): boolean {
+  return /\[%clk\s+0?0:00(:00)?\]/.test(pgn) || /\[Termination\s+"time forfeit"\]/i.test(pgn)
 }
 
 export function gameMatchesPlayer(game: ParsedGame, query: string): boolean {
