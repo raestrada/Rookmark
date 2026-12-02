@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import {
   ArrowRight,
+  BarChart3,
   Brain,
   ChevronLeft,
   ChevronRight,
@@ -9,19 +10,20 @@ import {
   Maximize2,
   Sparkles,
   Trophy,
+  Upload,
   Users,
   X
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { asset } from '../lib/assets'
 
-interface ShowcaseSlide {
+interface CarouselSlide {
   id: string
+  isHero?: boolean
   image: string
   route: string
-  urlLabel: string
   tabLabel: string
-  badge: string
+  eyebrow: string
   title: string
   description: string
   ctaLabel: string
@@ -31,122 +33,155 @@ interface ShowcaseSlide {
 
 interface LandingShowcaseCarouselProps {
   isEs: boolean
-  onLoadDemo?: () => void
+  includeHeroSlide?: boolean
+  heroEyebrow?: string
+  heroTitle?: string
+  heroSubtitle?: string
+  importLabel?: string
+  analyzeLabel?: string
+  demoLabel?: string
+  seeding?: boolean
   onImport?: () => void
-  compact?: boolean
+  onLoadDemo?: () => void
 }
 
 export function LandingShowcaseCarousel({
   isEs,
-  onLoadDemo,
+  includeHeroSlide = false,
+  heroEyebrow,
+  heroTitle,
+  heroSubtitle,
+  importLabel,
+  analyzeLabel,
+  demoLabel,
+  seeding = false,
   onImport,
-  compact = false
+  onLoadDemo
 }: LandingShowcaseCarouselProps) {
   const navigate = useNavigate()
   const [activeIndex, setActiveIndex] = useState(0)
   const [paused, setPaused] = useState(false)
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
-  const slides: ShowcaseSlide[] = [
+  const featureSlides: CarouselSlide[] = [
     {
       id: 'sim-live',
       image: asset('art/showcase/sim-live.webp'),
       route: '/following/compare?mode=sim',
-      urlLabel: 'rookmark.app/#/following/compare?mode=sim',
-      tabLabel: isEs ? 'Simulador en Vivo & Clon' : 'Live Match & Play Clone',
-      badge: isEs ? 'Maia Neural ONNX + Monte Carlo' : 'Maia Neural ONNX + Monte Carlo',
+      tabLabel: isEs ? 'Simulador & Clon' : 'Live Sim & Clone',
+      eyebrow: 'Maia Neural ONNX · Monte Carlo',
       title: isEs
-        ? 'Simula duelos jugada a jugada y juega contra el clon de cualquier rival'
-        : 'Simulate live move-by-move duels and play against any player clone',
+        ? 'Simula duelos jugada a jugada y juega contra cualquier clon'
+        : 'Simulate move-by-move duels and play against any clone',
       description: isEs
-        ? 'Combina repertorio real, perfil cognitivo de error/complejidad y política neuronal Maia ONNX o Boltzmann MultiPV con proyección Monte Carlo en vivo, Jugar vs Clon (modo entrenamiento) y Match de N partidas.'
-        : 'Blends opening books, complexity-aware error profiles, and Maia ONNX or Boltzmann MultiPV selection with live Monte Carlo odds, interactive Play vs Clone training mode, and N-Game Match Series.',
+        ? 'Libro real, perfil cognitivo, política neuronal Maia ONNX o Boltzmann MultiPV, curva Monte Carlo en vivo, Jugar vs Clon y Match de N partidas.'
+        : 'Opening books, cognitive error profiles, Maia ONNX or Boltzmann MultiPV policy, live Monte Carlo curve, interactive Play vs Clone, and N-Game matches.',
       ctaLabel: isEs ? 'Abrir simulador en vivo' : 'Open Live Simulator',
       highlights: isEs
-        ? ['Maia Neural ONNX en navegador', 'Jugar vs Clon interactivo', 'Match N partidas alternando colores']
-        : ['Browser Maia Neural ONNX', 'Interactive Play vs Clone', 'Alternating N-Game Match Series'],
+        ? ['Maia ONNX local', 'Jugar vs Clon', 'Match N partidas']
+        : ['Local Maia ONNX', 'Play vs Clone', 'N-Game Series'],
       icon: Brain
     },
     {
       id: 'player-profile',
       image: asset('art/showcase/player-profile.webp'),
       route: '/following',
-      urlLabel: 'rookmark.app/#/following',
-      tabLabel: isEs ? 'Perfil, FIDE & Repertorio' : 'Player Profile & FIDE',
-      badge: isEs ? 'FIDE + Lichess / Chess.com Auto-Sync' : 'FIDE + Lichess / Chess.com Auto-Sync',
+      tabLabel: isEs ? 'Perfil & FIDE' : 'Profile & FIDE',
+      eyebrow: 'FIDE · Lichess · Chess.com Auto-Sync',
       title: isEs
-        ? 'Radiografía completa de rivales y alumnos: Elo FIDE, arquetipo y árbol de aperturas'
-        : 'Full rival & student scouting: FIDE Elo, style archetype, and opening trees',
+        ? 'Radiografía de rivales: Elo FIDE, arquetipo y árbol de aperturas'
+        : 'Rival scouting: FIDE Elo, archetype, and opening trees',
       description: isEs
-        ? 'Sincroniza Elo oficial (Clásico/Rápido/Blitz) y edad FIDE, importa partidas automáticamente desde Lichess y Chess.com, mide precisión por fase y detecta 8 arquetipos de estilo (Dorfman e iniciativa).'
-        : 'Sync official FIDE ratings (Standard/Rapid/Blitz) and age, auto-import games from Lichess and Chess.com, measure phase accuracy, and classify 8 archetypes.',
+        ? 'Sincroniza Elo oficial y edad FIDE, importa desde Lichess y Chess.com, mide precisión por fase y entrena errores con repetición espaciada (SRS).'
+        : 'Sync official FIDE ratings and age, auto-import Lichess & Chess.com games, track phase accuracy, and drill mistakes with SRS.',
       ctaLabel: isEs ? 'Explorar jugadores' : 'Explore Players',
       highlights: isEs
-        ? ['8 arquetipos + eje Dorfman', 'Botón directo Jugar vs Clon', 'Entrenamiento SRS de errores propios']
-        : ['8 style archetypes', 'One-click Play vs Clone', 'Spaced-repetition Mistake Trainer'],
+        ? ['8 arquetipos Dorfman', 'Botón Jugar vs Clon', 'Entrenar errores SRS']
+        : ['8 style archetypes', 'One-click Play vs Clone', 'SRS Mistake Trainer'],
       icon: Users
     },
     {
       id: 'analysis-workbench',
       image: asset('art/showcase/analysis-workbench.webp'),
       route: '/analysis',
-      urlLabel: 'rookmark.app/#/analysis',
-      tabLabel: isEs ? 'Stockfish WASM & PGN' : 'Stockfish WASM & PGN',
-      badge: isEs ? 'Motor local WASM + Comentarista GM' : 'Local WASM Engine + GM Commentator',
+      tabLabel: 'Stockfish WASM',
+      eyebrow: isEs ? 'CPU Local · Comentarista GM' : 'Local CPU · GM Commentator',
       title: isEs
-        ? 'Análisis multi-variante en tu CPU, buscador de posiciones FEN y entrenador SRS'
-        : 'Multi-PV CPU analysis, FEN position search, and Mistake Trainer',
+        ? 'Análisis multi-variante, buscador FEN y comentarista didáctico'
+        : 'Multi-PV analysis, FEN position search & GM commentator',
       description: isEs
-        ? 'Evalúa bibliotecas PGN completas sin subir partidas: Top-3 flechas y líneas en vivo, detección ECO, jugadas brillantes (!!), filtro de anomalías DGT, búsqueda exacta por posición FEN y comentarista didáctico GM.'
-        : 'Analyze whole PGN libraries without uploading a single game: Top-3 engine arrows, ECO classification, brilliant moves (!!), DGT anomaly filtering, FEN search, and GM commentator.',
+        ? 'Analiza bibliotecas PGN en tu CPU sin subir partidas: Top-3 flechas, libro ECO, brillantes (!!), filtro DGT y búsqueda exacta por posición FEN.'
+        : 'Batch-analyze PGN libraries on your CPU: Top-3 engine arrows, ECO classification, brilliant moves (!!), DGT anomaly filter, and FEN search.',
       ctaLabel: isEs ? 'Abrir análisis Stockfish' : 'Open Stockfish Lab',
       highlights: isEs
-        ? ['Análisis en lote sin servidor', 'Búsqueda por posición (FEN)', 'Comentarista didáctico GM IA']
-        : ['Zero-server batch analysis', 'FEN Position Search', 'Didactic GM AI commentator'],
+        ? ['Análisis en lote', 'Buscador FEN', 'Comentarista GM IA']
+        : ['Batch PGN analysis', 'FEN Search', 'Didactic GM AI'],
       icon: Cpu
     },
     {
       id: 'tournament-sim',
       image: asset('art/showcase/tournament-sim.webp'),
       route: '/tournaments',
-      urlLabel: 'rookmark.app/#/tournament',
-      tabLabel: isEs ? 'Simulador Suizo & Podio' : 'Swiss Simulator & Odds',
-      badge: isEs ? 'Modelo Davidson + 3,000 Monte Carlo' : 'Davidson Model + 3,000 Monte Carlo',
+      tabLabel: isEs ? 'Simulador Suizo' : 'Swiss Simulator',
+      eyebrow: isEs ? 'Modelo Davidson · 3,000 Monte Carlo' : 'Davidson Model · 3,000 Monte Carlo',
       title: isEs
-        ? 'Pronóstico probabilístico de torneos suizos y Escenario Real ronda por ronda'
-        : 'Probabilistic Swiss forecasts and round-by-round Realistic Scenario',
+        ? 'Pronóstico probabilístico de torneos suizos y Escenario Real'
+        : 'Probabilistic Swiss forecasts & Realistic Scenario',
       description: isEs
-        ? 'Calibra fuerza real integrando Elo FIDE y Stockfish, simula hasta 3,000 torneos suizos completos con desempate Buchholz Cut-1, proyecta batacazos y exporta informes GM interactivos en HTML.'
-        : 'Blends FIDE Elo with calibrated Stockfish strength, runs up to 3,000 Swiss simulations with Buchholz Cut-1 tiebreaks, flags upsets, and exports HTML GM forecasts.',
-      ctaLabel: isEs ? 'Ver torneos y simulador' : 'Explore Swiss Simulator',
+        ? 'Combina Elo FIDE con calibración Stockfish, simula hasta 3,000 torneos con Buchholz Cut-1, proyecta batacazos y exporta informes GM en HTML.'
+        : 'Blends FIDE Elo with Stockfish calibration, runs up to 3,000 Swiss simulations with Buchholz Cut-1, flags upsets, and exports HTML forecasts.',
+      ctaLabel: isEs ? 'Ver torneos y simulador' : 'Open Swiss Simulator',
       highlights: isEs
-        ? ['Escenario Real con batacazos', 'Cuotas Campeón / Podio / Top 5', 'Informe completo HTML portátil']
-        : ['Realistic Scenario & upsets', 'Champion / Podium / Top-5 odds', 'Portable HTML forecast report'],
+        ? ['Escenario Real + batacazos', 'Podio y Top 5 %', 'Informe HTML portátil']
+        : ['Realistic Scenario', 'Champion / Podium %', 'Portable HTML report'],
       icon: Trophy
     },
     {
       id: 'sql-assistant',
       image: asset('art/showcase/sql-assistant.webp'),
       route: '/assistant',
-      urlLabel: 'rookmark.app/#/assistant',
-      tabLabel: isEs ? 'Asistente SQL + Stockfish IA' : 'SQL + Stockfish AI Agent',
-      badge: isEs ? 'SQLite + Stockfish WASM + Gráficos SVG' : 'SQLite + Stockfish WASM + SVG Charts',
+      tabLabel: isEs ? 'Asistente IA' : 'AI Assistant',
+      eyebrow: 'SQLite + Stockfish WASM + SVG',
       title: isEs
-        ? 'Consulta tu base SQLite y evalúa partidas en lenguaje natural con historial guardado'
-        : 'Query your SQLite database and inspect Stockfish lines in natural language',
+        ? 'Consulta tu base SQLite y evalúa variantes en lenguaje natural'
+        : 'Query SQLite & check positions in natural language',
       description: isEs
-        ? 'Conecta tu clave OpenRouter directo en el navegador: el agente ejecuta SQL de solo lectura, busca posiciones con Stockfish WASM, genera gráficos SVG comparativos y guarda tus sesiones localmente.'
-        : 'Connect your OpenRouter key directly in the browser: the agent runs read-only SQL, invokes Stockfish WASM tools, renders SVG charts, and persists sessions locally.',
+        ? 'Usa tu clave OpenRouter directo en el navegador: el agente ejecuta SQL seguro, invoca Stockfish WASM, genera gráficos SVG y guarda tu historial.'
+        : 'Use your OpenRouter key in-browser: runs read-only SQL, Stockfish WASM tools, live SVG charts, and persists multi-session history.',
       ctaLabel: isEs ? 'Abrir Asistente IA' : 'Open AI Assistant',
       highlights: isEs
-        ? ['6 herramientas SQL + Stockfish WASM', 'Gráficos SVG y tablas HTML en vivo', 'Historial multi-sesión en SQLite']
-        : ['6 SQL + Stockfish WASM tools', 'Live SVG charts & HTML tables', 'Persistent multi-session history'],
+        ? ['6 herramientas SQL + Motor', 'Gráficos SVG en vivo', 'Historial persistente']
+        : ['6 SQL + Engine tools', 'Live SVG charts', 'Saved chat history'],
       icon: Database
     }
   ]
 
+  const slides: CarouselSlide[] = includeHeroSlide
+    ? [
+        {
+          id: 'overview',
+          isHero: true,
+          image: asset('art/rookmark-hero.webp'),
+          route: '/following/compare?mode=sim',
+          tabLabel: isEs ? 'Inicio' : 'Overview',
+          eyebrow: heroEyebrow ?? (isEs ? 'Privado. Local. Tuyo.' : 'Private. Local. Yours.'),
+          title: heroTitle ?? (isEs ? 'Torneos, simulación y análisis de ajedrez en un solo lugar.' : 'Tournaments, simulation, and chess analysis in one place.'),
+          description:
+            heroSubtitle ??
+            (isEs
+              ? 'Simula duelos entre clones con Maia ONNX, juega contra tu clon, predice torneos suizos Monte Carlo, analiza PGN con Stockfish WASM y consulta SQLite con IA. 100% local.'
+              : 'Simulate live clone duels with Maia ONNX, play against player clones, predict Swiss tournaments, analyze PGNs with Stockfish WASM, and query SQLite with AI — 100% local.'),
+          ctaLabel: importLabel ?? (isEs ? 'Importar torneo' : 'Import tournament'),
+          highlights: [],
+          icon: Sparkles
+        },
+        ...featureSlides
+      ]
+    : featureSlides
+
   const slideCount = slides.length
-  const current = slides[activeIndex] ?? slides[0]
+  const safeIndex = activeIndex < slideCount ? activeIndex : 0
+  const current = slides[safeIndex] ?? slides[0]
 
   useEffect(() => {
     if (paused || lightboxOpen) return
@@ -163,12 +198,22 @@ export function LandingShowcaseCarousel({
     if (!lightboxOpen) return
     const onEsc = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') setLightboxOpen(false)
-      if (event.key === 'ArrowRight') setActiveIndex((prev) => (prev + 1) % slideCount)
-      if (event.key === 'ArrowLeft') setActiveIndex((prev) => (prev - 1 + slideCount) % slideCount)
+      if (event.key === 'ArrowRight') {
+        setActiveIndex((prev) => {
+          const next = (prev + 1) % slideCount
+          return slides[next]?.isHero && slideCount > 1 ? (next + 1) % slideCount : next
+        })
+      }
+      if (event.key === 'ArrowLeft') {
+        setActiveIndex((prev) => {
+          const next = (prev - 1 + slideCount) % slideCount
+          return slides[next]?.isHero && slideCount > 1 ? (next - 1 + slideCount) % slideCount : next
+        })
+      }
     }
     window.addEventListener('keydown', onEsc)
     return () => window.removeEventListener('keydown', onEsc)
-  }, [lightboxOpen, slideCount])
+  }, [lightboxOpen, slideCount, slides])
 
   const goPrev = () => setActiveIndex((prev) => (prev - 1 + slideCount) % slideCount)
   const goNext = () => setActiveIndex((prev) => (prev + 1) % slideCount)
@@ -185,32 +230,20 @@ export function LandingShowcaseCarousel({
 
   return (
     <section
-      className={`landing-showcase ${compact ? 'landing-showcase--compact' : ''}`}
+      className="hero-carousel"
       aria-roledescription="carousel"
-      aria-label={isEs ? 'Galería interactiva de Rookmark' : 'Rookmark interactive feature showcase'}
+      aria-label={isEs ? 'Presentación interactiva de Rookmark' : 'Rookmark interactive showcase'}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
       onBlurCapture={() => setPaused(false)}
       onKeyDown={handleKeyDown}
     >
-      <div className="landing-showcase__header">
-        <div>
-          <span className="kicker">
-            <Sparkles size={13} />
-            {isEs ? 'En acción · Capturas reales' : 'In Action · Live Workbench Tour'}
-          </span>
-          <h2>
-            {isEs
-              ? 'Lo más potente de Rookmark, por dentro'
-              : 'Inside Rookmark’s flagship capabilities'}
-          </h2>
-        </div>
-
-        <div className="showcase-tabs" role="tablist" aria-label={isEs ? 'Funciones destacadas' : 'Featured modules'}>
+      <div className="hero-carousel__top">
+        <div className="showcase-tabs" role="tablist" aria-label={isEs ? 'Vistas destacadas' : 'Featured views'}>
           {slides.map((slide, idx) => {
             const Icon = slide.icon
-            const active = idx === activeIndex
+            const active = idx === safeIndex
             return (
               <button
                 key={slide.id}
@@ -220,108 +253,130 @@ export function LandingShowcaseCarousel({
                 className={`showcase-tab ${active ? 'is-active' : ''}`}
                 onClick={() => setActiveIndex(idx)}
               >
-                <Icon size={14} />
+                <Icon size={13} />
                 <span>{slide.tabLabel}</span>
               </button>
             )
           })}
         </div>
+
+        <div className="hero-carousel__controls">
+          <button
+            type="button"
+            className="hero-carousel__arrow"
+            onClick={goPrev}
+            aria-label={isEs ? 'Diapositiva anterior' : 'Previous slide'}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <span className="showcase-counter">
+            {safeIndex + 1} / {slideCount}
+          </span>
+          <button
+            type="button"
+            className="hero-carousel__arrow"
+            onClick={goNext}
+            aria-label={isEs ? 'Siguiente diapositiva' : 'Next slide'}
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
       </div>
 
-      <div className="showcase-stage">
-        <div className="showcase-frame">
-          <div className="showcase-chrome">
-            <div className="showcase-chrome__dots" aria-hidden="true">
-              <span />
-              <span />
-              <span />
+      <div className={`hero-carousel__card ${current.isHero ? 'is-hero' : 'is-feature'}`}>
+        <div className="hero-carousel__copy">
+          <span className="eyebrow">
+            <span className="privacy-dot" />
+            {current.eyebrow}
+          </span>
+
+          {current.isHero ? <h1>{current.title}</h1> : <h2>{current.title}</h2>}
+          <p>{current.description}</p>
+
+          {current.highlights.length > 0 ? (
+            <div className="hero-carousel__chips">
+              {current.highlights.map((item) => (
+                <span key={item} className="hero-carousel__chip">
+                  {item}
+                </span>
+              ))}
             </div>
-            <span className="showcase-chrome__url">{current.urlLabel}</span>
-            <button
-              type="button"
-              className="showcase-chrome__zoom"
-              onClick={() => setLightboxOpen(true)}
-              aria-label={isEs ? 'Ampliar captura' : 'Expand screenshot'}
-              title={isEs ? 'Ampliar captura' : 'Expand screenshot'}
-            >
-              <Maximize2 size={14} />
-              <span>{isEs ? 'Ampliar' : 'Zoom'}</span>
-            </button>
+          ) : null}
+
+          <div className="hero-carousel__actions">
+            {current.isHero ? (
+              <>
+                {onImport ? (
+                  <button type="button" className="button button--primary" onClick={onImport}>
+                    <Upload size={16} />
+                    {current.ctaLabel}
+                  </button>
+                ) : null}
+                <button type="button" className="button button--glass" onClick={() => navigate('/analysis')}>
+                  <BarChart3 size={16} />
+                  {analyzeLabel ?? (isEs ? 'Analizar partida' : 'Analyze a game')}
+                </button>
+                {onLoadDemo ? (
+                  <button type="button" className="button button--glass" onClick={onLoadDemo} disabled={seeding}>
+                    <Sparkles size={15} />
+                    {seeding ? (isEs ? 'Cargando…' : 'Loading…') : (demoLabel ?? (isEs ? 'Probar demo' : 'Try demo'))}
+                  </button>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="button button--primary"
+                  onClick={() => navigate(current.route)}
+                >
+                  {current.ctaLabel}
+                  <ArrowRight size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="button button--glass"
+                  onClick={() => setLightboxOpen(true)}
+                >
+                  <Maximize2 size={15} />
+                  {isEs ? 'Ampliar captura' : 'Expand view'}
+                </button>
+              </>
+            )}
           </div>
+        </div>
 
-          <div className="showcase-viewport">
+        <div className="hero-carousel__media">
+          {current.isHero ? (
+            <div className="hero-carousel__artwork" aria-hidden="true">
+              <img src={current.image} alt="" fetchPriority="high" />
+              <div className="hero__stamp">
+                <img src={asset('icons/rookmark-mark.png')} alt="" />
+                <span>Rookmark</span>
+              </div>
+            </div>
+          ) : (
             <button
               type="button"
-              className="showcase-nav showcase-nav--prev"
-              onClick={goPrev}
-              aria-label={isEs ? 'Captura anterior' : 'Previous screenshot'}
-            >
-              <ChevronLeft size={20} />
-            </button>
-
-            <button
-              type="button"
-              className="showcase-image-btn"
+              className="hero-carousel__shot"
               onClick={() => setLightboxOpen(true)}
-              aria-label={isEs ? `Ampliar ${current.tabLabel}` : `Expand ${current.tabLabel}`}
+              aria-label={isEs ? `Ampliar captura de ${current.tabLabel}` : `Expand ${current.tabLabel} screenshot`}
             >
               <img
                 key={current.id}
                 src={current.image}
                 alt={`${current.tabLabel} — ${current.title}`}
-                loading={activeIndex === 0 ? 'eager' : 'lazy'}
+                loading="eager"
                 decoding="async"
                 width={1024}
                 height={640}
               />
+              <span className="hero-carousel__zoom-pill">
+                <Maximize2 size={13} />
+                {isEs ? 'Ampliar' : 'Zoom'}
+              </span>
             </button>
-
-            <button
-              type="button"
-              className="showcase-nav showcase-nav--next"
-              onClick={goNext}
-              aria-label={isEs ? 'Siguiente captura' : 'Next screenshot'}
-            >
-              <ChevronRight size={20} />
-            </button>
-          </div>
-        </div>
-
-        <div className="showcase-caption">
-          <div className="showcase-caption__main">
-            <span className="soft-badge">{current.badge}</span>
-            <h3>{current.title}</h3>
-            <p>{current.description}</p>
-            <div className="showcase-caption__bullets">
-              {current.highlights.map((item) => (
-                <span key={item} className="showcase-bullet">
-                  {item}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          <div className="showcase-caption__actions">
-            <button
-              type="button"
-              className="button button--primary"
-              onClick={() => navigate(current.route)}
-            >
-              {current.ctaLabel}
-              <ArrowRight size={16} />
-            </button>
-            {onLoadDemo ? (
-              <button type="button" className="button button--outline" onClick={onLoadDemo}>
-                <Sparkles size={15} />
-                {isEs ? 'Probar con torneo demo' : 'Try with demo tournament'}
-              </button>
-            ) : null}
-            {onImport ? (
-              <button type="button" className="button button--ghost button--sm" onClick={onImport}>
-                {isEs ? 'Importar mis archivos' : 'Import my files'}
-              </button>
-            ) : null}
-          </div>
+          )}
         </div>
       </div>
 
@@ -330,18 +385,15 @@ export function LandingShowcaseCarousel({
           <button
             key={slide.id}
             type="button"
-            className={`showcase-dot ${idx === activeIndex ? 'is-active' : ''}`}
+            className={`showcase-dot ${idx === safeIndex ? 'is-active' : ''}`}
             onClick={() => setActiveIndex(idx)}
             aria-label={`${idx + 1}. ${slide.tabLabel}`}
-            aria-current={idx === activeIndex ? 'true' : undefined}
+            aria-current={idx === safeIndex ? 'true' : undefined}
           />
         ))}
-        <span className="showcase-counter">
-          {activeIndex + 1} / {slideCount}
-        </span>
       </div>
 
-      {lightboxOpen ? (
+      {lightboxOpen && !current.isHero ? (
         <div
           className="showcase-lightbox"
           role="dialog"
@@ -352,7 +404,7 @@ export function LandingShowcaseCarousel({
           <div className="showcase-lightbox__dialog" onClick={(e) => e.stopPropagation()}>
             <div className="showcase-lightbox__top">
               <div>
-                <span className="soft-badge">{current.badge}</span>
+                <span className="soft-badge">{current.eyebrow}</span>
                 <strong>{current.title}</strong>
               </div>
               <button
