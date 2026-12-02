@@ -262,7 +262,9 @@ export async function runOpenRouterToolTurn(opts: {
     error?: { message?: string }
     choices?: Array<{
       message?: {
-        content?: string | null
+        content?: string | Array<{ type?: string; text?: string }> | null
+        reasoning?: string | null
+        reasoning_content?: string | null
         tool_calls?: OpenRouterToolCall[]
       }
     }>
@@ -273,8 +275,24 @@ export async function runOpenRouterToolTurn(opts: {
   }
 
   const message = json.choices?.[0]?.message
+  const toolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls : []
+  let contentText = ''
+  if (typeof message?.content === 'string') {
+    contentText = message.content
+  } else if (Array.isArray(message?.content)) {
+    contentText = message.content
+      .map((part) => (typeof part?.text === 'string' ? part.text : ''))
+      .join('')
+  }
+  if (!contentText.trim() && toolCalls.length === 0) {
+    const reasoningFallback = message?.reasoning ?? message?.reasoning_content
+    if (typeof reasoningFallback === 'string' && reasoningFallback.trim()) {
+      contentText = reasoningFallback
+    }
+  }
+
   return {
-    content: typeof message?.content === 'string' ? message.content : '',
-    toolCalls: Array.isArray(message?.tool_calls) ? message.tool_calls : []
+    content: contentText,
+    toolCalls
   }
 }
