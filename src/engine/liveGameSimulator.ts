@@ -667,6 +667,80 @@ export function runLiveMonteCarloProjection(params: {
   return { whiteWinPct, drawPct, blackWinPct, trials }
 }
 
+export interface SeriesGameSummary {
+  gameNumber: number
+  whiteId: string
+  whiteName: string
+  blackId: string
+  blackName: string
+  result: '1-0' | '0-1' | '1/2-1/2'
+  plies: number
+  reasonEs: string
+  reasonEn: string
+  openingLabel: string | null
+  pgn: string
+  savedGameId?: string | null
+}
+
+export interface SeriesScoreSummary {
+  playerAId: string
+  playerAName: string
+  playerBId: string
+  playerBName: string
+  scoreA: number
+  scoreB: number
+  winsA: number
+  draws: number
+  winsB: number
+  completedGames: number
+  totalGames: number
+}
+
+/**
+ * Aggregate alternating-color N-game match score cleanly for Player A vs Player B.
+ */
+export function computeSeriesScore(
+  playerA: { id: string; name: string },
+  playerB: { id: string; name: string },
+  games: SeriesGameSummary[],
+  totalGames: number
+): SeriesScoreSummary {
+  let scoreA = 0
+  let scoreB = 0
+  let winsA = 0
+  let draws = 0
+  let winsB = 0
+
+  for (const g of games) {
+    const aIsWhite = g.whiteId === playerA.id
+    if (g.result === '1/2-1/2') {
+      draws += 1
+      scoreA += 0.5
+      scoreB += 0.5
+    } else if ((g.result === '1-0' && aIsWhite) || (g.result === '0-1' && !aIsWhite)) {
+      winsA += 1
+      scoreA += 1
+    } else {
+      winsB += 1
+      scoreB += 1
+    }
+  }
+
+  return {
+    playerAId: playerA.id,
+    playerAName: playerA.name,
+    playerBId: playerB.id,
+    playerBName: playerB.name,
+    scoreA,
+    scoreB,
+    winsA,
+    draws,
+    winsB,
+    completedGames: games.length,
+    totalGames
+  }
+}
+
 export function buildSimulatedPgn(params: {
   whiteName: string
   blackName: string
@@ -675,6 +749,7 @@ export function buildSimulatedPgn(params: {
   movesSan: string[]
   result: string
   timeControl: TimeControlPreset
+  round?: string | number
 }): string {
   const today = new Date().toISOString().slice(0, 10).replace(/-/g, '.')
   const movetext: string[] = []
@@ -688,7 +763,7 @@ export function buildSimulatedPgn(params: {
     `[Event "Rookmark Live Monte Carlo Simulation"]`,
     `[Site "Rookmark Local Simulator"]`,
     `[Date "${today}"]`,
-    `[Round "-"]`,
+    `[Round "${params.round !== undefined ? String(params.round) : '-'}"]`,
     `[White "${params.whiteName}"]`,
     `[Black "${params.blackName}"]`,
     `[WhiteElo "${Math.round(params.whiteRating)}"]`,

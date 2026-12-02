@@ -778,6 +778,16 @@ export function PlayerDashboardPage() {
               <Pencil size={14} />
               {isEs ? 'Editar perfil' : 'Edit profile'}
             </button>
+            {db.listFollowing().length >= 2 ? (
+              <Link
+                to={`/following/compare?mode=sim&simMode=play&clone=${encodeURIComponent(player.id)}`}
+                className="button button--outline button--sm"
+                title={isEs ? 'Jugar una partida de entrenamiento contra el clon calibrado de este jugador' : 'Play a training game against this player’s calibrated clone'}
+              >
+                <Swords size={14} />
+                {isEs ? 'Jugar vs Clon' : 'Play vs Clone'}
+              </Link>
+            ) : null}
           </div>
         </div>
 

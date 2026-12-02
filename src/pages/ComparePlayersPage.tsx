@@ -70,6 +70,10 @@ export function ComparePlayersPage() {
   const { showToast } = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
   const initialSim = searchParams.get('mode') === 'sim'
+  const rawSimMode = searchParams.get('simMode')
+  const initialSimMode: 'watch' | 'play' | 'series' =
+    rawSimMode === 'play' || rawSimMode === 'series' ? rawSimMode : 'watch'
+  const requestedCloneId = searchParams.get('clone') ?? undefined
   const [mode, setMode] = useState<'compare' | 'sim'>(initialSim ? 'sim' : 'compare')
 
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
@@ -94,13 +98,23 @@ export function ComparePlayersPage() {
   const [busy, setBusy] = useState(false)
   const [question, setQuestion] = useState('')
   const abortRef = useRef<AbortController | null>(null)
+  const appliedCloneRef = useRef<string | null>(null)
 
   useEffect(() => {
     const list = db.listFollowing()
     setFollowing(list)
+    if (requestedCloneId && appliedCloneRef.current !== requestedCloneId && list.some((p) => p.id === requestedCloneId)) {
+      const other = list.find((p) => p.id !== requestedCloneId)
+      if (other) {
+        appliedCloneRef.current = requestedCloneId
+        setIdA(other.id)
+        setIdB(requestedCloneId)
+        return
+      }
+    }
     if (list.length >= 1 && (!idA || !list.some((p) => p.id === idA))) setIdA(list[0].id)
     if (list.length >= 2 && (!idB || !list.some((p) => p.id === idB))) setIdB(list[1].id)
-  }, [db, revision, idA, idB])
+  }, [db, revision, idA, idB, requestedCloneId])
 
   useEffect(() => {
     let active = true
@@ -519,6 +533,8 @@ export function ComparePlayersPage() {
               db={db}
               whitePlayer={playerA}
               blackPlayer={playerB}
+              initialSimMode={initialSimMode}
+              initialCloneId={requestedCloneId}
               onSwapColors={() => {
                 const prevA = idA
                 setIdA(idB)
