@@ -138,7 +138,7 @@ export async function runSqlAssistantTurn(params: RunSqlAssistantParams): Promis
 
     messages.push({
       role: 'assistant',
-      content: turn.content || null,
+      content: turn.content || '',
       tool_calls: turn.toolCalls
     })
 
@@ -233,12 +233,65 @@ export async function runSqlAssistantTurn(params: RunSqlAssistantParams): Promis
   }
 
   const parsed = parseRichAiOutput(finalRaw)
-  return {
+  const html = ensureNonEmptyAssistantHtml({
+    sanitizedHtml: parsed.html,
     rawContent: finalRaw,
-    html: parsed.html,
+    queries,
+    isEs: params.isEs
+  })
+  return {
+    rawContent: finalRaw || (queries.length > 0 ? html : ''),
+    html,
     suggestions: parsed.suggestions,
     queries
   }
+}
+
+function escapeHtmlText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+/**
+ * Guarantee the SQL assistant always returns renderable HTML when text or tool
+ * queries exist so UI turns never appear empty or get discarded.
+ */
+export function ensureNonEmptyAssistantHtml(params: {
+  sanitizedHtml: string
+  rawContent: string
+  queries: SqlQueryLogEntry[]
+  isEs: boolean
+}): string {
+  const sanitized = params.sanitizedHtml.trim()
+  if (sanitized) return sanitized
+
+  const strippedRaw = params.rawContent.replace(/<suggestions>[\s\S]*?<\/suggestions>/gi, '').trim()
+  if (strippedRaw) {
+    const paragraphs = strippedRaw
+      .split(/\n{2,}/)
+      .map((block) => block.trim())
+      .filter(Boolean)
+      .map((block) => `<p>${block.split('\n').map(escapeHtmlText).join('<br />')}</p>`)
+    if (paragraphs.length > 0) return paragraphs.join('\n')
+  }
+
+  if (params.queries.length > 0) {
+    const totalRows = params.queries.reduce((acc, q) => acc + (q.error ? 0 : q.rowCount), 0)
+    const errCount = params.queries.filter((q) => Boolean(q.error)).length
+    const errorNotes = params.queries
+      .filter((q) => Boolean(q.error))
+      .map((q) => `<li><code>${escapeHtmlText(q.error!)}</code></li>`)
+      .join('')
+    const summary = params.isEs
+      ? `Se ejecutaron <strong>${params.queries.length}</strong> consulta(s) SQL (${totalRows} filas recuperadas${errCount > 0 ? `, ${errCount} con error` : ''}), pero el modelo no devolvió texto adicional. Puedes revisar las consultas arriba o reformular tu pregunta.`
+      : `Executed <strong>${params.queries.length}</strong> SQL query(ies) (${totalRows} rows returned${errCount > 0 ? `, ${errCount} failed` : ''}), but the model returned no additional text. Inspect the SQL log above or rephrase your question.`
+    return `<p>${summary}</p>${errorNotes ? `<ul>${errorNotes}</ul>` : ''}`
+  }
+
+  return ''
 }
 
 export function exportSqlAssistantHtmlReport(params: {

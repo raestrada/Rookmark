@@ -3,6 +3,7 @@ import initSqlJs from 'sql.js'
 import { describe, expect, it } from 'vitest'
 import { RookmarkDatabase, validateReadOnlySql } from '../db/database'
 import { sanitizeRichHtmlWithSvg } from './aiCoach'
+import { ensureNonEmptyAssistantHtml } from './sqlAssistant'
 
 describe('validateReadOnlySql', () => {
   it('allows single SELECT and WITH CTE queries (even with leading comments or trailing semicolon)', () => {
@@ -96,5 +97,34 @@ describe('sanitizeRichHtmlWithSvg', () => {
     expect(clean).not.toContain('<use')
     expect(clean).not.toContain('onload')
     expect(clean).not.toContain('onclick')
+  })
+})
+
+describe('ensureNonEmptyAssistantHtml', () => {
+  it('falls back to escaped paragraph HTML when sanitizedHtml is empty but rawContent has plain text', () => {
+    const html = ensureNonEmptyAssistantHtml({
+      sanitizedHtml: '',
+      rawContent: 'Victoria <Sub-10> tuvo 6.5 puntos.\n\nSegunda línea.\n<suggestions>["Otra?"]</suggestions>',
+      queries: [],
+      isEs: true
+    })
+    expect(html).toContain('<p>Victoria &lt;Sub-10&gt; tuvo 6.5 puntos.</p>')
+    expect(html).toContain('<p>Segunda línea.</p>')
+    expect(html).not.toContain('Otra?')
+  })
+
+  it('builds a non-empty diagnostic summary when SQL queries ran but the model returned empty text', () => {
+    const html = ensureNonEmptyAssistantHtml({
+      sanitizedHtml: '',
+      rawContent: '',
+      queries: [
+        { sql: 'SELECT * FROM players', rowCount: 12, truncated: false },
+        { sql: 'SELECT * FROM bad_table', rowCount: 0, truncated: false, error: 'no such table: bad_table' }
+      ],
+      isEs: true
+    })
+    expect(html).toContain('Se ejecutaron <strong>2</strong> consulta(s) SQL')
+    expect(html).toContain('12 filas recuperadas')
+    expect(html).toContain('no such table: bad_table')
   })
 })
