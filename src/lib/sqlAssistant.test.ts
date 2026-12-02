@@ -1,9 +1,15 @@
 import path from 'node:path'
 import initSqlJs from 'sql.js'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { RookmarkDatabase, validateReadOnlySql } from '../db/database'
+import type { StockfishEngine } from '../engine/stockfish'
 import { sanitizeRichHtmlWithSvg } from './aiCoach'
-import { ensureNonEmptyAssistantHtml } from './sqlAssistant'
+import { executeAssistantToolCall } from './assistantTools'
+import {
+  compactHistoryContent,
+  ensureNonEmptyAssistantHtml,
+  runSqlAssistantTurn
+} from './sqlAssistant'
 
 describe('validateReadOnlySql', () => {
   it('allows single SELECT and WITH CTE queries (even with leading comments or trailing semicolon)', () => {
@@ -45,7 +51,7 @@ describe('RookmarkDatabase.executeReadOnlySql + analytics views', () => {
 
     raw.run(`INSERT INTO players VALUES ('p1', '3490440', 'Estrada, Victoria', 'estrada victoria', 'CHI', NULL, 'F', 2016, 'Club')`)
     raw.run(`INSERT INTO follows VALUES ('p1', NULL, '2026-01-01')`)
-    raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"standard":1450,"rapid":1430,"blitz":1428}')`)
+    raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"3490440","standard":1450,"rapid":1430,"blitz":1428}')`)
     raw.run(`INSERT INTO tournaments VALUES ('t1', 'Sudamericano U10F', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`)
     raw.run(`INSERT INTO tournament_players VALUES ('t1', 'p1', 4, 1450, 1450, NULL, 6.5, 1520, NULL, 10, NULL, NULL)`)
     raw.run(`INSERT INTO games VALUES ('g1', 't1', 'Estrada, Victoria', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 1-0', 'pgn', NULL, NULL, 'k1', '2026-11-01')`)
@@ -123,8 +129,229 @@ describe('ensureNonEmptyAssistantHtml', () => {
       ],
       isEs: true
     })
-    expect(html).toContain('Se ejecutaron <strong>2</strong> consulta(s) SQL')
-    expect(html).toContain('12 filas recuperadas')
+    expect(html).toContain('Se ejecutaron <strong>2</strong> consulta(s)/herramienta(s)')
+    expect(html).toContain('12 resultados')
     expect(html).toContain('no such table: bad_table')
+  })
+
+  it('renders an HTML table preview when SQL returned rows but prose was empty', () => {
+    const html = ensureNonEmptyAssistantHtml({
+      sanitizedHtml: '',
+      rawContent: '',
+      queries: [{ toolName: 'run_sql', sql: 'SELECT name FROM players', rowCount: 1, truncated: false }],
+      lastSqlPreview: {
+        sql: 'SELECT name, fide_std FROM v_followed_players',
+        columns: ['name', 'fide_std'],
+        rows: [{ name: 'Estrada, Victoria', fide_std: 1450 }]
+      },
+      isEs: true
+    })
+    expect(html).toContain('<table>')
+    expect(html).toContain('Estrada, Victoria')
+    expect(html).toContain('1450')
+  })
+
+  it('never returns empty HTML even when zero tools ran and model returned blank content', () => {
+    const html = ensureNonEmptyAssistantHtml({
+      sanitizedHtml: '',
+      rawContent: '',
+      queries: [],
+      isEs: true
+    })
+    expect(html.trim().length).toBeGreaterThan(20)
+  })
+})
+
+async function buildSampleDb(): Promise<RookmarkDatabase> {
+  const SQL = await initSqlJs({
+    locateFile: (file) => path.join(process.cwd(), 'node_modules/sql.js/dist', file)
+  })
+  const raw = new SQL.Database()
+  raw.run(`
+    CREATE TABLE tournaments (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_url TEXT, federation TEXT, date_text TEXT, year INTEGER, imported_at TEXT NOT NULL, filename TEXT, players_count INTEGER NOT NULL DEFAULT 0, is_demo INTEGER NOT NULL DEFAULT 0, current_round INTEGER, total_rounds INTEGER, is_final INTEGER NOT NULL DEFAULT 0, last_source_update TEXT, source_key TEXT);
+    CREATE TABLE players (id TEXT PRIMARY KEY, fide_id TEXT, name TEXT NOT NULL, normalized_name TEXT NOT NULL, federation TEXT, title TEXT, sex TEXT, birth_year INTEGER, club TEXT);
+    CREATE TABLE tournament_players (tournament_id TEXT NOT NULL, player_id TEXT NOT NULL, rank INTEGER, rating_used INTEGER, fide_rating INTEGER, national_rating INTEGER, points REAL, performance INTEGER, board INTEGER, age INTEGER, raw_json TEXT, snapshot_round INTEGER, PRIMARY KEY (tournament_id, player_id));
+    CREATE TABLE tournament_snapshots (id TEXT PRIMARY KEY, tournament_id TEXT NOT NULL, round INTEGER, is_final INTEGER NOT NULL DEFAULT 0, snapshot_type TEXT, last_source_update TEXT, filename TEXT, players_count INTEGER NOT NULL DEFAULT 0, imported_at TEXT NOT NULL);
+    CREATE TABLE games (id TEXT PRIMARY KEY, tournament_id TEXT, white TEXT NOT NULL, black TEXT NOT NULL, event TEXT, site TEXT, date TEXT, result TEXT NOT NULL, round TEXT, pgn TEXT NOT NULL, source TEXT NOT NULL, lichess_id TEXT, lichess_url TEXT, identity_key TEXT, imported_at TEXT NOT NULL);
+    CREATE TABLE game_analyses (game_id TEXT PRIMARY KEY, depth INTEGER NOT NULL, analysis_json TEXT NOT NULL, analyzed_at TEXT NOT NULL);
+    CREATE TABLE game_player_links (game_id TEXT NOT NULL, player_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (game_id, player_id));
+    CREATE TABLE follows (player_id TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE saved_filters (id TEXT PRIMARY KEY, name TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
+  `)
+  raw.run(`INSERT INTO players VALUES ('p1', '3490440', 'Estrada, Victoria', 'estrada victoria', 'CHI', NULL, 'F', 2016, 'Club')`)
+  raw.run(`INSERT INTO follows VALUES ('p1', NULL, '2026-01-01')`)
+  raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"3490440","standard":1450,"rapid":1430,"blitz":1428}')`)
+  raw.run(`INSERT INTO tournaments VALUES ('t1', 'Sudamericano U10F', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`)
+  raw.run(`INSERT INTO tournament_players VALUES ('t1', 'p1', 4, 1450, 1450, NULL, 6.5, 1520, NULL, 10, NULL, NULL)`)
+  raw.run(
+    `INSERT INTO games VALUES ('g1', 't1', 'Estrada, Victoria', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O 1-0', 'pgn', NULL, NULL, 'k1', '2026-11-01')`
+  )
+  raw.run(`INSERT INTO game_player_links VALUES ('g1', 'p1', '2026-11-01')`)
+  return RookmarkDatabase.fromSqlJsDatabase(raw)
+}
+
+describe('compactHistoryContent & assistant tools', () => {
+  it('strips SVG charts and suggestions tags from prior assistant turns', () => {
+    const compacted = compactHistoryContent(
+      'assistant',
+      '<h3>Resumen</h3><svg viewBox="0 0 640 260"><rect x="0" y="0" width="50" height="10" /></svg><p>Victoria lidera.</p><suggestions>["A?"]</suggestions>'
+    )
+    expect(compacted).toContain('Resumen')
+    expect(compacted).toContain('Victoria lidera.')
+    expect(compacted).not.toContain('<rect')
+    expect(compacted).not.toContain('<suggestions>')
+  })
+
+  it('executes evaluate_position (Stockfish WASM mock), inspect_game, search_position, and get_player_profile', async () => {
+    const db = await buildSampleDb()
+    const fakeEngine = {
+      evaluate: vi.fn(async () => ({
+        depth: 13,
+        bestMove: 'f1b5',
+        ponder: null,
+        lines: [
+          { multipv: 1, depth: 13, scoreType: 'cp' as const, score: 38, pv: ['f1b5', 'a7a6'] },
+          { multipv: 2, depth: 13, scoreType: 'cp' as const, score: 25, pv: ['f1c4', 'f8c5'] }
+        ]
+      })),
+      stop: vi.fn()
+    } as unknown as StockfishEngine
+
+    const evalRes = await executeAssistantToolCall(
+      'evaluate_position',
+      JSON.stringify({ game_id: 'g1', ply: 4, depth: 13 }),
+      { db, isEs: true, getEngine: () => fakeEngine }
+    )
+    expect(evalRes.log.error).toBeUndefined()
+    expect((evalRes.payload as { bestMoveSan: string; evaluation: string }).bestMoveSan).toBe('Bb5')
+    expect((evalRes.payload as { topLines: Array<{ sanLine: string[] }> }).topLines[0].sanLine).toEqual(['Bb5', 'a6'])
+
+    const inspectRes = await executeAssistantToolCall(
+      'inspect_game',
+      JSON.stringify({ game_id: 'g1' }),
+      { db, isEs: true, getEngine: () => fakeEngine }
+    )
+    expect((inspectRes.payload as { movetext: string; plies: number }).plies).toBe(9)
+    expect((inspectRes.payload as { movetext: string }).movetext).toContain('3. Bb5 a6')
+
+    const searchRes = await executeAssistantToolCall(
+      'search_position',
+      JSON.stringify({ moves: '1. e4 e5 2. Nf3 Nc6' }),
+      { db, isEs: true, getEngine: () => fakeEngine }
+    )
+    expect((searchRes.payload as { totalMatches: number; nextMoves: Array<{ san: string }> }).totalMatches).toBe(1)
+    expect((searchRes.payload as { nextMoves: Array<{ san: string }> }).nextMoves[0].san).toBe('Bb5')
+
+    const profileRes = await executeAssistantToolCall(
+      'get_player_profile',
+      JSON.stringify({ player: 'Victoria' }),
+      { db, isEs: true, getEngine: () => fakeEngine }
+    )
+    expect((profileRes.payload as { player: { fideStandard: number } }).player.fideStandard).toBe(1450)
+  })
+
+  it('keeps tools declared with tool_choice="none" on final synthesis and handles multi-turn follow-up cleanly', async () => {
+    const db = await buildSampleDb()
+    const fetchCalls: Array<Record<string, unknown>> = []
+    const originalFetch = globalThis.fetch
+    let stepCall = 0
+
+    globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const parsedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+      fetchCalls.push(parsedBody)
+      stepCall += 1
+      if (stepCall === 1) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: 'tool_calls',
+                message: {
+                  content: '',
+                  tool_calls: [
+                    {
+                      id: 'call_1',
+                      type: 'function',
+                      function: {
+                        name: 'run_sql',
+                        arguments: JSON.stringify({ sql: 'SELECT name FROM v_followed_players' })
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      if (stepCall === 2) {
+        // Simulate exhausted prose forcing synthesis step
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: 'tool_calls',
+                message: {
+                  content: '',
+                  tool_calls: [
+                    {
+                      id: 'call_2',
+                      type: 'function',
+                      function: {
+                        name: 'inspect_game',
+                        arguments: JSON.stringify({ game_id: 'g1' })
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: {
+                content: '<h3>Victoria Estrada</h3><p>Confirmado tras seguimiento.</p><suggestions>["¿Algo más?"]</suggestions>'
+              }
+            }
+          ]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }) as typeof fetch
+
+    try {
+      const res = await runSqlAssistantTurn({
+        apiKey: 'sk-or-v1-test-key-1234567890',
+        model: 'google/gemini-2.5-flash',
+        db,
+        history: [
+          { role: 'user', content: 'Primera pregunta' },
+          { role: 'assistant', content: '<p>Primera</p><svg viewBox="0 0 10 10"><rect /></svg>' }
+        ],
+        question: 'Segunda pregunta',
+        isEs: true,
+        maxSteps: 2
+      })
+
+      expect(res.html).toContain('Victoria Estrada')
+      expect(res.queries).toHaveLength(2)
+      expect(fetchCalls).toHaveLength(3)
+      // Verify Turn 2 history stripped the prior SVG
+      const firstCallMessages = fetchCalls[0].messages as Array<{ content: string }>
+      expect(JSON.stringify(firstCallMessages)).not.toContain('<rect />')
+      // Verify final synthesis call keeps `tools` defined and sets `tool_choice: 'none'`
+      expect(Array.isArray(fetchCalls[2].tools)).toBe(true)
+      expect(fetchCalls[2].tool_choice).toBe('none')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
   })
 })

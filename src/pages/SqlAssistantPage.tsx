@@ -44,6 +44,12 @@ const SUGGESTED_MODELS: OpenRouterModel[] = [
   { id: 'openai/gpt-4o-mini', name: 'OpenAI GPT-4o Mini', context: 128000 }
 ]
 
+let turnSeq = 0
+function nextTurnId(prefix: 'u' | 'a' | 'sql'): string {
+  turnSeq += 1
+  return `${prefix}-${Date.now()}-${turnSeq}`
+}
+
 interface ChatTurn {
   id: string
   role: 'user' | 'assistant'
@@ -175,6 +181,7 @@ export function SqlAssistantPage() {
 
   const [busy, setBusy] = useState(false)
   const [liveSteps, setLiveSteps] = useState<SqlQueryLogEntry[]>([])
+  const [liveStatus, setLiveStatus] = useState<string>('')
   const [question, setQuestion] = useState('')
   const abortRef = useRef<AbortController | null>(null)
   const threadEndRef = useRef<HTMLDivElement>(null)
@@ -324,14 +331,14 @@ export function SqlAssistantPage() {
         ? [
             'Haz un gráfico de barras con las 10 jugadoras seguidas con mejor ACPL promedio (excluyendo anómalas)',
             'Compara torneos jugados, puntos y performance promedio de mis seguidas Sub-10 de Chile',
-            '¿Cuáles son las 8 aperturas ECO donde más puntos o precisión logran mis seguidos?',
-            'Muéstrame un ranking de blunders por partida y jugadas brillantes (!!) entre mis seguidos'
+            'Analiza con Stockfish WASM la partida más reciente de mi jugadora favorita y evalúa su error crítico',
+            'Busca en mis partidas dónde se jugó la Siciliana (1. e4 c5 2. Nf3) y resume sus estadísticas W/D/L'
           ]
         : [
             'Plot a bar chart of the top 10 followed players by lowest average ACPL (excluding anomalous games)',
             'Compare tournaments played, points, and average performance for my U10 followed players',
-            'Which 8 ECO openings yield the highest win rate and accuracy for my followed players?',
-            'Rank my followed players by blunders per game and brilliant moves (!!)'
+            'Analyze my top player’s latest game with Stockfish WASM and evaluate its critical blunder',
+            'Search all stored games for the Sicilian (1. e4 c5 2. Nf3) and summarize W/D/L stats'
           ],
     [isEs]
   )
@@ -354,10 +361,10 @@ export function SqlAssistantPage() {
     }
 
     const now = new Date().toISOString()
-    const userTurn: ChatTurn = { id: `u-${Date.now()}`, role: 'user', userText: q, rawContent: q }
+    const userTurn: ChatTurn = { id: nextTurnId('u'), role: 'user', userText: q, rawContent: q }
     const existingSession = sessionsRef.current.find((s) => s.id === activeSessionIdRef.current) ?? null
     const previousTurns = existingSession ? existingSession.turns : []
-    const targetSessionId = existingSession ? existingSession.id : `sql-${Date.now()}`
+    const targetSessionId = existingSession ? existingSession.id : nextTurnId('sql')
 
     const nextSessionsWithUser: SqlAssistantSession[] = existingSession
       ? sessionsRef.current.map((s) =>
@@ -378,6 +385,7 @@ export function SqlAssistantPage() {
     activeSessionIdRef.current = targetSessionId
     setQuestion('')
     setLiveSteps([])
+    setLiveStatus('')
     setBusy(true)
     busyRef.current = true
 
@@ -407,6 +415,10 @@ export function SqlAssistantPage() {
         onStep: (entry) => {
           collectedSteps.push(entry)
           setLiveSteps((prev) => [...prev, entry])
+          setLiveStatus('')
+        },
+        onProgress: (_toolName, detail) => {
+          setLiveStatus(detail)
         }
       })
 
@@ -417,7 +429,7 @@ export function SqlAssistantPage() {
           turns: [
             ...s.turns,
             {
-              id: `a-${Date.now()}`,
+              id: nextTurnId('a'),
               role: 'assistant',
               rawContent: '',
               html: `<p><em>${isEs ? 'Consulta detenida antes de finalizar.' : 'Query stopped before completion.'}</em></p>`,
@@ -428,6 +440,7 @@ export function SqlAssistantPage() {
           ]
         }))
         setLiveSteps([])
+        setLiveStatus('')
         return
       }
 
@@ -438,7 +451,7 @@ export function SqlAssistantPage() {
         turns: [
           ...s.turns,
           {
-            id: `a-${Date.now()}`,
+            id: nextTurnId('a'),
             role: 'assistant',
             rawContent: result.rawContent,
             html: result.html,
@@ -449,6 +462,7 @@ export function SqlAssistantPage() {
         ]
       }))
       setLiveSteps([])
+      setLiveStatus('')
       window.setTimeout(() => threadEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 80)
     } catch (err) {
       const isAbort = (err as Error)?.name === 'AbortError'
@@ -464,7 +478,7 @@ export function SqlAssistantPage() {
         turns: [
           ...s.turns,
           {
-            id: `a-${Date.now()}`,
+            id: nextTurnId('a'),
             role: 'assistant',
             rawContent: errMessage,
             html: `<p><strong>${isEs ? 'No se pudo completar la respuesta' : 'Could not complete response'}:</strong> ${escapeHtml(errMessage)}</p>`,
@@ -475,6 +489,7 @@ export function SqlAssistantPage() {
         ]
       }))
       setLiveSteps([])
+      setLiveStatus('')
       if (!isAbort) {
         showToast(errMessage, 'error')
       }
@@ -490,13 +505,13 @@ export function SqlAssistantPage() {
       <header className="page-header">
         <div>
           <span className="kicker">
-            <Database size={13} /> SQLite + OpenRouter Tools
+            <Database size={13} /> SQLite + Stockfish WASM + Tools
           </span>
-          <h1>{isEs ? 'Asistente de Datos IA' : 'SQL AI Data Assistant'}</h1>
+          <h1>{isEs ? 'Asistente de Datos y Ajedrez IA' : 'SQL & Chess Engine AI Assistant'}</h1>
           <p>
             {isEs
-              ? 'Pregunta libremente sobre tus torneos, jugadores, Stockfish y partidas. La IA consulta tu SQLite local con SQL de solo lectura y responde con tablas y gráficos.'
-              : 'Ask anything about your tournaments, players, Stockfish metrics, and PGNs. The AI queries your local SQLite safely via read-only SQL and renders tables & charts.'}
+              ? 'Pregunta libremente sobre tus torneos, jugadores, Stockfish WASM y partidas. La IA consulta SQLite en solo lectura, inspecciona PGNs, busca posiciones y evalúa variantes con Stockfish local.'
+              : 'Ask anything about your tournaments, players, PGNs, and Stockfish WASM. The AI runs read-only SQL, searches positions, inspects games, and evaluates lines with local Stockfish.'}
           </p>
         </div>
         <div className="row-actions">
@@ -720,8 +735,8 @@ export function SqlAssistantPage() {
                           <Database size={12} />
                           <span>
                             {isEs
-                              ? `Consultas SQL ejecutadas (${turn.queries.length})`
-                              : `Executed SQL queries (${turn.queries.length})`}
+                              ? `Herramientas / SQL ejecutadas (${turn.queries.length})`
+                              : `Executed tools / SQL (${turn.queries.length})`}
                           </span>
                         </summary>
                         <div className="sql-audit-box__list">
@@ -730,12 +745,15 @@ export function SqlAssistantPage() {
                               <div className="sql-audit-item__meta">
                                 <strong>
                                   #{idx + 1}
+                                  {q.toolName ? ` · ${q.toolName}` : ''}
                                   {q.purpose ? ` · ${q.purpose}` : ''}
                                 </strong>
                                 <span className={q.error ? 'move-glyph move-glyph--blunder' : 'soft-badge'}>
                                   {q.error
                                     ? `Error: ${q.error}`
-                                    : `${q.rowCount} ${isEs ? 'filas' : 'rows'}${q.truncated ? ' (max 100)' : ''}`}
+                                    : q.summary
+                                      ? q.summary
+                                      : `${q.rowCount} ${isEs ? 'ítems' : 'items'}${q.truncated ? ' (max)' : ''}`}
                                 </span>
                               </div>
                               <code>{q.sql}</code>
@@ -772,15 +790,17 @@ export function SqlAssistantPage() {
                   <LoaderCircle size={15} className="spin" />
                   <div>
                     <strong>
-                      {liveSteps.length === 0
-                        ? isEs
-                          ? 'Planificando consulta SQL...'
-                          : 'Planning SQL query...'
-                        : isEs
-                          ? `Ejecutadas ${liveSteps.length} consulta(s) SQL · Generando respuesta visual...`
-                          : `Executed ${liveSteps.length} SQL querie(s) · Rendering response...`}
+                      {liveStatus
+                        ? liveStatus
+                        : liveSteps.length === 0
+                          ? isEs
+                            ? 'Planificando herramientas / consulta SQL...'
+                            : 'Planning tools / SQL query...'
+                          : isEs
+                            ? `Ejecutadas ${liveSteps.length} herramienta(s) · Generando respuesta visual...`
+                            : `Executed ${liveSteps.length} tool(s) · Rendering response...`}
                     </strong>
-                    {liveSteps.length > 0 ? (
+                    {liveSteps.length > 0 && !liveStatus ? (
                       <small>{liveSteps[liveSteps.length - 1].purpose || liveSteps[liveSteps.length - 1].sql}</small>
                     ) : null}
                   </div>

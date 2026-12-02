@@ -1,18 +1,18 @@
 import type { RookmarkDatabase } from '../db/database'
+import type { StockfishEngine } from '../engine/stockfish'
 import { parseRichAiOutput } from './aiCoach'
 import {
-  runOpenRouterToolTurn,
-  type OpenRouterAgentMessage,
-  type OpenRouterToolDefinition
-} from './openrouter'
+  ASSISTANT_TOOLS,
+  RUN_SQL_TOOL,
+  executeAssistantToolCall,
+  getSharedAssistantStockfish,
+  type AssistantSqlPreview,
+  type AssistantToolLogEntry
+} from './assistantTools'
+import { runOpenRouterToolTurn, type OpenRouterAgentMessage } from './openrouter'
 
-export interface SqlQueryLogEntry {
-  sql: string
-  purpose?: string
-  rowCount: number
-  truncated: boolean
-  error?: string
-}
+export type SqlQueryLogEntry = AssistantToolLogEntry
+export { ASSISTANT_TOOLS, RUN_SQL_TOOL }
 
 export interface SqlAssistantTurnResult {
   rawContent: string
@@ -21,32 +21,9 @@ export interface SqlAssistantTurnResult {
   queries: SqlQueryLogEntry[]
 }
 
-export const RUN_SQL_TOOL: OpenRouterToolDefinition = {
-  type: 'function',
-  function: {
-    name: 'run_sql',
-    description:
-      'Execute a single read-only SQLite SELECT (or WITH ... SELECT) query against Rookmark local SQLite database. Returns up to 100 rows as JSON.',
-    parameters: {
-      type: 'object',
-      properties: {
-        sql: {
-          type: 'string',
-          description: 'Read-only SQLite SELECT query. No semicolons, no INSERT/UPDATE/DELETE/PRAGMA.'
-        },
-        purpose: {
-          type: 'string',
-          description: 'Short description of what this query checks.'
-        }
-      },
-      required: ['sql']
-    }
-  }
-}
-
 export function buildSqlAssistantSystemPrompt(isEs: boolean): string {
-  const schemaDoc = `ESQUEMA SQLITE DISPONIBLE EN ROOKMARK (solo lectura):
-1) VISTAS ANALÍTICAS RECOMENDADAS (úsales primero porque ya descomponen JSON):
+  const schemaDoc = `ESQUEMA SQLITE DISPONIBLE EN ROOKMARK (solo lectura vía \`run_sql\`):
+1) VISTAS ANALÍTICAS RECOMENDADAS:
 - v_followed_players(player_id, name, federation, title, sex, birth_year, club, fide_id, fide_std, fide_rpd, fide_blz, tournaments_count, games_count)
 - v_game_metrics(game_id, white, black, result, date, event, source, depth, white_acc, black_acc, white_acpl, black_acpl, white_blunders, black_blunders, white_brilliant, black_brilliant, opening_eco, opening_name, reached_phase, plies)
 - v_tournament_results(tournament_id, tournament_name, date_text, year, is_final, total_rounds, player_id, player_name, federation, title, birth_year, age, is_followed, rank, rating_used, fide_rating, points, performance)
@@ -60,37 +37,52 @@ export function buildSqlAssistantSystemPrompt(isEs: boolean): string {
 - game_player_links(game_id, player_id, created_at)
 - follows(player_id, note, created_at)
 
-NOTAS IMPORTANTES DE SQLITE:
-- Al promediar métricas Stockfish (ACPL, precisión, blunders), filtra partidas anómalas con \`plies >= 8 AND plies <= 250\` para excluir abandonos < 4 jugadas y bucles DGT corruptos.
-- Año actual de referencia para calcular edad desde birth_year: 2026 (edad aprox = 2026 - birth_year).
-- Para cruzar partidas de un jugador seguido usa \`game_player_links l JOIN v_game_metrics gm ON gm.game_id = l.game_id\` o LIKE insensible a mayúsculas sobre white/black.`
+HERRAMIENTAS DISPONIBLES:
+- \`run_sql\`: Consultas SELECT / WITH de solo lectura para rankings, filtros, promedios y cruces entre torneos y partidas. Recuerda filtrar partidas anómalas con \`plies >= 8 AND plies <= 250\` al promediar ACPL/precisión.
+- \`get_player_profile\`: Perfil GM calibrado (Elo estimado por ACPL, arquetipo, aperturas, fases, splits Blancas/Negras y torneos) de un jugador seguido.
+- \`inspect_game\`: Lee el PGN completo numerado (sin truncamiento) y los momentos críticos Stockfish guardados (\`ply\`, \`fenBefore\`, \`playedSan\`, \`bestMoveSan\`, \`cpLoss\`) de un \`game_id\`.
+- \`evaluate_position\`: Ejecuta **Stockfish WASM local** (MultiPV 3) sobre cualquier \`fen\` o sobre \`game_id\` + \`ply\`. Devuelve mejor jugada SAN, evaluación y 3 variantes principales.
+- \`analyze_game_stockfish\`: Ejecuta **Stockfish WASM local** sobre una partida completa (\`game_id\`), guarda el análisis en SQLite y devuelve precisión, ACPL y momentos críticos. Úsala cuando una partida aún no esté analizada o se pida análisis de motor.
+- \`search_position\`: Busca una posición (\`fen\` o secuencia \`moves\` tipo "1. e4 c5 2. Nf3") en todas las partidas de SQLite y resume próximas jugadas y W/D/L.`
 
   if (isEs) {
-    return `Eres el Asistente de Datos SQL y Entrenador Jefe de Rookmark. Responde siempre en español con precisión empírica basada EXCLUSIVAMENTE en los resultados obtenidos llamando a la herramienta \`run_sql\`.
+    return `Eres el Asistente de Datos y Entrenador Jefe de Rookmark (con SQLite + Stockfish WASM integrado). Responde siempre en español con precisión empírica basada EXCLUSIVAMENTE en los resultados reales de tus herramientas.
 
 ${schemaDoc}
 
 REGLAS DE EJECUCIÓN:
-1. SIEMPRE llama primero a \`run_sql\` (puedes hacer 1 a 4 consultas si necesitas desglosar o cruzar tablas). Nunca inventes números, nombres ni partidas que no hayan salido de \`run_sql\`.
-2. Si una consulta falla o devuelve 0 filas, ajusta los filtros (por ejemplo usando \`LIKE '%Apellido%'\`) y vuelve a consultar antes de rendirte.
-3. Entrega tu respuesta final en HTML limpio y semántico (SIN <html>, <body>, <script>, <style>, <foreignObject>, ni atributo style="..."). Usa clases o etiquetas estándar: <h3>, <p>, <table><thead><tr><th>...</th></tr></thead><tbody>...</tbody></table>, <ul>, <strong>.
-4. Cuando la pregunta involucre comparaciones, rankings, distribuciones, evoluciones o tendencias, GENERA UN GRÁFICO SVG INLINE responsivo (\`<svg viewBox="0 0 640 260" role="img" aria-label="...">\`) con barras, líneas o puntos bien etiquetados:
-   - Usa atributos SVG puros (\`fill\`, \`stroke\`, \`stroke-width\`, \`font-size\`, \`text-anchor\`, \`rx\`) — NUNCA \`style="..."\`.
-   - Usa colores legibles tanto en tema claro como oscuro: \`#2e9d68\` (verde), \`#2563eb\` (azul), \`#d97706\` (ámbar), \`#dc2626\` (rojo), \`#64748b\` (ejes/grilla con \`opacity="0.35"\`), y \`currentColor\` para los textos de etiquetas y valores.
-   - Asegura coordenadas limpias dentro del \`viewBox\` para que ningún texto se corte o se superponga.
-5. Termina SIEMPRE con exactamente 3 o 4 preguntas útiles de seguimiento en JSON dentro de \`<suggestions>["...", "..."]</suggestions>\`.`
+1. Usa las herramientas adecuadas antes de responder (puedes encadenarlas: por ejemplo \`run_sql\` para encontrar un \`game_id\`, \`inspect_game\` para ver momentos críticos y \`evaluate_position\` para comprobar variantes concretas con Stockfish WASM). Nunca inventes datos, jugadas ni evaluaciones.
+2. Si una consulta SQL falla o devuelve 0 filas, ajusta el filtro (\`LIKE '%Apellido%'\`) y reintenta. Para análisis individuales usa \`get_player_profile\` o \`inspect_game\`.
+3. Entrega tu respuesta final en HTML limpio y semántico (SIN <html>, <body>, <script>, <style>, <foreignObject>, ni atributo style="..."). Usa: <h3>, <p>, <table><thead><tr><th>...</th></tr></thead><tbody>...</tbody></table>, <ul>, <strong>, <code>.
+4. Cuando la pregunta involucre comparaciones, rankings, distribuciones, evoluciones o tendencias, GENERA UN GRÁFICO SVG INLINE responsivo (\`<svg viewBox="0 0 640 260" role="img" aria-label="...">\`) con atributos SVG puros (\`fill\`, \`stroke\`, \`stroke-width\`, \`font-size\`, \`text-anchor\`, \`rx\`) — NUNCA \`style="..."\`. Usa \`#2e9d68\`, \`#2563eb\`, \`#d97706\`, \`#dc2626\`, \`#64748b\` con \`opacity="0.35"\` para ejes, y \`currentColor\` para textos.
+5. Termina SIEMPRE con 3 o 4 preguntas útiles de seguimiento en JSON dentro de \`<suggestions>["...", "..."]</suggestions>\`.`
   }
 
-  return `You are Rookmark's SQL Data Assistant and Head Chess Coach. Always reply in English with strictly empirical numbers grounded ONLY in results from the \`run_sql\` tool.
+  return `You are Rookmark's SQL & Chess Engine Assistant (SQLite + built-in Stockfish WASM). Always reply in English strictly grounded ONLY in real tool outputs.
 
 ${schemaDoc}
 
 RULES:
-1. ALWAYS call \`run_sql\` first (1 to 4 queries as needed). Never fabricate ratings, counts, or game facts.
-2. If a query returns 0 rows or errors, refine the SQL (e.g., broader \`LIKE '%Surname%'\`) and retry.
-3. Output clean semantic HTML (NO <html>, <body>, <script>, <style>, <foreignObject>, or inline style="..." attributes). Use <h3>, <p>, <table>, <ul>, <strong>.
-4. Whenever the question involves comparisons, rankings, distributions, or trends over time, INCLUDE AN INLINE RESPONSIVE SVG CHART (\`<svg viewBox="0 0 640 260" role="img" aria-label="...">\`) with crisp axes, bars/lines, and labels using pure SVG attributes (\`fill\`, \`stroke\`, \`text-anchor\`, \`font-size\`, \`currentColor\` for labels, and \`#2e9d68\`, \`#2563eb\`, \`#d97706\`, \`#dc2626\` for series) so it renders cleanly in both light and dark themes.
-5. End EVERY response with 3–4 clickable follow-up questions in JSON inside \`<suggestions>["...", "..."]</suggestions>\`.`
+1. Call the right tools before answering (you may chain \`run_sql\` -> \`inspect_game\` -> \`evaluate_position\` / \`analyze_game_stockfish\` / \`search_position\` / \`get_player_profile\`). Never fabricate stats, moves, or engine lines.
+2. If a SQL query returns 0 rows or errors, refine the filter and retry.
+3. Output clean semantic HTML (NO <html>, <body>, <script>, <style>, <foreignObject>, or inline style="..."). Use <h3>, <p>, <table>, <ul>, <strong>, <code>.
+4. Whenever comparing players, rankings, distributions, or trends, INCLUDE AN INLINE RESPONSIVE SVG CHART (\`<svg viewBox="0 0 640 260" role="img" aria-label="...">\`) using pure SVG attributes (\`currentColor\` labels and \`#2e9d68\`, \`#2563eb\`, \`#d97706\`, \`#dc2626\`).
+5. End EVERY response with 3-4 clickable follow-up questions in JSON inside \`<suggestions>["...", "..."]</suggestions>\`.`
+}
+
+/**
+ * Strip heavy SVG markup and suggestion tags from prior assistant turns so
+ * follow-up questions keep a compact, model-friendly conversation history.
+ */
+export function compactHistoryContent(role: 'user' | 'assistant', rawContent: string): string {
+  if (role === 'user') return rawContent
+  const withoutSvgAndSuggestions = rawContent
+    .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, ' [Gráfico SVG omitido en historial] ')
+    .replace(/<suggestions>[\s\S]*?<\/suggestions>/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+  if (withoutSvgAndSuggestions.length <= 3500) return withoutSvgAndSuggestions
+  return `${withoutSvgAndSuggestions.slice(0, 3450)}... [truncado]`
 }
 
 export interface RunSqlAssistantParams {
@@ -103,17 +95,21 @@ export interface RunSqlAssistantParams {
   signal?: AbortSignal
   maxSteps?: number
   onStep?: (entry: SqlQueryLogEntry, stepIndex: number) => void
+  onProgress?: (toolName: string, detail: string) => void
+  getEngine?: () => StockfishEngine
 }
 
 export async function runSqlAssistantTurn(params: RunSqlAssistantParams): Promise<SqlAssistantTurnResult> {
-  const maxSteps = params.maxSteps ?? 5
+  const maxSteps = params.maxSteps ?? 8
   const queries: SqlQueryLogEntry[] = []
+  let lastSqlPreview: AssistantSqlPreview | undefined
+  let usedAnyTools = false
 
   const messages: OpenRouterAgentMessage[] = [
     { role: 'system', content: buildSqlAssistantSystemPrompt(params.isEs) },
     ...params.history.slice(-6).map((h) => ({
       role: h.role,
-      content: h.content
+      content: compactHistoryContent(h.role, h.content)
     })),
     { role: 'user', content: params.question }
   ]
@@ -127,7 +123,8 @@ export async function runSqlAssistantTurn(params: RunSqlAssistantParams): Promis
       key: params.apiKey,
       model: params.model,
       messages,
-      tools: [RUN_SQL_TOOL],
+      tools: ASSISTANT_TOOLS,
+      toolChoice: 'auto',
       signal: params.signal
     })
 
@@ -136,6 +133,7 @@ export async function runSqlAssistantTurn(params: RunSqlAssistantParams): Promis
       break
     }
 
+    usedAnyTools = true
     messages.push({
       role: 'assistant',
       content: turn.content || '',
@@ -144,89 +142,44 @@ export async function runSqlAssistantTurn(params: RunSqlAssistantParams): Promis
 
     for (const call of turn.toolCalls) {
       if (params.signal?.aborted) break
-      let sql = ''
-      let purpose: string | undefined
-      try {
-        const parsedArgs = JSON.parse(call.function.arguments || '{}') as { sql?: string; purpose?: string }
-        sql = String(parsedArgs.sql ?? '')
-        purpose = parsedArgs.purpose ? String(parsedArgs.purpose) : undefined
-      } catch {
-        sql = ''
+      const outcome = await executeAssistantToolCall(call.function.name, call.function.arguments || '{}', {
+        db: params.db,
+        isEs: params.isEs,
+        signal: params.signal,
+        getEngine: params.getEngine ?? getSharedAssistantStockfish,
+        onProgress: params.onProgress
+      })
+
+      queries.push(outcome.log)
+      params.onStep?.(outcome.log, queries.length)
+      if (outcome.sqlPreview && outcome.sqlPreview.rows.length > 0) {
+        lastSqlPreview = outcome.sqlPreview
       }
 
-      if (call.function.name !== 'run_sql') {
-        const errLog: SqlQueryLogEntry = {
-          sql: sql || call.function.name,
-          purpose,
-          rowCount: 0,
-          truncated: false,
-          error: `Unknown tool: ${call.function.name}`
-        }
-        queries.push(errLog)
-        params.onStep?.(errLog, queries.length)
-        messages.push({
-          role: 'tool',
-          tool_call_id: call.id,
-          name: call.function.name,
-          content: JSON.stringify({ error: errLog.error })
-        })
-        continue
-      }
-
-      try {
-        const res = params.db.executeReadOnlySql(sql, 100)
-        const log: SqlQueryLogEntry = {
-          sql: res.normalizedSql,
-          purpose,
-          rowCount: res.totalReturned,
-          truncated: res.truncated
-        }
-        queries.push(log)
-        params.onStep?.(log, queries.length)
-        messages.push({
-          role: 'tool',
-          tool_call_id: call.id,
-          name: 'run_sql',
-          content: JSON.stringify({
-            columns: res.columns,
-            rows: res.rows,
-            rowCount: res.totalReturned,
-            truncated: res.truncated
-          })
-        })
-      } catch (err) {
-        const errMsg = err instanceof Error ? err.message : String(err)
-        const errLog: SqlQueryLogEntry = {
-          sql,
-          purpose,
-          rowCount: 0,
-          truncated: false,
-          error: errMsg
-        }
-        queries.push(errLog)
-        params.onStep?.(errLog, queries.length)
-        messages.push({
-          role: 'tool',
-          tool_call_id: call.id,
-          name: 'run_sql',
-          content: JSON.stringify({ error: errMsg })
-        })
-      }
+      messages.push({
+        role: 'tool',
+        tool_call_id: call.id,
+        name: call.function.name,
+        content: JSON.stringify(outcome.payload)
+      })
     }
   }
 
-  // If tool budget exhausted without final prose/HTML response, request final synthesis without tools
+  // If tool budget exhausted or model ended with empty content, request final synthesis with tool_choice: 'none'
+  // (keeping tools declared in payload so OpenAI/Gemini/Claude accept prior tool messages).
   if (!finalRaw.trim() && !params.signal?.aborted) {
     messages.push({
       role: 'user',
       content: params.isEs
-        ? 'Con los resultados SQL ya obtenidos, entrega ahora tu respuesta final en HTML (incluyendo gráfico SVG si aplica) y termina con <suggestions>.'
-        : 'Using the SQL results already returned, deliver your final HTML response now (including an SVG chart if helpful) and end with <suggestions>.'
+        ? 'Con la información disponible, entrega ahora tu respuesta final completa en HTML (incluyendo gráfico SVG si aplica) y termina con <suggestions>.'
+        : 'Using the information already gathered, deliver your complete final HTML response now (including an SVG chart if helpful) and end with <suggestions>.'
     })
     const synth = await runOpenRouterToolTurn({
       key: params.apiKey,
       model: params.model,
       messages,
+      tools: usedAnyTools ? ASSISTANT_TOOLS : undefined,
+      toolChoice: usedAnyTools ? 'none' : undefined,
       signal: params.signal
     })
     finalRaw = synth.content
@@ -237,10 +190,11 @@ export async function runSqlAssistantTurn(params: RunSqlAssistantParams): Promis
     sanitizedHtml: parsed.html,
     rawContent: finalRaw,
     queries,
-    isEs: params.isEs
+    isEs: params.isEs,
+    lastSqlPreview
   })
   return {
-    rawContent: finalRaw || (queries.length > 0 ? html : ''),
+    rawContent: finalRaw.trim() || html,
     html,
     suggestions: parsed.suggestions,
     queries
@@ -255,15 +209,31 @@ function escapeHtmlText(value: string): string {
     .replace(/"/g, '&quot;')
 }
 
+function renderSqlPreviewTable(preview: AssistantSqlPreview, maxRows = 15): string {
+  const cols = preview.columns.slice(0, 8)
+  const slice = preview.rows.slice(0, maxRows)
+  if (cols.length === 0 || slice.length === 0) return ''
+  const head = cols.map((c) => `<th>${escapeHtmlText(c)}</th>`).join('')
+  const body = slice
+    .map(
+      (row) =>
+        `<tr>${cols
+          .map((c) => `<td>${escapeHtmlText(row[c] === null || row[c] === undefined ? '—' : String(row[c]))}</td>`)
+          .join('')}</tr>`
+    )
+    .join('')
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
+}
+
 /**
- * Guarantee the SQL assistant always returns renderable HTML when text or tool
- * queries exist so UI turns never appear empty or get discarded.
+ * Guarantee the assistant always returns renderable HTML so turns are never blank.
  */
 export function ensureNonEmptyAssistantHtml(params: {
   sanitizedHtml: string
   rawContent: string
   queries: SqlQueryLogEntry[]
   isEs: boolean
+  lastSqlPreview?: AssistantSqlPreview
 }): string {
   const sanitized = params.sanitizedHtml.trim()
   if (sanitized) return sanitized
@@ -285,13 +255,16 @@ export function ensureNonEmptyAssistantHtml(params: {
       .filter((q) => Boolean(q.error))
       .map((q) => `<li><code>${escapeHtmlText(q.error!)}</code></li>`)
       .join('')
+    const tableHtml = params.lastSqlPreview ? renderSqlPreviewTable(params.lastSqlPreview) : ''
     const summary = params.isEs
-      ? `Se ejecutaron <strong>${params.queries.length}</strong> consulta(s) SQL (${totalRows} filas recuperadas${errCount > 0 ? `, ${errCount} con error` : ''}), pero el modelo no devolvió texto adicional. Puedes revisar las consultas arriba o reformular tu pregunta.`
-      : `Executed <strong>${params.queries.length}</strong> SQL query(ies) (${totalRows} rows returned${errCount > 0 ? `, ${errCount} failed` : ''}), but the model returned no additional text. Inspect the SQL log above or rephrase your question.`
-    return `<p>${summary}</p>${errorNotes ? `<ul>${errorNotes}</ul>` : ''}`
+      ? `Se ejecutaron <strong>${params.queries.length}</strong> consulta(s)/herramienta(s) (${totalRows} resultados${errCount > 0 ? `, ${errCount} con error` : ''}), pero el modelo devolvió el texto final vacío.`
+      : `Executed <strong>${params.queries.length}</strong> tool/SQL call(s) (${totalRows} results${errCount > 0 ? `, ${errCount} failed` : ''}), but the model returned an empty final response.`
+    return `<p>${summary}</p>${tableHtml}${errorNotes ? `<ul>${errorNotes}</ul>` : ''}`
   }
 
-  return ''
+  return params.isEs
+    ? '<p>El modelo finalizó sin generar contenido de respuesta. Intenta reformular la pregunta o probar otro modelo en <strong>Modelo / API</strong>.</p>'
+    : '<p>The model finished without returning response content. Try rephrasing the question or switching models in <strong>Model / API</strong>.</p>'
 }
 
 export function exportSqlAssistantHtmlReport(params: {
@@ -309,10 +282,10 @@ export function exportSqlAssistantHtmlReport(params: {
       const sqlBlocks = (t.queries ?? [])
         .map(
           (q) =>
-            `<div class="sql-item"><code>${esc(q.sql)}</code><span>${q.rowCount} ${params.isEs ? 'filas' : 'rows'}</span></div>`
+            `<div class="sql-item"><code>${esc(q.toolName ? `[${q.toolName}] ${q.sql}` : q.sql)}</code><span>${q.rowCount} ${params.isEs ? 'filas' : 'rows'}</span></div>`
         )
         .join('')
-      return `<section class="a-box">${t.model ? `<div class="badge">${esc(t.model)}</div>` : ''}${sqlBlocks ? `<details><summary>SQL (${t.queries?.length ?? 0})</summary>${sqlBlocks}</details>` : ''}${t.html ?? ''}</section>`
+      return `<section class="a-box">${t.model ? `<div class="badge">${esc(t.model)}</div>` : ''}${sqlBlocks ? `<details><summary>Tools / SQL (${t.queries?.length ?? 0})</summary>${sqlBlocks}</details>` : ''}${t.html ?? ''}</section>`
     })
     .join('\n')
 
@@ -338,7 +311,7 @@ export function exportSqlAssistantHtmlReport(params: {
 </style>
 </head>
 <body>
-  <h1>Rookmark — ${params.isEs ? 'Asistente de Datos SQL IA' : 'SQL Data AI Assistant'}</h1>
+  <h1>Rookmark — ${params.isEs ? 'Asistente de Datos SQL + Stockfish IA' : 'SQL + Stockfish AI Assistant'}</h1>
   ${sections}
 </body>
 </html>`
