@@ -31,9 +31,10 @@ import {
   Zap
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { EngineEvaluation, EngineLine, FollowedPlayer, Game, MoveAnalysis } from '../types'
 import { detectPlayerSide } from '../engine/playerProfile'
+import { searchGamesByPosition, type PositionSearchResult } from '../engine/positionSearch'
 import { buildReplay } from '../lib/pgn'
 import { useLocale } from '../contexts/LocaleContext'
 import { cx, formatDate, formatNumber } from '../lib/utils'
@@ -140,6 +141,8 @@ function buildVariationFromUci(baseFen: string, pv: string[], evalLabel: string)
 export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const intl = useIntl()
   const { locale } = useLocale()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { db, refresh, revision } = useDatabase()
   const { showToast } = useToast()
   const engineRef = useRef<StockfishEngine | null>(null)
@@ -159,6 +162,8 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const [masterState, setMasterState] = useState<'idle' | 'searching' | 'none' | 'found'>('idle')
   const [masterMatch, setMasterMatch] = useState<LichessMasterMatch | null>(null)
   const [linkOpen, setLinkOpen] = useState(false)
+  const [posSearchOpen, setPosSearchOpen] = useState(false)
+  const [posSearchResult, setPosSearchResult] = useState<PositionSearchResult | null>(null)
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
   const [linkedIds, setLinkedIds] = useState<Set<string>>(new Set())
   const [activeTab, setActiveTab] = useState<'moves' | 'report' | 'ai'>('moves')
@@ -178,13 +183,18 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const replay = replayResult.replay
   const depth = DEPTHS[depthKey]
 
+  const initialPlyParam = searchParams.get('ply')
+
   useEffect(() => {
     stopRef.current = true
     engineRef.current?.stop()
     const cached = db.getGameAnalysis(game.id)
     setAnalysis(cached?.analysis ?? null)
     setAnalysisMeta(cached ? { depth: cached.depth, analyzedAt: cached.analyzedAt } : null)
-    setCurrentPly(0)
+    const parsedPly = initialPlyParam !== null ? Number(initialPlyParam) : 0
+    const maxPly = replay?.moves.length ?? 0
+    const startPly = Number.isFinite(parsedPly) && parsedPly > 0 ? Math.min(Math.floor(parsedPly), maxPly) : 0
+    setCurrentPly(startPly)
     setBoardOrientation('white')
     setEvaluation(null)
     setMasterState('idle')
@@ -193,7 +203,9 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     setLiveMoves([])
     setPreviewBetter(false)
     setVariation(null)
-  }, [db, game.id])
+    setPosSearchOpen(false)
+    setPosSearchResult(null)
+  }, [db, game.id, initialPlyParam, replay?.moves.length])
 
   useEffect(() => {
     setPreviewBetter(false)
@@ -410,6 +422,9 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       if (event.key === 'ArrowRight') setCurrentPly((value) => Math.min(replay.moves.length, value + 1))
       if (event.key === 'Home') setCurrentPly(0)
       if (event.key === 'End') setCurrentPly(replay.moves.length)
+      if (event.key.toLowerCase() === 'f') {
+        setBoardOrientation((value) => (value === 'white' ? 'black' : 'white'))
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -620,6 +635,25 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
           </div>
         </div>
         <div className="game-header__actions">
+          <button
+            type="button"
+            className="button button--outline button--sm"
+            onClick={() => {
+              const targetFen = boardFen || currentFen
+              if (!targetFen) return
+              const allGames = db.listGames('', 5000)
+              setPosSearchResult(searchGamesByPosition(targetFen, allGames, following))
+              setPosSearchOpen(true)
+            }}
+            title={
+              isEs
+                ? 'Buscar esta posición exacta (por transposiciones) en toda tu base SQLite'
+                : 'Search this exact position (with transpositions) across your local SQLite database'
+            }
+          >
+            <Search size={14} />
+            {isEs ? 'Buscar posición' : 'Find position'}
+          </button>
           <button className="button button--outline button--sm" onClick={() => setLinkOpen(true)}>
             <Link2 size={14} />
             {linkedIds.size
@@ -1396,6 +1430,104 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             <p>{intl.formatMessage({ id: 'following.empty' })}</p>
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={posSearchOpen}
+        title={isEs ? 'Búsqueda por posición (SQLite)' : 'Position Search (SQLite)'}
+        onClose={() => setPosSearchOpen(false)}
+        closeLabel={intl.formatMessage({ id: 'common.close' })}
+        wide
+      >
+        {posSearchResult ? (
+          <div className="pos-search-body">
+            <p className="modal-intro">
+              {isEs
+                ? `${posSearchResult.totalMatches} ${posSearchResult.totalMatches === 1 ? 'partida encontrada' : 'partidas encontradas'} de ${posSearchResult.scannedGames} en tu base local.`
+                : `${posSearchResult.totalMatches} matching ${posSearchResult.totalMatches === 1 ? 'game' : 'games'} found across ${posSearchResult.scannedGames} in your local DB.`}
+            </p>
+
+            {posSearchResult.nextMoves.length > 0 ? (
+              <div className="pos-search-moves">
+                <h4>{isEs ? 'Continuaciones jugadas aquí' : 'Continuations played here'}</h4>
+                <div className="table-scroll">
+                  <table className="repertoire-table">
+                    <thead>
+                      <tr>
+                        <th className="align-left">{isEs ? 'Jugada' : 'Move'}</th>
+                        <th>{isEs ? 'Part.' : 'Games'}</th>
+                        <th>1-0 / ½ / 0-1</th>
+                        <th>{isEs ? 'Score Blancas' : 'White score'}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {posSearchResult.nextMoves.slice(0, 12).map((stat) => (
+                        <tr key={stat.san}>
+                          <td className="align-left"><strong>{stat.san}</strong></td>
+                          <td>{stat.games}</td>
+                          <td className="muted">
+                            {stat.whiteWins} / {stat.draws} / {stat.blackWins}
+                          </td>
+                          <td>
+                            <div className="pos-score-cell">
+                              <span>{stat.whiteScorePercent}%</span>
+                              <div className="pos-score-bar">
+                                <span style={{ width: `${stat.whiteScorePercent}%` }} />
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="pos-search-matches">
+              <h4>{isEs ? 'Partidas coincidentes' : 'Matching games'}</h4>
+              {posSearchResult.matches.length > 0 ? (
+                <div className="linked-games-list">
+                  {posSearchResult.matches.slice(0, 40).map((m) => (
+                    <button
+                      key={m.gameId}
+                      type="button"
+                      className="pos-search-match-row"
+                      onClick={() => {
+                        setPosSearchOpen(false)
+                        navigate(`/analysis?game=${m.gameId}&ply=${m.ply}`)
+                      }}
+                    >
+                      <div className="game-library__players">
+                        <strong>{m.white}</strong>
+                        <span className="vs">vs</span>
+                        <strong>{m.black}</strong>
+                      </div>
+                      <div className="game-library__meta">
+                        {m.followedMatches.map((fm) => (
+                          <span key={fm.id} className="linked-player-tag">
+                            {fm.name} ({fm.side === 'w' ? '♔' : '♚'})
+                          </span>
+                        ))}
+                        {m.nextMoveSan ? (
+                          <span className="soft-badge">→ {m.nextMoveSan}</span>
+                        ) : null}
+                        <span className="soft-badge">{m.result}</span>
+                        {m.date ? <span>{formatDate(m.date, locale)}</span> : null}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="empty-copy">
+                  {isEs
+                    ? 'Ninguna otra partida en tu base SQLite alcanza esta posición.'
+                    : 'No other games in your local SQLite DB reach this position.'}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : null}
       </Modal>
     </div>
   )
