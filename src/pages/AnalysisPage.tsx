@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ClipboardPaste,
+  Clock3,
   ExternalLink,
   FileUp,
   Library,
@@ -9,7 +10,9 @@ import {
   Plus,
   Search,
   Sparkles,
-  Upload
+  Square,
+  Upload,
+  Zap
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { useSearchParams } from 'react-router-dom'
@@ -17,8 +20,9 @@ import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { FollowedPlayer, Game, ParsedGame } from '../types'
-import type { FullGameAnalysis } from '../engine/analysis'
-import { parsePgnGames } from '../lib/pgn'
+import { analyzeFullGame, type FullGameAnalysis } from '../engine/analysis'
+import { StockfishEngine } from '../engine/stockfish'
+import { buildReplay, parsePgnGames } from '../lib/pgn'
 import { fetchLichessGame } from '../lib/lichess'
 import { formatDate, normalizeName } from '../lib/utils'
 import { Modal } from '../components/Modal'
@@ -29,9 +33,12 @@ import { Pagination, usePagination } from '../components/Pagination'
 
 type ModalKind = 'paste' | 'upload' | 'lichess' | null
 
+const BATCH_DEPTHS = { quick: 8, standard: 12, deep: 16 } as const
+
 export function AnalysisPage() {
   const intl = useIntl()
   const { locale } = useLocale()
+  const isEs = locale.startsWith('es')
   const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
   const [params, setParams] = useSearchParams()
@@ -40,6 +47,8 @@ export function AnalysisPage() {
   const [games, setGames] = useState<Game[]>([])
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
   const [favFilter, setFavFilter] = useState<FavoriteFilterValue>('all')
+  const [onlyPendingFilter, setOnlyPendingFilter] = useState(false)
+  const [analyzedIds, setAnalyzedIds] = useState<Set<string>>(() => new Set())
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
   )
@@ -52,12 +61,34 @@ export function AnalysisPage() {
   const [lichessUser, setLichessUser] = useState('')
   const uploadRef = useRef<HTMLInputElement>(null)
 
+  const [batchDepthKey, setBatchDepthKey] = useState<keyof typeof BATCH_DEPTHS>('standard')
+  const [batchRunning, setBatchRunning] = useState(false)
+  const [batchProgress, setBatchProgress] = useState<{
+    gameIndex: number
+    totalGames: number
+    gameTitle: string
+    ply: number
+    totalPlies: number
+    starting?: boolean
+  } | null>(null)
+  const engineRef = useRef<StockfishEngine | null>(null)
+  const stopRef = useRef(false)
+
   useEffect(() => {
     const list = db.listGames('', 5000)
     setGames(list)
     setFollowing(db.listFollowing())
+    setAnalyzedIds(db.getAnalyzedGameIds())
     setGame(selectedId ? db.getGame(selectedId) : null)
   }, [db, selectedId, revision])
+
+  useEffect(() => {
+    return () => {
+      stopRef.current = true
+      engineRef.current?.destroy()
+      engineRef.current = null
+    }
+  }, [])
 
   const allowedGameIds = useMemo(() => {
     if (favFilter === 'all') return null
@@ -65,7 +96,7 @@ export function AnalysisPage() {
     return db.gameIdsForPlayer(favFilter)
   }, [db, favFilter, revision])
 
-  const filteredGames = useMemo(() => {
+  const baseFilteredGames = useMemo(() => {
     const tokens = normalizeName(query).split(/\s+/).filter(Boolean)
     return games.filter((item) => {
       if (allowedGameIds && !allowedGameIds.has(item.id)) return false
@@ -75,7 +106,113 @@ export function AnalysisPage() {
     })
   }, [games, query, allowedGameIds])
 
-  const gamesPager = usePagination(filteredGames, 20, `${favFilter}:${query}`)
+  const pendingInScope = useMemo(
+    () => baseFilteredGames.filter((g) => !analyzedIds.has(g.id)),
+    [baseFilteredGames, analyzedIds]
+  )
+
+  const isFiltered = favFilter !== 'all' || query.trim().length > 0
+
+  const filteredGames = useMemo(
+    () => (onlyPendingFilter ? pendingInScope : baseFilteredGames),
+    [onlyPendingFilter, pendingInScope, baseFilteredGames]
+  )
+
+  const gamesPager = usePagination(filteredGames, 20, `${favFilter}:${query}:${onlyPendingFilter ? 'p' : 'a'}`)
+
+  const runBatchPending = async () => {
+    if (!pendingInScope.length || batchRunning) return
+    const queue = [...pendingInScope]
+    const depth = BATCH_DEPTHS[batchDepthKey]
+    setBatchRunning(true)
+    stopRef.current = false
+    setBatchProgress({
+      gameIndex: 1,
+      totalGames: queue.length,
+      gameTitle: `${queue[0].white} vs ${queue[0].black}`,
+      ply: 0,
+      totalPlies: 1,
+      starting: true
+    })
+
+    const engine = new StockfishEngine()
+    engineRef.current = engine
+    let completed = 0
+
+    try {
+      await engine.init()
+      for (let i = 0; i < queue.length; i += 1) {
+        if (stopRef.current) break
+        const target = queue[i]
+        let replay
+        try {
+          replay = buildReplay(target.pgn)
+        } catch {
+          continue
+        }
+        const gameTitle = `${target.white} vs ${target.black}`
+        setBatchProgress({
+          gameIndex: i + 1,
+          totalGames: queue.length,
+          gameTitle,
+          ply: 0,
+          totalPlies: Math.max(1, replay.positions.length)
+        })
+
+        const result = await analyzeFullGame(
+          engine,
+          replay,
+          depth,
+          (current, total) => {
+            setBatchProgress({
+              gameIndex: i + 1,
+              totalGames: queue.length,
+              gameTitle,
+              ply: current,
+              totalPlies: Math.max(1, total)
+            })
+          },
+          () => stopRef.current
+        )
+        if (stopRef.current) break
+        await db.saveGameAnalysis(target.id, depth, result)
+        completed += 1
+        setAnalyzedIds((prev) => {
+          const next = new Set(prev)
+          next.add(target.id)
+          return next
+        })
+        setAnalyses((prev) => {
+          const next = new Map(prev)
+          next.set(target.id, { depth, analyzedAt: new Date().toISOString(), analysis: result })
+          return next
+        })
+      }
+
+      refresh()
+      if (completed > 0) {
+        showToast(
+          isEs
+            ? `${completed} ${completed === 1 ? 'partida analizada' : 'partidas analizadas'} y guardadas en SQLite.`
+            : `${completed} ${completed === 1 ? 'game analyzed' : 'games analyzed'} and saved to SQLite.`,
+          'success'
+        )
+      }
+    } catch (reason) {
+      console.error(reason)
+      showToast(isEs ? 'No se pudo completar el análisis en lote.' : 'Batch analysis failed.', 'error')
+    } finally {
+      engine.destroy()
+      engineRef.current = null
+      setBatchRunning(false)
+      setBatchProgress(null)
+    }
+  }
+
+  const stopBatch = () => {
+    stopRef.current = true
+    engineRef.current?.stop()
+  }
 
   useEffect(() => {
     const ids = gamesPager.pagedItems.map((g) => g.id)
@@ -223,6 +360,90 @@ export function AnalysisPage() {
               <span className="result-count">{games.length}</span>
             </div>
 
+            {games.length > 0 && (batchRunning || pendingInScope.length > 0) ? (
+              <section className="batch-bar" style={{ marginBottom: '1rem' }}>
+                <div className="batch-bar__info">
+                  <span className="kicker">
+                    <Zap size={13} /> Stockfish WASM · {isEs ? 'Atajo de análisis en lote' : 'Batch analysis shortcut'}
+                  </span>
+                  <strong>
+                    {batchRunning && batchProgress
+                      ? batchProgress.starting
+                        ? isEs
+                          ? `Iniciando Stockfish WASM (${batchProgress.totalGames} pendientes)...`
+                          : `Starting Stockfish WASM (${batchProgress.totalGames} pending)...`
+                        : isEs
+                          ? `Analizando partida ${batchProgress.gameIndex} de ${batchProgress.totalGames} · Jugada ${batchProgress.ply}/${batchProgress.totalPlies}`
+                          : `Analyzing game ${batchProgress.gameIndex} of ${batchProgress.totalGames} · Move ${batchProgress.ply}/${batchProgress.totalPlies}`
+                      : isEs
+                        ? `${pendingInScope.length} ${pendingInScope.length === 1 ? 'partida pendiente' : 'partidas pendientes'} por analizar${isFiltered ? ' en el filtro actual' : ' en toda la biblioteca'}`
+                        : `${pendingInScope.length} pending ${pendingInScope.length === 1 ? 'game' : 'games'} to analyze${isFiltered ? ' in current filter' : ' across the library'}`}
+                  </strong>
+                  {batchRunning && batchProgress ? (
+                    <>
+                      <small>{batchProgress.gameTitle}</small>
+                      <div className="progress-track">
+                        <span
+                          style={{
+                            width: `${
+                              batchProgress.starting
+                                ? 4
+                                : Math.max(
+                                    2,
+                                    (((batchProgress.gameIndex - 1) +
+                                      batchProgress.ply / Math.max(1, batchProgress.totalPlies)) /
+                                      Math.max(1, batchProgress.totalGames)) *
+                                      100
+                                  )
+                            }%`
+                          }}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <small>
+                      {isEs
+                        ? 'Analiza automáticamente todas las partidas sin evaluación Stockfish y las guarda una por una en SQLite.'
+                        : 'Automatically analyzes all unanalyzed games with Stockfish and saves each one to SQLite.'}
+                    </small>
+                  )}
+                </div>
+
+                <div className="batch-bar__controls">
+                  {!batchRunning ? (
+                    <>
+                      <label className="depth-select">
+                        <span>{intl.formatMessage({ id: 'analysis.depth' })}</span>
+                        <select
+                          value={batchDepthKey}
+                          onChange={(e) => setBatchDepthKey(e.target.value as keyof typeof BATCH_DEPTHS)}
+                        >
+                          <option value="quick">{intl.formatMessage({ id: 'analysis.quick' })} · 8</option>
+                          <option value="standard">{intl.formatMessage({ id: 'analysis.standard' })} · 12</option>
+                          <option value="deep">{intl.formatMessage({ id: 'analysis.deep' })} · 16</option>
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        className="button button--primary"
+                        onClick={runBatchPending}
+                        disabled={pendingInScope.length === 0}
+                      >
+                        <Zap size={16} />
+                        {isEs
+                          ? `Analizar pendientes (${pendingInScope.length})`
+                          : `Analyze pending (${pendingInScope.length})`}
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" className="button button--outline" onClick={stopBatch}>
+                      <Square size={15} /> {intl.formatMessage({ id: 'analysis.stop' })}
+                    </button>
+                  )}
+                </div>
+              </section>
+            ) : null}
+
             <div className="toolbar">
               <label className="search-field">
                 <Search size={18} />
@@ -231,6 +452,16 @@ export function AnalysisPage() {
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder={intl.formatMessage({ id: 'analysis.searchLocal' })}
                 />
+              </label>
+              <label className="batch-toggle">
+                <input
+                  type="checkbox"
+                  checked={onlyPendingFilter}
+                  onChange={(event) => setOnlyPendingFilter(event.target.checked)}
+                />
+                <span>
+                  {isEs ? 'Solo pendientes' : 'Pending only'} ({pendingInScope.length})
+                </span>
               </label>
               <span className="result-count">{filteredGames.length}</span>
             </div>
@@ -270,7 +501,11 @@ export function AnalysisPage() {
                           <span className="snapshot-status is-final" title={`Stockfish D${cached.depth}`}>
                             {whiteAcc}% / {blackAcc}%
                           </span>
-                        ) : null}
+                        ) : (
+                          <span className="snapshot-status is-partial">
+                            <Clock3 size={11} /> {isEs ? 'Pendiente' : 'Pending'}
+                          </span>
+                        )}
                         {totalBrilliant > 0 ? <span className="move-glyph move-glyph--best">!! {totalBrilliant}</span> : null}
                         <span className="soft-badge">{savedGame.result}</span>
                         {savedGame.lichessId ? <span className="soft-badge">Lichess</span> : null}
@@ -280,6 +515,7 @@ export function AnalysisPage() {
                       gameId={savedGame.id}
                       gameLabel={`${savedGame.white} vs ${savedGame.black}`}
                       className="game-library__delete"
+                      disabled={batchRunning}
                     />
                   </div>
                   )
