@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildPlayerCoachingProfile,
+  computeGameQualityScore,
   detectGameAnomaly,
   estimateEloFromAcpl,
   MAX_VALID_GAME_PLIES,
@@ -191,5 +192,65 @@ describe('buildPlayerCoachingProfile anomaly exclusion', () => {
     expect(profile.games.find((g) => g.game.id === 'g2')?.plies).toBe(599)
     expect(profile.games.find((g) => g.game.id === 'g3')?.anomaly).toBe('too_short')
     expect(profile.games.find((g) => g.game.id === 'g3')?.plies).toBe(6)
+  })
+})
+
+describe('computeGameQualityScore', () => {
+  it('ranks genuine high-accuracy wins with brilliancies above losses, short stubs, and unanalyzed games', () => {
+    const brilliantWin = computeGameQualityScore({
+      analyzed: true,
+      accuracy: 88,
+      acpl: 35,
+      blunders: 0,
+      mistakes: 1,
+      brilliantMoves: 2,
+      outcome: 'win',
+      plies: 64,
+      anomaly: null
+    })
+    const solidWin = computeGameQualityScore({
+      analyzed: true,
+      accuracy: 82,
+      acpl: 60,
+      blunders: 0,
+      mistakes: 2,
+      brilliantMoves: 0,
+      outcome: 'win',
+      plies: 52,
+      anomaly: null
+    })
+    const cleanLoss = computeGameQualityScore({
+      analyzed: true,
+      accuracy: 82,
+      acpl: 60,
+      blunders: 1,
+      mistakes: 2,
+      brilliantMoves: 0,
+      outcome: 'loss',
+      plies: 70,
+      anomaly: null
+    })
+    const shortForfeit = computeGameQualityScore({
+      analyzed: true,
+      accuracy: 99,
+      acpl: 5,
+      blunders: 0,
+      mistakes: 0,
+      brilliantMoves: 0,
+      outcome: 'win',
+      plies: 6,
+      anomaly: 'too_short'
+    })
+    const unanalyzed = computeGameQualityScore({
+      analyzed: false,
+      accuracy: null,
+      acpl: null,
+      outcome: 'win'
+    })
+
+    expect(brilliantWin).toBeGreaterThan(solidWin)
+    expect(solidWin).toBeGreaterThan(cleanLoss)
+    expect(cleanLoss).toBeGreaterThan(shortForfeit)
+    expect(shortForfeit).toBeGreaterThan(unanalyzed)
   })
 })
