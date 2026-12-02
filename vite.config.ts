@@ -45,12 +45,12 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/*', 'art/*', 'engine/*.wasm'],
+      includeAssets: ['icons/*', 'art/*', 'art/showcase/*', 'engine/*.wasm'],
       manifest: {
-        name: 'Rookmark — Swiss Simulator, Stockfish PGN & AI Coach',
+        name: 'Rookmark — Maia Clone Simulator, Swiss Predictor & Stockfish AI',
         short_name: 'Rookmark',
         description:
-          'Local-first chess workbench: Chess-Results viewer, Stockfish-calibrated Swiss tournament simulator, batch PGN analyzer, Match Prep opening trees, FIDE evolution charts, and browser AI coach.',
+          'Local-first chess workbench: Maia ONNX live clone match simulator & Play vs Clone, Swiss tournament Monte Carlo predictor, batch Stockfish WASM PGN analyzer, SRS Mistake Trainer, FIDE/Lichess/Chess.com sync, and SQL+Stockfish AI assistant.',
         theme_color: '#112a24',
         background_color: '#f5f0e3',
         display: 'standalone',
@@ -62,7 +62,7 @@ export default defineConfig({
       },
       workbox: {
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2,wasm}']
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,wasm}']
       }
     })
   ]

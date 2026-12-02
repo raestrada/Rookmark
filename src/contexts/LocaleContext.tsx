@@ -93,16 +93,16 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     document.documentElement.dir = dir
     const isEs = locale.startsWith('es')
     document.title = isEs
-      ? 'Rookmark — Visor de Chess-Results, Análisis PGN con Stockfish y Entrenador IA Local'
+      ? 'Rookmark — Simulador de Clones (Maia ONNX), Torneos Suizos, Stockfish PGN y Asistente IA'
       : locale.startsWith('en')
-        ? 'Rookmark — Chess-Results Viewer, Local Stockfish PGN Analyzer & AI Chess Coach'
+        ? 'Rookmark — Live Chess Clone Simulator (Maia ONNX), Swiss Predictor, Stockfish PGN & AI Coach'
         : `Rookmark — ${messages['brand.tagline'] ?? 'Your chess. Bookmarked.'}`
     const metaDesc = document.querySelector('meta[name="description"]')
     if (metaDesc) {
       metaDesc.setAttribute(
         'content',
         isEs
-          ? 'Visor moderno y 100% local para torneos Chess-Results (Excel/CSV), análisis PGN en lote con Stockfish WASM, gráficos de evolución FIDE y Entrenador IA con OpenRouter. Gratis, SQLite privado en tu navegador.'
+          ? 'Laboratorio de ajedrez 100% local en tu navegador: simula partidas en vivo entre clones (Maia Neural ONNX + Boltzmann) o juega contra tu clon, predice torneos suizos con Monte Carlo, analiza PGN en lote con Stockfish WASM y consulta tu SQLite con IA.'
           : messages['home.subtitle'] ?? ''
       )
     }
