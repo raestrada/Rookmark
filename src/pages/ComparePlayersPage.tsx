@@ -5,6 +5,7 @@ import {
   Download,
   KeyRound,
   LoaderCircle,
+  Play,
   Send,
   Sparkles,
   Square,
@@ -13,7 +14,8 @@ import {
   Trophy
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { LiveMatchSimulator } from '../components/LiveMatchSimulator'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
@@ -66,10 +68,19 @@ export function ComparePlayersPage() {
   const isEs = locale.startsWith('es')
   const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initialSim = searchParams.get('mode') === 'sim'
+  const [mode, setMode] = useState<'compare' | 'sim'>(initialSim ? 'sim' : 'compare')
 
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
   const [idA, setIdA] = useState('')
   const [idB, setIdB] = useState('')
+
+  useEffect(() => {
+    if (searchParams.get('mode') === 'sim') {
+      setMode('sim')
+    }
+  }, [searchParams])
 
   const [apiKey, setApiKey] = useState(() => localStorage.getItem(KEY_STORAGE) ?? '')
   const [model, setModel] = useState(() => localStorage.getItem(MODEL_STORAGE) ?? DEFAULT_OPENROUTER_MODEL)
@@ -452,7 +463,7 @@ export function ComparePlayersPage() {
 
       <section className="compare-picker">
         <label className="field">
-          <span>{isEs ? 'Jugador A' : 'Player A'}</span>
+          <span>{mode === 'sim' ? (isEs ? 'Jugador A (Blancas ♔)' : 'Player A (White ♔)') : isEs ? 'Jugador A' : 'Player A'}</span>
           <select value={idA} onChange={(e) => setIdA(e.target.value)} disabled={busy}>
             {following.map((p) => (
               <option key={p.id} value={p.id}>
@@ -463,7 +474,7 @@ export function ComparePlayersPage() {
         </label>
         <span className="compare-vs">VS</span>
         <label className="field">
-          <span>{isEs ? 'Jugador B' : 'Player B'}</span>
+          <span>{mode === 'sim' ? (isEs ? 'Jugador B (Negras ♚)' : 'Player B (Black ♚)') : isEs ? 'Jugador B' : 'Player B'}</span>
           <select value={idB} onChange={(e) => setIdB(e.target.value)} disabled={busy}>
             {following.map((p) => (
               <option key={p.id} value={p.id}>
@@ -474,8 +485,49 @@ export function ComparePlayersPage() {
         </label>
       </section>
 
-      {dataA && dataB && playerA?.id !== playerB?.id ? (
+      {playerA && playerB && dataA && dataB && playerA.id !== playerB.id ? (
         <>
+          <div className="compare-mode-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'compare'}
+              className={`button button--sm ${mode === 'compare' ? 'button--primary' : 'button--outline'}`}
+              onClick={() => {
+                setMode('compare')
+                setSearchParams({}, { replace: true })
+              }}
+            >
+              <Swords size={14} /> {isEs ? 'Comparativa y Duelo IA' : 'Comparison & AI Duel'}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'sim'}
+              className={`button button--sm ${mode === 'sim' ? 'button--primary' : 'button--outline'}`}
+              onClick={() => {
+                setMode('sim')
+                setSearchParams({ mode: 'sim' }, { replace: true })
+              }}
+            >
+              <Play size={14} /> {isEs ? 'Simulador de Partida en Vivo' : 'Live Match Simulator'}
+            </button>
+          </div>
+
+          {mode === 'sim' ? (
+            <LiveMatchSimulator
+              db={db}
+              whitePlayer={playerA}
+              blackPlayer={playerB}
+              onSwapColors={() => {
+                const prevA = idA
+                setIdA(idB)
+                setIdB(prevA)
+              }}
+              onSavedToDb={refresh}
+            />
+          ) : (
+            <>
           <section className="coach-card">
             <div className="coach-card__head">
               <h3>
@@ -759,6 +811,8 @@ export function ComparePlayersPage() {
               </div>
             ) : null}
           </section>
+            </>
+          )}
         </>
       ) : (
         <div className="empty-state empty-state--compact">

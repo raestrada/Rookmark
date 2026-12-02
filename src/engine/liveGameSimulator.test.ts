@@ -1,0 +1,218 @@
+import { Chess } from 'chess.js'
+import { describe, expect, it } from 'vitest'
+import {
+  TIME_CONTROL_PRESETS,
+  buildPlayerSimModel,
+  buildSimulatedPgn,
+  cpToWinPercent,
+  runLiveMonteCarloProjection,
+  selectHumanMove
+} from './liveGameSimulator'
+import type { EngineEvaluation, FollowedPlayer, Game } from '../types'
+
+function makePlayer(id: string, name: string): FollowedPlayer {
+  return {
+    id,
+    fideId: null,
+    name,
+    normalizedName: name.toLowerCase(),
+    federation: 'CHI',
+    title: null,
+    sex: 'F',
+    birthYear: 2016,
+    club: null,
+    note: null,
+    followedAt: '2026-01-01T00:00:00Z',
+    tournamentsCount: 2,
+    averageScore: 4,
+    averageScorePercent: 60,
+    latestTournament: null
+  }
+}
+
+function makeGame(id: string, white: string, black: string, pgn: string, result = '1-0'): Game {
+  return {
+    id,
+    tournamentId: null,
+    white,
+    black,
+    event: 'Test',
+    site: 'Local',
+    date: '2026.11.01',
+    result,
+    round: '1',
+    pgn,
+    source: 'pgn',
+    lichessId: null,
+    lichessUrl: null,
+    importedAt: '2026-11-01T00:00:00Z'
+  }
+}
+
+function createMulberry32(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a |= 0
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+describe('liveGameSimulator', () => {
+  it('converts centipawns symmetrically into Win%', () => {
+    expect(cpToWinPercent(0)).toBeCloseTo(50, 5)
+    expect(cpToWinPercent(400)).toBeGreaterThan(78)
+    expect(cpToWinPercent(-400)).toBeLessThan(22)
+    expect(cpToWinPercent(300) + cpToWinPercent(-300)).toBeCloseTo(100, 5)
+  })
+
+  it('builds PlayerSimModel with empirical opening book from stored games', () => {
+    const p = makePlayer('p1', 'Estrada, Victoria')
+    const games = [
+      makeGame('g1', 'Estrada, Victoria', 'Rival 1', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0', '1-0'),
+      makeGame('g2', 'Estrada, Victoria', 'Rival 2', '1. e4 c5 2. Nf3 d6 3. d4 cxd4 1-0', '1-0')
+    ]
+    const model = buildPlayerSimModel(
+      p,
+      games,
+      new Map(),
+      { fideId: '3490440', name: p.name, federation: 'CHI', birthYear: 2016, standard: 1480, rapid: 1430, blitz: 1420, updatedAt: '2026-01-01' },
+      'w',
+      true
+    )
+
+    expect(model.rating).toBeGreaterThanOrEqual(1420)
+    expect(model.bookPositions).toBeGreaterThan(0)
+
+    const chess = new Chess()
+    const evalMock: EngineEvaluation = {
+      depth: 8,
+      bestMove: 'd2d4',
+      lines: [
+        { multipv: 1, depth: 8, scoreType: 'cp', score: 30, pv: ['d2d4'] },
+        { multipv: 2, depth: 8, scoreType: 'cp', score: 24, pv: ['c2c4'] }
+      ]
+    }
+    const move = selectHumanMove({
+      chess,
+      fen: chess.fen(),
+      ply: 0,
+      model,
+      evaluation: evalMock,
+      remainingClockSec: 900,
+      initialClockSec: 900,
+      rng: () => 0.1
+    })
+    expect(move.source).toBe('book')
+    expect(move.san).toBe('e4')
+  })
+
+  it('produces higher stochastic deviation for weaker (higher ACPL) players in middlegame', () => {
+    const gmModel = buildPlayerSimModel(
+      makePlayer('gm', 'GM Elite'),
+      [],
+      new Map(),
+      { fideId: '1', name: 'GM Elite', federation: 'CHI', birthYear: 1998, standard: 2650, rapid: null, blitz: null, updatedAt: '2026-01-01' },
+      'w',
+      false
+    )
+    const amateurModel = buildPlayerSimModel(
+      makePlayer('am', 'Club Amateur'),
+      [],
+      new Map(),
+      { fideId: '2', name: 'Club Amateur', federation: 'CHI', birthYear: 2012, standard: 1250, rapid: null, blitz: null, updatedAt: '2026-01-01' },
+      'w',
+      false
+    )
+
+    const midFen = 'r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 4 7'
+    const evalMid: EngineEvaluation = {
+      depth: 10,
+      bestMove: 'c1g5',
+      lines: [
+        { multipv: 1, depth: 10, scoreType: 'cp', score: 45, pv: ['c1g5'] },
+        { multipv: 2, depth: 10, scoreType: 'cp', score: 15, pv: ['h2h3'] },
+        { multipv: 3, depth: 10, scoreType: 'cp', score: -40, pv: ['c4b5'] },
+        { multipv: 4, depth: 10, scoreType: 'cp', score: -140, pv: ['f3g5'] }
+      ]
+    }
+
+    let gmTop1 = 0
+    let amTop1 = 0
+    const trials = 120
+    const rngGm = createMulberry32(42)
+    const rngAm = createMulberry32(42)
+    for (let i = 0; i < trials; i += 1) {
+      const mGm = selectHumanMove({
+        chess: new Chess(midFen),
+        fen: midFen,
+        ply: 20,
+        model: gmModel,
+        evaluation: evalMid,
+        remainingClockSec: 600,
+        initialClockSec: 900,
+        rng: rngGm
+      })
+      const mAm = selectHumanMove({
+        chess: new Chess(midFen),
+        fen: midFen,
+        ply: 20,
+        model: amateurModel,
+        evaluation: evalMid,
+        remainingClockSec: 600,
+        initialClockSec: 900,
+        rng: rngAm
+      })
+      if (mGm.uci === 'c1g5') gmTop1 += 1
+      if (mAm.uci === 'c1g5') amTop1 += 1
+    }
+
+    expect(gmTop1).toBeGreaterThan(amTop1)
+  })
+
+  it('computes calibrated Monte Carlo W/D/L projections summing to 100% and generates valid PGN', () => {
+    const whiteModel = buildPlayerSimModel(makePlayer('w', 'Alice'), [], new Map(), null, 'w', true)
+    const blackModel = buildPlayerSimModel(makePlayer('b', 'Bob'), [], new Map(), null, 'b', true)
+
+    const whiteAhead = runLiveMonteCarloProjection({
+      evalWhiteCp: 360,
+      ply: 24,
+      whiteModel,
+      blackModel,
+      whiteClockSec: 600,
+      blackClockSec: 600,
+      trials: 400,
+      rng: createMulberry32(7)
+    })
+    const blackAhead = runLiveMonteCarloProjection({
+      evalWhiteCp: -360,
+      ply: 24,
+      whiteModel,
+      blackModel,
+      whiteClockSec: 600,
+      blackClockSec: 600,
+      trials: 400,
+      rng: createMulberry32(7)
+    })
+
+    expect(whiteAhead.whiteWinPct + whiteAhead.drawPct + whiteAhead.blackWinPct).toBe(100)
+    expect(blackAhead.whiteWinPct + blackAhead.drawPct + blackAhead.blackWinPct).toBe(100)
+    expect(whiteAhead.whiteWinPct).toBeGreaterThanOrEqual(70)
+    expect(blackAhead.blackWinPct).toBeGreaterThanOrEqual(70)
+
+    const pgn = buildSimulatedPgn({
+      whiteName: 'Alice',
+      blackName: 'Bob',
+      whiteRating: 1650,
+      blackRating: 1580,
+      movesSan: ['e4', 'e5', 'Nf3', 'Nc6'],
+      result: '1-0',
+      timeControl: TIME_CONTROL_PRESETS.rapid
+    })
+    expect(pgn).toContain('[White "Alice"]')
+    expect(pgn).toContain('[TimeControl "900+10"]')
+    expect(pgn).toContain('1. e4 e5 2. Nf3 Nc6 1-0')
+  })
+})

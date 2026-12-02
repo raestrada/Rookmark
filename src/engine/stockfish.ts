@@ -22,6 +22,7 @@ export class StockfishEngine {
   private pendingStops = 0
   private initTimer: number | null = null
   private destroyed = false
+  private currentMultiPv = 3
 
   async init(): Promise<void> {
     if (this.destroyed) throw new Error('engine-destroyed')
@@ -143,7 +144,7 @@ export class StockfishEngine {
     resolve?.(result)
   }
 
-  evaluate(fen: string, depth = 14): Promise<EngineEvaluation> {
+  evaluate(fen: string, depth = 14, multiPv = 3): Promise<EngineEvaluation> {
     try {
       const chess = new Chess(fen)
       if (chess.isGameOver()) {
@@ -166,10 +167,15 @@ export class StockfishEngine {
       // Let Stockfish report invalid FEN through its own error path.
     }
 
+    const clampedMultiPv = Math.max(1, Math.min(10, Math.round(multiPv)))
     const run = async () => {
       await this.init()
       if (!this.worker) throw new Error('engine-not-ready')
       if (this.search) this.stop()
+      if (clampedMultiPv !== this.currentMultiPv) {
+        this.worker.postMessage(`setoption name MultiPV value ${clampedMultiPv}`)
+        this.currentMultiPv = clampedMultiPv
+      }
       return new Promise<EngineEvaluation>((resolve, reject) => {
         this.search = { lines: new Map(), bestMove: null, ponder: null, depth: 0 }
         this.searchResolve = resolve
@@ -197,6 +203,7 @@ export class StockfishEngine {
 
   destroy(): void {
     this.destroyed = true
+    this.currentMultiPv = 3
     if (this.initTimer !== null) window.clearTimeout(this.initTimer)
     this.stop()
     this.worker?.terminate()

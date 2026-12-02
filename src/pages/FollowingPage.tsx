@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Globe, Heart, Link2, LoaderCircle, Search, Square, Star, Swords } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Globe, Heart, Link2, LoaderCircle, Play, Search, Square, Star, Swords } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -479,10 +479,16 @@ export function FollowingPage() {
             )
           ) : null}
           {players.length >= 2 ? (
-            <Link to="/following/compare" className="button button--primary">
-              <Swords size={17} />
-              {locale.startsWith('es') ? 'Comparar (IA)' : 'Compare (AI)'}
-            </Link>
+            <>
+              <Link to="/following/compare?mode=sim" className="button button--outline">
+                <Play size={16} />
+                {isEs ? 'Simular partida' : 'Simulate match'}
+              </Link>
+              <Link to="/following/compare" className="button button--primary">
+                <Swords size={17} />
+                {locale.startsWith('es') ? 'Comparar (IA)' : 'Compare (AI)'}
+              </Link>
+            </>
           ) : null}
         </div>
       </header>
