@@ -208,10 +208,11 @@ export async function runOpenRouterToolTurn(opts: {
   model: string
   messages: OpenRouterAgentMessage[]
   tools?: OpenRouterToolDefinition[]
+  toolChoice?: 'auto' | 'none'
   temperature?: number
   maxTokens?: number
   signal?: AbortSignal
-}): Promise<{ content: string; toolCalls: OpenRouterToolCall[] }> {
+}): Promise<{ content: string; toolCalls: OpenRouterToolCall[]; finishReason?: string }> {
   const cleanKey = sanitizeApiKey(opts.key)
   if (!cleanKey) {
     throw new Error('Falta configurar el token de OpenRouter.')
@@ -229,7 +230,7 @@ export async function runOpenRouterToolTurn(opts: {
   }
   if (opts.tools && opts.tools.length > 0) {
     body.tools = opts.tools
-    body.tool_choice = 'auto'
+    body.tool_choice = opts.toolChoice ?? 'auto'
   }
 
   const res = await fetch(`${BASE}/chat/completions`, {
@@ -261,6 +262,8 @@ export async function runOpenRouterToolTurn(opts: {
   const json = (await res.json()) as {
     error?: { message?: string }
     choices?: Array<{
+      finish_reason?: string
+      error?: { message?: string }
       message?: {
         content?: string | Array<{ type?: string; text?: string }> | null
         reasoning?: string | null
@@ -274,7 +277,12 @@ export async function runOpenRouterToolTurn(opts: {
     throw new Error(`OpenRouter: ${json.error.message}`)
   }
 
-  const message = json.choices?.[0]?.message
+  const choice = json.choices?.[0]
+  if (choice?.error?.message) {
+    throw new Error(`OpenRouter: ${choice.error.message}`)
+  }
+
+  const message = choice?.message
   const toolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls : []
   let contentText = ''
   if (typeof message?.content === 'string') {
@@ -293,6 +301,7 @@ export async function runOpenRouterToolTurn(opts: {
 
   return {
     content: contentText,
-    toolCalls
+    toolCalls,
+    finishReason: choice?.finish_reason
   }
 }
