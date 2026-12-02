@@ -33,34 +33,52 @@ const SAFE_HTML_TAGS = new Set([
 
 const SAFE_HTML_ATTRS = new Set(['class', 'title', 'colspan', 'rowspan', 'scope', 'href', 'target', 'rel'])
 
+const SAFE_SVG_TAGS = new Set([
+  'svg', 'g', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path',
+  'text', 'tspan', 'defs', 'lineargradient', 'stop', 'title'
+])
+
+const SAFE_SVG_ATTRS = new Set([
+  'viewbox', 'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy',
+  'r', 'rx', 'ry', 'd', 'points', 'fill', 'stroke', 'stroke-width',
+  'stroke-dasharray', 'stroke-linecap', 'opacity', 'fill-opacity',
+  'text-anchor', 'dominant-baseline', 'font-size', 'font-weight',
+  'transform', 'offset', 'stop-color', 'stop-opacity', 'id', 'role',
+  'aria-label', 'preserveaspectratio', 'class'
+])
+
 /**
  * Strip dangerous tags/attributes while keeping clean semantic HTML for Rookmark cards.
  */
-export function sanitizeReportHtml(rawHtml: string): string {
+export function sanitizeReportHtml(rawHtml: string, allowSvg = false): string {
   const input = String(rawHtml || '').trim()
   if (!input) return ''
 
   if (typeof DOMParser !== 'undefined') {
     const doc = new DOMParser().parseFromString(input, 'text/html')
+    const blocked = ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'math', 'meta', 'base', 'link', 'foreignobject', 'use', 'image']
+    if (!allowSvg) blocked.push('svg')
     const walk = (node: Node) => {
       for (const child of [...node.childNodes]) {
         if (child.nodeType === Node.ELEMENT_NODE) {
           const el = child as Element
           const tag = el.tagName.toLowerCase()
-          if (['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'svg', 'math', 'meta', 'base', 'link'].includes(tag)) {
+          if (blocked.includes(tag)) {
             el.remove()
             continue
           }
-          if (!SAFE_HTML_TAGS.has(tag)) {
+          const isSvgTag = allowSvg && SAFE_SVG_TAGS.has(tag)
+          if (!SAFE_HTML_TAGS.has(tag) && !isSvgTag) {
             const frag = doc.createDocumentFragment()
             while (el.firstChild) frag.appendChild(el.firstChild)
             walk(frag)
             el.replaceWith(frag)
             continue
           }
+          const allowedAttrs = isSvgTag ? SAFE_SVG_ATTRS : SAFE_HTML_ATTRS
           for (const attr of [...el.attributes]) {
             const name = attr.name.toLowerCase()
-            if (!SAFE_HTML_ATTRS.has(name) || name.startsWith('on')) {
+            if (!allowedAttrs.has(name) || name.startsWith('on')) {
               el.removeAttribute(attr.name)
               continue
             }
@@ -86,22 +104,29 @@ export function sanitizeReportHtml(rawHtml: string): string {
 
   let cleaned = input
   let prev = ''
+  const stripTag = allowSvg
+    ? 'script|style|iframe|object|embed|form|input|button|math|meta|base|link|foreignobject|use|image'
+    : 'script|style|iframe|object|embed|form|input|button|svg|math|meta|base|link'
   while (prev !== cleaned) {
     prev = cleaned
     cleaned = cleaned
-      .replace(/<(script|style|iframe|object|embed|form|input|button|svg|math|meta|base|link)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
-      .replace(/<(script|style|iframe|object|embed|form|input|button|svg|math|meta|base|link)\b[^>]*\/?>/gi, '')
+      .replace(new RegExp(`<(${stripTag})\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>`, 'gi'), '')
+      .replace(new RegExp(`<(${stripTag})\\b[^>]*\\/?>`, 'gi'), '')
       .replace(/[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
       .replace(/(?:javascript|vbscript|data\s*:\s*text\/html)\s*:/gi, '')
   }
   return cleaned.trim()
 }
 
+export function sanitizeRichHtmlWithSvg(rawHtml: string): string {
+  return sanitizeReportHtml(rawHtml, true)
+}
+
 /**
  * Extract HTML body and AI-generated follow-up questions from the model response.
  * Expected format: HTML + optional <suggestions>["...", "..."]</suggestions>
  */
-export function parseAiCoachOutput(raw: string): AiCoachResponse {
+export function parseAiCoachOutput(raw: string, allowSvg = false): AiCoachResponse {
   let text = String(raw || '').trim()
   // Unwrap markdown ```html fences if the model wrapped it
   const htmlFence = text.match(/```html\s*([\s\S]*?)```/i)
@@ -128,9 +153,13 @@ export function parseAiCoachOutput(raw: string): AiCoachResponse {
   }
 
   return {
-    html: sanitizeReportHtml(text),
+    html: sanitizeReportHtml(text, allowSvg),
     suggestions
   }
+}
+
+export function parseRichAiOutput(raw: string): AiCoachResponse {
+  return parseAiCoachOutput(raw, true)
 }
 
 /**

@@ -18,6 +18,9 @@ const PlayerDashboardPage = lazy(() =>
 const ComparePlayersPage = lazy(() =>
   import('./pages/ComparePlayersPage').then((module) => ({ default: module.ComparePlayersPage }))
 )
+const SqlAssistantPage = lazy(() =>
+  import('./pages/SqlAssistantPage').then((module) => ({ default: module.SqlAssistantPage }))
+)
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })))
 
 function RouteFallback() {
@@ -56,6 +59,7 @@ export function App() {
                     <Route path="following" element={<FollowingPage />} />
                     <Route path="following/compare" element={<ComparePlayersPage />} />
                     <Route path="following/:playerId" element={<PlayerDashboardPage />} />
+                    <Route path="assistant" element={<SqlAssistantPage />} />
                     <Route path="settings" element={<SettingsPage />} />
                     <Route path="*" element={<DashboardPage />} />
                   </Route>

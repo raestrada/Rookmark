@@ -1,0 +1,100 @@
+import path from 'node:path'
+import initSqlJs from 'sql.js'
+import { describe, expect, it } from 'vitest'
+import { RookmarkDatabase, validateReadOnlySql } from '../db/database'
+import { sanitizeRichHtmlWithSvg } from './aiCoach'
+
+describe('validateReadOnlySql', () => {
+  it('allows single SELECT and WITH CTE queries (even with leading comments or trailing semicolon)', () => {
+    expect(validateReadOnlySql('  -- comment\nSELECT * FROM players LIMIT 10;  ')).toBe('SELECT * FROM players LIMIT 10')
+    expect(validateReadOnlySql("WITH cte AS (SELECT id FROM games WHERE white LIKE '%Delete%') SELECT * FROM cte")).toContain(
+      'WITH cte AS'
+    )
+  })
+
+  it('blocks writes, DDL, PRAGMA, and multi-statement queries', () => {
+    expect(() => validateReadOnlySql('DELETE FROM games')).toThrow()
+    expect(() => validateReadOnlySql('DROP TABLE players')).toThrow()
+    expect(() => validateReadOnlySql('INSERT INTO follows VALUES ("a","","")')).toThrow()
+    expect(() => validateReadOnlySql('UPDATE players SET name = "x"')).toThrow()
+    expect(() => validateReadOnlySql('PRAGMA table_info(players)')).toThrow()
+    expect(() => validateReadOnlySql('SELECT 1; DROP TABLE games')).toThrow()
+    expect(() => validateReadOnlySql('   ')).toThrow()
+  })
+})
+
+describe('RookmarkDatabase.executeReadOnlySql + analytics views', () => {
+  it('queries v_followed_players, v_game_metrics, and v_tournament_results cleanly', async () => {
+    const SQL = await initSqlJs({
+      locateFile: (file) => path.join(process.cwd(), 'node_modules/sql.js/dist', file)
+    })
+    const raw = new SQL.Database()
+    raw.run(`
+      CREATE TABLE tournaments (id TEXT PRIMARY KEY, name TEXT NOT NULL, source_url TEXT, federation TEXT, date_text TEXT, year INTEGER, imported_at TEXT NOT NULL, filename TEXT, players_count INTEGER NOT NULL DEFAULT 0, is_demo INTEGER NOT NULL DEFAULT 0, current_round INTEGER, total_rounds INTEGER, is_final INTEGER NOT NULL DEFAULT 0, last_source_update TEXT, source_key TEXT);
+      CREATE TABLE players (id TEXT PRIMARY KEY, fide_id TEXT, name TEXT NOT NULL, normalized_name TEXT NOT NULL, federation TEXT, title TEXT, sex TEXT, birth_year INTEGER, club TEXT);
+      CREATE TABLE tournament_players (tournament_id TEXT NOT NULL, player_id TEXT NOT NULL, rank INTEGER, rating_used INTEGER, fide_rating INTEGER, national_rating INTEGER, points REAL, performance INTEGER, board INTEGER, age INTEGER, raw_json TEXT, snapshot_round INTEGER, PRIMARY KEY (tournament_id, player_id));
+      CREATE TABLE tournament_snapshots (id TEXT PRIMARY KEY, tournament_id TEXT NOT NULL, round INTEGER, is_final INTEGER NOT NULL DEFAULT 0, snapshot_type TEXT, last_source_update TEXT, filename TEXT, players_count INTEGER NOT NULL DEFAULT 0, imported_at TEXT NOT NULL);
+      CREATE TABLE games (id TEXT PRIMARY KEY, tournament_id TEXT, white TEXT NOT NULL, black TEXT NOT NULL, event TEXT, site TEXT, date TEXT, result TEXT NOT NULL, round TEXT, pgn TEXT NOT NULL, source TEXT NOT NULL, lichess_id TEXT, lichess_url TEXT, identity_key TEXT, imported_at TEXT NOT NULL);
+      CREATE TABLE game_analyses (game_id TEXT PRIMARY KEY, depth INTEGER NOT NULL, analysis_json TEXT NOT NULL, analyzed_at TEXT NOT NULL);
+      CREATE TABLE game_player_links (game_id TEXT NOT NULL, player_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (game_id, player_id));
+      CREATE TABLE follows (player_id TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL);
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE saved_filters (id TEXT PRIMARY KEY, name TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
+    `)
+
+    raw.run(`INSERT INTO players VALUES ('p1', '3490440', 'Estrada, Victoria', 'estrada victoria', 'CHI', NULL, 'F', 2016, 'Club')`)
+    raw.run(`INSERT INTO follows VALUES ('p1', NULL, '2026-01-01')`)
+    raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"standard":1450,"rapid":1430,"blitz":1428}')`)
+    raw.run(`INSERT INTO tournaments VALUES ('t1', 'Sudamericano U10F', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`)
+    raw.run(`INSERT INTO tournament_players VALUES ('t1', 'p1', 4, 1450, 1450, NULL, 6.5, 1520, NULL, 10, NULL, NULL)`)
+    raw.run(`INSERT INTO games VALUES ('g1', 't1', 'Estrada, Victoria', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 1-0', 'pgn', NULL, NULL, 'k1', '2026-11-01')`)
+    raw.run(
+      `INSERT INTO game_analyses VALUES ('g1', 12, '{"whiteAccuracy":82.4,"blackAccuracy":71.2,"whiteAcpl":65,"blackAcpl":140,"whiteBlunders":1,"blackBlunders":3,"opening":{"eco":"C50","name":"Italian Game"},"reachedPhase":"endgame","style":{"white":{"brilliantMoves":1},"black":{"brilliantMoves":0}},"moves":[1,2,3,4,5,6,7,8,9,10]}', '2026-11-01')`
+    )
+    raw.run(`INSERT INTO game_player_links VALUES ('g1', 'p1', '2026-11-01')`)
+
+    const db = RookmarkDatabase.fromSqlJsDatabase(raw)
+
+    const pRes = db.executeReadOnlySql('SELECT name, fide_std, tournaments_count, games_count FROM v_followed_players')
+    expect(pRes.rows).toEqual([{ name: 'Estrada, Victoria', fide_std: 1450, tournaments_count: 1, games_count: 1 }])
+
+    const gRes = db.executeReadOnlySql(
+      'SELECT white_acc, white_acpl, white_brilliant, opening_eco, plies FROM v_game_metrics WHERE game_id = "g1"'
+    )
+    expect(gRes.rows).toEqual([
+      { white_acc: 82.4, white_acpl: 65, white_brilliant: 1, opening_eco: 'C50', plies: 10 }
+    ])
+
+    const tRes = db.executeReadOnlySql('SELECT tournament_name, rank, points, is_followed FROM v_tournament_results')
+    expect(tRes.rows).toEqual([
+      { tournament_name: 'Sudamericano U10F', rank: 4, points: 6.5, is_followed: 1 }
+    ])
+  })
+})
+
+describe('sanitizeRichHtmlWithSvg', () => {
+  it('keeps pure inline SVG charts while stripping script, foreignObject, use, and event handlers', () => {
+    const dirty = `
+      <div>
+        <h3>Ranking</h3>
+        <svg viewBox="0 0 400 120" role="img" onload="alert(1)">
+          <rect x="10" y="20" width="120" height="24" fill="#2e9d68" onclick="evil()" />
+          <text x="140" y="36" fill="currentColor">Victoria</text>
+          <foreignObject><div>bad</div></foreignObject>
+          <use href="#x" />
+          <script>alert(2)</script>
+        </svg>
+      </div>
+    `
+    const clean = sanitizeRichHtmlWithSvg(dirty)
+    expect(clean).toContain('<svg')
+    expect(clean).toContain('<rect')
+    expect(clean).toContain('Victoria')
+    expect(clean).not.toContain('script')
+    expect(clean).not.toContain('foreignObject')
+    expect(clean).not.toContain('foreignobject')
+    expect(clean).not.toContain('<use')
+    expect(clean).not.toContain('onload')
+    expect(clean).not.toContain('onclick')
+  })
+})
