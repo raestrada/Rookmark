@@ -33,7 +33,7 @@ export function TournamentRecord({
 }) {
   const { locale } = useLocale()
   const isEs = locale.startsWith('es')
-  const pager = usePagination(profile.results, 15, profile.totalTournaments)
+  const pager = usePagination(profile.results, 12, profile.totalTournaments)
   const resolvedOpponentElo =
     profile.averageOpponentElo !== null && pgnAvgOpponentElo !== null
       ? Math.round((profile.averageOpponentElo + pgnAvgOpponentElo) / 2)
@@ -270,6 +270,7 @@ export function TournamentRecord({
           totalItems={pager.totalItems}
           pageSize={pager.pageSize}
           onPageChange={pager.setPage}
+          onPageSizeChange={pager.setPageSize}
         />
       </article>
     </>

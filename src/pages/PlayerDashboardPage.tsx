@@ -245,7 +245,7 @@ export function PlayerDashboardPage() {
 
   const gamesPager = usePagination(
     filteredSortedGames,
-    20,
+    12,
     `${playerId}:${profile?.totalGames ?? 0}:${gamesColorFilter}:${gamesSortOrder}`
   )
 
@@ -1427,6 +1427,7 @@ export function PlayerDashboardPage() {
             totalItems={gamesPager.totalItems}
             pageSize={gamesPager.pageSize}
             onPageChange={gamesPager.setPage}
+            onPageSizeChange={gamesPager.setPageSize}
           />
           </>
         ) : (

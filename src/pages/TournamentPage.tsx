@@ -87,7 +87,7 @@ export function TournamentPage() {
 
   const isEs = locale.startsWith('es')
   const isUnstarted = tournament ? isTournamentUnstarted(tournament) : false
-  const r1BoardsPager = usePagination(r1Pairing?.boards ?? [], 20, `${tournament?.id ?? ''}:${r1Pairing?.calculatedAt ?? ''}`)
+  const r1BoardsPager = usePagination(r1Pairing?.boards ?? [], 15, `${tournament?.id ?? ''}:${r1Pairing?.calculatedAt ?? ''}`)
 
   const handleCalculateRound1 = async () => {
     if (!tournament || r1Busy) return
@@ -200,7 +200,7 @@ export function TournamentPage() {
     })
   }, [filtered, sortKey, sortAsc, pinFavorites, primaryFavoriteId, followed])
 
-  const standingsPager = usePagination(sorted, 40, `${tournament?.id ?? ''}:${sortKey}:${sortAsc}:${sorted.length}`)
+  const standingsPager = usePagination(sorted, 20, `${tournament?.id ?? ''}:${sortKey}:${sortAsc}:${sorted.length}`)
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortAsc((value) => !value)
@@ -497,6 +497,7 @@ export function TournamentPage() {
                 totalItems={r1BoardsPager.totalItems}
                 pageSize={r1BoardsPager.pageSize}
                 onPageChange={r1BoardsPager.setPage}
+                onPageSizeChange={r1BoardsPager.setPageSize}
               />
             </>
           ) : null}
@@ -702,6 +703,7 @@ export function TournamentPage() {
                 totalItems={standingsPager.totalItems}
                 pageSize={standingsPager.pageSize}
                 onPageChange={standingsPager.setPage}
+                onPageSizeChange={standingsPager.setPageSize}
               />
             </>
           ) : (
