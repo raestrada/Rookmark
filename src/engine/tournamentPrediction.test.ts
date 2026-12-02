@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildStockfishCalibrator,
   davidsonOutcomeProbs,
   defaultIterationsForField,
   estimateBayesianEffectiveElo,
@@ -138,7 +139,7 @@ describe('tournament Swiss Monte Carlo prediction', () => {
     })
     expect(twoPgns.usedStockfish).toBe(false)
     expect(twoPgns.effectiveElo).toBe(1450)
-    expect(twoPgns.sigma).toBe(72)
+    expect(twoPgns.sigma).toBe(70)
 
     const fourPgns = estimateBayesianEffectiveElo({
       primaryAnchor: 1450,
@@ -149,7 +150,17 @@ describe('tournament Swiss Monte Carlo prediction', () => {
       playedTournaments: 0
     })
     expect(fourPgns.usedStockfish).toBe(true)
-    expect(fourPgns.effectiveElo).toBeLessThan(1480) // Bounded & shrunk (~+20 Elo, not +150!)
+    expect(fourPgns.effectiveElo).toBeLessThan(1480) // Bounded & shrunk
+
+    const unratedFewPgns = estimateBayesianEffectiveElo({
+      primaryAnchor: null,
+      unratedAnchor: 1300,
+      stockfishElo: 1440,
+      analyzedGames: 4,
+      avgPerformance: null,
+      playedTournaments: 0
+    })
+    expect(unratedFewPgns.effectiveElo).toBeLessThan(1330) // Anchored to unratedAnchor
 
     const deepSample = estimateBayesianEffectiveElo({
       primaryAnchor: 1450,
@@ -160,6 +171,18 @@ describe('tournament Swiss Monte Carlo prediction', () => {
       playedTournaments: 8
     })
     expect(deepSample.effectiveElo).toBeGreaterThan(fourPgns.effectiveElo)
-    expect(deepSample.sigma).toBe(45)
+    expect(deepSample.sigma).toBe(46)
+  })
+
+  it('calibrates inflated Stockfish ACPL Elo onto the FIDE scale without bias', () => {
+    const calibrate = buildStockfishCalibrator([
+      { fide: 1800, sf: 1920 },
+      { fide: 1700, sf: 1875 },
+      { fide: 1568, sf: 1900 },
+      { fide: 1428, sf: 1800 },
+      { fide: 1411, sf: 1780 }
+    ])
+    expect(calibrate(1745)).toBeLessThan(1480)
+    expect(calibrate(1920)).toBeGreaterThan(1600)
   })
 })

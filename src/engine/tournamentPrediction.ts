@@ -97,8 +97,46 @@ export function davidsonOutcomeProbs(
 }
 
 /**
+ * Fit an empirical linear calibration mapping Stockfish ACPL Elo onto the FIDE Elo scale
+ * using players who have both ratings. Prevents systematic +250..+350 Elo bias on followed players.
+ */
+export function buildStockfishCalibrator(
+  pairs: Array<{ fide: number; sf: number }>
+): (rawSf: number) => number {
+  if (pairs.length >= 4) {
+    const n = pairs.length
+    let sumX = 0
+    let sumY = 0
+    for (const p of pairs) {
+      sumX += p.sf
+      sumY += p.fide
+    }
+    const meanX = sumX / n
+    const meanY = sumY / n
+    let num = 0
+    let den = 0
+    for (const p of pairs) {
+      const dx = p.sf - meanX
+      num += dx * (p.fide - meanY)
+      den += dx * dx
+    }
+    if (den >= 2500) {
+      const slope = Math.max(0.5, Math.min(1.6, num / den))
+      const intercept = meanY - slope * meanX
+      return (rawSf: number) => Math.max(900, Math.min(2850, Math.round(intercept + slope * rawSf)))
+    }
+  }
+  if (pairs.length >= 1) {
+    const offsets = pairs.map((p) => p.sf - p.fide)
+    const medOffset = Math.max(50, Math.min(450, median(offsets)))
+    return (rawSf: number) => Math.max(900, Math.min(2850, Math.round(rawSf - medOffset)))
+  }
+  return (rawSf: number) => Math.max(900, Math.min(2850, Math.round(rawSf - 280)))
+}
+
+/**
  * Bayesian shrinkage for true-strength estimation so small PGN / tournament samples
- * cannot overestimate or distort a player's effective Elo.
+ * and unrated players cannot overestimate or distort a player's effective Elo.
  */
 export function estimateBayesianEffectiveElo(params: {
   primaryAnchor: number | null
@@ -110,46 +148,44 @@ export function estimateBayesianEffectiveElo(params: {
 }): { effectiveElo: number; sigma: number; usedStockfish: boolean; usedPerformance: boolean } {
   const { primaryAnchor, unratedAnchor, stockfishElo, analyzedGames, avgPerformance, playedTournaments } = params
 
+  const baseAnchor = primaryAnchor ?? unratedAnchor
   const clampToAnchor = (val: number, maxDelta: number) =>
-    primaryAnchor !== null
-      ? Math.max(primaryAnchor - maxDelta, Math.min(primaryAnchor + maxDelta, val))
-      : val
+    Math.max(baseAnchor - maxDelta, Math.min(baseAnchor + maxDelta, val))
 
   // Stockfish weight scales smoothly with sample size (0 for <=2 games to avoid small-sample inflation)
   let sfWeight = 0
-  let sfMaxDelta = 150
+  let sfMaxDelta = 120
   if (stockfishElo !== null && analyzedGames >= 3) {
     if (analyzedGames >= 12) {
-      sfWeight = 0.24
-      sfMaxDelta = 260
+      sfWeight = 0.22
+      sfMaxDelta = 200
     } else if (analyzedGames >= 6) {
-      sfWeight = 0.16
-      sfMaxDelta = 210
+      sfWeight = 0.14
+      sfMaxDelta = 160
     } else {
       sfWeight = 0.08
-      sfMaxDelta = 150
+      sfMaxDelta = 120
     }
   }
 
   // Recent tournament performance weight scales with completed tournaments
   let perfWeight = 0
-  let perfMaxDelta = 160
+  let perfMaxDelta = 140
   if (avgPerformance !== null && playedTournaments >= 2) {
     if (playedTournaments >= 5) {
-      perfWeight = 0.24
-      perfMaxDelta = 240
+      perfWeight = 0.18
+      perfMaxDelta = 200
     } else {
-      perfWeight = 0.12
-      perfMaxDelta = 160
+      perfWeight = 0.10
+      perfMaxDelta = 140
     }
   }
 
-  let weightedSum = 0
-  let totalWeight = 0
-  if (primaryAnchor !== null) {
-    weightedSum += primaryAnchor * 0.52
-    totalWeight += 0.52
-  }
+  // Always anchor to primaryAnchor (or unratedAnchor for unrated players) so small samples stay regularized
+  const anchorWeight = primaryAnchor !== null ? 0.65 : 0.72
+  let weightedSum = baseAnchor * anchorWeight
+  let totalWeight = anchorWeight
+
   if (perfWeight > 0 && avgPerformance !== null) {
     weightedSum += clampToAnchor(avgPerformance, perfMaxDelta) * perfWeight
     totalWeight += perfWeight
@@ -159,17 +195,19 @@ export function estimateBayesianEffectiveElo(params: {
     totalWeight += sfWeight
   }
 
-  const effectiveElo = totalWeight > 0 ? Math.round(weightedSum / totalWeight) : unratedAnchor
+  const effectiveElo = Math.round(weightedSum / totalWeight)
 
   // Glicko-2 inspired rating uncertainty (RD): tighter only with deep multi-source evidence
   const sigma =
     primaryAnchor === null
-      ? 115
-      : sfWeight >= 0.16 && perfWeight >= 0.12
-        ? 45
+      ? sfWeight >= 0.14
+        ? 90
+        : 105
+      : sfWeight >= 0.14 && perfWeight >= 0.10
+        ? 46
         : sfWeight > 0 || perfWeight > 0
           ? 58
-          : 72
+          : 70
 
   return {
     effectiveElo,
@@ -640,7 +678,8 @@ function preparePredictionInputs(
   }
   const unratedAnchor = Math.max(1000, Math.min(1450, Math.round(median(knownRatings) - 160)))
 
-  const simPlayers: SimulationInputPlayer[] = players.map((p) => {
+  // Pre-collect followed players' Stockfish & recent performance metrics to calibrate SF onto the FIDE scale
+  const precomputed = players.map((p) => {
     const followed = followedMap.get(p.id) ?? null
     const fide = db.getPlayerFideProfile(p.id)
     const fideElo = fide
@@ -653,24 +692,20 @@ function preparePredictionInputs(
         ? p.fideRating
         : null
     const seedElo = p.ratingUsed && p.ratingUsed > 0 ? p.ratingUsed : p.fideRating ?? p.nationalRating ?? null
+    const primaryAnchor = fideElo ?? seedElo
 
-    let stockfishElo: number | null = null
+    let rawStockfishElo: number | null = null
     let analyzedGames = 0
     let avgPerformance: number | null = null
     let playedTournaments = 0
-    const signals: string[] = []
-
-    if (fideElo) signals.push('FIDE')
-    else if (seedElo) signals.push('Seed')
 
     if (followed) {
-      signals.push('Seguida')
       const games = db.gamesForPlayer(followed.id)
       const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
       const coachProfile = buildPlayerCoachingProfile(followed, games, analyses)
       analyzedGames = coachProfile.analyzedGames
       if (coachProfile.estimatedElo) {
-        stockfishElo = Math.round(coachProfile.estimatedElo)
+        rawStockfishElo = Math.round(coachProfile.estimatedElo)
       }
       const history = db.getPlayerTournamentHistory(followed.id).filter((h) => h.id !== tournament.id)
       const tProfile = buildTournamentProfile(history)
@@ -680,7 +715,45 @@ function preparePredictionInputs(
       }
     }
 
-    const primaryAnchor = fideElo ?? seedElo
+    return {
+      p,
+      followed,
+      fide,
+      fideElo,
+      seedElo,
+      primaryAnchor,
+      rawStockfishElo,
+      analyzedGames,
+      avgPerformance,
+      playedTournaments
+    }
+  })
+
+  const calibrationPairs = precomputed
+    .filter((item) => item.primaryAnchor !== null && item.rawStockfishElo !== null && item.analyzedGames >= 3)
+    .map((item) => ({ fide: item.primaryAnchor!, sf: item.rawStockfishElo! }))
+  const calibrateSf = buildStockfishCalibrator(calibrationPairs)
+
+  const simPlayers: SimulationInputPlayer[] = precomputed.map((item) => {
+    const {
+      p,
+      followed,
+      fide,
+      fideElo,
+      seedElo,
+      primaryAnchor,
+      rawStockfishElo,
+      analyzedGames,
+      avgPerformance,
+      playedTournaments
+    } = item
+    const stockfishElo = rawStockfishElo !== null ? calibrateSf(rawStockfishElo) : null
+    const signals: string[] = []
+
+    if (fideElo) signals.push('FIDE')
+    else if (seedElo) signals.push('Seed')
+    if (followed) signals.push('Seguida')
+
     const bayesian = estimateBayesianEffectiveElo({
       primaryAnchor,
       unratedAnchor,
