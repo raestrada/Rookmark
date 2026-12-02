@@ -34,6 +34,13 @@ describe('swissPairing Round 1', () => {
     expect(pickRatingForTimeControl({ standard: 1500, rapid: 1400, blitz: 1600 }, 'blitz')).toBe(1600)
   })
 
+  it('never uses a blitz rating to seed a classical event', () => {
+    expect(pickRatingForTimeControl({ standard: null, rapid: null, blitz: 1428 }, 'standard')).toBeNull()
+    expect(pickRatingForTimeControl({ standard: null, rapid: 1400, blitz: 1428 }, 'standard')).toBeNull()
+    expect(pickRatingForTimeControl({ standard: 1500, rapid: null, blitz: 1428 }, 'blitz')).toBe(1428)
+    expect(pickRatingForTimeControl({ standard: 1500, rapid: null, blitz: 1428 }, 'rapid')).toBeNull()
+  })
+
   it('pairs S1 vs S2 with alternating Round 1 colors and bye for odd players', () => {
     const players = [
       p('p3', 'Player C', 1400),

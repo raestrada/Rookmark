@@ -17,12 +17,24 @@ All responses include `Access-Control-Allow-Origin: *`.
 
 ## FIDE data
 
-`/fide/player/:id` tries the official `ratings.fide.com` page first, then the
-Lichess FIDE mirror (which is built from the official monthly rating lists) when
-FIDE's WAF blocks the request. FIDE aggressively throttles datacenter IPs,
-including Cloudflare's, so the mirror is the practical source in production; the
-official attempt is kept because it is the only source that distinguishes
-"Not rated" players. Successful lookups are cached for 6 hours in the Worker.
+`/fide/player/:id` answers from a **D1 table built from FIDE's official monthly
+downloadable lists** (`standard/rapid/blitz_rating_list.zip`). That source is
+authoritative, includes the latest monthly removals, and is not blocked by FIDE's
+WAF. A row with all three ratings `NULL` means the player is **not rated**.
+
+IDs not present in D1 (new players, players outside the current ID list) fall
+back to the official `ratings.fide.com` page and then to the Lichess FIDE mirror.
+FIDE throttles datacenter IPs aggressively, so those live paths are best-effort.
+
+The D1 table is refreshed on the 2nd of each month by
+`.github/workflows/refresh-fide.yml`, using `scripts/build-fide-data.mjs` and the
+ID list in `data/fide-ids.txt`. To add newly imported players, regenerate that
+file from a Rookmark backup and re-run the workflow:
+
+```bash
+node scripts/export-fide-ids.mjs /path/to/rookmark.sqlite
+gh workflow run refresh-fide.yml
+```
 
 ## Deploy
 

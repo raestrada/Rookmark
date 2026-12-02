@@ -1474,6 +1474,32 @@ export class RookmarkDatabase {
              WHERE tournament_id = ? AND player_id = ?`,
             [item.ratingForEvent, item.ratingForEvent, tournamentIdValue, item.playerId]
           )
+        } else {
+          // No rating for this cadence: clear the old FIDE value instead of
+          // leaving a stale blitz/rapid number in a classical event.
+          const current = this.one<{
+            national_rating: number | null
+            raw_json: string | null
+          }>(
+            `SELECT national_rating, raw_json FROM tournament_players
+             WHERE tournament_id = ? AND player_id = ?`,
+            [tournamentIdValue, item.playerId]
+          )
+          let importedRating = 0
+          try {
+            importedRating = Number(JSON.parse(current?.raw_json ?? '{}')?.ratingUsed) || 0
+          } catch {
+            importedRating = 0
+          }
+          const fallback =
+            current?.national_rating && current.national_rating > 0 ? current.national_rating : importedRating
+          this.db.run(
+            `UPDATE tournament_players
+             SET fide_rating = NULL,
+                 rating_used = ?
+             WHERE tournament_id = ? AND player_id = ?`,
+            [fallback, tournamentIdValue, item.playerId]
+          )
         }
         this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
           `player_fide:${item.playerId}`,
