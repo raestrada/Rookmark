@@ -1,0 +1,38 @@
+name: Refresh FIDE ratings
+
+on:
+  schedule:
+    # FIDE publishes the monthly lists around the 1st; wait a day.
+    - cron: '23 5 2 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-fide
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build D1 seed from the official FIDE lists
+        working-directory: workers/rookmark-proxy
+        run: node scripts/build-fide-data.mjs
+      - name: Apply schema
+        working-directory: workers/rookmark-proxy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler d1 execute rookmark-fide --remote --file schema.sql --yes
+      - name: Import ratings
+        working-directory: workers/rookmark-proxy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler d1 execute rookmark-fide --remote --file data/fide-data.sql --yes

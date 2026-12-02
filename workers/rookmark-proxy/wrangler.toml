@@ -15,3 +15,10 @@ enabled = true
 name = "RATE_LIMITER"
 namespace_id = "1001"
 simple = { limit = 120, period = 60 }
+
+# Official FIDE ratings imported from the monthly downloadable lists
+# (see scripts/build-fide-data.mjs). Authoritative and not blocked by FIDE's WAF.
+[[d1_databases]]
+binding = "FIDE_DB"
+database_name = "rookmark-fide"
+database_id = "78ad75ef-9d7f-467d-a57b-4b528d963075"

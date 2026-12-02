@@ -128,7 +128,7 @@ interface FideProfile {
   standardLabel: string | null
   rapidLabel: string | null
   blitzLabel: string | null
-  source: 'fide'
+  source: 'fide' | 'fide-list'
   fetchedAt: string
 }
 
@@ -258,14 +258,52 @@ async function fallbackLichessMirror(fideId: string): Promise<Response> {
   }
 }
 
-async function handleFideProfile(id: string, debug = false): Promise<Response> {
+async function handleFideProfile(id: string, debug = false, db?: D1Database): Promise<Response> {
   const fideId = id.replace(/\D/g, '')
   if (!fideId) return json({ error: 'invalid-fide-id' }, 400)
-  const cacheKey = new Request(`https://rookmark-proxy.internal/fide/v2/${fideId}`, { method: 'GET' })
-  const cache = caches.default
-  if (!debug) {
-    const cached = await cache.match(cacheKey)
-    if (cached) return withCors(cached)
+
+  // Official monthly lists in D1: instant, authoritative and immune to FIDE's
+  // datacenter-IP throttling. A row with all ratings null means "not rated".
+  if (db) {
+    try {
+      const row = await db
+        .prepare(
+          `SELECT id, name, federation, title, birth_year, standard, rapid, blitz, updated_at
+           FROM fide_players WHERE id = ?`
+        )
+        .bind(fideId)
+        .first<FideRow>()
+      if (row) {
+        const profile: FideProfile = {
+          fideId,
+          name: row.name ?? null,
+          federation: row.federation ?? null,
+          federationName: null,
+          title: row.title ?? null,
+          sex: null,
+          birthYear: row.birth_year ?? null,
+          standard: row.standard ?? null,
+          rapid: row.rapid ?? null,
+          blitz: row.blitz ?? null,
+          standardLabel: row.standard ? String(row.standard) : 'Not rated',
+          rapidLabel: row.rapid ? String(row.rapid) : 'Not rated',
+          blitzLabel: row.blitz ? String(row.blitz) : 'Not rated',
+          source: 'fide-list',
+          fetchedAt: row.updated_at
+        }
+        const response = new Response(JSON.stringify(profile), {
+          headers: {
+            ...CORS_HEADERS,
+            ...SECURITY_HEADERS,
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store'
+          }
+        })
+        return response
+      }
+    } catch {
+      // D1 unavailable: fall through to the live sources.
+    }
   }
 
   // FIDE's own ratings page lists unrated players, but FIDE's WAF throttles
@@ -312,23 +350,8 @@ async function handleFideProfile(id: string, debug = false): Promise<Response> {
   // aggressive: let the Lichess FIDE mirror arbitrate "not found" vs "blocked".
   if (!parsed) {
     const mirror = await mirrorPromise
-    if (!mirror.ok) return mirror
-    // The mirror helper sets "no-store" (errors must not be cached); make the
-    // successful payload cacheable before storing it.
-    const cacheable = new Response(mirror.body, {
-      status: mirror.status,
-      headers: {
-        ...CORS_HEADERS,
-        ...SECURITY_HEADERS,
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=21600'
-      }
-    })
-    if (!debug) {
-      await cache.put(cacheKey, cacheable.clone())
-      return cacheable
-    }
-    const body = await cacheable.clone().json().catch(() => null)
+    if (!debug) return mirror
+    const body = await mirror.clone().json().catch(() => null)
     return json({ trace, mirrorStatus: mirror.status, mirror: body }, mirror.status === 404 ? 404 : 200)
   }
 
@@ -349,10 +372,9 @@ async function handleFideProfile(id: string, debug = false): Promise<Response> {
       ...CORS_HEADERS,
       ...SECURITY_HEADERS,
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'public, max-age=21600'
+      'Cache-Control': 'no-store'
     }
   })
-  if (!debug) await cache.put(cacheKey, response.clone())
   return response
 }
 
@@ -452,8 +474,30 @@ interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>
 }
 
+interface D1PreparedStatement {
+  bind(...values: unknown[]): D1PreparedStatement
+  first<T = unknown>(): Promise<T | null>
+}
+
+interface D1Database {
+  prepare(query: string): D1PreparedStatement
+}
+
+interface FideRow {
+  id: string
+  name: string | null
+  federation: string | null
+  title: string | null
+  birth_year: number | null
+  standard: number | null
+  rapid: number | null
+  blitz: number | null
+  updated_at: string
+}
+
 interface Env {
   RATE_LIMITER?: RateLimiter
+  FIDE_DB?: D1Database
 }
 
 /**
@@ -525,10 +569,16 @@ export default {
         return json({ ok: true, service: 'rookmark-proxy', version: 1 })
       }
       if (path === '/fide/player') {
-        return await handleFideProfile(url.searchParams.get('id') ?? '', url.searchParams.get('debug') === '1')
+        return await handleFideProfile(
+          url.searchParams.get('id') ?? '',
+          url.searchParams.get('debug') === '1',
+          env.FIDE_DB
+        )
       }
       const fidePlayer = path.match(/^\/fide\/player\/(\d{4,12})$/)
-      if (fidePlayer) return await handleFideProfile(fidePlayer[1], url.searchParams.get('debug') === '1')
+      if (fidePlayer) {
+        return await handleFideProfile(fidePlayer[1], url.searchParams.get('debug') === '1', env.FIDE_DB)
+      }
       if (path === '/fide/calculations') return await handleFideCalculations(url)
       if (path === '/chess-results') return await handleChessResults(request, url)
       if (path === '/proxy') return await handleProxy(url)

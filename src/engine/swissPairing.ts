@@ -53,9 +53,11 @@ export function pickRatingForTimeControl(
   tc: TournamentTimeControl
 ): number | null {
   if (!fide) return null
-  if (tc === 'blitz') return fide.blitz ?? fide.rapid ?? fide.standard ?? null
-  if (tc === 'rapid') return fide.rapid ?? fide.standard ?? fide.blitz ?? null
-  return fide.standard ?? fide.rapid ?? fide.blitz ?? null
+  // Use only the rating that matches the event's time control. Falling back to
+  // another cadence is wrong: a blitz rating must never seed a classical event.
+  if (tc === 'blitz') return fide.blitz ?? null
+  if (tc === 'rapid') return fide.rapid ?? null
+  return fide.standard ?? null
 }
 
 function titleRank(title: string | null | undefined): number {

@@ -40,7 +40,7 @@ describe('fetchFideProfile', () => {
 
     const profile = await fetchFideProfile('23930055')
     expect(calls).toHaveLength(1)
-    expect(calls[0]).toBe(`${ROOKMARK_PROXY_BASE}/fide/player/23930055`)
+    expect(calls[0]).toContain(`${ROOKMARK_PROXY_BASE}/fide/player/23930055?t=`)
     expect(profile).toMatchObject({
       fideId: '23930055',
       name: 'Dominguez Ortuno, Camila',

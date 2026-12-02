@@ -35,7 +35,9 @@ function numOrNull(value: unknown): number | null {
 
 /** Official ratings scraped from ratings.fide.com (handles "Not rated" as null). */
 async function fetchOfficialFideProfile(fideId: string, signal?: AbortSignal): Promise<OfficialFidePayload> {
-  const res = await fetch(`${ROOKMARK_PROXY_BASE}/fide/player/${fideId}`, {
+  // The worker answers with no-store, but older PWA versions cached it for 6h.
+  // A changing query bypasses that browser cache so "refresh" always refreshes.
+  const res = await fetch(`${ROOKMARK_PROXY_BASE}/fide/player/${fideId}?t=${Date.now()}`, {
     headers: { Accept: 'application/json' },
     signal: signal ?? AbortSignal.timeout(15000)
   })
@@ -45,7 +47,7 @@ async function fetchOfficialFideProfile(fideId: string, signal?: AbortSignal): P
 
 /** Lichess mirror: fast, CORS-enabled, gives the 3-letter federation code. */
 async function fetchLichessFideMirror(fideId: string, signal?: AbortSignal): Promise<OfficialFidePayload> {
-  const res = await fetch(`https://lichess.org/api/fide/player/${fideId}`, {
+  const res = await fetch(`https://lichess.org/api/fide/player/${fideId}?t=${Date.now()}`, {
     headers: { Accept: 'application/json' },
     signal: signal ?? AbortSignal.timeout(15000)
   })
