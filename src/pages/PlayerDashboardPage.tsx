@@ -52,6 +52,7 @@ import { TournamentRecord } from '../components/TournamentRecord'
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { OpeningTreeCard } from '../components/OpeningTreeCard'
 import { MatchPrepTab } from '../components/MatchPrepTab'
+import { MistakeTrainerTab } from '../components/MistakeTrainerTab'
 import { ArchetypeIcon } from '../components/ArchetypeIcon'
 import { FederationFlag } from '../components/FederationFlag'
 import { LoadingState } from '../components/LoadingState'
@@ -86,7 +87,7 @@ export function PlayerDashboardPage() {
   const [loadingPlayer, setLoadingPlayer] = useState(true)
   const [games, setGames] = useState<Game[]>([])
   const [tournamentHistory, setTournamentHistory] = useState<TournamentHistoryPoint[]>([])
-  const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'openings' | 'evolution' | 'prep' | 'ai' | 'games'>('overview')
+  const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'openings' | 'evolution' | 'trainer' | 'prep' | 'ai' | 'games'>('overview')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
   )
@@ -946,6 +947,15 @@ export function PlayerDashboardPage() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === 'trainer'}
+          className={cx('dash-tab', activeTab === 'trainer' && 'is-active')}
+          onClick={() => setActiveTab('trainer')}
+        >
+          <Target size={15} /> {isEs ? 'Entrenar errores' : 'Mistake trainer'}
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === 'prep'}
           className={cx('dash-tab', activeTab === 'prep' && 'is-active')}
           onClick={() => setActiveTab('prep')}
@@ -1322,6 +1332,11 @@ export function PlayerDashboardPage() {
       {/* Evolution Charts tab */}
       {activeTab === 'evolution' ? (
         <PlayerEvolutionCharts tournaments={tournamentHistory} games={profile.games} />
+      ) : null}
+
+      {/* Interactive Mistake Trainer (SRS) tab */}
+      {activeTab === 'trainer' ? (
+        <MistakeTrainerTab player={player} games={games} analyses={analyses} />
       ) : null}
 
       {/* Pre-game Opponent Preparation Room */}

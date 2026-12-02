@@ -1,7 +1,7 @@
 {
   "name": "rookmark",
   "private": true,
-  "version": "0.9.20",
+  "version": "0.9.21",
   "type": "module",
   "description": "A local-first chess tournament companion. Your chess, bookmarked.",
   "license": "AGPL-3.0-or-later",
