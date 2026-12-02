@@ -878,6 +878,11 @@ export class RookmarkDatabase {
     return result
   }
 
+  getAnalyzedGameIds(): Set<string> {
+    const rows = this.query<{ game_id: string }>(`SELECT game_id FROM game_analyses`)
+    return new Set(rows.map((r) => r.game_id))
+  }
+
   getFollowedPlayer(playerIdValue: string): FollowedPlayer | null {
     return this.listFollowing(playerIdValue)[0] ?? null
   }
