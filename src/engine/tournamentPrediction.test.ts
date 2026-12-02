@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  davidsonOutcomeProbs,
   defaultIterationsForField,
+  estimateBayesianEffectiveElo,
   runSwissMonteCarlo,
   runSwissMonteCarloAsync,
   type SimulationInputPlayer
@@ -112,5 +114,52 @@ describe('tournament Swiss Monte Carlo prediction', () => {
     expect(updates.length).toBeGreaterThanOrEqual(2)
     expect(updates.at(-1)).toBe(450)
     expect(res.iterations).toBe(450)
+  })
+
+  it('models Davidson ternary probabilities with White advantage and skill-scaled draw rates', () => {
+    const youthEqual = davidsonOutcomeProbs(1400, 1400)
+    const gmEqual = davidsonOutcomeProbs(2700, 2700)
+    const mismatch = davidsonOutcomeProbs(2000, 1400)
+
+    expect(youthEqual.winWhite + youthEqual.draw + youthEqual.winBlack).toBeCloseTo(1, 6)
+    expect(youthEqual.winWhite).toBeGreaterThan(youthEqual.winBlack) // White advantage
+    expect(gmEqual.draw).toBeGreaterThan(youthEqual.draw) // Higher Elo -> more draws
+    expect(mismatch.draw).toBeLessThan(youthEqual.draw) // Mismatch suppresses draws
+  })
+
+  it('applies Bayesian shrinkage so few PGNs cannot overestimate effective Elo', () => {
+    const twoPgns = estimateBayesianEffectiveElo({
+      primaryAnchor: 1450,
+      unratedAnchor: 1200,
+      stockfishElo: 2050,
+      analyzedGames: 2,
+      avgPerformance: null,
+      playedTournaments: 0
+    })
+    expect(twoPgns.usedStockfish).toBe(false)
+    expect(twoPgns.effectiveElo).toBe(1450)
+    expect(twoPgns.sigma).toBe(72)
+
+    const fourPgns = estimateBayesianEffectiveElo({
+      primaryAnchor: 1450,
+      unratedAnchor: 1200,
+      stockfishElo: 2050,
+      analyzedGames: 4,
+      avgPerformance: null,
+      playedTournaments: 0
+    })
+    expect(fourPgns.usedStockfish).toBe(true)
+    expect(fourPgns.effectiveElo).toBeLessThan(1480) // Bounded & shrunk (~+20 Elo, not +150!)
+
+    const deepSample = estimateBayesianEffectiveElo({
+      primaryAnchor: 1450,
+      unratedAnchor: 1200,
+      stockfishElo: 1700,
+      analyzedGames: 20,
+      avgPerformance: 1620,
+      playedTournaments: 8
+    })
+    expect(deepSample.effectiveElo).toBeGreaterThan(fourPgns.effectiveElo)
+    expect(deepSample.sigma).toBe(45)
   })
 })

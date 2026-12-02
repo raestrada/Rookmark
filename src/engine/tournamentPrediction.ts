@@ -70,15 +70,113 @@ function gaussianRandom(rand: () => number): number {
   return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v)
 }
 
-function expectedScore(eloA: number, eloB: number): number {
-  return 1 / (1 + 10 ** ((eloB - eloA) / 400))
+const WHITE_ADVANTAGE_ELO = 35
+
+/**
+ * Davidson (1970) Bradley-Terry ternary outcome model with White advantage.
+ * Scales draw propensity (nu) empirically by average Elo level:
+ * ~15-22% draws at 1200-1600 youth/club level, rising toward ~50% at 2600+ GM level,
+ * and naturally collapsing on large rating mismatches.
+ */
+export function davidsonOutcomeProbs(
+  eloWhite: number,
+  eloBlack: number
+): { winWhite: number; draw: number; winBlack: number } {
+  const avgElo = (eloWhite + eloBlack) / 2
+  const diff = eloWhite + WHITE_ADVANTAGE_ELO - eloBlack
+  const gamma = 10 ** (diff / 400)
+  // Empirical draw parameter nu: ~0.26 at 1200, ~0.46 at 1600, ~0.78 at 2100, ~1.25 at 2600
+  const nu = Math.max(0.18, Math.min(1.45, 0.22 * Math.exp((avgElo - 1100) / 860)))
+  const drawTerm = nu * Math.sqrt(gamma)
+  const denom = gamma + 1 + drawTerm
+  return {
+    winWhite: gamma / denom,
+    draw: drawTerm / denom,
+    winBlack: 1 / denom
+  }
 }
 
-function drawProbability(eloA: number, eloB: number): number {
-  const avg = (eloA + eloB) / 2
-  const diff = Math.abs(eloA - eloB)
-  const base = Math.max(0.08, Math.min(0.32, 0.11 + (avg - 1200) / 7000))
-  return Math.max(0.04, Math.min(0.32, base * Math.exp(-diff / 340)))
+/**
+ * Bayesian shrinkage for true-strength estimation so small PGN / tournament samples
+ * cannot overestimate or distort a player's effective Elo.
+ */
+export function estimateBayesianEffectiveElo(params: {
+  primaryAnchor: number | null
+  unratedAnchor: number
+  stockfishElo: number | null
+  analyzedGames: number
+  avgPerformance: number | null
+  playedTournaments: number
+}): { effectiveElo: number; sigma: number; usedStockfish: boolean; usedPerformance: boolean } {
+  const { primaryAnchor, unratedAnchor, stockfishElo, analyzedGames, avgPerformance, playedTournaments } = params
+
+  const clampToAnchor = (val: number, maxDelta: number) =>
+    primaryAnchor !== null
+      ? Math.max(primaryAnchor - maxDelta, Math.min(primaryAnchor + maxDelta, val))
+      : val
+
+  // Stockfish weight scales smoothly with sample size (0 for <=2 games to avoid small-sample inflation)
+  let sfWeight = 0
+  let sfMaxDelta = 150
+  if (stockfishElo !== null && analyzedGames >= 3) {
+    if (analyzedGames >= 12) {
+      sfWeight = 0.24
+      sfMaxDelta = 260
+    } else if (analyzedGames >= 6) {
+      sfWeight = 0.16
+      sfMaxDelta = 210
+    } else {
+      sfWeight = 0.08
+      sfMaxDelta = 150
+    }
+  }
+
+  // Recent tournament performance weight scales with completed tournaments
+  let perfWeight = 0
+  let perfMaxDelta = 160
+  if (avgPerformance !== null && playedTournaments >= 2) {
+    if (playedTournaments >= 5) {
+      perfWeight = 0.24
+      perfMaxDelta = 240
+    } else {
+      perfWeight = 0.12
+      perfMaxDelta = 160
+    }
+  }
+
+  let weightedSum = 0
+  let totalWeight = 0
+  if (primaryAnchor !== null) {
+    weightedSum += primaryAnchor * 0.52
+    totalWeight += 0.52
+  }
+  if (perfWeight > 0 && avgPerformance !== null) {
+    weightedSum += clampToAnchor(avgPerformance, perfMaxDelta) * perfWeight
+    totalWeight += perfWeight
+  }
+  if (sfWeight > 0 && stockfishElo !== null) {
+    weightedSum += clampToAnchor(stockfishElo, sfMaxDelta) * sfWeight
+    totalWeight += sfWeight
+  }
+
+  const effectiveElo = totalWeight > 0 ? Math.round(weightedSum / totalWeight) : unratedAnchor
+
+  // Glicko-2 inspired rating uncertainty (RD): tighter only with deep multi-source evidence
+  const sigma =
+    primaryAnchor === null
+      ? 115
+      : sfWeight >= 0.16 && perfWeight >= 0.12
+        ? 45
+        : sfWeight > 0 || perfWeight > 0
+          ? 58
+          : 72
+
+  return {
+    effectiveElo,
+    sigma,
+    usedStockfish: sfWeight > 0,
+    usedPerformance: perfWeight > 0
+  }
 }
 
 function median(values: number[]): number {
@@ -158,7 +256,9 @@ function simulateSingleIteration(
   const n = acc.n
   const formElo = new Float64Array(n)
   const pts = new Float64Array(n)
+  const colorDiff = new Int8Array(n) // whites - blacks
   const oppIds: Array<Set<number>> = Array.from({ length: n }, () => new Set<number>())
+  const gameResults: Array<Array<{ opp: number; score: number }>> = Array.from({ length: n }, () => [])
 
   for (let i = 0; i < n; i += 1) {
     formElo[i] = Math.max(800, Math.min(2950, players[i].effectiveElo + gaussianRandom(rand) * players[i].sigma))
@@ -173,70 +273,138 @@ function simulateSingleIteration(
       return formElo[b] - formElo[a]
     })
 
+    // Dutch Swiss score-group pairing: split each score bracket into Top Half vs Bottom Half
     const paired = new Uint8Array(n)
-    for (let pos = 0; pos < n; pos += 1) {
-      const i = order[pos]
-      if (paired[i]) continue
+    const pairs: Array<[number, number]> = []
+    let idxStart = 0
+    while (idxStart < n) {
+      const score = pts[order[idxStart]]
+      let idxEnd = idxStart + 1
+      while (idxEnd < n && pts[order[idxEnd]] === score) idxEnd += 1
+      const bracketSize = idxEnd - idxStart
+      const half = Math.max(1, Math.floor(bracketSize / 2))
 
-      let oppPos = -1
-      for (let scan = pos + 1; scan < n; scan += 1) {
-        const cand = order[scan]
-        if (!paired[cand] && !oppIds[i].has(cand)) {
-          oppPos = scan
-          break
-        }
-      }
-      if (oppPos === -1) {
-        for (let scan = pos + 1; scan < n; scan += 1) {
+      for (let offset = 0; offset < bracketSize; offset += 1) {
+        const i = order[idxStart + offset]
+        if (paired[i]) continue
+
+        // Prefer bottom-half counterpart inside the same score group first
+        let chosen = -1
+        const preferredStart = idxStart + Math.max(offset + 1, half)
+        for (let scan = preferredStart; scan < idxEnd; scan += 1) {
           const cand = order[scan]
-          if (!paired[cand]) {
-            oppPos = scan
+          if (!paired[cand] && !oppIds[i].has(cand)) {
+            chosen = cand
             break
           }
         }
+        // Fallback within same bracket
+        if (chosen === -1) {
+          for (let scan = idxStart + offset + 1; scan < idxEnd; scan += 1) {
+            const cand = order[scan]
+            if (!paired[cand] && !oppIds[i].has(cand)) {
+              chosen = cand
+              break
+            }
+          }
+        }
+        // Float down to next score group(s)
+        if (chosen === -1) {
+          for (let scan = idxEnd; scan < n; scan += 1) {
+            const cand = order[scan]
+            if (!paired[cand] && !oppIds[i].has(cand)) {
+              chosen = cand
+              break
+            }
+          }
+        }
+        // Last resort: allow rematch if tournament has more rounds than unique opponents
+        if (chosen === -1) {
+          for (let scan = idxStart + offset + 1; scan < n; scan += 1) {
+            const cand = order[scan]
+            if (!paired[cand]) {
+              chosen = cand
+              break
+            }
+          }
+        }
+
+        if (chosen === -1) {
+          paired[i] = 1
+          pts[i] += 1 // Bye
+        } else {
+          paired[i] = 1
+          paired[chosen] = 1
+          pairs.push([i, chosen])
+        }
       }
+      idxStart = idxEnd
+    }
 
-      if (oppPos === -1) {
-        paired[i] = 1
-        pts[i] += 1
-        continue
-      }
+    for (let pIdx = 0; pIdx < pairs.length; pIdx += 1) {
+      const [a, b] = pairs[pIdx]
+      oppIds[a].add(b)
+      oppIds[b].add(a)
 
-      const j = order[oppPos]
-      paired[i] = 1
-      paired[j] = 1
-      oppIds[i].add(j)
-      oppIds[j].add(i)
+      // Color balancing: give White to player with fewer Whites so far (alternate on tie)
+      const aIsWhite =
+        colorDiff[a] < colorDiff[b]
+          ? true
+          : colorDiff[a] > colorDiff[b]
+            ? false
+            : (pIdx + r) % 2 === 0
+      const whiteIdx = aIsWhite ? a : b
+      const blackIdx = aIsWhite ? b : a
+      colorDiff[whiteIdx] += 1
+      colorDiff[blackIdx] -= 1
 
-      const edgeKey = `${players[i].playerId}|${players[j].playerId}`
+      const edgeKey = `${players[whiteIdx].playerId}|${players[blackIdx].playerId}`
       const h2hBonus = h2hEdges.get(edgeKey) ?? 0
-      const eloA = formElo[i] + h2hBonus
-      const eloB = formElo[j]
-      const expA = expectedScore(eloA, eloB)
-      const dProb = drawProbability(eloA, eloB)
-      const winA = Math.max(0, expA - dProb / 2)
+      const { winWhite, draw } = davidsonOutcomeProbs(formElo[whiteIdx] + h2hBonus, formElo[blackIdx])
       const roll = rand()
-      if (roll < winA) {
-        pts[i] += 1
-      } else if (roll < winA + dProb) {
-        pts[i] += 0.5
-        pts[j] += 0.5
+      if (roll < winWhite) {
+        pts[whiteIdx] += 1
+        gameResults[whiteIdx].push({ opp: blackIdx, score: 1 })
+        gameResults[blackIdx].push({ opp: whiteIdx, score: 0 })
+      } else if (roll < winWhite + draw) {
+        pts[whiteIdx] += 0.5
+        pts[blackIdx] += 0.5
+        gameResults[whiteIdx].push({ opp: blackIdx, score: 0.5 })
+        gameResults[blackIdx].push({ opp: whiteIdx, score: 0.5 })
       } else {
-        pts[j] += 1
+        pts[blackIdx] += 1
+        gameResults[whiteIdx].push({ opp: blackIdx, score: 0 })
+        gameResults[blackIdx].push({ opp: whiteIdx, score: 1 })
       }
     }
   }
 
-  const buchholz = new Float64Array(n)
+  // FIDE tiebreaks: Buchholz Cut-1 -> Full Buchholz -> Sonneborn-Berger
+  const buchholzCut1 = new Float64Array(n)
+  const buchholzFull = new Float64Array(n)
+  const sb = new Float64Array(n)
   for (let i = 0; i < n; i += 1) {
     let sum = 0
-    for (const opp of oppIds[i]) sum += pts[opp]
-    buchholz[i] = sum
+    let minOpp = Infinity
+    let sbSum = 0
+    const list = gameResults[i]
+    for (let k = 0; k < list.length; k += 1) {
+      const oppScore = pts[list[k].opp]
+      sum += oppScore
+      if (oppScore < minOpp) minOpp = oppScore
+      if (list[k].score === 1) sbSum += oppScore
+      else if (list[k].score === 0.5) sbSum += oppScore * 0.5
+    }
+    buchholzFull[i] = sum
+    buchholzCut1[i] = list.length > 1 && Number.isFinite(minOpp) ? sum - minOpp : sum
+    sb[i] = sbSum
   }
 
   order.sort((a, b) => {
     if (pts[b] !== pts[a]) return pts[b] - pts[a]
-    if (buchholz[b] !== buchholz[a]) return buchholz[b] - buchholz[a]
+    if (buchholzCut1[b] !== buchholzCut1[a]) return buchholzCut1[b] - buchholzCut1[a]
+    if (buchholzFull[b] !== buchholzFull[a]) return buchholzFull[b] - buchholzFull[a]
+    if (sb[b] !== sb[a]) return sb[b] - sb[a]
     return formElo[b] - formElo[a]
   })
 
@@ -487,7 +655,9 @@ function preparePredictionInputs(
     const seedElo = p.ratingUsed && p.ratingUsed > 0 ? p.ratingUsed : p.fideRating ?? p.nationalRating ?? null
 
     let stockfishElo: number | null = null
+    let analyzedGames = 0
     let avgPerformance: number | null = null
+    let playedTournaments = 0
     const signals: string[] = []
 
     if (fideElo) signals.push('FIDE')
@@ -498,38 +668,31 @@ function preparePredictionInputs(
       const games = db.gamesForPlayer(followed.id)
       const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
       const coachProfile = buildPlayerCoachingProfile(followed, games, analyses)
-      if (coachProfile.analyzedGames >= 2 && coachProfile.estimatedElo) {
+      analyzedGames = coachProfile.analyzedGames
+      if (coachProfile.estimatedElo) {
         stockfishElo = Math.round(coachProfile.estimatedElo)
-        signals.push('Stockfish')
       }
       const history = db.getPlayerTournamentHistory(followed.id).filter((h) => h.id !== tournament.id)
       const tProfile = buildTournamentProfile(history)
-      if (tProfile.averagePerformance && tProfile.totalTournaments >= 2) {
+      playedTournaments = tProfile.totalTournaments
+      if (tProfile.averagePerformance) {
         avgPerformance = Math.round(tProfile.averagePerformance)
-        signals.push('Historial')
       }
     }
 
-    // Weighted true-strength estimation
-    let weightedSum = 0
-    let totalWeight = 0
     const primaryAnchor = fideElo ?? seedElo
-    if (primaryAnchor) {
-      weightedSum += primaryAnchor * 0.5
-      totalWeight += 0.5
-    }
-    if (avgPerformance) {
-      weightedSum += avgPerformance * 0.25
-      totalWeight += 0.25
-    }
-    if (stockfishElo) {
-      weightedSum += stockfishElo * 0.25
-      totalWeight += 0.25
-    }
+    const bayesian = estimateBayesianEffectiveElo({
+      primaryAnchor,
+      unratedAnchor,
+      stockfishElo,
+      analyzedGames,
+      avgPerformance,
+      playedTournaments
+    })
+    if (bayesian.usedStockfish) signals.push(`Stockfish (${analyzedGames})`)
+    if (bayesian.usedPerformance) signals.push('Historial')
 
-    const effectiveElo = totalWeight > 0 ? Math.round(weightedSum / totalWeight) : unratedAnchor
-    const sigma =
-      totalWeight >= 0.75 ? 48 : primaryAnchor ? 68 : 105
+    const { effectiveElo, sigma } = bayesian
 
     return {
       playerId: p.id,
