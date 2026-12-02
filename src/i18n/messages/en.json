@@ -37,7 +37,7 @@
   "common.tournamentsCount": "{count, plural, =0 {No tournaments} one {# tournament} other {# tournaments}}",
   "home.eyebrow": "Private. Local. Yours.",
   "home.title": "Tournaments, simulation, and chess analysis in one place.",
-  "home.subtitle": "Import Chess-Results standings, simulate Swiss tournaments with Davidson + Stockfish, prep opponents, and analyze PGN libraries with AI — 100% local in your browser.",
+  "home.subtitle": "Simulate live clone duels with Maia ONNX, play against any player clone, predict Swiss tournaments via Monte Carlo, analyze PGNs with Stockfish WASM, and query SQLite with AI — 100% local.",
   "home.importTournament": "Import tournament",
   "home.analyzeGame": "Analyze a game",
   "home.statsTournaments": "Tournaments",

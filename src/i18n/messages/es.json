@@ -37,7 +37,7 @@
   "common.tournamentsCount": "{count, plural, =0 {Sin torneos} one {# torneo} other {# torneos}}",
   "home.eyebrow": "Privado. Local. Tuyo.",
   "home.title": "Torneos, simulación y análisis de ajedrez en un solo lugar.",
-  "home.subtitle": "Importa Chess-Results, simula torneos suizos con modelo Davidson + Stockfish, prepara rivales y analiza bibliotecas PGN con IA. 100% local en tu navegador.",
+  "home.subtitle": "Simula duelos entre clones con Maia ONNX, juega contra tu clon, predice torneos suizos Monte Carlo, analiza PGN con Stockfish WASM y consulta tu base SQLite con IA. 100% local en tu navegador.",
   "home.importTournament": "Importar torneo",
   "home.analyzeGame": "Analizar partida",
   "home.statsTournaments": "Torneos",
