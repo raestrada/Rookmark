@@ -215,4 +215,35 @@ describe('liveGameSimulator', () => {
     expect(pgn).toContain('[TimeControl "900+10"]')
     expect(pgn).toContain('1. e4 e5 2. Nf3 Nc6 1-0')
   })
+
+  it('uses optional Maia neural policy probabilities modulated by player style when provided', () => {
+    const model = buildPlayerSimModel(makePlayer('w', 'Alice'), [], new Map(), null, 'w', true)
+    const midFen = 'r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 4 7'
+    const evalMock: EngineEvaluation = {
+      depth: 7,
+      bestMove: 'c1g5',
+      lines: [{ multipv: 1, depth: 7, scoreType: 'cp', score: 20, pv: ['c1g5'] }]
+    }
+    const move = selectHumanMove({
+      chess: new Chess(midFen),
+      fen: midFen,
+      ply: 18,
+      model,
+      evaluation: evalMock,
+      remainingClockSec: 600,
+      initialClockSec: 900,
+      opponentRating: 1500,
+      maia: {
+        moves: [
+          { index: 0, uci: 'h2h3', san: 'h3', from: 'h2', to: 'h3', prob: 0.72 },
+          { index: 1, uci: 'c1g5', san: 'Bg5', from: 'c1', to: 'g5', prob: 0.28 }
+        ],
+        wdlWhite: { whiteWin: 0.36, draw: 0.32, blackWin: 0.32 }
+      },
+      rng: () => 0.2
+    })
+    expect(move.source).toBe('maia')
+    expect(move.san).toBe('h3')
+    expect(move.reasonEs).toContain('Maia')
+  })
 })
