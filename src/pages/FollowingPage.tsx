@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Heart, Link2, Search, Star, Swords } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Heart, Link2, Search, Star, Swords } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -18,6 +18,13 @@ import { Pagination, usePagination } from '../components/Pagination'
 import type { PlayerFideProfile } from '../lib/fide'
 
 type LinkedGame = Game & { linkedPlayerName: string; linkedPlayerId: string }
+type FollowSortKey = 'elo' | 'name' | 'tournaments' | 'games' | 'score' | 'recent'
+type SortDir = 'asc' | 'desc'
+
+function bestFideElo(fide: PlayerFideProfile | null | undefined): number | null {
+  if (!fide) return null
+  return fide.standard ?? fide.rapid ?? fide.blitz ?? null
+}
 
 export function FollowingPage() {
   const intl = useIntl()
@@ -25,8 +32,12 @@ export function FollowingPage() {
   const { db, revision, refresh } = useDatabase()
   const [players, setPlayers] = useState<FollowedPlayer[]>([])
   const [fideMap, setFideMap] = useState<Map<string, PlayerFideProfile | null>>(() => new Map())
+  const [gamesCountMap, setGamesCountMap] = useState<Map<string, number>>(() => new Map())
   const [archetypeMap, setArchetypeMap] = useState<Map<string, PlayerArchetype | null>>(() => new Map())
   const [archetypeFilter, setArchetypeFilter] = useState<'all' | ArchetypeId>('all')
+  const [fedFilter, setFedFilter] = useState<string>('all')
+  const [sortKey, setSortKey] = useState<FollowSortKey>('elo')
+  const [sortDir, setSortDir] = useState<SortDir>('desc')
   const [playerSearch, setPlayerSearch] = useState('')
   const [playersLoading, setPlayersLoading] = useState(true)
   const [linkedGamesCount, setLinkedGamesCount] = useState(0)
@@ -46,10 +57,12 @@ export function FollowingPage() {
       if (!active) return
       const list = db.listFollowing()
       const map = new Map<string, PlayerFideProfile | null>()
+      const gCounts = new Map<string, number>()
       const archMap = new Map<string, PlayerArchetype | null>()
       for (const p of list) {
         map.set(p.id, db.getPlayerFideProfile(p.id))
         const pGames = db.gamesForPlayer(p.id)
+        gCounts.set(p.id, pGames.length)
         if (pGames.length >= 2) {
           const pAnalyses = db.getGameAnalysesMap(pGames.map((g) => g.id))
           archMap.set(p.id, buildPlayerCoachingProfile(p, pGames, pAnalyses).archetype)
@@ -59,6 +72,7 @@ export function FollowingPage() {
       }
       setPlayers(list)
       setFideMap(map)
+      setGamesCountMap(gCounts)
       setArchetypeMap(archMap)
       setLinkedGamesCount(db.getFollowedGamesCount())
       setPlayersLoading(false)
@@ -96,18 +110,88 @@ export function FollowingPage() {
     return counts
   }, [players, archetypeMap])
 
+  const federationCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const p of players) {
+      const fed = (fideMap.get(p.id)?.federation ?? p.federation ?? '').trim().toUpperCase()
+      if (fed) counts.set(fed, (counts.get(fed) ?? 0) + 1)
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  }, [players, fideMap])
+
+  const primaryId = db.getPrimaryFavoriteId()
+
   const filteredPlayers = useMemo(() => {
     const tokens = normalizeName(playerSearch).split(/\s+/).filter(Boolean)
-    return players.filter((p) => {
+    const filtered = players.filter((p) => {
       if (archetypeFilter !== 'all') {
         const arch = archetypeMap.get(p.id)
         if (!arch || arch.id !== archetypeFilter) return false
+      }
+      if (fedFilter !== 'all') {
+        const fed = (fideMap.get(p.id)?.federation ?? p.federation ?? '').trim().toUpperCase()
+        if (fed !== fedFilter) return false
       }
       if (!tokens.length) return true
       const haystack = normalizeName(`${p.name} ${p.federation ?? ''} ${p.club ?? ''} ${p.fideId ?? ''}`)
       return tokens.every((t) => haystack.includes(t))
     })
-  }, [players, archetypeMap, archetypeFilter, playerSearch])
+
+    const dir = sortDir === 'asc' ? 1 : -1
+    return [...filtered].sort((a, b) => {
+      // Always keep the primary favorite pinned at the top for fast access
+      if (a.id === primaryId && b.id !== primaryId) return -1
+      if (b.id === primaryId && a.id !== primaryId) return 1
+
+      if (sortKey === 'name') {
+        return a.name.localeCompare(b.name, locale, { sensitivity: 'base' }) * dir
+      }
+      if (sortKey === 'elo') {
+        const ea = bestFideElo(fideMap.get(a.id))
+        const eb = bestFideElo(fideMap.get(b.id))
+        if (ea === null && eb === null) {
+          return b.tournamentsCount - a.tournamentsCount || a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
+        }
+        if (ea === null) return 1
+        if (eb === null) return -1
+        if (ea !== eb) return (ea - eb) * dir
+        return b.tournamentsCount - a.tournamentsCount || a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
+      }
+      if (sortKey === 'tournaments') {
+        if (a.tournamentsCount !== b.tournamentsCount) return (a.tournamentsCount - b.tournamentsCount) * dir
+        return a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
+      }
+      if (sortKey === 'games') {
+        const ga = gamesCountMap.get(a.id) ?? 0
+        const gb = gamesCountMap.get(b.id) ?? 0
+        if (ga !== gb) return (ga - gb) * dir
+        return b.tournamentsCount - a.tournamentsCount || a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
+      }
+      if (sortKey === 'score') {
+        const sa = a.averageScorePercent
+        const sb = b.averageScorePercent
+        if (sa === null && sb === null) return a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
+        if (sa === null) return 1
+        if (sb === null) return -1
+        if (sa !== sb) return (sa - sb) * dir
+        return b.tournamentsCount - a.tournamentsCount
+      }
+      // 'recent'
+      const ta = Date.parse(a.followedAt) || 0
+      const tb = Date.parse(b.followedAt) || 0
+      if (ta !== tb) return (ta - tb) * dir
+      return a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
+    })
+  }, [players, archetypeMap, fideMap, gamesCountMap, archetypeFilter, fedFilter, playerSearch, sortKey, sortDir, primaryId, locale])
+
+  const selectSortKey = (next: FollowSortKey) => {
+    if (next === sortKey) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortKey(next)
+      setSortDir(next === 'name' ? 'asc' : 'desc')
+    }
+  }
 
   const filteredLinkedGames = useMemo(() => {
     if (favFilter === 'all' || favFilter === 'followed') return linkedGames
@@ -115,11 +199,10 @@ export function FollowingPage() {
   }, [linkedGames, favFilter])
 
   const isEs = locale.startsWith('es')
-  const primaryId = db.getPrimaryFavoriteId()
   const playersPager = usePagination(
     filteredPlayers,
     15,
-    `${filteredPlayers.length}:${archetypeFilter}:${playerSearch}:${primaryId ?? ''}`
+    `${filteredPlayers.length}:${archetypeFilter}:${fedFilter}:${playerSearch}:${sortKey}:${sortDir}:${primaryId ?? ''}`
   )
   const gamesPager = usePagination(filteredLinkedGames, 20, `${favFilter}:${filteredLinkedGames.length}`)
 
@@ -189,15 +272,71 @@ export function FollowingPage() {
         activeTab === 'players' ? (
         <section className="follow-table-card">
           <div className="follow-filter-toolbar">
-            <label className="follow-search-input">
-              <Search size={14} />
-              <input
-                type="search"
-                value={playerSearch}
-                onChange={(e) => setPlayerSearch(e.target.value)}
-                placeholder={isEs ? 'Buscar jugador, país o club...' : 'Search player, country, or club...'}
-              />
-            </label>
+            <div className="follow-filter-row">
+              <label className="follow-search-input">
+                <Search size={14} />
+                <input
+                  type="search"
+                  value={playerSearch}
+                  onChange={(e) => setPlayerSearch(e.target.value)}
+                  placeholder={isEs ? 'Buscar jugador, país o club...' : 'Search player, country, or club...'}
+                />
+              </label>
+
+              <div className="follow-sort-controls">
+                {federationCounts.length >= 2 ? (
+                  <label className="follow-select-field">
+                    <span>{isEs ? 'País' : 'Fed'}</span>
+                    <select value={fedFilter} onChange={(e) => setFedFilter(e.target.value)}>
+                      <option value="all">{isEs ? 'Todos' : 'All'}</option>
+                      {federationCounts.map(([fed, count]) => (
+                        <option key={fed} value={fed}>
+                          {fed} ({count})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+
+                <label className="follow-select-field">
+                  <ArrowUpDown size={13} />
+                  <span>{isEs ? 'Ordenar' : 'Sort'}</span>
+                  <select
+                    value={sortKey}
+                    onChange={(e) => {
+                      const next = e.target.value as FollowSortKey
+                      setSortKey(next)
+                      setSortDir(next === 'name' ? 'asc' : 'desc')
+                    }}
+                  >
+                    <option value="elo">{isEs ? 'Elo FIDE' : 'FIDE Elo'}</option>
+                    <option value="name">{isEs ? 'Nombre (A–Z)' : 'Name (A–Z)'}</option>
+                    <option value="tournaments">{isEs ? 'Torneos' : 'Tournaments'}</option>
+                    <option value="games">{isEs ? 'Partidas PGN' : 'PGN games'}</option>
+                    <option value="score">{isEs ? 'Puntaje %' : 'Score %'}</option>
+                    <option value="recent">{isEs ? 'Recién seguidos' : 'Recently followed'}</option>
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  className="follow-dir-btn"
+                  onClick={() => setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+                  title={
+                    sortDir === 'desc'
+                      ? isEs
+                        ? 'Orden descendente (clic para invertir)'
+                        : 'Descending order (click to flip)'
+                      : isEs
+                        ? 'Orden ascendente (clic para invertir)'
+                        : 'Ascending order (click to flip)'
+                  }
+                  aria-label={sortDir === 'desc' ? 'Descending' : 'Ascending'}
+                >
+                  {sortDir === 'desc' ? <ArrowDown size={14} /> : <ArrowUp size={14} />}
+                </button>
+              </div>
+            </div>
             {archetypeCounts.size > 0 ? (
               <div className="player-filter-bar" role="group" aria-label={isEs ? 'Filtrar por arquetipo' : 'Filter by archetype'}>
                 <button
@@ -227,11 +366,47 @@ export function FollowingPage() {
             <table className="follow-table">
               <thead>
                 <tr>
-                  <th className="align-left">{isEs ? 'Jugador' : 'Player'}</th>
+                  <th className="align-left">
+                    <button
+                      type="button"
+                      className={cx('follow-th-sort', sortKey === 'name' && 'is-active')}
+                      onClick={() => selectSortKey('name')}
+                    >
+                      {isEs ? 'Jugador' : 'Player'}
+                      {sortKey === 'name' ? (sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : null}
+                    </button>
+                  </th>
                   <th>{isEs ? 'Fed' : 'Fed'}</th>
-                  <th className="follow-table__hide-mobile">Elo FIDE</th>
-                  <th>{intl.formatMessage({ id: 'following.tournaments' })}</th>
-                  <th>{intl.formatMessage({ id: 'following.averageScore' })}</th>
+                  <th className="follow-table__hide-mobile">
+                    <button
+                      type="button"
+                      className={cx('follow-th-sort', sortKey === 'elo' && 'is-active')}
+                      onClick={() => selectSortKey('elo')}
+                    >
+                      Elo FIDE
+                      {sortKey === 'elo' ? (sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : null}
+                    </button>
+                  </th>
+                  <th>
+                    <button
+                      type="button"
+                      className={cx('follow-th-sort', sortKey === 'tournaments' && 'is-active')}
+                      onClick={() => selectSortKey('tournaments')}
+                    >
+                      {intl.formatMessage({ id: 'following.tournaments' })}
+                      {sortKey === 'tournaments' ? (sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : null}
+                    </button>
+                  </th>
+                  <th>
+                    <button
+                      type="button"
+                      className={cx('follow-th-sort', sortKey === 'score' && 'is-active')}
+                      onClick={() => selectSortKey('score')}
+                    >
+                      {intl.formatMessage({ id: 'following.averageScore' })}
+                      {sortKey === 'score' ? (sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : null}
+                    </button>
+                  </th>
                   <th aria-label={isEs ? 'Acciones' : 'Actions'} />
                 </tr>
               </thead>
