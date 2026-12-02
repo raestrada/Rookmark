@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildStockfishCalibrator,
+  computeRecencyWeightedPerformance,
   davidsonOutcomeProbs,
   defaultIterationsForField,
   estimateBayesianEffectiveElo,
@@ -184,5 +185,49 @@ describe('tournament Swiss Monte Carlo prediction', () => {
     ])
     expect(calibrate(1745)).toBeLessThan(1480)
     expect(calibrate(1920)).toBeGreaterThan(1600)
+  })
+
+  it('weights recent tournament performances higher than older ones and modulates draw rate', () => {
+    const refMs = Date.parse('2026-12-01')
+    const rec = computeRecencyWeightedPerformance(
+      [
+        { performance: 1300, dateText: '2024-06-01', isFinal: true },
+        { performance: 1700, dateText: '2026-11-15', isFinal: true }
+      ],
+      refMs
+    )
+    expect(rec.count).toBe(2)
+    expect(rec.performance!).toBeGreaterThan(1600)
+
+    const aggressive = davidsonOutcomeProbs(1500, 1500, 0.78)
+    const solid = davidsonOutcomeProbs(1500, 1500, 1.24)
+    expect(solid.draw).toBeGreaterThan(aggressive.draw)
+  })
+
+  it('produces a concrete realistic single-tournament scenario with discrete points', () => {
+    const players = [
+      makePlayer('p1', 1800),
+      makePlayer('p2', 1650),
+      makePlayer('p3', 1550),
+      makePlayer('p4', 1500),
+      makePlayer('p5', 1400),
+      makePlayer('p6', 1350)
+    ]
+    const res = runSwissMonteCarlo({
+      tournamentId: 't-scen',
+      timeControl: 'standard',
+      mode: 'pre-tournament',
+      totalRounds: 7,
+      completedRounds: 0,
+      players,
+      iterations: 200,
+      seed: 777
+    })
+    expect(res.sampleScenario).toBeTruthy()
+    expect(res.sampleScenario!.standings).toHaveLength(6)
+    for (const row of res.sampleScenario!.standings) {
+      expect(row.points * 2).toBe(Math.round(row.points * 2)) // Half-point increments
+      expect(row.wins + row.draws + row.losses).toBe(7)
+    }
   })
 })

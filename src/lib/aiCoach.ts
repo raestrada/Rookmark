@@ -1212,6 +1212,51 @@ export function exportTournamentPredictionHtmlReport(params: {
     </div>
   </section>`
 
+  const scenarioHtml = prediction.sampleScenario
+    ? `<section class="section">
+        <div class="section-title">${isEs ? 'Escenario Real Simulado (1 torneo completo con puntajes reales)' : 'Simulated Single-Tournament Scenario (real discrete scores)'}</div>
+        <div class="ai-card" style="padding:12px 14px;overflow-x:auto;">
+          ${
+            prediction.sampleScenario.upsets.length
+              ? `<p style="margin:0 0 10px;font-size:12px;color:var(--muted);"><strong>${isEs ? 'Batacazos destacados:' : 'Notable upsets:'}</strong> ${prediction.sampleScenario.upsets
+                  .slice(0, 4)
+                  .map((u) => `R${u.round}: ${esc(u.winnerName)} (${u.winnerElo}) → ${esc(u.loserName)} (${u.loserElo})`)
+                  .join(' · ')}</p>`
+              : ''
+          }
+          <table class="ai-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>${isEs ? 'Jugador' : 'Player'}</th>
+                <th>${isEs ? 'Pts' : 'Pts'}</th>
+                <th>BH-1</th>
+                <th>G/E/P</th>
+                <th>${isEs ? 'Elo real' : 'True Elo'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${prediction.sampleScenario.standings
+                .slice(0, 20)
+                .map((row) => {
+                  const cls = row.isPrimaryFavorite ? ' class="row-primary"' : row.isFollowed ? ' class="row-followed"' : ''
+                  const badge = row.isPrimaryFavorite ? '★ ' : row.isFollowed ? '♥ ' : ''
+                  return `<tr${cls}>
+                    <td><strong>#${row.rank}</strong></td>
+                    <td>${badge}<strong>${esc(row.name)}</strong>${row.federation ? ` <small>${esc(row.federation)}</small>` : ''}</td>
+                    <td><strong>${row.points.toFixed(1)}</strong></td>
+                    <td>${row.buchholzCut1.toFixed(1)}</td>
+                    <td class="muted">${row.wins}/${row.draws}/${row.losses}</td>
+                    <td>${row.effectiveElo}</td>
+                  </tr>`
+                })
+                .join('\n')}
+            </tbody>
+          </table>
+        </div>
+      </section>`
+    : ''
+
   const safeTitle = esc(`Rookmark Predicción — ${tournament.name}`)
   const generatedDate = esc(prediction.generatedAt.slice(0, 16).replace('T', ' '))
 
@@ -1292,6 +1337,7 @@ export function exportTournamentPredictionHtmlReport(params: {
     </header>
     ${podiumHtml}
     ${followedHtml}
+    ${scenarioHtml}
     ${aiSectionHtml}
     ${tableHtml}
     <footer>Rookmark · ${isEs ? 'Generado localmente con datos FIDE, Stockfish y simulación Suiza Monte Carlo' : 'Generated locally with FIDE, Stockfish & Swiss Monte Carlo simulation'}</footer>
