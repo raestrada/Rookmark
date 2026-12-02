@@ -11,6 +11,69 @@ export interface PlayerFideProfile {
   manual?: boolean
 }
 
+/** Public Cloudflare Worker that proxies chess-results and the official FIDE page. */
+export const ROOKMARK_PROXY_BASE = 'https://rookmark-proxy.rodrigo-estrada.workers.dev'
+
+interface OfficialFidePayload {
+  fideId: string
+  name: string | null
+  federation: string | null
+  federationName: string | null
+  title: string | null
+  sex: string | null
+  birthYear: number | null
+  standard: number | null
+  rapid: number | null
+  blitz: number | null
+  source?: string
+}
+
+function numOrNull(value: unknown): number | null {
+  const n = Number(value)
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null
+}
+
+/** Official ratings scraped from ratings.fide.com (handles "Not rated" as null). */
+async function fetchOfficialFideProfile(fideId: string, signal?: AbortSignal): Promise<OfficialFidePayload> {
+  const res = await fetch(`${ROOKMARK_PROXY_BASE}/fide/player/${fideId}`, {
+    headers: { Accept: 'application/json' },
+    signal: signal ?? AbortSignal.timeout(15000)
+  })
+  if (!res.ok) throw new Error(`fide-proxy-http-${res.status}`)
+  return (await res.json()) as OfficialFidePayload
+}
+
+/** Lichess mirror: fast, CORS-enabled, gives the 3-letter federation code. */
+async function fetchLichessFideMirror(fideId: string, signal?: AbortSignal): Promise<OfficialFidePayload> {
+  const res = await fetch(`https://lichess.org/api/fide/player/${fideId}`, {
+    headers: { Accept: 'application/json' },
+    signal: signal ?? AbortSignal.timeout(15000)
+  })
+  if (!res.ok) throw new Error(`lichess-mirror-http-${res.status}`)
+  const data = (await res.json()) as {
+    id?: number | string
+    name?: string
+    federation?: string
+    title?: string
+    year?: number
+    standard?: number
+    rapid?: number
+    blitz?: number
+  }
+  return {
+    fideId: String(data.id ?? fideId),
+    name: data.name ?? null,
+    federation: data.federation ?? null,
+    federationName: null,
+    title: data.title ?? null,
+    sex: null,
+    birthYear: numOrNull(data.year),
+    standard: numOrNull(data.standard),
+    rapid: numOrNull(data.rapid),
+    blitz: numOrNull(data.blitz)
+  }
+}
+
 export interface FideProfileStore {
   getPlayerFideProfile(playerId: string): PlayerFideProfile | null
   savePlayerFideProfile(playerId: string, profile: PlayerFideProfile): Promise<void>
@@ -32,8 +95,11 @@ export function ageFromBirthYear(birthYear: number | null): number | null {
 }
 
 /**
- * Fetches official FIDE player data (birth year, title, federation, Standard/Rapid/Blitz ratings)
- * via Lichess's public CORS-enabled FIDE mirror (`https://lichess.org/api/fide/player/:id`).
+ * Fetches official FIDE player data (birth year, title, federation, Standard/Rapid/Blitz ratings).
+ *
+ * Tries the official ratings.fide.com page first through our Cloudflare Worker (it also
+ * lists unrated players); when FIDE throttles the cloud IP, falls back to the Lichess
+ * mirror of the official FIDE lists, which includes all three ratings.
  */
 export async function fetchFideProfile(rawId: string): Promise<PlayerFideProfile> {
   const fideId = cleanFideId(rawId)
@@ -41,41 +107,53 @@ export async function fetchFideProfile(rawId: string): Promise<PlayerFideProfile
     throw new Error('ID FIDE inválido (debe tener entre 4 y 12 dígitos).')
   }
 
-  const res = await fetch(`https://lichess.org/api/fide/player/${fideId}`, {
-    headers: { Accept: 'application/json' }
-  })
-  if (res.status === 404) {
-    throw new Error(`No se encontró el ID FIDE ${fideId}.`)
-  }
-  if (!res.ok) {
-    throw new Error(`No se pudo consultar FIDE (HTTP ${res.status}).`)
-  }
-
-  const data = (await res.json()) as {
-    id?: number | string
-    name?: string
-    federation?: string
-    title?: string
-    year?: number
-    standard?: number
-    rapid?: number
-    blitz?: number
+  let official: OfficialFidePayload | null = null
+  try {
+    official = await fetchOfficialFideProfile(fideId)
+  } catch (error) {
+    // A 404 means neither the official page nor the mirror lists the ID.
+    if (error instanceof Error && error.message === 'fide-proxy-http-404') {
+      throw new Error(
+        `El ID FIDE ${fideId} no aparece en el ranking (puede ser un ID nuevo sin rating o un ID incorrecto).`
+      )
+    }
   }
 
-  const numOrNull = (v: unknown): number | null => {
-    const n = Number(v)
-    return Number.isFinite(n) && n > 0 ? Math.round(n) : null
+  if (official) {
+    return {
+      fideId: official.fideId || fideId,
+      name: official.name ?? null,
+      federation: official.federation ?? null,
+      title: official.title ?? null,
+      birthYear: numOrNull(official.birthYear),
+      standard: numOrNull(official.standard),
+      rapid: numOrNull(official.rapid),
+      blitz: numOrNull(official.blitz),
+      updatedAt: new Date().toISOString()
+    }
+  }
+
+  let mirror: OfficialFidePayload
+  try {
+    mirror = await fetchLichessFideMirror(fideId)
+  } catch (error) {
+    if (error instanceof Error && error.message === 'lichess-mirror-http-404') {
+      throw new Error(
+        `El ID FIDE ${fideId} no aparece en el ranking (puede ser un ID nuevo sin rating o un ID incorrecto).`
+      )
+    }
+    throw new Error('No se pudo consultar FIDE. Revisa tu conexión e inténtalo de nuevo.')
   }
 
   return {
-    fideId: String(data.id ?? fideId),
-    name: data.name ?? null,
-    federation: data.federation ?? null,
-    title: data.title ?? null,
-    birthYear: numOrNull(data.year),
-    standard: numOrNull(data.standard),
-    rapid: numOrNull(data.rapid),
-    blitz: numOrNull(data.blitz),
+    fideId: mirror.fideId || fideId,
+    name: mirror.name ?? null,
+    federation: mirror.federation ?? null,
+    title: mirror.title ?? null,
+    birthYear: numOrNull(mirror.birthYear),
+    standard: numOrNull(mirror.standard),
+    rapid: numOrNull(mirror.rapid),
+    blitz: numOrNull(mirror.blitz),
     updatedAt: new Date().toISOString()
   }
 }

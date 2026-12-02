@@ -1,0 +1,11 @@
+{
+  "name": "rookmark-proxy",
+  "private": true,
+  "version": "1.0.0",
+  "description": "CORS proxy for chess-results.com and the official FIDE ratings page",
+  "type": "module",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy"
+  }
+}

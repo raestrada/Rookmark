@@ -136,6 +136,8 @@ export interface ParsedGame {
   source: string
   lichessId: string | null
   lichessUrl: string | null
+  /** Half-moves actually present in the PGN (0 when unknown). */
+  plies: number
 }
 
 export interface PlayerFilters {

@@ -73,4 +73,31 @@ describe('PGN parsing', () => {
     expect(parsed.games).toHaveLength(0)
     expect(parsed.errors.length).toBeGreaterThan(0)
   })
+
+  it('treats reversed name order as the same game', () => {
+    const a = `[White "Anna Christina Ballesteros Guevara"]
+[Black "Rival Uno"]
+[Result "1-0"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0`
+    const b = `[White "Ballesteros Guevara, Anna Christina"]
+[Black "Uno, Rival"]
+[Result "1-0"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0`
+    expect(gameIdentityKey(a)).toBe(gameIdentityKey(b))
+  })
+
+  it('fixes a result that contradicts the checkmate on the board', () => {
+    const wrong = `[White "Loser"]
+[Black "Winner"]
+[Result "1-0"]
+
+1. f3 e5 2. g4 Qh4# 1-0`
+    const { games } = parsePgnGames(wrong)
+    expect(games).toHaveLength(1)
+    expect(games[0].result).toBe('0-1')
+    expect(games[0].pgn).toContain('[Result "0-1"]')
+    expect(games[0].plies).toBe(4)
+  })
 })

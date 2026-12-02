@@ -1,0 +1,103 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fetchFideProfile, ROOKMARK_PROXY_BASE } from './fide'
+
+const originalFetch = globalThis.fetch
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' }
+  })
+}
+
+afterEach(() => {
+  globalThis.fetch = originalFetch
+  vi.restoreAllMocks()
+})
+
+describe('fetchFideProfile', () => {
+  it('reads the official FIDE page through the worker first', async () => {
+    const calls: string[] = []
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.startsWith(ROOKMARK_PROXY_BASE)) {
+        return jsonResponse({
+          fideId: '23930055',
+          name: 'Dominguez Ortuno, Camila',
+          federation: 'VE',
+          federationName: 'Venezuela',
+          title: null,
+          birthYear: 2016,
+          standard: null,
+          rapid: 1528,
+          blitz: 1459,
+          source: 'fide'
+        })
+      }
+      throw new Error(`unexpected fetch ${url}`)
+    }) as typeof fetch
+
+    const profile = await fetchFideProfile('23930055')
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toBe(`${ROOKMARK_PROXY_BASE}/fide/player/23930055`)
+    expect(profile).toMatchObject({
+      fideId: '23930055',
+      name: 'Dominguez Ortuno, Camila',
+      federation: 'VE',
+      birthYear: 2016,
+      standard: null,
+      rapid: 1528,
+      blitz: 1459
+    })
+  })
+
+  it('treats an official 404 as a missing player without trying the mirror', async () => {
+    const urls: string[] = []
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      urls.push(String(input))
+      return jsonResponse({ error: 'not-found' }, 404)
+    }) as typeof fetch
+
+    await expect(fetchFideProfile('99999999')).rejects.toThrow('El ID FIDE 99999999 no aparece en el ranking')
+    expect(urls).toHaveLength(1)
+  })
+
+  it('falls back to the Lichess mirror when the official page is unreachable', async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith(ROOKMARK_PROXY_BASE)) throw new Error('network down')
+      return jsonResponse({
+        id: 3488837,
+        name: 'Lillo Aravena, Electra',
+        federation: 'CL',
+        title: 'WFM',
+        year: 2016,
+        standard: 1600,
+        blitz: 1447
+      })
+    }) as typeof fetch
+
+    const profile = await fetchFideProfile('3488837')
+    expect(profile).toMatchObject({
+      fideId: '3488837',
+      name: 'Lillo Aravena, Electra',
+      federation: 'CL',
+      title: 'WFM',
+      birthYear: 2016,
+      standard: 1600,
+      rapid: null,
+      blitz: 1447
+    })
+  })
+
+  it('reports a clear error when both sources fail', async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith(ROOKMARK_PROXY_BASE)) return jsonResponse({ error: 'upstream' }, 502)
+      return jsonResponse({ error: 'upstream' }, 502)
+    }) as typeof fetch
+
+    await expect(fetchFideProfile('3488837')).rejects.toThrow('No se pudo consultar FIDE')
+  })
+})

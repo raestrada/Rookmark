@@ -1,0 +1,17 @@
+name = "rookmark-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+# Served on https://rookmark-proxy.<account>.workers.dev (free plan).
+workers_dev = true
+
+[observability]
+enabled = true
+
+# Per-IP protection on the free plan: 120 requests per minute for each bucket
+# (FIDE, chess-results/PGN, general). A bulk sync of ~40 followed players fits,
+# sustained scraping does not.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 120, period = 60 }
