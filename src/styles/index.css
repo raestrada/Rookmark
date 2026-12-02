@@ -10407,3 +10407,127 @@ button.player-id-chip:hover {
     text-align: center;
   }
 }
+
+/* =========================================================
+   SQL Data AI Assistant Page & Inline SVG Charts
+   ========================================================= */
+
+.sql-assistant__workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sql-assistant__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 28px 16px 12px;
+}
+
+.sql-assistant__empty svg {
+  color: var(--accent-strong);
+}
+
+.sql-assistant__empty h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.sql-assistant__empty p {
+  max-width: 560px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.sql-audit-box {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  padding: 6px 10px;
+  margin-bottom: 8px;
+}
+
+.sql-audit-box summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.sql-audit-box[open] summary svg:first-child {
+  transform: rotate(90deg);
+}
+
+.sql-audit-box__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sql-audit-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--line-soft, var(--line));
+}
+
+.sql-audit-item__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.sql-audit-item code {
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ink-soft);
+}
+
+.sql-step-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  font-size: 12.5px;
+}
+
+.sql-step-banner > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sql-step-banner small {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-html-report--rich svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 12px 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-soft) 65%, transparent);
+  padding: 6px;
+}

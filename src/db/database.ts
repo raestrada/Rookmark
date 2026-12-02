@@ -21,6 +21,54 @@ const IDB_NAME = 'rookmark-local'
 const IDB_STORE = 'sqlite'
 const IDB_KEY = 'main'
 
+export interface ReadOnlySqlResult {
+  columns: string[]
+  rows: Record<string, unknown>[]
+  truncated: boolean
+  totalReturned: number
+  normalizedSql: string
+}
+
+const FORBIDDEN_SQL_KEYWORD =
+  /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX|BEGIN|COMMIT|ROLLBACK|SAVEPOINT)\b/i
+
+/**
+ * Validates and normalizes an AI-generated SQL query to strictly allow single-statement
+ * read-only SELECT / WITH CTE queries without side effects.
+ */
+export function validateReadOnlySql(rawSql: string): string {
+  const withoutComments = String(rawSql || '')
+    .replace(/^\s*(?:--[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)+/g, '')
+    .trim()
+    .replace(/;+\s*$/, '')
+    .trim()
+
+  if (!withoutComments) {
+    throw new Error('La consulta SQL está vacía.')
+  }
+
+  // Strip single-quoted string literals and comments when checking statement safety
+  const stripped = withoutComments
+    .replace(/'(?:''|[^'])*'/g, "''")
+    .replace(/--[^\n]*/g, ' ')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+
+  if (stripped.includes(';')) {
+    throw new Error('Solo se permite una consulta SQL a la vez (sin ";").')
+  }
+
+  if (!/^\s*(SELECT|WITH)\b/i.test(stripped)) {
+    throw new Error('Solo se permiten consultas de lectura (SELECT o WITH ... SELECT).')
+  }
+
+  const forbiddenMatch = stripped.match(FORBIDDEN_SQL_KEYWORD)
+  if (forbiddenMatch) {
+    throw new Error(`Operación SQL no permitida en modo lectura: ${forbiddenMatch[1].toUpperCase()}`)
+  }
+
+  return withoutComments
+}
+
 interface TournamentRow {
   id: string
   name: string
@@ -1561,6 +1609,121 @@ export class RookmarkDatabase {
     return { sql: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', params }
   }
 
+  private analyticsViewsReady = false
+
+  private ensureAnalyticsViews(): void {
+    if (this.analyticsViewsReady) return
+    this.db.run(`
+      CREATE TEMP VIEW IF NOT EXISTS v_followed_players AS
+      SELECT
+        p.id AS player_id,
+        p.name,
+        p.federation,
+        p.title,
+        p.sex,
+        p.birth_year,
+        p.club,
+        p.fide_id,
+        CAST(json_extract(s.value, '$.standard') AS INTEGER) AS fide_std,
+        CAST(json_extract(s.value, '$.rapid') AS INTEGER) AS fide_rpd,
+        CAST(json_extract(s.value, '$.blitz') AS INTEGER) AS fide_blz,
+        (SELECT COUNT(DISTINCT tp.tournament_id) FROM tournament_players tp WHERE tp.player_id = p.id) AS tournaments_count,
+        (SELECT COUNT(DISTINCT l.game_id) FROM game_player_links l WHERE l.player_id = p.id) AS games_count
+      FROM follows f
+      JOIN players p ON p.id = f.player_id
+      LEFT JOIN settings s ON s.key = ('player_fide:' || p.id);
+
+      CREATE TEMP VIEW IF NOT EXISTS v_game_metrics AS
+      SELECT
+        g.id AS game_id,
+        g.white,
+        g.black,
+        g.result,
+        g.date,
+        g.event,
+        g.source,
+        ga.depth,
+        ROUND(CAST(json_extract(ga.analysis_json, '$.whiteAccuracy') AS REAL), 1) AS white_acc,
+        ROUND(CAST(json_extract(ga.analysis_json, '$.blackAccuracy') AS REAL), 1) AS black_acc,
+        CAST(json_extract(ga.analysis_json, '$.whiteAcpl') AS INTEGER) AS white_acpl,
+        CAST(json_extract(ga.analysis_json, '$.blackAcpl') AS INTEGER) AS black_acpl,
+        CAST(json_extract(ga.analysis_json, '$.whiteBlunders') AS INTEGER) AS white_blunders,
+        CAST(json_extract(ga.analysis_json, '$.blackBlunders') AS INTEGER) AS black_blunders,
+        CAST(json_extract(ga.analysis_json, '$.style.white.brilliantMoves') AS INTEGER) AS white_brilliant,
+        CAST(json_extract(ga.analysis_json, '$.style.black.brilliantMoves') AS INTEGER) AS black_brilliant,
+        json_extract(ga.analysis_json, '$.opening.eco') AS opening_eco,
+        json_extract(ga.analysis_json, '$.opening.name') AS opening_name,
+        json_extract(ga.analysis_json, '$.reachedPhase') AS reached_phase,
+        json_array_length(ga.analysis_json, '$.moves') AS plies
+      FROM games g
+      LEFT JOIN game_analyses ga ON ga.game_id = g.id;
+
+      CREATE TEMP VIEW IF NOT EXISTS v_tournament_results AS
+      SELECT
+        t.id AS tournament_id,
+        t.name AS tournament_name,
+        t.date_text,
+        t.year,
+        t.is_final,
+        t.total_rounds,
+        p.id AS player_id,
+        p.name AS player_name,
+        p.federation,
+        p.title,
+        p.birth_year,
+        tp.age,
+        CASE WHEN f.player_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed,
+        tp.rank,
+        tp.rating_used,
+        tp.fide_rating,
+        tp.points,
+        tp.performance
+      FROM tournament_players tp
+      JOIN tournaments t ON t.id = tp.tournament_id
+      JOIN players p ON p.id = tp.player_id
+      LEFT JOIN follows f ON f.player_id = p.id;
+    `)
+    this.analyticsViewsReady = true
+  }
+
+  executeReadOnlySql(sql: string, maxRows = 100): ReadOnlySqlResult {
+    const normalizedSql = validateReadOnlySql(sql)
+    this.ensureAnalyticsViews()
+    const statement = this.db.prepare(normalizedSql)
+    const rows: Record<string, unknown>[] = []
+    let truncated = false
+    let columns: string[] = []
+    try {
+      columns = statement.getColumnNames()
+      while (statement.step()) {
+        if (rows.length >= maxRows) {
+          truncated = true
+          break
+        }
+        const obj = statement.getAsObject()
+        const cleanRow: Record<string, unknown> = {}
+        for (const col of columns) {
+          const val = obj[col]
+          if (typeof val === 'string' && val.length > 400) {
+            cleanRow[col] = val.slice(0, 400) + '…'
+          } else {
+            cleanRow[col] = val ?? null
+          }
+        }
+        rows.push(cleanRow)
+      }
+    } finally {
+      statement.free()
+    }
+    return {
+      columns,
+      rows,
+      truncated,
+      totalReturned: rows.length,
+      normalizedSql
+    }
+  }
+
   backup(): Uint8Array {
     return this.db.export()
   }
@@ -1587,5 +1750,9 @@ export class RookmarkDatabase {
     if (!navigator.storage?.estimate) return null
     const estimate = await navigator.storage.estimate()
     return { usage: estimate.usage ?? 0, quota: estimate.quota ?? 0 }
+  }
+
+  static fromSqlJsDatabase(raw: Database): RookmarkDatabase {
+    return new RookmarkDatabase(raw)
   }
 }

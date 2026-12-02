@@ -9,6 +9,32 @@ export interface OpenRouterMessage {
   content: string
 }
 
+export interface OpenRouterToolDefinition {
+  type: 'function'
+  function: {
+    name: string
+    description: string
+    parameters: Record<string, unknown>
+  }
+}
+
+export interface OpenRouterToolCall {
+  id: string
+  type: 'function'
+  function: {
+    name: string
+    arguments: string
+  }
+}
+
+export interface OpenRouterAgentMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string | null
+  tool_calls?: OpenRouterToolCall[]
+  tool_call_id?: string
+  name?: string
+}
+
 export interface OpenRouterModel {
   id: string
   name: string
@@ -175,4 +201,80 @@ export async function streamOpenRouterChat(opts: StreamChatOptions): Promise<str
   }
 
   return content
+}
+
+export async function runOpenRouterToolTurn(opts: {
+  key: string
+  model: string
+  messages: OpenRouterAgentMessage[]
+  tools?: OpenRouterToolDefinition[]
+  temperature?: number
+  maxTokens?: number
+  signal?: AbortSignal
+}): Promise<{ content: string; toolCalls: OpenRouterToolCall[] }> {
+  const cleanKey = sanitizeApiKey(opts.key)
+  if (!cleanKey) {
+    throw new Error('Falta configurar el token de OpenRouter.')
+  }
+  const referer = toByteString(
+    typeof location !== 'undefined' && location.origin ? location.origin : 'http://localhost'
+  )
+
+  const body: Record<string, unknown> = {
+    model: opts.model || DEFAULT_OPENROUTER_MODEL,
+    messages: opts.messages,
+    stream: false,
+    temperature: opts.temperature ?? 0.4,
+    max_tokens: opts.maxTokens ?? 10000
+  }
+  if (opts.tools && opts.tools.length > 0) {
+    body.tools = opts.tools
+    body.tool_choice = 'auto'
+  }
+
+  const res = await fetch(`${BASE}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cleanKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': referer,
+      'X-Title': 'Rookmark'
+    },
+    body: JSON.stringify(body),
+    signal: opts.signal
+  })
+
+  if (!res.ok) {
+    if (res.status === 401) {
+      throw new Error('OpenRouter rechazó el token (401: inválido o revocado).')
+    }
+    const text = await res.text().catch(() => '')
+    let msg = `OpenRouter ${res.status}`
+    try {
+      msg += ': ' + (JSON.parse(text).error?.message || text.slice(0, 200))
+    } catch {
+      msg += ': ' + text.slice(0, 200)
+    }
+    throw new Error(msg)
+  }
+
+  const json = (await res.json()) as {
+    error?: { message?: string }
+    choices?: Array<{
+      message?: {
+        content?: string | null
+        tool_calls?: OpenRouterToolCall[]
+      }
+    }>
+  }
+
+  if (json.error?.message) {
+    throw new Error(`OpenRouter: ${json.error.message}`)
+  }
+
+  const message = json.choices?.[0]?.message
+  return {
+    content: typeof message?.content === 'string' ? message.content : '',
+    toolCalls: Array.isArray(message?.tool_calls) ? message.tool_calls : []
+  }
 }

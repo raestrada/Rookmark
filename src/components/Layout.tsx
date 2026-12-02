@@ -8,6 +8,7 @@ import {
   Languages,
   Moon,
   Settings,
+  Sparkles,
   Sun,
   Upload
 } from 'lucide-react'
@@ -22,6 +23,7 @@ const navItems = [
   { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
   { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
   { to: '/following', label: 'nav.following', icon: Heart },
+  { to: '/assistant', label: 'nav.assistant', icon: Sparkles },
   { to: '/settings', label: 'nav.settings', icon: Settings }
 ]
 
