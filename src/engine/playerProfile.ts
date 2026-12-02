@@ -7,6 +7,20 @@ import type { OpeningFamily } from './openings'
 
 export type PlayerSide = 'w' | 'b'
 
+export type GameAnomalyReason = 'too_short' | 'too_long'
+
+/** Minimum plies (4 full moves) for an analyzed game to count in Stockfish averages. */
+export const MIN_VALID_GAME_PLIES = 8
+/** Maximum plies (125 full moves) before flagging a likely DGT transmission loop / corrupted PGN. */
+export const MAX_VALID_GAME_PLIES = 250
+
+export function detectGameAnomaly(plies: number | null | undefined): GameAnomalyReason | null {
+  if (plies === null || plies === undefined || !Number.isFinite(plies) || plies <= 0) return null
+  if (plies < MIN_VALID_GAME_PLIES) return 'too_short'
+  if (plies > MAX_VALID_GAME_PLIES) return 'too_long'
+  return null
+}
+
 export interface OpeningRepertoireRow {
   eco: string
   name: string
@@ -54,12 +68,15 @@ export interface PlayerGameSummary {
   openingEco: string | null
   openingName: string | null
   reachedPhase: GamePhase | null
+  plies: number | null
+  anomaly: GameAnomalyReason | null
 }
 
 export interface PlayerCoachingProfile {
   totalGames: number
   analyzedGames: number
   pendingGames: number
+  excludedAnomalousGames: number
   estimatedElo: number | null
   avgOpponentElo: number | null
   opponentEloCount: number
@@ -129,9 +146,9 @@ function gameOutcome(result: string, side: PlayerSide | null): 'win' | 'draw' | 
   return 'unknown'
 }
 
-function estimateEloFromAcpl(acpl: number): number {
-  // Empirical FIDE-to-ACPL curve (calibrated across U10-Master OTB ranges)
-  const raw = 2850 - 390 * Math.log(Math.max(8, acpl) / 10)
+export function estimateEloFromAcpl(acpl: number): number {
+  // Empirical FIDE OTB-to-ACPL curve calibrated for Stockfish depth 12 across U10 (1400) to GM (2700+)
+  const raw = 3600 - 770 * Math.log(Math.max(12, acpl) / 10)
   return Math.max(700, Math.min(2800, Math.round(raw / 5) * 5))
 }
 
@@ -146,8 +163,9 @@ function buildSideRecord(items: PlayerGameSummary[]): SideRecord {
   const losses = items.filter((i) => i.outcome === 'loss').length
   const decided = wins + draws + losses
   const scorePercent = decided ? Math.round(((wins + draws * 0.5) / decided) * 100) : 0
-  const accs = items.map((i) => i.accuracy).filter((v): v is number => v !== null)
-  const acpls = items.map((i) => i.acpl).filter((v): v is number => v !== null)
+  const validForEngine = items.filter((i) => !i.anomaly)
+  const accs = validForEngine.map((i) => i.accuracy).filter((v): v is number => v !== null)
+  const acpls = validForEngine.map((i) => i.acpl).filter((v): v is number => v !== null)
   return {
     games: items.length,
     wins,
@@ -233,11 +251,15 @@ export function buildPlayerCoachingProfile(
         prophylacticMoves: 0,
         openingEco: enriched?.opening?.eco ?? null,
         openingName: enriched?.opening?.name ?? null,
-        reachedPhase: enriched?.reachedPhase ?? null
+        reachedPhase: enriched?.reachedPhase ?? null,
+        plies: enriched ? enriched.moves.length : null,
+        anomaly: enriched ? detectGameAnomaly(enriched.moves.length) : null
       })
       continue
     }
 
+    const plies = enriched.moves.length
+    const anomaly = detectGameAnomaly(plies)
     const isWhite = side === 'w'
     const accuracy = Math.round((isWhite ? enriched.whiteAccuracy : enriched.blackAccuracy) * 10) / 10
     const acpl = Math.round(isWhite ? enriched.whiteAcpl : enriched.blackAcpl)
@@ -247,57 +269,59 @@ export function buildPlayerCoachingProfile(
     const sideStyle = isWhite ? enriched.style?.white : enriched.style?.black
     const sidePhases = isWhite ? enriched.phaseStats?.white : enriched.phaseStats?.black
 
-    totalBlunders += blunders
-    totalMistakes += mistakes
-    totalInaccuracies += inaccuracies
-    totalBrilliant += sideStyle?.brilliantMoves ?? 0
-    totalProphylactic += sideStyle?.prophylacticMoves ?? 0
-    totalSacrifices += sideStyle?.sacrifices ?? 0
+    if (!anomaly) {
+      totalBlunders += blunders
+      totalMistakes += mistakes
+      totalInaccuracies += inaccuracies
+      totalBrilliant += sideStyle?.brilliantMoves ?? 0
+      totalProphylactic += sideStyle?.prophylacticMoves ?? 0
+      totalSacrifices += sideStyle?.sacrifices ?? 0
 
-    if (enriched.reachedPhase) {
-      reachedDistribution[enriched.reachedPhase] += 1
-    }
+      if (enriched.reachedPhase) {
+        reachedDistribution[enriched.reachedPhase] += 1
+      }
 
-    if (sidePhases) {
-      for (const phase of ['opening', 'middlegame', 'endgame'] as GamePhase[]) {
-        const pm = sidePhases[phase]
-        if (pm.moves > 0) {
-          phaseMoves[phase] += pm.moves
-          phaseBlunders[phase] += pm.blunders
-          phaseMistakes[phase] += pm.mistakes
-          if (pm.accuracy !== null) phaseAccs[phase].push(pm.accuracy)
-          if (pm.acpl !== null) phaseAcpls[phase].push(pm.acpl)
+      if (sidePhases) {
+        for (const phase of ['opening', 'middlegame', 'endgame'] as GamePhase[]) {
+          const pm = sidePhases[phase]
+          if (pm.moves > 0) {
+            phaseMoves[phase] += pm.moves
+            phaseBlunders[phase] += pm.blunders
+            phaseMistakes[phase] += pm.mistakes
+            if (pm.accuracy !== null) phaseAccs[phase].push(pm.accuracy)
+            if (pm.acpl !== null) phaseAcpls[phase].push(pm.acpl)
+          }
         }
       }
-    }
 
-    if (sideStyle) {
-      if (sideStyle.tacticalScore !== null) tacticalScores.push(sideStyle.tacticalScore)
-      if (sideStyle.positionalScore !== null) positionalScores.push(sideStyle.positionalScore)
-      aggressivenessScores.push(sideStyle.aggressiveness)
-      if (sideStyle.prophylaxisScore !== null) prophylaxisScores.push(sideStyle.prophylaxisScore)
-      if (sideStyle.endgameScore !== null) endgameScores.push(sideStyle.endgameScore)
-    }
-
-    if (enriched.opening) {
-      const map = isWhite ? repWhite : repBlack
-      const key = `${enriched.opening.eco}|${enriched.opening.name}`
-      const existing = map.get(key) ?? {
-        eco: enriched.opening.eco,
-        name: enriched.opening.name,
-        family: enriched.opening.family,
-        games: 0,
-        wins: 0,
-        draws: 0,
-        losses: 0,
-        accs: []
+      if (sideStyle) {
+        if (sideStyle.tacticalScore !== null) tacticalScores.push(sideStyle.tacticalScore)
+        if (sideStyle.positionalScore !== null) positionalScores.push(sideStyle.positionalScore)
+        aggressivenessScores.push(sideStyle.aggressiveness)
+        if (sideStyle.prophylaxisScore !== null) prophylaxisScores.push(sideStyle.prophylaxisScore)
+        if (sideStyle.endgameScore !== null) endgameScores.push(sideStyle.endgameScore)
       }
-      existing.games += 1
-      if (outcome === 'win') existing.wins += 1
-      else if (outcome === 'draw') existing.draws += 1
-      else if (outcome === 'loss') existing.losses += 1
-      existing.accs.push(accuracy)
-      map.set(key, existing)
+
+      if (enriched.opening) {
+        const map = isWhite ? repWhite : repBlack
+        const key = `${enriched.opening.eco}|${enriched.opening.name}`
+        const existing = map.get(key) ?? {
+          eco: enriched.opening.eco,
+          name: enriched.opening.name,
+          family: enriched.opening.family,
+          games: 0,
+          wins: 0,
+          draws: 0,
+          losses: 0,
+          accs: []
+        }
+        existing.games += 1
+        if (outcome === 'win') existing.wins += 1
+        else if (outcome === 'draw') existing.draws += 1
+        else if (outcome === 'loss') existing.losses += 1
+        existing.accs.push(accuracy)
+        map.set(key, existing)
+      }
     }
 
     summaries.push({
@@ -315,7 +339,9 @@ export function buildPlayerCoachingProfile(
       prophylacticMoves: sideStyle?.prophylacticMoves ?? 0,
       openingEco: enriched.opening?.eco ?? null,
       openingName: enriched.opening?.name ?? null,
-      reachedPhase: enriched.reachedPhase ?? null
+      reachedPhase: enriched.reachedPhase ?? null,
+      plies,
+      anomaly
     })
   }
 
@@ -346,7 +372,8 @@ export function buildPlayerCoachingProfile(
     mistakes: phaseMistakes[phase]
   })
 
-  const analyzedGames = summaries.filter((s) => s.analyzed).length
+  const analyzedGames = summaries.filter((s) => s.analyzed && !s.anomaly).length
+  const excludedAnomalousGames = summaries.filter((s) => s.analyzed && s.anomaly !== null).length
   const overall = buildSideRecord(summaries)
   const estimatedElo =
     analyzedGames > 0 && overall.avgAcpl !== null ? estimateEloFromAcpl(overall.avgAcpl) : null
@@ -382,7 +409,8 @@ export function buildPlayerCoachingProfile(
   return {
     totalGames: games.length,
     analyzedGames,
-    pendingGames: games.length - analyzedGames,
+    pendingGames: Math.max(0, games.length - analyzedGames - excludedAnomalousGames),
+    excludedAnomalousGames,
     estimatedElo,
     avgOpponentElo,
     opponentEloCount: pgnOpponentElos.length,

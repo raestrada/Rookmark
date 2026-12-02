@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BarChart3,
@@ -818,6 +819,38 @@ export function PlayerDashboardPage() {
       </section>
       ) : null}
 
+      {profile.excludedAnomalousGames > 0 && (activeTab === 'overview' || activeTab === 'games') ? (
+        <div
+          className="anomaly-notice"
+          role="status"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem',
+            flexWrap: 'wrap',
+            padding: '0.65rem 0.9rem',
+            borderRadius: '10px',
+            border: '1px solid rgba(217, 119, 6, 0.35)',
+            background: 'rgba(217, 119, 6, 0.08)',
+            color: 'var(--text-primary)',
+            fontSize: '0.84rem'
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+            <AlertTriangle size={15} style={{ color: '#d97706', flexShrink: 0 }} />
+            {isEs
+              ? `${profile.excludedAnomalousGames} ${profile.excludedAnomalousGames === 1 ? 'partida anómala excluida' : 'partidas anómalas excluidas'} de los promedios de Stockfish (< 8 o > 250 plies, ej. abandono temprano o bucle de tablero DGT).`
+              : `${profile.excludedAnomalousGames} anomalous ${profile.excludedAnomalousGames === 1 ? 'game excluded' : 'games excluded'} from Stockfish averages (< 8 or > 250 plies, e.g., early forfeit or corrupted DGT loop).`}
+          </span>
+          {activeTab !== 'games' ? (
+            <button type="button" className="button button--outline button--sm" onClick={() => setActiveTab('games')}>
+              {isEs ? 'Ver en Partidas' : 'View in Games'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* Overview: Stockfish review for linked PGNs. */}
       {activeTab === 'overview' ? (
         <>
@@ -1106,6 +1139,20 @@ export function PlayerDashboardPage() {
                   ) : null}
                   {item.reachedPhase ? (
                     <span className="soft-badge">{phaseLabel(item.reachedPhase, isEs)}</span>
+                  ) : null}
+                  {item.anomaly ? (
+                    <span
+                      className="snapshot-status is-partial"
+                      title={
+                        isEs
+                          ? `Excluida de los promedios de Stockfish (${item.anomaly === 'too_long' ? 'posible bucle DGT > 250 plies' : 'partida muy corta < 8 plies'})`
+                          : `Excluded from Stockfish averages (${item.anomaly === 'too_long' ? 'likely DGT loop > 250 plies' : 'very short game < 8 plies'})`
+                      }
+                    >
+                      <AlertTriangle size={11} />{' '}
+                      {isEs ? 'Anómala' : 'Anomalous'}
+                      {item.plies ? ` · ${item.plies}p` : ''}
+                    </span>
                   ) : null}
                   {item.analyzed ? (
                     <span className="snapshot-status is-final">

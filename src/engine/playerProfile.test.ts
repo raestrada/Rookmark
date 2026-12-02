@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildPlayerCoachingProfile,
+  detectGameAnomaly,
+  estimateEloFromAcpl,
+  MAX_VALID_GAME_PLIES,
+  MIN_VALID_GAME_PLIES
+} from './playerProfile'
+import type { FullGameAnalysis } from './analysis'
+import type { FollowedPlayer, Game, MoveAnalysis } from '../types'
+
+function makePlayer(name = 'Ling Gomez, Keiko Kim'): FollowedPlayer {
+  return {
+    id: 'p-1',
+    fideId: '3657248',
+    name,
+    normalizedName: name.toLowerCase(),
+    federation: 'ECU',
+    title: null,
+    sex: 'F',
+    birthYear: 2016,
+    club: null,
+    note: null,
+    followedAt: '2026-01-01T00:00:00Z',
+    tournamentsCount: 10,
+    averageScore: null,
+    averageScorePercent: null,
+    latestTournament: null
+  }
+}
+
+function makeGame(id: string, white: string, black: string, result = '1-0'): Game {
+  return {
+    id,
+    tournamentId: null,
+    white,
+    black,
+    event: 'Test Event',
+    site: 'Test',
+    date: '2026.05.01',
+    round: '1',
+    result,
+    pgn: `[White "${white}"]\n[Black "${black}"]\n[Result "${result}"]\n\n1. e4 e5 2. Nf3 Nc6 ${result}`,
+    source: 'pgn',
+    lichessId: null,
+    lichessUrl: null,
+    importedAt: '2026-05-01T00:00:00Z'
+  }
+}
+
+function makeDummyMoves(count: number): MoveAnalysis[] {
+  return Array.from({ length: count }, (_, idx) => ({
+    ply: idx + 1,
+    moveNumber: Math.floor(idx / 2) + 1,
+    san: idx % 2 === 0 ? 'e4' : 'e5',
+    uci: idx % 2 === 0 ? 'e2e4' : 'e7e5',
+    color: idx % 2 === 0 ? 'w' : 'b',
+    fenBefore: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    fenAfter: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+    scoreBeforeWhite: 20,
+    scoreAfterWhite: 20,
+    bestMoveUci: null,
+    bestMoveSan: null,
+    centipawnLoss: 10,
+    winPercentDrop: 0,
+    classification: 'good'
+  }))
+}
+
+function makeAnalysis(plies: number, whiteAcpl: number, whiteAcc: number, whiteBlunders: number): FullGameAnalysis {
+  return {
+    moves: makeDummyMoves(plies),
+    whiteAccuracy: whiteAcc,
+    blackAccuracy: 70,
+    whiteAcpl,
+    blackAcpl: 150,
+    whiteBlunders,
+    blackBlunders: 1,
+    whiteMistakes: 2,
+    blackMistakes: 2,
+    whiteInaccuracies: 2,
+    blackInaccuracies: 2,
+    keyMoment: null,
+    depth: 12,
+    styleVersion: 2,
+    reachedPhase: 'endgame',
+    phaseStats: {
+      white: {
+        opening: { moves: 10, accuracy: whiteAcc, acpl: whiteAcpl, blunders: 0, mistakes: 0 },
+        middlegame: { moves: 20, accuracy: whiteAcc, acpl: whiteAcpl, blunders: whiteBlunders, mistakes: 1 },
+        endgame: { moves: 10, accuracy: whiteAcc, acpl: whiteAcpl, blunders: 0, mistakes: 1 }
+      },
+      black: {
+        opening: { moves: 10, accuracy: 70, acpl: 150, blunders: 0, mistakes: 0 },
+        middlegame: { moves: 20, accuracy: 70, acpl: 150, blunders: 1, mistakes: 1 },
+        endgame: { moves: 10, accuracy: 70, acpl: 150, blunders: 0, mistakes: 1 }
+      }
+    },
+    style: {
+      white: {
+        tacticalScore: 70,
+        positionalScore: 65,
+        aggressiveness: 60,
+        prophylaxisScore: 55,
+        endgameScore: 60,
+        brilliantMoves: 0,
+        prophylacticMoves: 1,
+        tacticalOpportunities: 4,
+        sacrifices: 0
+      },
+      black: {
+        tacticalScore: 60,
+        positionalScore: 60,
+        aggressiveness: 50,
+        prophylaxisScore: 50,
+        endgameScore: 50,
+        brilliantMoves: 0,
+        prophylacticMoves: 0,
+        tacticalOpportunities: 2,
+        sacrifices: 0
+      }
+    }
+  }
+}
+
+describe('estimateEloFromAcpl', () => {
+  it('aligns calibrated OTB FIDE ranges from U10 to GM', () => {
+    // U10 1400-1550 range (ACPL ~145-170)
+    expect(estimateEloFromAcpl(167)).toBeGreaterThanOrEqual(1400)
+    expect(estimateEloFromAcpl(167)).toBeLessThanOrEqual(1470)
+    expect(estimateEloFromAcpl(148)).toBeGreaterThanOrEqual(1490)
+    expect(estimateEloFromAcpl(148)).toBeLessThanOrEqual(1560)
+
+    // Strong junior / 1700-1850 range (ACPL ~100-122)
+    expect(estimateEloFromAcpl(122)).toBeGreaterThanOrEqual(1640)
+    expect(estimateEloFromAcpl(122)).toBeLessThanOrEqual(1710)
+    expect(estimateEloFromAcpl(100)).toBeGreaterThanOrEqual(1790)
+    expect(estimateEloFromAcpl(100)).toBeLessThanOrEqual(1870)
+
+    // Master / GM range (ACPL ~35-65)
+    expect(estimateEloFromAcpl(65)).toBeGreaterThanOrEqual(2120)
+    expect(estimateEloFromAcpl(35)).toBeGreaterThanOrEqual(2580)
+    expect(estimateEloFromAcpl(10)).toBe(2800)
+    expect(estimateEloFromAcpl(900)).toBe(700)
+  })
+})
+
+describe('detectGameAnomaly', () => {
+  it('flags too_short (< 8 plies) and too_long (> 250 plies) games', () => {
+    expect(detectGameAnomaly(6)).toBe('too_short')
+    expect(detectGameAnomaly(MIN_VALID_GAME_PLIES - 1)).toBe('too_short')
+    expect(detectGameAnomaly(MIN_VALID_GAME_PLIES)).toBeNull()
+    expect(detectGameAnomaly(80)).toBeNull()
+    expect(detectGameAnomaly(MAX_VALID_GAME_PLIES)).toBeNull()
+    expect(detectGameAnomaly(MAX_VALID_GAME_PLIES + 1)).toBe('too_long')
+    expect(detectGameAnomaly(599)).toBe('too_long')
+    expect(detectGameAnomaly(null)).toBeNull()
+  })
+})
+
+describe('buildPlayerCoachingProfile anomaly exclusion', () => {
+  it('excludes corrupted long DGT loops and short forfeit stubs from engine averages', () => {
+    const player = makePlayer()
+    const gNormal = makeGame('g1', player.name, 'Rival One', '1-0')
+    const gDgtLoop = makeGame('g2', player.name, 'Garces Paredes, Marina', '1/2-1/2')
+    const gShort = makeGame('g3', player.name, 'Rival Short', '1-0')
+
+    const analyses = new Map([
+      ['g1', { depth: 12, analyzedAt: '2026-05-01', analysis: makeAnalysis(80, 140, 75, 2) }],
+      ['g2', { depth: 12, analyzedAt: '2026-05-01', analysis: makeAnalysis(599, 278, 63.9, 66) }],
+      ['g3', { depth: 12, analyzedAt: '2026-05-01', analysis: makeAnalysis(6, 5, 99, 0) }]
+    ])
+
+    const profile = buildPlayerCoachingProfile(player, [gNormal, gDgtLoop, gShort], analyses)
+
+    expect(profile.totalGames).toBe(3)
+    expect(profile.analyzedGames).toBe(1)
+    expect(profile.excludedAnomalousGames).toBe(2)
+    expect(profile.pendingGames).toBe(0)
+
+    // Averages must reflect ONLY gNormal (acpl 140, acc 75, blunders 2)
+    expect(profile.overall.avgAcpl).toBe(140)
+    expect(profile.overall.avgAccuracy).toBe(75)
+    expect(profile.totalBlunders).toBe(2)
+    expect(profile.estimatedElo).toBe(estimateEloFromAcpl(140))
+
+    // All 3 games remain visible in profile.games with anomaly flags
+    expect(profile.games).toHaveLength(3)
+    expect(profile.games.find((g) => g.game.id === 'g1')?.anomaly).toBeNull()
+    expect(profile.games.find((g) => g.game.id === 'g2')?.anomaly).toBe('too_long')
+    expect(profile.games.find((g) => g.game.id === 'g2')?.plies).toBe(599)
+    expect(profile.games.find((g) => g.game.id === 'g3')?.anomaly).toBe('too_short')
+    expect(profile.games.find((g) => g.game.id === 'g3')?.plies).toBe(6)
+  })
+})
