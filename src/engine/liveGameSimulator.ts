@@ -4,6 +4,7 @@ import { formatEvaluation, lineToCentipawns, lineToWhite, type FullGameAnalysis 
 import { buildPlayerOpeningTree, type OpeningTreeNode } from './openingTree'
 import { buildPlayerCoachingProfile, detectGameAnomaly } from './playerProfile'
 import { normalizeFenKey } from './positionSearch'
+import type { MaiaEvaluation } from './maiaEngine'
 import { estimateCombinedElo, type PlayerFideProfile } from '../lib/fide'
 import { START_FEN } from '../lib/utils'
 
@@ -93,7 +94,7 @@ export interface MoveCandidateProb {
   prob: number
 }
 
-export type MoveSelectionSource = 'book' | 'boltzmann' | 'blunder'
+export type MoveSelectionSource = 'book' | 'maia' | 'boltzmann' | 'blunder'
 
 export interface SelectedHumanMove {
   uci: string
@@ -354,9 +355,11 @@ export function selectHumanMove(params: {
   evaluation: EngineEvaluation
   remainingClockSec: number
   initialClockSec: number
+  maia?: MaiaEvaluation | null
+  opponentRating?: number
   rng?: () => number
 }): SelectedHumanMove {
-  const { chess, fen, ply, model, evaluation, remainingClockSec, initialClockSec } = params
+  const { chess, fen, ply, model, evaluation, remainingClockSec, initialClockSec, maia } = params
   const rng = params.rng ?? Math.random
   const phase = detectCurrentPhase(chess, ply)
   const sortedLines = [...evaluation.lines].sort((a, b) => a.multipv - b.multipv)
@@ -364,6 +367,7 @@ export function selectHumanMove(params: {
   const evalWhiteCp = lineToWhite(sortedLines[0] ?? { multipv: 1, depth: 0, scoreType: 'cp', score: 0, pv: [] }, fen)
   const winPercentWhite = cpToWinPercent(evalWhiteCp)
   const moverTurn = chess.turn()
+  const timePressure = initialClockSec > 0 && remainingClockSec / initialClockSec < 0.15
 
   // Stage 1: Empirical opening repertoire lookup (within first 16 plies)
   if (ply < 16) {
@@ -419,6 +423,63 @@ export function selectHumanMove(params: {
     }
   }
 
+  // Stage 1.5: Maia Neural ONNX human policy + player style modulation
+  if (maia && maia.moves.length > 0) {
+    const legalMoves = chess.moves({ verbose: true })
+    const legalByUci = new Map(legalMoves.map((m) => [`${m.from}${m.to}${m.promotion ?? ''}`, m]))
+    const maiaWeighted = maia.moves
+      .slice(0, 12)
+      .map((cand) => {
+        const moveObj = legalByUci.get(cand.uci)
+        if (!moveObj) return null
+        const styleMult = computeStyleMultiplier(moveObj, model)
+        const tempAdjusted = Math.pow(Math.max(1e-5, cand.prob), timePressure ? 0.78 : 1.0)
+        return { cand, moveObj, weight: tempAdjusted * styleMult }
+      })
+      .filter((x): x is { cand: (typeof maia.moves)[number]; moveObj: Move; weight: number } => Boolean(x))
+
+    if (maiaWeighted.length > 0) {
+      const totalMaiaW = maiaWeighted.reduce((s, w) => s + w.weight, 0)
+      const chosen = sampleWeighted(
+        maiaWeighted.map((w) => ({ item: w, weight: w.weight })),
+        rng
+      )
+      const chosenPct = Math.round((chosen.weight / Math.max(1e-9, totalMaiaW)) * 100)
+      const spentSeconds = estimateThinkSeconds(phase, complexity, 'maia', remainingClockSec, initialClockSec, rng)
+      const candidates: MoveCandidateProb[] = maiaWeighted.slice(0, 5).map((w) => {
+        const matchedLine = sortedLines.find((l) => l.pv[0] === w.cand.uci)
+        const evalLabel = matchedLine ? formatEvaluation(lineToWhite(matchedLine, fen)) : 'Maia'
+        return {
+          uci: w.cand.uci,
+          san: w.cand.san,
+          from: w.cand.from,
+          to: w.cand.to,
+          evalLabel,
+          winDrop: 0,
+          prob: Math.round((w.weight / Math.max(1e-9, totalMaiaW)) * 100) / 100
+        }
+      })
+      const rankIdx = maiaWeighted.findIndex((w) => w.cand.uci === chosen.cand.uci)
+      const oppoStr = params.opponentRating ? ` vs ${params.opponentRating}` : ''
+      return {
+        uci: chosen.cand.uci,
+        san: chosen.cand.san,
+        from: chosen.cand.from,
+        to: chosen.cand.to,
+        ...(chosen.cand.promotion ? { promotion: chosen.cand.promotion } : {}),
+        source: 'maia',
+        evalWhiteCp,
+        winPercentWhite,
+        complexity,
+        phase,
+        spentSeconds,
+        candidates,
+        reasonEs: `Red neuronal Maia (Elo ${model.rating}${oppoStr} · candidato #${rankIdx + 1} con ${chosenPct}% prob. humana).`,
+        reasonEn: `Maia neural policy (Elo ${model.rating}${oppoStr} · #${rankIdx + 1} choice at ${chosenPct}% human prob.).`
+      }
+    }
+  }
+
   // Stage 2: Maia-2 / Boltzmann softmax policy over MultiPV engine candidates
   const resolvedLines = sortedLines
     .map((line) => {
@@ -464,7 +525,6 @@ export function selectHumanMove(params: {
 
   const bestMoverWin = Math.max(...resolvedLines.map((r) => r.moverWin))
   const phaseAcpl = model.phaseAcpl[phase]
-  const timePressure = initialClockSec > 0 && remainingClockSec / initialClockSec < 0.15
   const tau = clamp(phaseAcpl / 26, 1.4, 9.5) * (1 + 0.45 * complexity.score) * (timePressure ? 1.35 : 1)
   const blunderProb = clamp(
     model.blunderRate * (0.7 + 1.1 * complexity.score) * (timePressure ? 1.55 : 1),

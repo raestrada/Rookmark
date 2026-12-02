@@ -3,8 +3,10 @@ import { Chess } from 'chess.js'
 import {
   ArrowLeftRight,
   BookOpen,
+  Brain,
   Cpu,
   Dices,
+  Download,
   ExternalLink,
   Pause,
   Play,
@@ -12,6 +14,7 @@ import {
   Save,
   SkipForward,
   Sparkles,
+  Trash2,
   TriangleAlert
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -28,6 +31,7 @@ import {
   type SelectedHumanMove,
   type TimeControlPresetId
 } from '../engine/liveGameSimulator'
+import { MaiaEngine, type MaiaEvaluation, type MaiaSnapshot } from '../engine/maiaEngine'
 import { detectOpening } from '../engine/openings'
 import { StockfishEngine } from '../engine/stockfish'
 import { useLocale } from '../contexts/LocaleContext'
@@ -108,6 +112,8 @@ export function LiveMatchSimulator({
   const [timeControlId, setTimeControlId] = useState<TimeControlPresetId>('rapid')
   const [speed, setSpeed] = useState<SpeedPreset>('1x')
   const [engineDepth, setEngineDepth] = useState<7 | 9>(7)
+  const [policyMode, setPolicyMode] = useState<'boltzmann' | 'maia'>('boltzmann')
+  const [maiaSnap, setMaiaSnap] = useState<MaiaSnapshot>({ status: 'idle', progress: 0, error: null })
   const [orientation, setOrientation] = useState<'white' | 'black'>('white')
 
   const timeControl = TIME_CONTROL_PRESETS[timeControlId]
@@ -150,12 +156,17 @@ export function LiveMatchSimulator({
   const [savingPgn, setSavingPgn] = useState(false)
 
   const engineRef = useRef<StockfishEngine | null>(null)
+  const maiaRef = useRef<MaiaEngine | null>(null)
   const runTokenRef = useRef(0)
   const runningRef = useRef(false)
   const speedRef = useRef<SpeedPreset>(speed)
   speedRef.current = speed
   const depthRef = useRef<7 | 9>(engineDepth)
   depthRef.current = engineDepth
+  const policyModeRef = useRef<'boltzmann' | 'maia'>(policyMode)
+  policyModeRef.current = policyMode
+  const maiaStatusRef = useRef<MaiaSnapshot['status']>(maiaSnap.status)
+  maiaStatusRef.current = maiaSnap.status
   const pliesRef = useRef<SimPlyRecord[]>(plies)
   pliesRef.current = plies
   const terminalRef = useRef<SimTerminalState | null>(terminal)
@@ -168,6 +179,21 @@ export function LiveMatchSimulator({
     }
     return engineRef.current
   }
+
+  const getOrCreateMaia = () => {
+    if (!maiaRef.current) {
+      const m = new MaiaEngine()
+      m.subscribe((snap) => setMaiaSnap(snap))
+      maiaRef.current = m
+    }
+    return maiaRef.current
+  }
+
+  useEffect(() => {
+    if (policyMode !== 'maia') return
+    const m = getOrCreateMaia()
+    m.init()
+  }, [policyMode])
 
   const resetMatch = () => {
     runTokenRef.current += 1
@@ -195,6 +221,8 @@ export function LiveMatchSimulator({
       runningRef.current = false
       engineRef.current?.destroy()
       engineRef.current = null
+      maiaRef.current?.destroy()
+      maiaRef.current = null
     }
   }, [])
 
@@ -256,6 +284,7 @@ export function LiveMatchSimulator({
 
     const turnColor = chess.turn()
     const moverModel = turnColor === 'w' ? whiteModel : blackModel
+    const opponentModel = turnColor === 'w' ? blackModel : whiteModel
     const prevRecord = currentRecords[currentRecords.length - 1]
     const prevWhiteClock = prevRecord ? prevRecord.whiteClockSec : timeControl.initialSec
     const prevBlackClock = prevRecord ? prevRecord.blackClockSec : timeControl.initialSec
@@ -265,7 +294,15 @@ export function LiveMatchSimulator({
     setEngineError(null)
     try {
       const engine = getOrCreateEngine()
-      const evaluation = await engine.evaluate(currentFen, depthRef.current, 6)
+      const useMaiaNow = policyModeRef.current === 'maia' && maiaStatusRef.current === 'ready' && maiaRef.current !== null
+      const multiPvCount = useMaiaNow ? 1 : 6
+
+      const [evaluation, maiaEval] = await Promise.all([
+        engine.evaluate(currentFen, depthRef.current, multiPvCount),
+        useMaiaNow
+          ? maiaRef.current!.evaluate(currentFen, moverModel.rating, opponentModel.rating).catch((): MaiaEvaluation | null => null)
+          : Promise.resolve(null)
+      ])
       if (runTokenRef.current !== token) return false
 
       const selected = selectHumanMove({
@@ -275,7 +312,9 @@ export function LiveMatchSimulator({
         model: moverModel,
         evaluation,
         remainingClockSec: remainingClock,
-        initialClockSec: timeControl.initialSec
+        initialClockSec: timeControl.initialSec,
+        maia: maiaEval,
+        opponentRating: opponentModel.rating
       })
 
       const played = chess.move({
@@ -584,6 +623,18 @@ export function LiveMatchSimulator({
             </select>
           </label>
 
+          <label className="follow-select-field">
+            <Brain size={13} />
+            <span>{isEs ? 'Motor' : 'Policy'}</span>
+            <select
+              value={policyMode}
+              onChange={(e) => setPolicyMode(e.target.value as 'boltzmann' | 'maia')}
+            >
+              <option value="boltzmann">{isEs ? 'Híbrido 0 MB (MultiPV)' : 'Hybrid 0 MB (MultiPV)'}</option>
+              <option value="maia">{isEs ? 'Maia Neural (ONNX · 45 MB)' : 'Maia Neural (ONNX · 45 MB)'}</option>
+            </select>
+          </label>
+
           {plies.length > 0 ? (
             savedGameId ? (
               <button
@@ -606,6 +657,65 @@ export function LiveMatchSimulator({
           ) : null}
         </div>
       </div>
+
+      {policyMode === 'maia' ? (
+        <div className="async-progress-panel" role="status" aria-live="polite">
+          <div className="async-progress-panel__head">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Brain size={15} />
+              <strong>
+                {maiaSnap.status === 'ready'
+                  ? isEs
+                    ? 'Maia Neural ONNX lista en caché local (IndexedDB)'
+                    : 'Maia Neural ONNX ready in local IndexedDB cache'
+                  : maiaSnap.status === 'downloading'
+                    ? isEs
+                      ? `Descargando red neuronal Maia (${maiaSnap.progress}% de ~45 MB)…`
+                      : `Downloading Maia neural network (${maiaSnap.progress}% of ~45 MB)…`
+                    : maiaSnap.status === 'loading'
+                      ? isEs
+                        ? 'Cargando sesión Maia ONNX en Web Worker…'
+                        : 'Initializing Maia ONNX session in Web Worker…'
+                      : maiaSnap.status === 'error'
+                        ? isEs
+                          ? `Error en Maia: ${maiaSnap.error ?? 'fallo de carga'}`
+                          : `Maia error: ${maiaSnap.error ?? 'load failed'}`
+                        : isEs
+                          ? 'Maia Neural no descargada (~45.6 MB, descarga única cacheada en navegador)'
+                          : 'Maia Neural not downloaded (~45.6 MB one-time download, cached locally)'}
+              </strong>
+            </div>
+
+            <div className="row-actions">
+              {maiaSnap.status === 'no-cache' || maiaSnap.status === 'error' ? (
+                <button
+                  type="button"
+                  className="button button--primary button--xs"
+                  onClick={() => getOrCreateMaia().download()}
+                >
+                  <Download size={13} /> {isEs ? 'Descargar y activar Maia' : 'Download & enable Maia'}
+                </button>
+              ) : null}
+              {maiaSnap.status === 'ready' ? (
+                <button
+                  type="button"
+                  className="button button--outline button--xs"
+                  disabled={running}
+                  onClick={() => getOrCreateMaia().clearCache()}
+                  title={isEs ? 'Eliminar modelo Maia de IndexedDB' : 'Clear Maia model from IndexedDB'}
+                >
+                  <Trash2 size={13} /> {isEs ? 'Borrar caché' : 'Clear cache'}
+                </button>
+              ) : null}
+            </div>
+          </div>
+          {maiaSnap.status === 'downloading' ? (
+            <div className="async-progress-bar">
+              <div className="async-progress-bar__fill" style={{ width: `${maiaSnap.progress}%` }} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {engineError ? (
         <div className="error-boundary-card" role="alert">
@@ -700,7 +810,7 @@ export function LiveMatchSimulator({
               </strong>
               {thinking ? (
                 <span className="soft-badge">
-                  <Cpu size={12} /> Stockfish…
+                  <Cpu size={12} /> {policyMode === 'maia' && maiaSnap.status === 'ready' ? 'Maia + SF…' : 'Stockfish…'}
                 </span>
               ) : activeRecord ? (
                 <span
@@ -713,11 +823,13 @@ export function LiveMatchSimulator({
                     ? isEs
                       ? 'Repertorio real'
                       : 'Real repertoire'
-                    : activeRecord.selected.source === 'blunder'
-                      ? isEs
-                        ? 'Error humano'
-                        : 'Human slip'
-                      : 'Maia / Boltzmann'}
+                    : activeRecord.selected.source === 'maia'
+                      ? 'Maia Neural'
+                      : activeRecord.selected.source === 'blunder'
+                        ? isEs
+                          ? 'Error humano'
+                          : 'Human slip'
+                        : 'Boltzmann'}
                 </span>
               ) : null}
             </div>
