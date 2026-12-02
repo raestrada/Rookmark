@@ -19,7 +19,27 @@ export default defineConfig({
     __APP_COMMIT__: JSON.stringify(commitSha)
   },
   build: {
-    chunkSizeWarningLimit: 650
+    chunkSizeWarningLimit: 650,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/react-router')
+          ) {
+            return 'react-vendor'
+          }
+          if (id.includes('node_modules/react-intl') || id.includes('node_modules/@formatjs')) {
+            return 'intl-vendor'
+          }
+          if (id.includes('node_modules/chess.js')) {
+            return 'chess-vendor'
+          }
+          return undefined
+        }
+      }
+    }
   },
   plugins: [
     react(),

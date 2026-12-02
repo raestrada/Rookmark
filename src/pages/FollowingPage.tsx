@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Globe, Heart, Link2, LoaderCircle, Search, Square, Star, Swords } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
@@ -58,7 +58,11 @@ export function FollowingPage() {
   const [sortKey, setSortKey] = useState<FollowSortKey>('elo')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
   const [playerSearch, setPlayerSearch] = useState('')
+  const deferredSearch = useDeferredValue(playerSearch)
   const [playersLoading, setPlayersLoading] = useState(true)
+  const [playersLoadProgress, setPlayersLoadProgress] = useState<{ done: number; total: number } | null>(null)
+  const [playersLoadError, setPlayersLoadError] = useState<string | null>(null)
+  const [playersReloadTick, setPlayersReloadTick] = useState(0)
   const [linkedGamesCount, setLinkedGamesCount] = useState(0)
   const [linkedGames, setLinkedGames] = useState<LinkedGame[]>([])
   const [gamesLoadedKey, setGamesLoadedKey] = useState<string | null>(null)
@@ -74,35 +78,63 @@ export function FollowingPage() {
   useEffect(() => {
     let active = true
     setPlayersLoading(true)
-    const timer = window.setTimeout(() => {
-      if (!active) return
-      const list = db.listFollowing()
-      const map = new Map<string, PlayerFideProfile | null>()
-      const gCounts = new Map<string, number>()
-      const archMap = new Map<string, PlayerArchetype | null>()
-      for (const p of list) {
-        map.set(p.id, db.getPlayerFideProfile(p.id))
-        const pGames = db.gamesForPlayer(p.id)
-        gCounts.set(p.id, pGames.length)
-        if (pGames.length >= 2) {
-          const pAnalyses = db.getGameAnalysesMap(pGames.map((g) => g.id))
-          archMap.set(p.id, buildPlayerCoachingProfile(p, pGames, pAnalyses).archetype)
-        } else {
-          archMap.set(p.id, null)
+    setPlayersLoadError(null)
+    setPlayersLoadProgress(null)
+
+    const loadPlayersChunked = async () => {
+      try {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+        if (!active) return
+        const list = db.listFollowing()
+        const map = new Map<string, PlayerFideProfile | null>()
+        const gCounts = new Map<string, number>()
+        const archMap = new Map<string, PlayerArchetype | null>()
+        const total = list.length
+        setPlayersLoadProgress({ done: 0, total })
+
+        const batchSize = 4
+        for (let start = 0; start < total; start += batchSize) {
+          if (!active) return
+          const end = Math.min(total, start + batchSize)
+          for (let i = start; i < end; i += 1) {
+            const p = list[i]
+            map.set(p.id, db.getPlayerFideProfile(p.id))
+            const pGames = db.gamesForPlayer(p.id)
+            gCounts.set(p.id, pGames.length)
+            if (pGames.length >= 2) {
+              const pAnalyses = db.getGameAnalysesMap(pGames.map((g) => g.id))
+              archMap.set(p.id, buildPlayerCoachingProfile(p, pGames, pAnalyses).archetype)
+            } else {
+              archMap.set(p.id, null)
+            }
+          }
+          setPlayersLoadProgress({ done: end, total })
+          if (end < total) {
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+          }
+        }
+        if (!active) return
+        setPlayers(list)
+        setFideMap(map)
+        setGamesCountMap(gCounts)
+        setArchetypeMap(archMap)
+        setLinkedGamesCount(db.getFollowedGamesCount())
+      } catch (err) {
+        if (!active) return
+        setPlayersLoadError(err instanceof Error ? err.message : String(err))
+      } finally {
+        if (active) {
+          setPlayersLoading(false)
+          setPlayersLoadProgress(null)
         }
       }
-      setPlayers(list)
-      setFideMap(map)
-      setGamesCountMap(gCounts)
-      setArchetypeMap(archMap)
-      setLinkedGamesCount(db.getFollowedGamesCount())
-      setPlayersLoading(false)
-    }, 0)
+    }
+
+    void loadPlayersChunked()
     return () => {
       active = false
-      window.clearTimeout(timer)
     }
-  }, [db, revision])
+  }, [db, revision, playersReloadTick])
 
   useEffect(() => {
     const revKey = `${revision}`
@@ -144,7 +176,7 @@ export function FollowingPage() {
   const primaryId = db.getPrimaryFavoriteId()
 
   const filteredPlayers = useMemo(() => {
-    const tokens = normalizeName(playerSearch).split(/\s+/).filter(Boolean)
+    const tokens = normalizeName(deferredSearch).split(/\s+/).filter(Boolean)
     const filtered = players.filter((p) => {
       if (archetypeFilter !== 'all') {
         const arch = archetypeMap.get(p.id)
@@ -204,7 +236,7 @@ export function FollowingPage() {
       if (ta !== tb) return (ta - tb) * dir
       return a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
     })
-  }, [players, archetypeMap, fideMap, gamesCountMap, archetypeFilter, fedFilter, playerSearch, sortKey, sortDir, primaryId, locale])
+  }, [players, archetypeMap, fideMap, gamesCountMap, archetypeFilter, fedFilter, deferredSearch, sortKey, sortDir, primaryId, locale])
 
   const selectSortKey = (next: FollowSortKey) => {
     if (next === sortKey) {
@@ -505,11 +537,43 @@ export function FollowingPage() {
         </nav>
       ) : null}
 
-      {playersLoading ? (
-        <LoadingState
-          title={isEs ? 'Cargando jugadores seguidos...' : 'Loading followed players...'}
-          subtitle={isEs ? 'Consultando perfiles y estadísticas en SQLite.' : 'Reading profiles and statistics from SQLite.'}
-        />
+      {playersLoadError ? (
+        <div className="error-boundary-card" role="alert">
+          <h2>{isEs ? 'No se pudieron cargar los jugadores seguidos' : 'Failed to load followed players'}</h2>
+          <p className="muted">{playersLoadError}</p>
+          <div className="error-boundary-card__actions">
+            <button
+              type="button"
+              className="button button--primary button--sm"
+              onClick={() => setPlayersReloadTick((v) => v + 1)}
+            >
+              {intl.formatMessage({ id: 'common.retry' })}
+            </button>
+          </div>
+        </div>
+      ) : playersLoading ? (
+        <div className="async-progress-panel" role="status" aria-live="polite">
+          <LoadingState
+            title={isEs ? 'Cargando jugadores seguidos...' : 'Loading followed players...'}
+            subtitle={
+              playersLoadProgress && playersLoadProgress.total > 0
+                ? isEs
+                  ? `Procesando perfiles y métricas: ${playersLoadProgress.done} / ${playersLoadProgress.total}`
+                  : `Computing profiles & metrics: ${playersLoadProgress.done} / ${playersLoadProgress.total}`
+                : isEs
+                  ? 'Consultando perfiles y estadísticas en SQLite.'
+                  : 'Reading profiles and statistics from SQLite.'
+            }
+          />
+          {playersLoadProgress && playersLoadProgress.total > 0 ? (
+            <div className="async-progress-bar">
+              <div
+                className="async-progress-bar__fill"
+                style={{ width: `${Math.round((playersLoadProgress.done / playersLoadProgress.total) * 100)}%` }}
+              />
+            </div>
+          ) : null}
+        </div>
       ) : players.length ? (
         activeTab === 'players' ? (
         <section className="follow-table-card">

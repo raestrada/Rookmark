@@ -10731,3 +10731,112 @@ button.player-id-chip:hover {
     max-height: 210px;
   }
 }
+
+/* =========================================================
+   Error Boundary & Inline Async Progress Cards
+   ========================================================= */
+
+.error-boundary-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56vh;
+  padding: 24px 16px;
+}
+
+.error-boundary-card {
+  width: min(540px, 100%);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--danger, #dc2626) 35%, var(--line));
+  border-radius: 16px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow-soft, 0 12px 28px rgba(0, 0, 0, 0.08));
+}
+
+.error-boundary-card__icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--danger, #dc2626);
+  background: color-mix(in srgb, var(--danger, #dc2626) 12%, transparent);
+}
+
+.error-boundary-card h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.error-boundary-card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.error-boundary-card__details {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.error-boundary-card__details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.error-boundary-card__details code {
+  display: block;
+  margin-top: 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--danger, #dc2626);
+}
+
+.error-boundary-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.async-progress-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  margin: 8px 0;
+}
+
+.async-progress-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.async-progress-bar {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.async-progress-bar__fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.14s ease;
+}
