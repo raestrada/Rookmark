@@ -1108,6 +1108,17 @@ export function simulateOneRealisticScenario(
   )
 }
 
+export async function simulateOneRealisticScenarioAsync(
+  db: RookmarkDatabase,
+  tournament: Tournament,
+  players: TournamentPlayer[],
+  seed = Date.now()
+): Promise<SimulatedTournamentScenario | null> {
+  if (players.length < 2) return null
+  await new Promise((resolve) => setTimeout(resolve, 16))
+  return simulateOneRealisticScenario(db, tournament, players, seed)
+}
+
 export function buildTournamentPrediction(
   db: RookmarkDatabase,
   tournament: Tournament,
@@ -1127,6 +1138,7 @@ export async function buildTournamentPredictionAsync(
     onProgress?: (progress: SimulationProgress) => void
   }
 ): Promise<TournamentPredictionResult> {
+  await new Promise((resolve) => setTimeout(resolve, 16))
   const prepared = preparePredictionInputs(db, tournament, players, options)
   return runSwissMonteCarloAsync({
     ...prepared,

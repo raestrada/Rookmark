@@ -4,6 +4,7 @@ import {
   Dices,
   Download,
   Heart,
+  HelpCircle,
   KeyRound,
   ListOrdered,
   LoaderCircle,
@@ -22,7 +23,7 @@ import { useToast } from '../contexts/ToastContext'
 import type { Tournament, TournamentPlayer } from '../types'
 import {
   buildTournamentPredictionAsync,
-  simulateOneRealisticScenario,
+  simulateOneRealisticScenarioAsync,
   type PredictedPlayerRow,
   type SimulatedTournamentScenario,
   type SimulationProgress,
@@ -47,6 +48,7 @@ import {
 } from '../lib/aiCoach'
 import { Pagination, usePagination } from './Pagination'
 import { FederationFlag } from './FederationFlag'
+import { Modal } from './Modal'
 import { cx, formatDate } from '../lib/utils'
 
 const KEY_STORAGE = 'rookmark.openrouter.key'
@@ -100,7 +102,9 @@ export function TournamentPredictionTab({
   const [scenario, setScenario] = useState<SimulatedTournamentScenario | null>(null)
   const [subTab, setSubTab] = useState<'summary' | 'scenario' | 'ai' | 'table'>('summary')
   const [simBusy, setSimBusy] = useState(false)
+  const [scenarioBusy, setScenarioBusy] = useState(false)
   const [simProgress, setSimProgress] = useState<SimulationProgress | null>(null)
+  const [mathOpen, setMathOpen] = useState(false)
   const [fideBusy, setFideBusy] = useState(false)
   const [fideProgress, setFideProgress] = useState<{ done: number; total: number } | null>(null)
   const [onlyFollowed, setOnlyFollowed] = useState(false)
@@ -428,11 +432,16 @@ export function TournamentPredictionTab({
     [scenario, prediction?.sampleScenario]
   )
 
-  const handleRollScenario = () => {
-    if (players.length < 2) return
-    const freshPlayers = db.getTournamentPlayers(tournament.id)
-    const next = simulateOneRealisticScenario(db, tournament, freshPlayers, Date.now())
-    setScenario(next)
+  const handleRollScenario = async () => {
+    if (scenarioBusy || simBusy || players.length < 2) return
+    setScenarioBusy(true)
+    try {
+      const freshPlayers = db.getTournamentPlayers(tournament.id)
+      const next = await simulateOneRealisticScenarioAsync(db, tournament, freshPlayers, Date.now())
+      setScenario(next)
+    } finally {
+      setScenarioBusy(false)
+    }
   }
 
   const handleDownloadFullReport = () => {
@@ -526,6 +535,14 @@ export function TournamentPredictionTab({
                 <Download size={14} /> {isEs ? 'Informe completo HTML' : 'Full HTML report'}
               </button>
             ) : null}
+            <button
+              type="button"
+              className="button button--ghost button--sm"
+              onClick={() => setMathOpen(true)}
+              title={isEs ? 'Cómo funciona el modelo matemático' : 'How the mathematical model works'}
+            >
+              <HelpCircle size={14} /> {isEs ? 'Modelo' : 'Model'}
+            </button>
           </div>
         </div>
 
@@ -581,7 +598,7 @@ export function TournamentPredictionTab({
           </button>
         </div>
 
-        {(simBusy || fideBusy) && (simProgress || fideProgress) ? (
+        {(simBusy || fideBusy || scenarioBusy) ? (
           <div className="pred-sim-progress" role="status" aria-live="polite">
             {fideBusy && fideProgress && !simProgress ? (
               <>
@@ -601,6 +618,21 @@ export function TournamentPredictionTab({
                       width: `${fideProgress.total ? Math.round((fideProgress.done / fideProgress.total) * 100) : 10}%`
                     }}
                   />
+                </div>
+              </>
+            ) : scenarioBusy ? (
+              <>
+                <div className="pred-sim-progress__head">
+                  <span className="pred-sim-progress__stage">
+                    <LoaderCircle size={14} className="spin" />
+                    {isEs ? '🎲 Simulando un torneo suizo completo ronda por ronda…' : '🎲 Simulating a full Swiss tournament round by round…'}
+                  </span>
+                  <span className="pred-sim-progress__count">
+                    {isEs ? 'En curso…' : 'Running…'}
+                  </span>
+                </div>
+                <div className="pred-sim-progress__track">
+                  <div className="pred-sim-progress__fill" style={{ width: '65%' }} />
                 </div>
               </>
             ) : simProgress ? (
@@ -646,7 +678,22 @@ export function TournamentPredictionTab({
                   </>
                 )
               })()
-            ) : null}
+            ) : (
+              <>
+                <div className="pred-sim-progress__head">
+                  <span className="pred-sim-progress__stage">
+                    <LoaderCircle size={14} className="spin" />
+                    {isEs ? '♟️ Preparando perfiles FIDE, Stockfish, recencia y H2H…' : '♟️ Preparing FIDE, Stockfish, recency & H2H profiles…'}
+                  </span>
+                  <span className="pred-sim-progress__count">
+                    {isEs ? 'Iniciando…' : 'Starting…'}
+                  </span>
+                </div>
+                <div className="pred-sim-progress__track">
+                  <div className="pred-sim-progress__fill" style={{ width: '8%' }} />
+                </div>
+              </>
+            )}
           </div>
         ) : null}
       </section>
@@ -796,8 +843,10 @@ export function TournamentPredictionTab({
               type="button"
               className="button button--primary button--sm"
               onClick={handleRollScenario}
+              disabled={scenarioBusy || simBusy}
             >
-              <Dices size={14} /> {isEs ? 'Simular otro torneo real' : 'Simulate another run'}
+              {scenarioBusy ? <LoaderCircle size={14} className="spin" /> : <Dices size={14} />}{' '}
+              {isEs ? 'Simular otro torneo real' : 'Simulate another run'}
             </button>
           </div>
 
@@ -1201,6 +1250,61 @@ export function TournamentPredictionTab({
           />
         </section>
       ) : null}
+
+      <Modal
+        open={mathOpen}
+        title={isEs ? 'Cómo funciona el modelo matemático' : 'How the mathematical model works'}
+        onClose={() => setMathOpen(false)}
+        closeLabel={isEs ? 'Cerrar' : 'Close'}
+        wide
+      >
+        <div className="pred-math-modal">
+          <div className="pred-math-card">
+            <h4>1. {isEs ? 'Elo Real Bayesiano + Calibración OLS (Stockfish → FIDE)' : 'Bayesian True Elo + OLS Calibration (Stockfish → FIDE)'}</h4>
+            <p>
+              {isEs
+                ? 'Combina el Elo FIDE del ritmo del torneo (Clásico, Rápido o Blitz) con la performance reciente y el Elo estimado por Stockfish (ACPL). Como Stockfish suele puntuar +250 a +350 Elo por encima del FIDE infantil, una regresión lineal (OLS) sobre las jugadoras con ambos datos calibra Stockfish a la escala FIDE real. Además, los pesos escalan por tamaño de muestra (0% con ≤2 PGNs) y las jugadoras sin Elo quedan ancladas al nivel del cuadro para evitar sobreestimaciones.'
+                : 'Blends official FIDE rating for the tournament time control with recent tournament performance and Stockfish ACPL Elo. An OLS linear calibration maps Stockfish onto the tournament FIDE scale, and sample-size shrinkage prevents small PGN samples or unrated players from being inflated.'}
+            </p>
+          </div>
+          <div className="pred-math-card">
+            <h4>2. {isEs ? 'Performance Ponderada por Recencia' : 'Recency-Weighted Performance'}</h4>
+            <p>
+              {isEs
+                ? 'En categorías juveniles la fuerza cambia rápido. Cada torneo previo recibe un peso exponencial '
+                : 'In youth chess, strength evolves quickly. Previous tournaments are weighted with exponential decay '}
+              <code>w = exp(-días / 260)</code>
+              {isEs
+                ? ' (vida media ~180 días), por lo que los últimos 6 meses pesan mucho más que resultados de hace 1–2 años.'
+                : ' (~180-day half-life), giving the last 6 months far more weight than 1–2 year old events.'}
+            </p>
+          </div>
+          <div className="pred-math-card">
+            <h4>3. {isEs ? 'Modelo Ternario de Davidson (1970) + Ventaja de Blancas (+35 Elo)' : 'Davidson (1970) Ternary Model + White Advantage (+35 Elo)'}</h4>
+            <p>
+              {isEs
+                ? 'Cada partida individual calcula P(Blancas), P(Tablas) y P(Negras) según el modelo de Bradley-Terry-Davidson con +35 Elo para Blancas. La tasa de tablas escala con el Elo medio (baja en juveniles, más alta en élite) y cae naturalmente cuando hay diferencia de nivel.'
+                : 'Each game computes P(White), P(Draw), and P(Black) using Davidson’s ternary extension with a +35 Elo White edge, scaling draw rates empirically by average rating and rating gap.'}
+            </p>
+          </div>
+          <div className="pred-math-card">
+            <h4>4. {isEs ? 'Micro-factores de Estilo y Duelos Directos (H2H)' : 'Zero-Sum Style Micro-Factors & Direct H2H'}</h4>
+            <p>
+              {isEs
+                ? 'Sin regalar Elo medio, se ajustan: (a) asimetría Blancas vs. Negras (±20 Elo suma cero), (b) propensión individual a tablas según agresividad vs. profilaxis, (c) volatilidad extra por tasa de blunders y (d) ventaja psicológica H2H (±35 Elo) si ya se enfrentaron antes.'
+                : 'Zero-sum per-game modifiers adjust: (a) White/Black accuracy asymmetry (±20 Elo), (b) individual draw propensity from aggressiveness vs. prophylaxis, (c) blunder-rate volatility, and (d) historical H2H edge (±35 Elo).'}
+            </p>
+          </div>
+          <div className="pred-math-card">
+            <h4>5. {isEs ? 'Suizo Holandés FIDE, Buchholz Cut-1 y Monte Carlo vs. Escenario Real' : 'Dutch Swiss, Buchholz Cut-1 & Monte Carlo vs. Single Scenario'}</h4>
+            <p>
+              {isEs
+                ? 'Simula entre 2,000 y 3,000 torneos completos emparejando por grupos de puntos (mitad superior vs. mitad inferior, con balanceo de colores y Ronda 1 real bloqueada si ya fue calculada) y desempata por Buchholz Cut-1 → Buchholz → Sonneborn-Berger. Las probabilidades resumen las 3,000 corridas; la sub-pestaña "Escenario Real" muestra una corrida concreta con puntajes enteros y batacazos.'
+                : 'Runs 2,000–3,000 full Swiss tournaments using top-half vs. bottom-half score-group pairing, color balancing, locked Round 1 (when available), and Buchholz Cut-1 tiebreaks. Probabilities aggregate all runs; "Live Scenario" shows one concrete tournament outcome.'}
+            </p>
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }
