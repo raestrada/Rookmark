@@ -37,6 +37,40 @@ export interface PredictedPlayerRow {
   worstRank: number
 }
 
+export interface SimulatedScenarioRow {
+  rank: number
+  playerId: string
+  name: string
+  federation: string | null
+  title: string | null
+  isFollowed: boolean
+  isPrimaryFavorite: boolean
+  effectiveElo: number
+  fideElo: number | null
+  points: number
+  buchholzCut1: number
+  wins: number
+  draws: number
+  losses: number
+}
+
+export interface SimulatedScenarioUpset {
+  round: number
+  winnerName: string
+  winnerElo: number
+  loserName: string
+  loserElo: number
+  eloGap: number
+}
+
+export interface SimulatedTournamentScenario {
+  seed: number
+  generatedAt: string
+  usedRealRound1: boolean
+  standings: SimulatedScenarioRow[]
+  upsets: SimulatedScenarioUpset[]
+}
+
 export interface TournamentPredictionResult {
   tournamentId: string
   generatedAt: string
@@ -47,8 +81,10 @@ export interface TournamentPredictionResult {
   remainingRounds: number
   iterations: number
   fideRefreshedCount: number
+  usedRealRound1?: boolean
   players: PredictedPlayerRow[]
   followedSummary: PredictedPlayerRow[]
+  sampleScenario?: SimulatedTournamentScenario | null
 }
 
 function mulberry32(seed: number): () => number {
@@ -80,19 +116,53 @@ const WHITE_ADVANTAGE_ELO = 35
  */
 export function davidsonOutcomeProbs(
   eloWhite: number,
-  eloBlack: number
+  eloBlack: number,
+  drawMultiplier = 1
 ): { winWhite: number; draw: number; winBlack: number } {
   const avgElo = (eloWhite + eloBlack) / 2
   const diff = eloWhite + WHITE_ADVANTAGE_ELO - eloBlack
   const gamma = 10 ** (diff / 400)
   // Empirical draw parameter nu: ~0.26 at 1200, ~0.46 at 1600, ~0.78 at 2100, ~1.25 at 2600
-  const nu = Math.max(0.18, Math.min(1.45, 0.22 * Math.exp((avgElo - 1100) / 860)))
+  const baseNu = Math.max(0.18, Math.min(1.45, 0.22 * Math.exp((avgElo - 1100) / 860)))
+  const nu = Math.max(0.14, Math.min(1.8, baseNu * Math.max(0.65, Math.min(1.4, drawMultiplier))))
   const drawTerm = nu * Math.sqrt(gamma)
   const denom = gamma + 1 + drawTerm
   return {
     winWhite: gamma / denom,
     draw: drawTerm / denom,
     winBlack: 1 / denom
+  }
+}
+
+/**
+ * Exponentially recency-weighted tournament performance (half-life ~180 days)
+ * so recent growth in youth players weighs significantly more than 1-2 year old tournaments.
+ */
+export function computeRecencyWeightedPerformance(
+  history: Array<{ performance: number | null; dateText: string | null; isFinal?: boolean; currentRound?: number | null }>,
+  referenceDateMs = Date.now()
+): { performance: number | null; count: number } {
+  let wSum = 0
+  let wTotal = 0
+  let count = 0
+  for (const h of history) {
+    if (h.performance === null || !Number.isFinite(h.performance) || h.performance <= 0) continue
+    if (h.isFinal === false && (!h.currentRound || h.currentRound === 0)) continue
+    let weight = 0.55
+    if (h.dateText) {
+      const parsed = Date.parse(h.dateText)
+      if (Number.isFinite(parsed)) {
+        const ageDays = Math.max(0, (referenceDateMs - parsed) / 86_400_000)
+        weight = Math.max(0.15, Math.exp(-ageDays / 260))
+      }
+    }
+    wSum += h.performance * weight
+    wTotal += weight
+    count += 1
+  }
+  return {
+    performance: wTotal > 0 ? Math.round(wSum / wTotal) : null,
+    count
   }
 }
 
@@ -239,9 +309,18 @@ export interface SimulationInputPlayer {
   avgPerformance: number | null
   effectiveElo: number
   sigma: number
+  /** Zero-sum White/Black Elo asymmetry (±20 max): +bias as White, -bias as Black */
+  colorBiasElo?: number
+  /** Individual draw propensity multiplier for Davidson nu (0.75..1.28, default 1) */
+  drawFactor?: number
   isFollowed: boolean
   isPrimaryFavorite: boolean
   signals: string[]
+}
+
+export interface Round1LockedPairing {
+  boards: Array<[number, number]>
+  byeIdx: number | null
 }
 
 export function defaultIterationsForField(playerCount: number): number {
@@ -285,18 +364,24 @@ function createAccumulators(n: number): SimAccumulators {
 
 function simulateSingleIteration(
   players: SimulationInputPlayer[],
-  acc: SimAccumulators,
+  acc: SimAccumulators | null,
   mode: PredictionMode,
   remainingRounds: number,
   h2hEdges: Map<string, number>,
-  rand: () => number
-): void {
-  const n = acc.n
+  rand: () => number,
+  round1Locked?: Round1LockedPairing | null,
+  captureScenarioSeed?: number
+): SimulatedTournamentScenario | null {
+  const n = players.length
   const formElo = new Float64Array(n)
   const pts = new Float64Array(n)
   const colorDiff = new Int8Array(n) // whites - blacks
+  const wins = new Int16Array(n)
+  const draws = new Int16Array(n)
+  const losses = new Int16Array(n)
   const oppIds: Array<Set<number>> = Array.from({ length: n }, () => new Set<number>())
   const gameResults: Array<Array<{ opp: number; score: number }>> = Array.from({ length: n }, () => [])
+  const upsets: SimulatedScenarioUpset[] = []
 
   for (let i = 0; i < n; i += 1) {
     formElo[i] = Math.max(800, Math.min(2950, players[i].effectiveElo + gaussianRandom(rand) * players[i].sigma))
@@ -306,77 +391,87 @@ function simulateSingleIteration(
   const order = Array.from({ length: n }, (_, i) => i)
 
   for (let r = 0; r < remainingRounds; r += 1) {
-    order.sort((a, b) => {
-      if (pts[b] !== pts[a]) return pts[b] - pts[a]
-      return formElo[b] - formElo[a]
-    })
-
-    // Dutch Swiss score-group pairing: split each score bracket into Top Half vs Bottom Half
-    const paired = new Uint8Array(n)
     const pairs: Array<[number, number]> = []
-    let idxStart = 0
-    while (idxStart < n) {
-      const score = pts[order[idxStart]]
-      let idxEnd = idxStart + 1
-      while (idxEnd < n && pts[order[idxEnd]] === score) idxEnd += 1
-      const bracketSize = idxEnd - idxStart
-      const half = Math.max(1, Math.floor(bracketSize / 2))
+    let usedLockedR1 = false
 
-      for (let offset = 0; offset < bracketSize; offset += 1) {
-        const i = order[idxStart + offset]
-        if (paired[i]) continue
-
-        // Prefer bottom-half counterpart inside the same score group first
-        let chosen = -1
-        const preferredStart = idxStart + Math.max(offset + 1, half)
-        for (let scan = preferredStart; scan < idxEnd; scan += 1) {
-          const cand = order[scan]
-          if (!paired[cand] && !oppIds[i].has(cand)) {
-            chosen = cand
-            break
-          }
-        }
-        // Fallback within same bracket
-        if (chosen === -1) {
-          for (let scan = idxStart + offset + 1; scan < idxEnd; scan += 1) {
-            const cand = order[scan]
-            if (!paired[cand] && !oppIds[i].has(cand)) {
-              chosen = cand
-              break
-            }
-          }
-        }
-        // Float down to next score group(s)
-        if (chosen === -1) {
-          for (let scan = idxEnd; scan < n; scan += 1) {
-            const cand = order[scan]
-            if (!paired[cand] && !oppIds[i].has(cand)) {
-              chosen = cand
-              break
-            }
-          }
-        }
-        // Last resort: allow rematch if tournament has more rounds than unique opponents
-        if (chosen === -1) {
-          for (let scan = idxStart + offset + 1; scan < n; scan += 1) {
-            const cand = order[scan]
-            if (!paired[cand]) {
-              chosen = cand
-              break
-            }
-          }
-        }
-
-        if (chosen === -1) {
-          paired[i] = 1
-          pts[i] += 1 // Bye
-        } else {
-          paired[i] = 1
-          paired[chosen] = 1
-          pairs.push([i, chosen])
-        }
+    if (r === 0 && round1Locked && round1Locked.boards.length > 0) {
+      usedLockedR1 = true
+      for (const [wIdx, bIdx] of round1Locked.boards) {
+        pairs.push([wIdx, bIdx])
       }
-      idxStart = idxEnd
+      if (round1Locked.byeIdx !== null && round1Locked.byeIdx >= 0 && round1Locked.byeIdx < n) {
+        pts[round1Locked.byeIdx] += 1
+        wins[round1Locked.byeIdx] += 1
+      }
+    } else {
+      order.sort((a, b) => {
+        if (pts[b] !== pts[a]) return pts[b] - pts[a]
+        return formElo[b] - formElo[a]
+      })
+
+      // Dutch Swiss score-group pairing: split each score bracket into Top Half vs Bottom Half
+      const paired = new Uint8Array(n)
+      let idxStart = 0
+      while (idxStart < n) {
+        const score = pts[order[idxStart]]
+        let idxEnd = idxStart + 1
+        while (idxEnd < n && pts[order[idxEnd]] === score) idxEnd += 1
+        const bracketSize = idxEnd - idxStart
+        const half = Math.max(1, Math.floor(bracketSize / 2))
+
+        for (let offset = 0; offset < bracketSize; offset += 1) {
+          const i = order[idxStart + offset]
+          if (paired[i]) continue
+
+          let chosen = -1
+          const preferredStart = idxStart + Math.max(offset + 1, half)
+          for (let scan = preferredStart; scan < idxEnd; scan += 1) {
+            const cand = order[scan]
+            if (!paired[cand] && !oppIds[i].has(cand)) {
+              chosen = cand
+              break
+            }
+          }
+          if (chosen === -1) {
+            for (let scan = idxStart + offset + 1; scan < idxEnd; scan += 1) {
+              const cand = order[scan]
+              if (!paired[cand] && !oppIds[i].has(cand)) {
+                chosen = cand
+                break
+              }
+            }
+          }
+          if (chosen === -1) {
+            for (let scan = idxEnd; scan < n; scan += 1) {
+              const cand = order[scan]
+              if (!paired[cand] && !oppIds[i].has(cand)) {
+                chosen = cand
+                break
+              }
+            }
+          }
+          if (chosen === -1) {
+            for (let scan = idxStart + offset + 1; scan < n; scan += 1) {
+              const cand = order[scan]
+              if (!paired[cand]) {
+                chosen = cand
+                break
+              }
+            }
+          }
+
+          if (chosen === -1) {
+            paired[i] = 1
+            pts[i] += 1 // Bye
+            wins[i] += 1
+          } else {
+            paired[i] = 1
+            paired[chosen] = 1
+            pairs.push([i, chosen])
+          }
+        }
+        idxStart = idxEnd
+      }
     }
 
     for (let pIdx = 0; pIdx < pairs.length; pIdx += 1) {
@@ -384,9 +479,9 @@ function simulateSingleIteration(
       oppIds[a].add(b)
       oppIds[b].add(a)
 
-      // Color balancing: give White to player with fewer Whites so far (alternate on tie)
-      const aIsWhite =
-        colorDiff[a] < colorDiff[b]
+      const aIsWhite = usedLockedR1
+        ? true
+        : colorDiff[a] < colorDiff[b]
           ? true
           : colorDiff[a] > colorDiff[b]
             ? false
@@ -396,23 +491,54 @@ function simulateSingleIteration(
       colorDiff[whiteIdx] += 1
       colorDiff[blackIdx] -= 1
 
-      const edgeKey = `${players[whiteIdx].playerId}|${players[blackIdx].playerId}`
+      const pW = players[whiteIdx]
+      const pB = players[blackIdx]
+      const edgeKey = `${pW.playerId}|${pB.playerId}`
       const h2hBonus = h2hEdges.get(edgeKey) ?? 0
-      const { winWhite, draw } = davidsonOutcomeProbs(formElo[whiteIdx] + h2hBonus, formElo[blackIdx])
+      const eloW = formElo[whiteIdx] + (pW.colorBiasElo ?? 0) + h2hBonus
+      const eloB = formElo[blackIdx] - (pB.colorBiasElo ?? 0)
+      const drawMult = Math.sqrt((pW.drawFactor ?? 1) * (pB.drawFactor ?? 1))
+      const { winWhite, draw } = davidsonOutcomeProbs(eloW, eloB, drawMult)
       const roll = rand()
       if (roll < winWhite) {
         pts[whiteIdx] += 1
+        wins[whiteIdx] += 1
+        losses[blackIdx] += 1
         gameResults[whiteIdx].push({ opp: blackIdx, score: 1 })
         gameResults[blackIdx].push({ opp: whiteIdx, score: 0 })
+        if (captureScenarioSeed !== undefined && pB.effectiveElo - pW.effectiveElo >= 75) {
+          upsets.push({
+            round: r + 1,
+            winnerName: pW.name,
+            winnerElo: pW.effectiveElo,
+            loserName: pB.name,
+            loserElo: pB.effectiveElo,
+            eloGap: pB.effectiveElo - pW.effectiveElo
+          })
+        }
       } else if (roll < winWhite + draw) {
         pts[whiteIdx] += 0.5
         pts[blackIdx] += 0.5
+        draws[whiteIdx] += 1
+        draws[blackIdx] += 1
         gameResults[whiteIdx].push({ opp: blackIdx, score: 0.5 })
         gameResults[blackIdx].push({ opp: whiteIdx, score: 0.5 })
       } else {
         pts[blackIdx] += 1
+        wins[blackIdx] += 1
+        losses[whiteIdx] += 1
         gameResults[whiteIdx].push({ opp: blackIdx, score: 0 })
         gameResults[blackIdx].push({ opp: whiteIdx, score: 1 })
+        if (captureScenarioSeed !== undefined && pW.effectiveElo - pB.effectiveElo >= 75) {
+          upsets.push({
+            round: r + 1,
+            winnerName: pB.name,
+            winnerElo: pB.effectiveElo,
+            loserName: pW.name,
+            loserElo: pW.effectiveElo,
+            eloGap: pW.effectiveElo - pB.effectiveElo
+          })
+        }
       }
     }
   }
@@ -446,18 +572,50 @@ function simulateSingleIteration(
     return formElo[b] - formElo[a]
   })
 
-  for (let rankIdx = 0; rankIdx < n; rankIdx += 1) {
-    const idx = order[rankIdx]
-    const rank = rankIdx + 1
-    acc.sumPoints[idx] += pts[idx]
-    acc.sumRanks[idx] += rank
-    if (rank === 1) acc.winCounts[idx] += 1
-    if (rank <= 3) acc.podiumCounts[idx] += 1
-    if (rank <= 5) acc.top5Counts[idx] += 1
-    if (rank <= 10) acc.top10Counts[idx] += 1
-    if (rank < acc.bestRanks[idx]) acc.bestRanks[idx] = rank
-    if (rank > acc.worstRanks[idx]) acc.worstRanks[idx] = rank
+  if (acc) {
+    for (let rankIdx = 0; rankIdx < n; rankIdx += 1) {
+      const idx = order[rankIdx]
+      const rank = rankIdx + 1
+      acc.sumPoints[idx] += pts[idx]
+      acc.sumRanks[idx] += rank
+      if (rank === 1) acc.winCounts[idx] += 1
+      if (rank <= 3) acc.podiumCounts[idx] += 1
+      if (rank <= 5) acc.top5Counts[idx] += 1
+      if (rank <= 10) acc.top10Counts[idx] += 1
+      if (rank < acc.bestRanks[idx]) acc.bestRanks[idx] = rank
+      if (rank > acc.worstRanks[idx]) acc.worstRanks[idx] = rank
+    }
   }
+
+  if (captureScenarioSeed !== undefined) {
+    upsets.sort((a, b) => b.eloGap - a.eloGap)
+    return {
+      seed: captureScenarioSeed,
+      generatedAt: new Date().toISOString(),
+      usedRealRound1: Boolean(round1Locked && round1Locked.boards.length > 0),
+      standings: order.map((idx, rankIdx) => {
+        const p = players[idx]
+        return {
+          rank: rankIdx + 1,
+          playerId: p.playerId,
+          name: p.name,
+          federation: p.federation,
+          title: p.title,
+          isFollowed: p.isFollowed,
+          isPrimaryFavorite: p.isPrimaryFavorite,
+          effectiveElo: p.effectiveElo,
+          fideElo: p.fideElo,
+          points: pts[idx],
+          buchholzCut1: Math.round(buchholzCut1[idx] * 10) / 10,
+          wins: wins[idx],
+          draws: draws[idx],
+          losses: losses[idx]
+        }
+      }),
+      upsets: upsets.slice(0, 8)
+    }
+  }
+  return null
 }
 
 function finalizePredictionResult(params: {
@@ -469,6 +627,8 @@ function finalizePredictionResult(params: {
   remainingRounds: number
   iterations: number
   fideRefreshedCount: number
+  usedRealRound1?: boolean
+  sampleScenario?: SimulatedTournamentScenario | null
   players: SimulationInputPlayer[]
   acc: SimAccumulators
 }): TournamentPredictionResult {
@@ -501,8 +661,10 @@ function finalizePredictionResult(params: {
     remainingRounds: params.remainingRounds,
     iterations,
     fideRefreshedCount: params.fideRefreshedCount,
+    usedRealRound1: params.usedRealRound1,
     players: rows,
-    followedSummary: rows.filter((r) => r.isFollowed)
+    followedSummary: rows.filter((r) => r.isFollowed),
+    sampleScenario: params.sampleScenario ?? null
   }
 }
 
@@ -514,6 +676,7 @@ export function runSwissMonteCarlo(params: {
   completedRounds: number
   players: SimulationInputPlayer[]
   h2hEdges?: Map<string, number>
+  round1Locked?: Round1LockedPairing | null
   iterations?: number
   fideRefreshedCount?: number
   seed?: number
@@ -526,6 +689,7 @@ export function runSwissMonteCarlo(params: {
     completedRounds,
     players,
     h2hEdges = new Map<string, number>(),
+    round1Locked = null,
     iterations = defaultIterationsForField(players.length),
     fideRefreshedCount = 0,
     seed = Date.now()
@@ -536,10 +700,21 @@ export function runSwissMonteCarlo(params: {
   const n = players.length
   const rand = mulberry32(seed)
   const acc = createAccumulators(n)
+  let sampleScenario: SimulatedTournamentScenario | null = null
 
   if (n > 0) {
     for (let iter = 0; iter < iterations; iter += 1) {
-      simulateSingleIteration(players, acc, mode, remainingRounds, h2hEdges, rand)
+      const captured = simulateSingleIteration(
+        players,
+        acc,
+        mode,
+        remainingRounds,
+        h2hEdges,
+        rand,
+        round1Locked,
+        iter === iterations - 1 ? seed : undefined
+      )
+      if (captured) sampleScenario = captured
     }
   }
 
@@ -552,6 +727,8 @@ export function runSwissMonteCarlo(params: {
     remainingRounds,
     iterations,
     fideRefreshedCount,
+    usedRealRound1: Boolean(round1Locked && round1Locked.boards.length > 0),
+    sampleScenario,
     players,
     acc
   })
@@ -565,6 +742,7 @@ export async function runSwissMonteCarloAsync(params: {
   completedRounds: number
   players: SimulationInputPlayer[]
   h2hEdges?: Map<string, number>
+  round1Locked?: Round1LockedPairing | null
   iterations?: number
   fideRefreshedCount?: number
   seed?: number
@@ -578,6 +756,7 @@ export async function runSwissMonteCarloAsync(params: {
     completedRounds,
     players,
     h2hEdges = new Map<string, number>(),
+    round1Locked = null,
     iterations = defaultIterationsForField(players.length),
     fideRefreshedCount = 0,
     seed = Date.now(),
@@ -590,12 +769,23 @@ export async function runSwissMonteCarloAsync(params: {
   const rand = mulberry32(seed)
   const acc = createAccumulators(n)
   const chunkSize = n > 70 ? 120 : 200
+  let sampleScenario: SimulatedTournamentScenario | null = null
 
   if (n > 0) {
     for (let done = 0; done < iterations; ) {
       const end = Math.min(iterations, done + chunkSize)
       for (let iter = done; iter < end; iter += 1) {
-        simulateSingleIteration(players, acc, mode, remainingRounds, h2hEdges, rand)
+        const captured = simulateSingleIteration(
+          players,
+          acc,
+          mode,
+          remainingRounds,
+          h2hEdges,
+          rand,
+          round1Locked,
+          iter === iterations - 1 ? seed : undefined
+        )
+        if (captured) sampleScenario = captured
       }
       done = end
       if (onProgress) {
@@ -625,6 +815,8 @@ export async function runSwissMonteCarloAsync(params: {
     remainingRounds,
     iterations,
     fideRefreshedCount,
+    usedRealRound1: Boolean(round1Locked && round1Locked.boards.length > 0),
+    sampleScenario,
     players,
     acc
   })
@@ -678,7 +870,7 @@ function preparePredictionInputs(
   }
   const unratedAnchor = Math.max(1000, Math.min(1450, Math.round(median(knownRatings) - 160)))
 
-  // Pre-collect followed players' Stockfish & recent performance metrics to calibrate SF onto the FIDE scale
+  // Pre-collect followed players' Stockfish, recency-weighted performance, and style micro-factors
   const precomputed = players.map((p) => {
     const followed = followedMap.get(p.id) ?? null
     const fide = db.getPlayerFideProfile(p.id)
@@ -698,6 +890,9 @@ function preparePredictionInputs(
     let analyzedGames = 0
     let avgPerformance: number | null = null
     let playedTournaments = 0
+    let colorBiasElo = 0
+    let drawFactor = 1
+    let blunderSigmaBonus = 0
 
     if (followed) {
       const games = db.gamesForPlayer(followed.id)
@@ -707,10 +902,42 @@ function preparePredictionInputs(
       if (coachProfile.estimatedElo) {
         rawStockfishElo = Math.round(coachProfile.estimatedElo)
       }
+
+      // Micro-factor 1: Zero-sum White/Black color asymmetry (±20 Elo max, >=4 games each)
+      if (
+        coachProfile.asWhite.games >= 4 &&
+        coachProfile.asBlack.games >= 4 &&
+        coachProfile.asWhite.avgAccuracy !== null &&
+        coachProfile.asBlack.avgAccuracy !== null
+      ) {
+        const accGap = coachProfile.asWhite.avgAccuracy - coachProfile.asBlack.avgAccuracy
+        colorBiasElo = Math.max(-20, Math.min(20, Math.round(accGap * 1.4)))
+      }
+
+      // Micro-factor 2: Individual draw propensity for Davidson nu (0.76..1.26)
+      if (coachProfile.analyzedGames >= 4) {
+        const agg = coachProfile.style.aggressiveness ?? 45
+        const pro = coachProfile.style.prophylaxis ?? 65
+        const rawMult = 1 + (pro - 65) * 0.006 - (agg - 45) * 0.007
+        drawFactor = Math.max(0.76, Math.min(1.26, Math.round(rawMult * 100) / 100))
+      }
+
+      // Micro-factor 3: Volatility bonus from blunder rate (per-game blunders)
+      if (coachProfile.analyzedGames >= 4) {
+        const blundersPerGame =
+          coachProfile.games.reduce((s, g) => s + g.blunders, 0) / Math.max(1, coachProfile.analyzedGames)
+        if (blundersPerGame > 1.8) {
+          blunderSigmaBonus = Math.min(18, Math.round((blundersPerGame - 1.8) * 7))
+        }
+      }
+
       const history = db.getPlayerTournamentHistory(followed.id).filter((h) => h.id !== tournament.id)
+      const recencyPerf = computeRecencyWeightedPerformance(history)
       const tProfile = buildTournamentProfile(history)
-      playedTournaments = tProfile.totalTournaments
-      if (tProfile.averagePerformance) {
+      playedTournaments = Math.max(recencyPerf.count, tProfile.totalTournaments)
+      if (recencyPerf.performance) {
+        avgPerformance = recencyPerf.performance
+      } else if (tProfile.averagePerformance) {
         avgPerformance = Math.round(tProfile.averagePerformance)
       }
     }
@@ -725,7 +952,10 @@ function preparePredictionInputs(
       rawStockfishElo,
       analyzedGames,
       avgPerformance,
-      playedTournaments
+      playedTournaments,
+      colorBiasElo,
+      drawFactor,
+      blunderSigmaBonus
     }
   })
 
@@ -745,7 +975,10 @@ function preparePredictionInputs(
       rawStockfishElo,
       analyzedGames,
       avgPerformance,
-      playedTournaments
+      playedTournaments,
+      colorBiasElo,
+      drawFactor,
+      blunderSigmaBonus
     } = item
     const stockfishElo = rawStockfishElo !== null ? calibrateSf(rawStockfishElo) : null
     const signals: string[] = []
@@ -765,7 +998,8 @@ function preparePredictionInputs(
     if (bayesian.usedStockfish) signals.push(`Stockfish (${analyzedGames})`)
     if (bayesian.usedPerformance) signals.push('Historial')
 
-    const { effectiveElo, sigma } = bayesian
+    const effectiveElo = bayesian.effectiveElo
+    const sigma = bayesian.sigma + blunderSigmaBonus
 
     return {
       playerId: p.id,
@@ -782,6 +1016,8 @@ function preparePredictionInputs(
       avgPerformance,
       effectiveElo,
       sigma,
+      colorBiasElo,
+      drawFactor,
       isFollowed: Boolean(followed),
       isPrimaryFavorite: primaryFavId === p.id,
       signals
@@ -809,6 +1045,30 @@ function preparePredictionInputs(
     }
   }
 
+  // Lock Round 1 to actual FIDE Swiss boards if pre-tournament and Round 1 pairing was calculated
+  let round1Locked: Round1LockedPairing | null = null
+  if (mode === 'pre-tournament') {
+    const savedR1 = db.getRound1Pairing(tournament.id)
+    if (savedR1 && savedR1.boards.length > 0) {
+      const idxById = new Map(simPlayers.map((p, idx) => [p.playerId, idx]))
+      const boards: Array<[number, number]> = []
+      const used = new Set<number>()
+      for (const b of savedR1.boards) {
+        const w = idxById.get(b.white.id)
+        const bl = idxById.get(b.black.id)
+        if (w !== undefined && bl !== undefined && !used.has(w) && !used.has(bl)) {
+          boards.push([w, bl])
+          used.add(w)
+          used.add(bl)
+        }
+      }
+      if (boards.length * 2 >= simPlayers.length - 1) {
+        const byeIdx = savedR1.byePlayer ? (idxById.get(savedR1.byePlayer.id) ?? null) : null
+        round1Locked = { boards, byeIdx }
+      }
+    }
+  }
+
   return {
     tournamentId: tournament.id,
     timeControl,
@@ -817,9 +1077,35 @@ function preparePredictionInputs(
     completedRounds,
     players: simPlayers,
     h2hEdges,
+    round1Locked,
     iterations: options?.iterations ?? defaultIterationsForField(players.length),
     fideRefreshedCount: options?.fideRefreshedCount ?? 0
   }
+}
+
+export function simulateOneRealisticScenario(
+  db: RookmarkDatabase,
+  tournament: Tournament,
+  players: TournamentPlayer[],
+  seed = Date.now()
+): SimulatedTournamentScenario | null {
+  if (players.length < 2) return null
+  const prepared = preparePredictionInputs(db, tournament, players)
+  const remainingRounds =
+    prepared.mode === 'live'
+      ? Math.max(1, prepared.totalRounds - prepared.completedRounds)
+      : Math.max(1, prepared.totalRounds)
+  const rand = mulberry32(seed)
+  return simulateSingleIteration(
+    prepared.players,
+    null,
+    prepared.mode,
+    remainingRounds,
+    prepared.h2hEdges,
+    rand,
+    prepared.round1Locked,
+    seed
+  )
 }
 
 export function buildTournamentPrediction(

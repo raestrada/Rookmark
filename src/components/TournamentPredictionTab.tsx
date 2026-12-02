@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckCircle2,
+  Dices,
   Download,
   Heart,
   KeyRound,
@@ -21,7 +22,9 @@ import { useToast } from '../contexts/ToastContext'
 import type { Tournament, TournamentPlayer } from '../types'
 import {
   buildTournamentPredictionAsync,
+  simulateOneRealisticScenario,
   type PredictedPlayerRow,
+  type SimulatedTournamentScenario,
   type SimulationProgress,
   type TournamentPredictionResult
 } from '../engine/tournamentPrediction'
@@ -94,7 +97,8 @@ export function TournamentPredictionTab({
   const aiKey = `ai_tournament_prediction:${tournament.id}`
 
   const [prediction, setPrediction] = useState<TournamentPredictionResult | null>(null)
-  const [subTab, setSubTab] = useState<'summary' | 'ai' | 'table'>('summary')
+  const [scenario, setScenario] = useState<SimulatedTournamentScenario | null>(null)
+  const [subTab, setSubTab] = useState<'summary' | 'scenario' | 'ai' | 'table'>('summary')
   const [simBusy, setSimBusy] = useState(false)
   const [simProgress, setSimProgress] = useState<SimulationProgress | null>(null)
   const [fideBusy, setFideBusy] = useState(false)
@@ -419,11 +423,23 @@ export function TournamentPredictionTab({
     return []
   }, [turns])
 
+  const activeScenario = useMemo(
+    () => scenario ?? prediction?.sampleScenario ?? null,
+    [scenario, prediction?.sampleScenario]
+  )
+
+  const handleRollScenario = () => {
+    if (players.length < 2) return
+    const freshPlayers = db.getTournamentPlayers(tournament.id)
+    const next = simulateOneRealisticScenario(db, tournament, freshPlayers, Date.now())
+    setScenario(next)
+  }
+
   const handleDownloadFullReport = () => {
     if (!prediction) return
     exportTournamentPredictionHtmlReport({
       tournament,
-      prediction,
+      prediction: activeScenario ? { ...prediction, sampleScenario: activeScenario } : prediction,
       aiTurns: turns,
       isEs
     })
@@ -531,6 +547,19 @@ export function TournamentPredictionTab({
           <button
             type="button"
             role="tab"
+            aria-selected={subTab === 'scenario'}
+            className={cx('pred-subtab', subTab === 'scenario' && 'is-active')}
+            onClick={() => {
+              setSubTab('scenario')
+              if (!activeScenario && players.length >= 2) handleRollScenario()
+            }}
+          >
+            <Dices size={14} />
+            <span>{isEs ? 'Escenario Real' : 'Live Scenario'}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={subTab === 'ai'}
             className={cx('pred-subtab pred-subtab--ai', subTab === 'ai' && 'is-active')}
             onClick={() => setSubTab('ai')}
@@ -547,7 +576,7 @@ export function TournamentPredictionTab({
             onClick={() => setSubTab('table')}
           >
             <ListOrdered size={14} />
-            <span>{isEs ? 'Tabla de Probabilidades' : 'Probability Table'}</span>
+            <span>{isEs ? 'Probabilidades' : 'Probabilities'}</span>
             {prediction ? <em className="pred-subtab__badge">{prediction.players.length}</em> : null}
           </button>
         </div>
@@ -740,6 +769,122 @@ export function TournamentPredictionTab({
               </div>
             </div>
           ) : null}
+        </section>
+      ) : null}
+
+      {/* SUB-TAB: Concrete Realistic Single-Tournament Scenario */}
+      {subTab === 'scenario' && activeScenario ? (
+        <section className="coach-card">
+          <div className="coach-card__head">
+            <div>
+              <h3>
+                <Dices size={17} />{' '}
+                {isEs ? 'Escenario Real Simulado (1 torneo completo)' : 'Simulated Single-Tournament Scenario'}
+              </h3>
+              <p className="muted chart-sub">
+                {isEs
+                  ? 'Una corrida concreta con puntajes reales (7.5, 6.5, 6.0…), desempate Buchholz Cut-1 y batacazos posibles.'
+                  : 'One concrete tournament run with real discrete scores (7.5, 6.5, 6.0…), Buchholz Cut-1 tiebreaks, and realistic upsets.'}
+                {activeScenario.usedRealRound1
+                  ? isEs
+                    ? ' · Usa el emparejamiento real de Ronda 1.'
+                    : ' · Locked to actual Round 1 pairings.'
+                  : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="button button--primary button--sm"
+              onClick={handleRollScenario}
+            >
+              <Dices size={14} /> {isEs ? 'Simular otro torneo real' : 'Simulate another run'}
+            </button>
+          </div>
+
+          {activeScenario.upsets.length > 0 ? (
+            <div className="pred-upsets-strip">
+              <span className="filter-label">
+                {isEs ? 'Batacazos destacados en este escenario' : 'Notable upsets in this scenario'}
+              </span>
+              <div className="pred-upsets-list">
+                {activeScenario.upsets.slice(0, 6).map((u, i) => (
+                  <span key={`${u.round}-${i}`} className="pred-upset-chip">
+                    <em>R{u.round}</em> <strong>{u.winnerName}</strong> ({u.winnerElo}) → {u.loserName} ({u.loserElo})
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="table-scroll">
+            <table className="compare-table pred-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th className="align-left">{isEs ? 'Jugador' : 'Player'}</th>
+                  <th>{isEs ? 'Pts' : 'Pts'}</th>
+                  <th>BH-1</th>
+                  <th>{isEs ? 'G / E / P' : 'W / D / L'}</th>
+                  <th>{isEs ? 'vs. Esp.' : 'vs. Exp.'}</th>
+                  <th>{isEs ? 'Elo real' : 'True Elo'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeScenario.standings.map((row) => {
+                  const rawPlayer = playerMap.get(row.playerId)
+                  const expectedRankIdx = prediction
+                    ? prediction.players.findIndex((p) => p.playerId === row.playerId) + 1
+                    : null
+                  const delta = expectedRankIdx ? expectedRankIdx - row.rank : 0
+                  return (
+                    <tr
+                      key={row.playerId}
+                      className={cx(
+                        row.isFollowed && 'is-followed-row',
+                        row.isPrimaryFavorite && 'is-primary-row'
+                      )}
+                      onClick={() => rawPlayer && onSelectPlayer(rawPlayer)}
+                      style={{ cursor: rawPlayer ? 'pointer' : undefined }}
+                    >
+                      <td>
+                        <strong>{row.rank <= 3 ? (row.rank === 1 ? '🥇 1' : row.rank === 2 ? '🥈 2' : '🥉 3') : row.rank}</strong>
+                      </td>
+                      <td className="align-left">
+                        <div className="pred-player-cell">
+                          {row.isPrimaryFavorite ? <Star size={12} fill="currentColor" className="pred-star" /> : null}
+                          {!row.isPrimaryFavorite && row.isFollowed ? <Heart size={12} fill="currentColor" className="pred-heart" /> : null}
+                          {row.title ? <span className="title-badge">{row.title}</span> : null}
+                          <strong>{row.name}</strong>
+                          {row.federation ? (
+                            <small className="muted">
+                              <FederationFlag code={row.federation} />
+                            </small>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td>
+                        <strong>{row.points.toFixed(1)}</strong>
+                      </td>
+                      <td>{row.buchholzCut1.toFixed(1)}</td>
+                      <td className="muted">
+                        {row.wins} / {row.draws} / {row.losses}
+                      </td>
+                      <td>
+                        {delta > 0 ? (
+                          <span className="pred-delta-pos">+{delta} ↑</span>
+                        ) : delta < 0 ? (
+                          <span className="pred-delta-neg">{delta} ↓</span>
+                        ) : (
+                          <span className="muted">=</span>
+                        )}
+                      </td>
+                      <td>{row.effectiveElo}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
         </section>
       ) : null}
 

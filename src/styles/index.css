@@ -8914,13 +8914,60 @@ h3 {
 
 .pred-subtabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   margin-top: 12px;
   padding: 4px;
   border-radius: 12px;
   background: var(--surface-soft);
   border: 1px solid var(--line);
+}
+
+.pred-upsets-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.pred-upsets-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pred-upset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.pred-upset-chip em {
+  font-style: normal;
+  font-weight: 800;
+  color: var(--accent-strong);
+}
+
+.pred-delta-pos {
+  color: var(--success);
+  font-weight: 800;
+  font-size: 11.5px;
+}
+
+.pred-delta-neg {
+  color: var(--danger);
+  font-weight: 700;
+  font-size: 11.5px;
 }
 
 .pred-subtab {
