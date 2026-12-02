@@ -595,10 +595,12 @@ export function PlayerDashboardPage() {
     )
   }
 
-  const resolvedFideId = fideProfile?.fideId ?? player.fideId
+  const resolvedFideId = cleanFideId(fideProfile?.fideId ?? player.fideId ?? '')
   const safeFideId = resolvedFideId && /^\d{4,12}$/.test(resolvedFideId) ? resolvedFideId : null
   const resolvedBirthYear = fideProfile?.birthYear ?? player.birthYear
   const resolvedAge = ageFromBirthYear(resolvedBirthYear)
+  const isPrimaryFavorite = db.getPrimaryFavoriteId() === player.id
+  const savedHandles = db.getPlayerOnlineHandles(player.id)
 
   const renderRepertoireTable = (title: string, rows: OpeningRepertoireRow[]) => (
     <div className="coach-card">
@@ -644,113 +646,192 @@ export function PlayerDashboardPage() {
         {intl.formatMessage({ id: 'nav.following' })}
       </Link>
 
-      <header className="tournament-hero player-dash-hero">
-        <div className="player-avatar">{player.name.slice(0, 1)}</div>
-        <div className="tournament-hero__body">
-          <div className="title-row">
-            {player.title ? <span className="title-badge">{player.title}</span> : null}
-            <span className="fed-badge">
-              <FederationFlag code={player.federation} />
-            </span>
-            <span className="soft-badge">
-              {profile.analyzedGames}/{profile.totalGames} {isEs ? 'analizadas' : 'analyzed'}
+      <header className="player-hero">
+        <div className="player-hero__top">
+          <div className="player-hero__identity">
+            <div className="player-avatar">{player.name.slice(0, 1)}</div>
+            <div className="player-hero__title-block">
+              <div className="title-row">
+                {isPrimaryFavorite ? (
+                  <span className="primary-fav-badge">
+                    ★ {isEs ? 'Favorita principal' : 'Primary'}
+                  </span>
+                ) : null}
+                {player.title ? <span className="title-badge">{player.title}</span> : null}
+                <span className="fed-badge">
+                  <FederationFlag code={fideProfile?.federation ?? player.federation} />
+                </span>
+                {profile.archetype ? (
+                  <span className="soft-badge archetype-pill--inline">
+                    <ArchetypeIcon id={profile.archetype.id} size={12} />
+                    {isEs ? profile.archetype.nameEs : profile.archetype.nameEn}
+                  </span>
+                ) : null}
+                {player.club ? <span className="soft-badge">{player.club}</span> : null}
+              </div>
+
+              <h1>{player.name}</h1>
+
+              <div className="player-hero__ids">
+                {safeFideId ? (
+                  <a
+                    className="player-id-chip player-id-chip--fide"
+                    href={`https://ratings.fide.com/profile/${safeFideId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={isEs ? 'Abrir ficha oficial en ratings.fide.com' : 'Open official profile on ratings.fide.com'}
+                  >
+                    FIDE ID {safeFideId} <ExternalLink size={11} />
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    className="player-id-chip"
+                    onClick={() => setFideEditorOpen(true)}
+                  >
+                    {isEs ? '+ Agregar ID FIDE' : '+ Add FIDE ID'}
+                  </button>
+                )}
+
+                {resolvedAge !== null ? (
+                  <span className="player-id-chip">
+                    {resolvedAge} {isEs ? 'años' : 'y/o'} ({resolvedBirthYear})
+                  </span>
+                ) : null}
+
+                {savedHandles.lichessUser ? (
+                  <a
+                    className="player-id-chip"
+                    href={`https://lichess.org/@/${encodeURIComponent(savedHandles.lichessUser)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Lichess @{savedHandles.lichessUser} <ExternalLink size={11} />
+                  </a>
+                ) : null}
+
+                {savedHandles.chessComUser ? (
+                  <a
+                    className="player-id-chip"
+                    href={`https://www.chess.com/member/${encodeURIComponent(savedHandles.chessComUser)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Chess.com @{savedHandles.chessComUser} <ExternalLink size={11} />
+                  </a>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="player-hero__actions">
+            <button
+              type="button"
+              className={`button button--sm ${isPrimaryFavorite ? 'button--primary' : 'button--outline'}`}
+              onClick={async () => {
+                await db.setPrimaryFavoriteId(isPrimaryFavorite ? null : player.id)
+                refresh()
+              }}
+            >
+              <Star size={14} fill={isPrimaryFavorite ? 'currentColor' : 'none'} />{' '}
+              {isPrimaryFavorite
+                ? isEs
+                  ? 'Principal'
+                  : 'Primary'
+                : isEs
+                  ? 'Hacer principal'
+                  : 'Set primary'}
+            </button>
+            <button
+              type="button"
+              className="button button--outline button--sm"
+              onClick={handleSyncOnlineGames}
+              disabled={pgnSyncBusy}
+              title={
+                isEs
+                  ? 'Buscar partidas nuevas en Lichess Broadcasts (OTB), Lichess y Chess.com'
+                  : 'Search for new games on Lichess Broadcasts (OTB), Lichess, and Chess.com'
+              }
+            >
+              {pgnSyncBusy ? <LoaderCircle size={14} className="spin" /> : <Globe size={14} />}
+              {pgnSyncBusy
+                ? isEs
+                  ? 'Buscando...'
+                  : 'Searching...'
+                : isEs
+                  ? 'Buscar PGNs'
+                  : 'Find PGNs'}
+            </button>
+            {safeFideId ? (
+              <button
+                className="button button--outline button--sm"
+                onClick={() => handleFetchFide(safeFideId)}
+                disabled={fideBusy}
+                title={isEs ? 'Actualizar Elo y datos desde FIDE' : 'Refresh ratings from FIDE'}
+              >
+                {fideBusy ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
+                {isEs ? 'Actualizar FIDE' : 'Refresh FIDE'}
+              </button>
+            ) : null}
+            <button className="button button--outline button--sm" onClick={() => setFideEditorOpen((v) => !v)}>
+              <Pencil size={14} />
+              {isEs ? 'Editar perfil' : 'Edit profile'}
+            </button>
+          </div>
+        </div>
+
+        <div className="player-hero__summary">
+          <div className="player-hero__stat">
+            <span className="player-hero__stat-label">{isEs ? 'FIDE Clásico' : 'FIDE Standard'}</span>
+            <strong className="player-hero__stat-value">{fideProfile?.standard ?? '—'}</strong>
+            <span className="player-hero__stat-sub">
+              RPD {fideProfile?.rapid ?? '—'} · BLZ {fideProfile?.blitz ?? '—'}
             </span>
           </div>
-          <h1>{player.name}</h1>
-          <div className="meta-row">
-            {player.club ? <span>{player.club}</span> : null}
-            <span>
-              {player.tournamentsCount} {intl.formatMessage({ id: 'following.tournaments' }).toLocaleLowerCase()}
+          <div className="player-hero__stat">
+            <span className="player-hero__stat-label">{isEs ? 'Fuerza estimada' : 'Estimated Elo'}</span>
+            <strong className="player-hero__stat-value">{combinedElo.elo ?? '—'}</strong>
+            <span className="player-hero__stat-sub">
+              {profile.overall.avgAcpl !== null ? `ACPL ${profile.overall.avgAcpl}` : isEs ? 'FIDE + Torneos' : 'FIDE + Events'}
             </span>
-            {tournamentProfile.yearsPlaying !== null ? (
-              <span>
-                {tournamentProfile.yearsPlaying} {isEs ? 'años jugando' : 'yrs active'} ({tournamentProfile.firstYear}–{tournamentProfile.lastYear})
-              </span>
-            ) : null}
-            <span>
-              {isEs ? 'Score total' : 'Overall score'}:{' '}
+          </div>
+          <div className="player-hero__stat">
+            <span className="player-hero__stat-label">{intl.formatMessage({ id: 'following.tournaments' })}</span>
+            <strong className="player-hero__stat-value">{player.tournamentsCount}</strong>
+            <span className="player-hero__stat-sub">
+              {tournamentProfile.yearsPlaying !== null
+                ? `${tournamentProfile.yearsPlaying} ${isEs ? 'años' : 'yrs'} (${tournamentProfile.firstYear}–${tournamentProfile.lastYear})`
+                : '—'}
+            </span>
+          </div>
+          <div className="player-hero__stat">
+            <span className="player-hero__stat-label">{isEs ? 'Score total' : 'Overall score'}</span>
+            <strong className="player-hero__stat-value">
               {tournamentProfile.overallScorePercent !== null
                 ? `${formatNumber(tournamentProfile.overallScorePercent, locale)}%`
                 : '—'}
+            </strong>
+            <span className="player-hero__stat-sub">
+              {tournamentProfile.averagePerformance
+                ? `Perf ${Math.round(tournamentProfile.averagePerformance)}`
+                : isEs
+                  ? 'En torneos'
+                  : 'Across events'}
             </span>
-            {resolvedAge !== null ? (
-              <span>
-                {resolvedAge} {isEs ? 'años' : 'y/o'} ({resolvedBirthYear})
-              </span>
-            ) : null}
-            {safeFideId ? (
-              <a href={`https://ratings.fide.com/profile/${safeFideId}`} target="_blank" rel="noreferrer">
-                FIDE {safeFideId} <ExternalLink size={12} />
-              </a>
-            ) : null}
           </div>
-          {fideProfile && (fideProfile.standard || fideProfile.rapid || fideProfile.blitz) ? (
-            <div className="fide-ratings-row">
-              <span className="snapshot-chip">
-                {isEs ? 'Clásico' : 'STD'}: <strong>{fideProfile.standard ?? '—'}</strong>
-              </span>
-              <span className="snapshot-chip">
-                {isEs ? 'Rápido' : 'RPD'}: <strong>{fideProfile.rapid ?? '—'}</strong>
-              </span>
-              <span className="snapshot-chip">
-                Blitz: <strong>{fideProfile.blitz ?? '—'}</strong>
-              </span>
-            </div>
-          ) : null}
-        </div>
-        <div className="tournament-hero__actions">
-          <button
-            type="button"
-            className={`button button--sm ${db.getPrimaryFavoriteId() === player.id ? 'button--primary' : 'button--outline'}`}
-            onClick={async () => {
-              await db.setPrimaryFavoriteId(db.getPrimaryFavoriteId() === player.id ? null : player.id)
-              refresh()
-            }}
-          >
-            <Star size={14} fill={db.getPrimaryFavoriteId() === player.id ? 'currentColor' : 'none'} />{' '}
-            {db.getPrimaryFavoriteId() === player.id
-              ? isEs
-                ? 'Favorita principal'
-                : 'Primary favorite'
-              : isEs
-                ? 'Hacer principal'
-                : 'Set primary'}
-          </button>
-          {safeFideId ? (
-            <button
-              className="button button--outline button--sm"
-              onClick={() => handleFetchFide(safeFideId)}
-              disabled={fideBusy}
-              title={isEs ? 'Actualizar Elo y datos desde FIDE' : 'Refresh ratings from FIDE'}
-            >
-              {fideBusy ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
-              {isEs ? 'Actualizar FIDE' : 'Refresh FIDE'}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="button button--outline button--sm"
-            onClick={handleSyncOnlineGames}
-            disabled={pgnSyncBusy}
-            title={
-              isEs
-                ? 'Buscar partidas nuevas en Lichess Broadcasts (OTB), Lichess y Chess.com'
-                : 'Search for new games on Lichess Broadcasts (OTB), Lichess, and Chess.com'
-            }
-          >
-            {pgnSyncBusy ? <LoaderCircle size={14} className="spin" /> : <Globe size={14} />}
-            {pgnSyncBusy
-              ? isEs
-                ? 'Buscando PGNs...'
-                : 'Searching PGNs...'
-              : isEs
-                ? 'Buscar más PGNs'
-                : 'Find more PGNs'}
-          </button>
-          <button className="button button--outline button--sm" onClick={() => setFideEditorOpen((v) => !v)}>
-            <Pencil size={14} />
-            {safeFideId ? (isEs ? 'Editar FIDE / Cuentas' : 'Edit FIDE / Accounts') : isEs ? 'Editar FIDE / Cuentas' : 'Add FIDE / Accounts'}
-          </button>
+          <div className="player-hero__stat">
+            <span className="player-hero__stat-label">{isEs ? 'Partidas PGN' : 'PGN games'}</span>
+            <strong className="player-hero__stat-value">
+              {profile.analyzedGames}/{profile.totalGames}
+            </strong>
+            <span className="player-hero__stat-sub">
+              {profile.overall.avgAccuracy !== null
+                ? `${profile.overall.avgAccuracy}% ${isEs ? 'precisión' : 'acc.'}`
+                : isEs
+                  ? 'Analizadas'
+                  : 'Analyzed'}
+            </span>
+          </div>
         </div>
       </header>
 

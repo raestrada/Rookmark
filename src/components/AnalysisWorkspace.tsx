@@ -31,7 +31,9 @@ import {
   Zap
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
+import { Link } from 'react-router-dom'
 import type { EngineEvaluation, EngineLine, FollowedPlayer, Game, MoveAnalysis } from '../types'
+import { detectPlayerSide } from '../engine/playerProfile'
 import { buildReplay } from '../lib/pgn'
 import { useLocale } from '../contexts/LocaleContext'
 import { cx, formatDate, formatNumber } from '../lib/utils'
@@ -481,7 +483,21 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     refresh()
   }
 
-  const linkedNames = following.filter((player) => linkedIds.has(player.id)).map((player) => player.name)
+  const linkedPlayers = following.filter((player) => linkedIds.has(player.id))
+  const whiteFollowed = useMemo(
+    () =>
+      linkedPlayers.find((p) => detectPlayerSide(p, game) === 'w') ??
+      following.find((p) => detectPlayerSide(p, game) === 'w') ??
+      null,
+    [linkedPlayers, following, game]
+  )
+  const blackFollowed = useMemo(
+    () =>
+      linkedPlayers.find((p) => detectPlayerSide(p, game) === 'b') ??
+      following.find((p) => detectPlayerSide(p, game) === 'b') ??
+      null,
+    [linkedPlayers, following, game]
+  )
 
   const lookupMasters = async () => {
     if (!replay) return
@@ -549,7 +565,29 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             {game.event ?? intl.formatMessage({ id: 'analysis.title' })} · {game.date ? formatDate(game.date, locale) : '—'}
           </span>
           <h1>
-            {game.white} <span className="vs">vs</span> {game.black}
+            {whiteFollowed ? (
+              <Link
+                to={`/following/${whiteFollowed.id}`}
+                className="player-inline-link"
+                title={locale.startsWith('es') ? `Ver perfil de ${whiteFollowed.name}` : `Open profile: ${whiteFollowed.name}`}
+              >
+                {game.white}
+              </Link>
+            ) : (
+              game.white
+            )}{' '}
+            <span className="vs">vs</span>{' '}
+            {blackFollowed ? (
+              <Link
+                to={`/following/${blackFollowed.id}`}
+                className="player-inline-link"
+                title={locale.startsWith('es') ? `Ver perfil de ${blackFollowed.name}` : `Open profile: ${blackFollowed.name}`}
+              >
+                {game.black}
+              </Link>
+            ) : (
+              game.black
+            )}
           </h1>
           <div className="meta-row">
             <span className="soft-badge">{game.result}</span>
@@ -566,9 +604,17 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                   ? intl.formatMessage({ id: 'analysis.publicDomain' })
                   : 'PGN'}
             </span>
-            {linkedNames.length ? (
-              <span title={linkedNames.join(', ')}>
-                {intl.formatMessage({ id: 'analysis.linkedPlayers' })}: {linkedNames.join(', ')}
+            {linkedPlayers.length ? (
+              <span>
+                {intl.formatMessage({ id: 'analysis.linkedPlayers' })}:{' '}
+                {linkedPlayers.map((p, idx) => (
+                  <span key={p.id}>
+                    {idx > 0 ? ', ' : ''}
+                    <Link to={`/following/${p.id}`} className="player-inline-link">
+                      {p.name}
+                    </Link>
+                  </span>
+                ))}
               </span>
             ) : null}
           </div>
@@ -609,18 +655,24 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             const blackElo = replay.headers.BlackElo && replay.headers.BlackElo !== '?' ? replay.headers.BlackElo : null
             const whiteTitle = replay.headers.WhiteTitle && replay.headers.WhiteTitle !== '?' ? replay.headers.WhiteTitle : null
             const blackTitle = replay.headers.BlackTitle && replay.headers.BlackTitle !== '?' ? replay.headers.BlackTitle : null
-            const whiteSide = { color: 'w' as const, name: game.white, elo: whiteElo, title: whiteTitle }
-            const blackSide = { color: 'b' as const, name: game.black, elo: blackElo, title: blackTitle }
+            const whiteSide = { color: 'w' as const, name: game.white, elo: whiteElo, title: whiteTitle, followedId: whiteFollowed?.id ?? null }
+            const blackSide = { color: 'b' as const, name: game.black, elo: blackElo, title: blackTitle, followedId: blackFollowed?.id ?? null }
             const topPlayer = boardOrientation === 'white' ? blackSide : whiteSide
             const bottomPlayer = boardOrientation === 'white' ? whiteSide : blackSide
             const renderPlayerBar = (
-              p: { color: 'w' | 'b'; name: string; elo: string | null; title: string | null },
+              p: { color: 'w' | 'b'; name: string; elo: string | null; title: string | null; followedId: string | null },
               position: 'top' | 'bottom'
             ) => (
               <div className={`board-player-bar board-player-bar--${position}`}>
                 <span className={`game-side-dot ${p.color === 'b' ? 'game-side-dot--black' : 'game-side-dot--white'}`} />
                 {p.title ? <span className="title-badge">{p.title}</span> : null}
-                <strong className="board-player-bar__name">{p.name}</strong>
+                {p.followedId ? (
+                  <Link to={`/following/${p.followedId}`} className="board-player-bar__name player-inline-link">
+                    <strong>{p.name}</strong>
+                  </Link>
+                ) : (
+                  <strong className="board-player-bar__name">{p.name}</strong>
+                )}
                 {p.elo ? <span className="board-player-bar__elo">{p.elo}</span> : null}
               </div>
             )
