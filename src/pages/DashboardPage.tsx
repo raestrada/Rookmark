@@ -11,7 +11,6 @@ import {
   Images,
   LockKeyhole,
   Sparkles,
-  Swords,
   Trophy,
   Upload,
   Users
@@ -150,44 +149,22 @@ export function DashboardPage() {
           </div>
         </header>
       ) : (
-        <section className="hero">
-          <div className="hero__content">
-            <span className="eyebrow">
-              <span className="privacy-dot" />
-              {intl.formatMessage({ id: 'home.eyebrow' })}
-            </span>
-            <h1>{intl.formatMessage({ id: 'home.title' })}</h1>
-            <p>{intl.formatMessage({ id: 'home.subtitle' })}</p>
-            <div className="hero__actions">
-              <button className="button button--primary button--lg" onClick={() => setImportOpen(true)}>
-                <Upload size={18} />
-                {intl.formatMessage({ id: 'home.importTournament' })}
-              </button>
-              <button className="button button--glass button--lg" onClick={() => navigate('/analysis')}>
-                <BarChart3 size={18} />
-                {intl.formatMessage({ id: 'home.analyzeGame' })}
-              </button>
-              <button
-                type="button"
-                className="button button--glass button--lg"
-                onClick={() => navigate('/following/compare?mode=sim')}
-              >
-                <Swords size={18} />
-                {isEs ? 'Simulador en vivo' : 'Live Simulator'}
-              </button>
-            </div>
-          </div>
-          <div className="hero__art" aria-hidden="true">
-            <img src={asset('art/rookmark-hero.webp')} alt="" fetchPriority="high" />
-            <div className="hero__stamp">
-              <img src={asset('icons/rookmark-mark.png')} alt="" />
-              <span>Rookmark</span>
-            </div>
-          </div>
-        </section>
+        <LandingShowcaseCarousel
+          isEs={isEs}
+          includeHeroSlide
+          heroEyebrow={intl.formatMessage({ id: 'home.eyebrow' })}
+          heroTitle={intl.formatMessage({ id: 'home.title' })}
+          heroSubtitle={intl.formatMessage({ id: 'home.subtitle' })}
+          importLabel={intl.formatMessage({ id: 'home.importTournament' })}
+          analyzeLabel={intl.formatMessage({ id: 'home.analyzeGame' })}
+          demoLabel={intl.formatMessage({ id: 'home.loadDemo' })}
+          seeding={seeding}
+          onImport={() => setImportOpen(true)}
+          onLoadDemo={seed}
+        />
       )}
 
-      {hasData && showShowcase ? <LandingShowcaseCarousel isEs={isEs} compact /> : null}
+      {hasData && showShowcase ? <LandingShowcaseCarousel isEs={isEs} /> : null}
 
       {hasData ? (
         <section className="stat-strip" aria-label="Rookmark">
@@ -234,12 +211,6 @@ export function DashboardPage() {
               {isEs ? 'FIDE + Lichess / Chess.com Auto-Sync' : 'FIDE + Lichess / Chess.com Auto-Sync'}
             </span>
           </section>
-
-          <LandingShowcaseCarousel
-            isEs={isEs}
-            onLoadDemo={seed}
-            onImport={() => setImportOpen(true)}
-          />
 
           <section className="landing-pillars" aria-label={isEs ? 'Capacidades de Rookmark' : 'Rookmark features'}>
             <article className="pillar-card pillar-card--accent">
@@ -323,7 +294,7 @@ export function DashboardPage() {
         </>
       ) : null}
 
-      {tournaments.length === 0 ? (
+      {hasData && tournaments.length === 0 ? (
         <section className="empty-shelf">
           <div className="empty-shelf__art" aria-hidden="true">
             <div className="mini-board">
@@ -348,7 +319,7 @@ export function DashboardPage() {
             </div>
           </div>
         </section>
-      ) : (
+      ) : hasData ? (
         <div className="dashboard-grid">
           <section className="section-block">
             <div className="section-heading">
@@ -413,7 +384,7 @@ export function DashboardPage() {
             )}
           </section>
         </div>
-      )}
+      ) : null}
 
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
     </div>
