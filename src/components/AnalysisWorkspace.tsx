@@ -34,7 +34,7 @@ import { useIntl } from 'react-intl'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { EngineEvaluation, EngineLine, FollowedPlayer, Game, MoveAnalysis } from '../types'
 import { detectPlayerSide } from '../engine/playerProfile'
-import { searchGamesByPosition, type PositionSearchResult } from '../engine/positionSearch'
+import { searchGamesByPositionAsync, type PositionSearchResult } from '../engine/positionSearch'
 import { buildReplay } from '../lib/pgn'
 import { useLocale } from '../contexts/LocaleContext'
 import { cx, formatDate, formatNumber } from '../lib/utils'
@@ -164,6 +164,10 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const [linkOpen, setLinkOpen] = useState(false)
   const [posSearchOpen, setPosSearchOpen] = useState(false)
   const [posSearchResult, setPosSearchResult] = useState<PositionSearchResult | null>(null)
+  const [posSearchLoading, setPosSearchLoading] = useState(false)
+  const [posSearchProgress, setPosSearchProgress] = useState<{ scanned: number; total: number } | null>(null)
+  const [posSearchError, setPosSearchError] = useState<string | null>(null)
+  const posSearchAbortRef = useRef<AbortController | null>(null)
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
   const [linkedIds, setLinkedIds] = useState<Set<string>>(new Set())
   const [activeTab, setActiveTab] = useState<'moves' | 'report' | 'ai'>('moves')
@@ -203,9 +207,57 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     setLiveMoves([])
     setPreviewBetter(false)
     setVariation(null)
+    posSearchAbortRef.current?.abort()
     setPosSearchOpen(false)
     setPosSearchResult(null)
+    setPosSearchLoading(false)
+    setPosSearchProgress(null)
+    setPosSearchError(null)
   }, [db, game.id, initialPlyParam, replay?.moves.length])
+
+  useEffect(() => {
+    return () => {
+      posSearchAbortRef.current?.abort()
+    }
+  }, [])
+
+  const closePositionSearch = () => {
+    posSearchAbortRef.current?.abort()
+    setPosSearchOpen(false)
+    setPosSearchLoading(false)
+  }
+
+  const runPositionSearch = async (targetFen: string) => {
+    if (!targetFen) return
+    posSearchAbortRef.current?.abort()
+    const controller = new AbortController()
+    posSearchAbortRef.current = controller
+    setPosSearchOpen(true)
+    setPosSearchLoading(true)
+    setPosSearchError(null)
+    setPosSearchResult(null)
+    const allGames = db.listGames('', 5000)
+    setPosSearchProgress({ scanned: 0, total: allGames.length })
+    try {
+      const result = await searchGamesByPositionAsync(targetFen, allGames, following, {
+        batchSize: 25,
+        signal: controller.signal,
+        onProgress: (scanned, total) => setPosSearchProgress({ scanned, total })
+      })
+      if (!controller.signal.aborted) {
+        setPosSearchResult(result)
+      }
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        setPosSearchError(err instanceof Error ? err.message : String(err))
+      }
+    } finally {
+      if (posSearchAbortRef.current === controller) {
+        posSearchAbortRef.current = null
+        setPosSearchLoading(false)
+      }
+    }
+  }
 
   useEffect(() => {
     setPreviewBetter(false)
@@ -641,9 +693,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             onClick={() => {
               const targetFen = boardFen || currentFen
               if (!targetFen) return
-              const allGames = db.listGames('', 5000)
-              setPosSearchResult(searchGamesByPosition(targetFen, allGames, following))
-              setPosSearchOpen(true)
+              void runPositionSearch(targetFen)
             }}
             title={
               isEs
@@ -1435,11 +1485,52 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       <Modal
         open={posSearchOpen}
         title={isEs ? 'Búsqueda por posición (SQLite)' : 'Position Search (SQLite)'}
-        onClose={() => setPosSearchOpen(false)}
+        onClose={closePositionSearch}
         closeLabel={intl.formatMessage({ id: 'common.close' })}
         wide
       >
-        {posSearchResult ? (
+        {posSearchLoading ? (
+          <div className="async-progress-panel" role="status" aria-live="polite">
+            <div className="async-progress-panel__head">
+              <strong>
+                {isEs
+                  ? `Escaneando partidas: ${posSearchProgress?.scanned ?? 0} / ${posSearchProgress?.total ?? 0}`
+                  : `Scanning games: ${posSearchProgress?.scanned ?? 0} / ${posSearchProgress?.total ?? 0}`}
+              </strong>
+              <button type="button" className="button button--outline button--xs" onClick={closePositionSearch}>
+                {isEs ? 'Cancelar' : 'Cancel'}
+              </button>
+            </div>
+            <div className="async-progress-bar">
+              <div
+                className="async-progress-bar__fill"
+                style={{
+                  width: `${
+                    posSearchProgress && posSearchProgress.total > 0
+                      ? Math.round((posSearchProgress.scanned / posSearchProgress.total) * 100)
+                      : 0
+                  }%`
+                }}
+              />
+            </div>
+          </div>
+        ) : posSearchError ? (
+          <div className="error-boundary-card">
+            <p className="muted">
+              {isEs ? 'No se pudo completar la búsqueda de posición: ' : 'Position search failed: '}
+              {posSearchError}
+            </p>
+            <div className="error-boundary-card__actions">
+              <button
+                type="button"
+                className="button button--primary button--sm"
+                onClick={() => void runPositionSearch(boardFen || currentFen)}
+              >
+                {isEs ? 'Reintentar' : 'Retry'}
+              </button>
+            </div>
+          </div>
+        ) : posSearchResult ? (
           <div className="pos-search-body">
             <p className="modal-intro">
               {isEs

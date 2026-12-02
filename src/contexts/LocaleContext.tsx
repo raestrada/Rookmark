@@ -2,28 +2,24 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { IntlProvider } from 'react-intl'
 import en from '../i18n/messages/en.json'
 import es from '../i18n/messages/es.json'
-import ptBR from '../i18n/messages/pt-BR.json'
-import fr from '../i18n/messages/fr.json'
-import de from '../i18n/messages/de.json'
-import ru from '../i18n/messages/ru.json'
-import ar from '../i18n/messages/ar.json'
-import hi from '../i18n/messages/hi.json'
-import zhHans from '../i18n/messages/zh-Hans.json'
-import ja from '../i18n/messages/ja.json'
-import id from '../i18n/messages/id.json'
 
-const catalogs: Record<string, Record<string, string>> = {
+type LocaleCatalog = Record<string, string>
+
+const loadedCatalogs: Record<string, LocaleCatalog> = {
   en,
-  es,
-  'pt-BR': ptBR,
-  fr,
-  de,
-  ru,
-  ar,
-  hi,
-  'zh-Hans': zhHans,
-  ja,
-  id
+  es
+}
+
+const localeLoaders: Record<string, () => Promise<{ default: LocaleCatalog }>> = {
+  'pt-BR': () => import('../i18n/messages/pt-BR.json'),
+  fr: () => import('../i18n/messages/fr.json'),
+  de: () => import('../i18n/messages/de.json'),
+  ru: () => import('../i18n/messages/ru.json'),
+  ar: () => import('../i18n/messages/ar.json'),
+  hi: () => import('../i18n/messages/hi.json'),
+  'zh-Hans': () => import('../i18n/messages/zh-Hans.json'),
+  ja: () => import('../i18n/messages/ja.json'),
+  id: () => import('../i18n/messages/id.json')
 }
 
 export const LOCALES = [
@@ -66,30 +62,48 @@ function initialLocale(): string {
 
 export function LocaleProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<string>(initialLocale)
+  const [catalogVersion, setCatalogVersion] = useState(0)
   const localeMeta = LOCALES.find((item) => item.code === locale) ?? LOCALES[0]
   const dir = localeMeta.dir
+
+  useEffect(() => {
+    if (loadedCatalogs[locale]) return
+    const loader = localeLoaders[locale]
+    if (!loader) return
+    let active = true
+    loader()
+      .then((mod) => {
+        if (!active) return
+        loadedCatalogs[locale] = mod.default
+        setCatalogVersion((v) => v + 1)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [locale])
+
   const messages = useMemo(
-    () => ({ ...(catalogs.en ?? {}), ...(catalogs[locale] ?? {}) }),
-    [locale]
+    () => ({ ...(loadedCatalogs.en ?? {}), ...(loadedCatalogs[locale] ?? {}) }),
+    [locale, catalogVersion]
   )
 
   useEffect(() => {
     document.documentElement.lang = locale
     document.documentElement.dir = dir
     const isEs = locale.startsWith('es')
-    const localized = { ...(catalogs.en ?? {}), ...(catalogs[locale] ?? {}) }
     document.title = isEs
       ? 'Rookmark — Visor de Chess-Results, Análisis PGN con Stockfish y Entrenador IA Local'
       : locale.startsWith('en')
         ? 'Rookmark — Chess-Results Viewer, Local Stockfish PGN Analyzer & AI Chess Coach'
-        : `Rookmark — ${localized['brand.tagline'] ?? 'Your chess. Bookmarked.'}`
+        : `Rookmark — ${messages['brand.tagline'] ?? 'Your chess. Bookmarked.'}`
     const metaDesc = document.querySelector('meta[name="description"]')
     if (metaDesc) {
       metaDesc.setAttribute(
         'content',
         isEs
           ? 'Visor moderno y 100% local para torneos Chess-Results (Excel/CSV), análisis PGN en lote con Stockfish WASM, gráficos de evolución FIDE y Entrenador IA con OpenRouter. Gratis, SQLite privado en tu navegador.'
-          : localized['home.subtitle'] ?? ''
+          : messages['home.subtitle'] ?? ''
       )
     }
     localStorage.setItem('rookmark.locale', locale)
@@ -97,7 +111,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     if (locale === 'en') url.searchParams.delete('lang')
     else url.searchParams.set('lang', locale)
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
-  }, [locale, dir])
+  }, [locale, dir, messages])
 
   const setLocale = (code: string) => setLocaleState(normalizeLocale(code))
 

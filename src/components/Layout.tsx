@@ -1,4 +1,5 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { Suspense } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   BarChart3,
   BookOpen,
@@ -17,6 +18,7 @@ import { useLocale, LOCALES } from '../contexts/LocaleContext'
 import { useTheme } from '../contexts/ThemeContext'
 import { asset } from '../lib/assets'
 import { cx } from '../lib/utils'
+import { ErrorBoundary } from './ErrorBoundary'
 
 const navItems = [
   { to: '/', label: 'nav.home', icon: Home, end: true },
@@ -29,6 +31,7 @@ const navItems = [
 
 export function Layout() {
   const intl = useIntl()
+  const location = useLocation()
   const { locale, setLocale } = useLocale()
   const { resolvedTheme, setTheme } = useTheme()
 
@@ -118,7 +121,18 @@ export function Layout() {
         </header>
 
         <main className="main">
-          <Outlet />
+          <ErrorBoundary scope="route" resetKey={`${location.pathname}${location.search}`}>
+            <Suspense
+              fallback={
+                <div className="route-loader" role="status" aria-live="polite">
+                  <div className="spinner" />
+                  <span>{intl.formatMessage({ id: 'common.loading' })}</span>
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
 

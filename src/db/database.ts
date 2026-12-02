@@ -252,6 +252,7 @@ CREATE TABLE IF NOT EXISTS games (
 );
 CREATE INDEX IF NOT EXISTS idx_games_tournament ON games(tournament_id);
 CREATE INDEX IF NOT EXISTS idx_games_names ON games(white, black);
+CREATE INDEX IF NOT EXISTS idx_games_imported ON games(imported_at DESC);
 CREATE TABLE IF NOT EXISTS game_analyses (
   game_id TEXT PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
   depth INTEGER NOT NULL,
@@ -265,6 +266,7 @@ CREATE TABLE IF NOT EXISTS game_player_links (
   PRIMARY KEY (game_id, player_id)
 );
 CREATE INDEX IF NOT EXISTS idx_game_links_player ON game_player_links(player_id);
+CREATE INDEX IF NOT EXISTS idx_game_links_game ON game_player_links(game_id);
 CREATE TABLE IF NOT EXISTS follows (
   player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
   note TEXT,
@@ -432,10 +434,20 @@ export interface SaveGameResult {
 }
 
 export class RookmarkDatabase {
+  private static readonly ANALYSIS_CACHE_LIMIT = 600
+  private static readonly PERSIST_COALESCE_MS = 120
   private static openPromise: Promise<RookmarkDatabase> | null = null
+  private static lifecycleBound = false
   dedupeRemoved = 0
 
   private persistQueue: Promise<void> = Promise.resolve()
+  private persistTimer: number | null = null
+  private pendingPersist: {
+    promise: Promise<void>
+    resolve: () => void
+    reject: (err: unknown) => void
+  } | null = null
+  private analysisCache = new Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>()
 
   private constructor(private readonly db: Database) {}
 
@@ -468,7 +480,9 @@ export class RookmarkDatabase {
       ensureColumn(service.db, 'games', 'identity_key', 'TEXT')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_tournaments_source_key ON tournaments(source_key)')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_games_identity ON games(identity_key)')
+      service.db.run('CREATE INDEX IF NOT EXISTS idx_games_imported ON games(imported_at DESC)')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_tp_player ON tournament_players(player_id)')
+      service.db.run('CREATE INDEX IF NOT EXISTS idx_game_links_game ON game_player_links(game_id)')
       const identityVersion = service.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, [
         'identity_key_version'
       ])?.value
@@ -492,6 +506,18 @@ export class RookmarkDatabase {
       )
       service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '4')`)
       await service.persist()
+      await service.flushPersist()
+      if (!this.lifecycleBound && typeof window !== 'undefined' && typeof document !== 'undefined') {
+        this.lifecycleBound = true
+        window.addEventListener('pagehide', () => {
+          void service.flushPersist()
+        })
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'hidden') {
+            void service.flushPersist()
+          }
+        })
+      }
       return service
     })().catch((err) => {
       this.openPromise = null
@@ -516,10 +542,48 @@ export class RookmarkDatabase {
     return this.query<T>(sql, params)[0] ?? null
   }
 
-  private persist(): Promise<void> {
+  private writeSnapshotToStorage(): Promise<void> {
+    if (typeof indexedDB === 'undefined') return Promise.resolve()
     const task = this.persistQueue.then(() => writeStoredDatabase(this.db.export()))
     this.persistQueue = task.catch(() => undefined)
     return task
+  }
+
+  private flushPersist(): Promise<void> {
+    if (this.persistTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.persistTimer)
+      this.persistTimer = null
+    }
+    const pending = this.pendingPersist
+    if (!pending) {
+      return this.persistQueue
+    }
+    this.pendingPersist = null
+    const task = this.writeSnapshotToStorage()
+    task.then(pending.resolve, pending.reject)
+    return task
+  }
+
+  private persist(): Promise<void> {
+    if (typeof indexedDB === 'undefined') return Promise.resolve()
+    if (typeof window === 'undefined') return this.writeSnapshotToStorage()
+    if (!this.pendingPersist) {
+      let resolveFn!: () => void
+      let rejectFn!: (err: unknown) => void
+      const promise = new Promise<void>((resolve, reject) => {
+        resolveFn = resolve
+        rejectFn = reject
+      })
+      this.pendingPersist = { promise, resolve: resolveFn, reject: rejectFn }
+    }
+    if (this.persistTimer !== null) {
+      window.clearTimeout(this.persistTimer)
+    }
+    this.persistTimer = window.setTimeout(() => {
+      this.persistTimer = null
+      void this.flushPersist()
+    }, RookmarkDatabase.PERSIST_COALESCE_MS)
+    return this.pendingPersist.promise
   }
 
   async stats(): Promise<DatabaseStats> {
@@ -820,6 +884,8 @@ export class RookmarkDatabase {
         this.db.run(`DELETE FROM game_analyses WHERE game_id = ?`, [duplicate.id])
         this.db.run(`DELETE FROM game_player_links WHERE game_id = ?`, [duplicate.id])
         this.db.run(`DELETE FROM games WHERE id = ?`, [duplicate.id])
+        this.analysisCache.delete(duplicate.id)
+        this.analysisCache.delete(keeper.id)
         removed += 1
       }
     }
@@ -883,6 +949,21 @@ export class RookmarkDatabase {
     return { id, duplicate: false }
   }
 
+  private setCachedAnalysis(
+    gameId: string,
+    entry: { depth: number; analyzedAt: string; analysis: FullGameAnalysis }
+  ): void {
+    if (this.analysisCache.has(gameId)) {
+      this.analysisCache.delete(gameId)
+    }
+    this.analysisCache.set(gameId, entry)
+    while (this.analysisCache.size > RookmarkDatabase.ANALYSIS_CACHE_LIMIT) {
+      const oldestKey = this.analysisCache.keys().next().value
+      if (oldestKey === undefined) break
+      this.analysisCache.delete(oldestKey)
+    }
+  }
+
   async deleteGame(id: string): Promise<void> {
     this.db.run(`BEGIN TRANSACTION`)
     try {
@@ -894,10 +975,16 @@ export class RookmarkDatabase {
       this.db.run(`ROLLBACK`)
       throw error
     }
+    this.analysisCache.delete(id)
     await this.persist()
   }
 
   getGameAnalysis(gameId: string): { depth: number; analyzedAt: string; analysis: FullGameAnalysis } | null {
+    const cached = this.analysisCache.get(gameId)
+    if (cached) {
+      this.setCachedAnalysis(gameId, cached)
+      return cached
+    }
     const row = this.one<{ depth: number; analyzed_at: string; analysis_json: string }>(
       `SELECT depth, analyzed_at, analysis_json FROM game_analyses WHERE game_id = ?`,
       [gameId]
@@ -906,18 +993,22 @@ export class RookmarkDatabase {
     try {
       const analysis = JSON.parse(row.analysis_json) as FullGameAnalysis
       if (!Array.isArray(analysis.moves)) return null
-      return { depth: row.depth, analyzedAt: row.analyzed_at, analysis }
+      const entry = { depth: row.depth, analyzedAt: row.analyzed_at, analysis }
+      this.setCachedAnalysis(gameId, entry)
+      return entry
     } catch {
       return null
     }
   }
 
   async saveGameAnalysis(gameId: string, depth: number, analysis: FullGameAnalysis): Promise<void> {
+    const analyzedAt = new Date().toISOString()
     this.db.run(
       `INSERT OR REPLACE INTO game_analyses(game_id, depth, analysis_json, analyzed_at)
        VALUES (?, ?, ?, ?)`,
-      [gameId, depth, JSON.stringify(analysis), new Date().toISOString()]
+      [gameId, depth, JSON.stringify(analysis), analyzedAt]
     )
+    this.setCachedAnalysis(gameId, { depth, analyzedAt, analysis })
     await this.persist()
   }
 
@@ -960,19 +1051,35 @@ export class RookmarkDatabase {
   ): Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }> {
     const result = new Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>()
     if (!gameIds.length) return result
-    const placeholders = gameIds.map(() => '?').join(', ')
-    const rows = this.query<{ game_id: string; depth: number; analyzed_at: string; analysis_json: string }>(
-      `SELECT game_id, depth, analyzed_at, analysis_json FROM game_analyses WHERE game_id IN (${placeholders})`,
-      gameIds
-    )
-    for (const row of rows) {
-      try {
-        const analysis = JSON.parse(row.analysis_json) as FullGameAnalysis
-        if (Array.isArray(analysis.moves)) {
-          result.set(row.game_id, { depth: row.depth, analyzedAt: row.analyzed_at, analysis })
+    const missingIds: string[] = []
+    for (const id of gameIds) {
+      const cached = this.analysisCache.get(id)
+      if (cached) {
+        this.setCachedAnalysis(id, cached)
+        result.set(id, cached)
+      } else {
+        missingIds.push(id)
+      }
+    }
+    const chunkSize = 400
+    for (let offset = 0; offset < missingIds.length; offset += chunkSize) {
+      const chunk = missingIds.slice(offset, offset + chunkSize)
+      const placeholders = chunk.map(() => '?').join(', ')
+      const rows = this.query<{ game_id: string; depth: number; analyzed_at: string; analysis_json: string }>(
+        `SELECT game_id, depth, analyzed_at, analysis_json FROM game_analyses WHERE game_id IN (${placeholders})`,
+        chunk
+      )
+      for (const row of rows) {
+        try {
+          const analysis = JSON.parse(row.analysis_json) as FullGameAnalysis
+          if (Array.isArray(analysis.moves)) {
+            const entry = { depth: row.depth, analyzedAt: row.analyzed_at, analysis }
+            this.setCachedAnalysis(row.game_id, entry)
+            result.set(row.game_id, entry)
+          }
+        } catch {
+          // Ignore malformed cache entries
         }
-      } catch {
-        // Ignore malformed cache entries
       }
     }
     return result
@@ -1398,7 +1505,8 @@ export class RookmarkDatabase {
     this.db.exec(
       `DELETE FROM settings WHERE key = 'primary_favorite_player_id' OR key LIKE 'player_fide:%' OR key LIKE 'ai_coach_thread:%' OR key LIKE 'ai_compare_thread:%' OR key LIKE 'ai_match_prep:%' OR key LIKE 'ai_game_commentary:%' OR key LIKE 'tournament_r1_pairing:%' OR key LIKE 'tournament_prediction:%' OR key LIKE 'ai_tournament_prediction:%';`
     )
-    await this.persist()
+    this.analysisCache.clear()
+    await this.flushPersist()
   }
 
   getPlayerFideProfile(playerIdValue: string): PlayerFideProfile | null {
@@ -1729,8 +1837,14 @@ export class RookmarkDatabase {
   }
 
   async restore(bytes: Uint8Array): Promise<void> {
+    this.analysisCache.clear()
+    await this.flushPersist()
     await writeStoredDatabase(bytes)
     window.location.reload()
+  }
+
+  getAnalysisCacheSize(): number {
+    return this.analysisCache.size
   }
 
   static async readRawBackup(): Promise<Uint8Array | null> {

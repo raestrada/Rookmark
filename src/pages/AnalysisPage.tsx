@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ClipboardPaste,
@@ -63,6 +63,7 @@ export function AnalysisPage() {
     () => new Map()
   )
   const [query, setQuery] = useState('')
+  const deferredQuery = useDeferredValue(query)
   const [modal, setModal] = useState<ModalKind>(null)
   const [pgnText, setPgnText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -107,14 +108,14 @@ export function AnalysisPage() {
   }, [db, favFilter, revision])
 
   const baseFilteredGames = useMemo(() => {
-    const tokens = normalizeName(query).split(/\s+/).filter(Boolean)
+    const tokens = normalizeName(deferredQuery).split(/\s+/).filter(Boolean)
     return games.filter((item) => {
       if (allowedGameIds && !allowedGameIds.has(item.id)) return false
       if (!tokens.length) return true
       const haystack = normalizeName(`${item.white} ${item.black} ${item.event ?? ''} ${item.date ?? ''}`)
       return tokens.every((t) => haystack.includes(t))
     })
-  }, [games, query, allowedGameIds])
+  }, [games, deferredQuery, allowedGameIds])
 
   const selectedFollowedPlayer = useMemo(() => {
     if (favFilter === 'all' || favFilter === 'followed') return null

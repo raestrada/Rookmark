@@ -354,4 +354,34 @@ describe('compactHistoryContent & assistant tools', () => {
       globalThis.fetch = originalFetch
     }
   })
+
+  it('caches game analyses in memory and invalidates on saveGameAnalysis and deleteGame', async () => {
+    const db = await buildSampleDb()
+    expect(db.getAnalysisCacheSize()).toBe(0)
+
+    const sampleAnalysis = {
+      moves: [],
+      whiteAccuracy: 88,
+      blackAccuracy: 79,
+      whiteAcpl: 32,
+      blackAcpl: 55,
+      whiteBlunders: 0,
+      blackBlunders: 1,
+      whiteMistakes: 1,
+      blackMistakes: 2,
+      whiteInaccuracies: 0,
+      blackInaccuracies: 1,
+      keyMoment: null,
+      depth: 12
+    }
+
+    await db.saveGameAnalysis('g1', 12, sampleAnalysis)
+    expect(db.getAnalysisCacheSize()).toBe(1)
+    expect(db.getGameAnalysis('g1')?.analysis.whiteAccuracy).toBe(88)
+    expect(db.getGameAnalysesMap(['g1']).get('g1')?.depth).toBe(12)
+
+    await db.deleteGame('g1')
+    expect(db.getAnalysisCacheSize()).toBe(0)
+    expect(db.getGameAnalysis('g1')).toBeNull()
+  })
 })

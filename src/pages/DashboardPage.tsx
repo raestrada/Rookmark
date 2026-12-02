@@ -25,6 +25,7 @@ import type { FollowedPlayer, Tournament } from '../types'
 import { asset } from '../lib/assets'
 import { formatDate } from '../lib/utils'
 import { ImportDialog } from '../components/ImportDialog'
+import { LoadingState } from '../components/LoadingState'
 
 export function DashboardPage() {
   const intl = useIntl()
@@ -35,23 +36,33 @@ export function DashboardPage() {
   const [stats, setStats] = useState<DatabaseStats>({ tournaments: 0, players: 0, games: 0, following: 0 })
   const [tournaments, setTournaments] = useState<Tournament[]>([])
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [reloadTick, setReloadTick] = useState(0)
   const [importOpen, setImportOpen] = useState(false)
   const [seeding, setSeeding] = useState(false)
 
   useEffect(() => {
     let active = true
-    Promise.all([db.stats(), Promise.resolve(db.listTournaments()), Promise.resolve(db.listFollowing())]).then(
-      ([nextStats, nextTournaments, nextFollowing]) => {
+    setLoading(true)
+    setLoadError(null)
+    Promise.all([db.stats(), Promise.resolve(db.listTournaments()), Promise.resolve(db.listFollowing())])
+      .then(([nextStats, nextTournaments, nextFollowing]) => {
         if (!active) return
         setStats(nextStats)
         setTournaments(nextTournaments)
         setFollowing(nextFollowing)
-      }
-    )
+        setLoading(false)
+      })
+      .catch((err) => {
+        if (!active) return
+        setLoadError(err instanceof Error ? err.message : String(err))
+        setLoading(false)
+      })
     return () => {
       active = false
     }
-  }, [db, revision])
+  }, [db, revision, reloadTick])
 
   const seed = async () => {
     setSeeding(true)
@@ -59,6 +70,8 @@ export function DashboardPage() {
       await seedDemoData(db)
       refresh()
       showToast(intl.formatMessage({ id: 'import.demoLoaded' }), 'success')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), 'error')
     } finally {
       setSeeding(false)
     }
@@ -66,6 +79,37 @@ export function DashboardPage() {
 
   const hasData = tournaments.length > 0 || stats.games > 0
   const isEs = locale.startsWith('es')
+
+  if (loadError) {
+    return (
+      <div className="page page--home">
+        <div className="error-boundary-card" role="alert">
+          <h2>{isEs ? 'No se pudo cargar el panel inicial' : 'Failed to load dashboard'}</h2>
+          <p className="muted">{loadError}</p>
+          <div className="error-boundary-card__actions">
+            <button
+              type="button"
+              className="button button--primary button--sm"
+              onClick={() => setReloadTick((v) => v + 1)}
+            >
+              {intl.formatMessage({ id: 'common.retry' })}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (loading) {
+    return (
+      <div className="page page--home">
+        <LoadingState
+          title={intl.formatMessage({ id: 'common.loading' })}
+          subtitle={isEs ? 'Leyendo estadísticas desde SQLite local.' : 'Reading statistics from local SQLite.'}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="page page--home">

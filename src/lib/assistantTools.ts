@@ -11,7 +11,7 @@ import {
   type FullGameAnalysis
 } from '../engine/analysis'
 import { buildPlayerCoachingProfile } from '../engine/playerProfile'
-import { searchGamesByPosition } from '../engine/positionSearch'
+import { searchGamesByPositionAsync } from '../engine/positionSearch'
 import { StockfishEngine } from '../engine/stockfish'
 import { buildTournamentProfile } from '../engine/tournamentProfile'
 import { buildReplay } from './pgn'
@@ -49,12 +49,24 @@ export interface AssistantToolExecutionResult {
   sqlPreview?: AssistantSqlPreview
 }
 
+const ASSISTANT_ENGINE_IDLE_MS = 120_000
 let sharedAssistantEngine: StockfishEngine | null = null
+let sharedEngineIdleTimer: ReturnType<typeof setTimeout> | null = null
 
 export function getSharedAssistantStockfish(): StockfishEngine {
   if (!sharedAssistantEngine) {
     sharedAssistantEngine = new StockfishEngine()
   }
+  if (sharedEngineIdleTimer !== null) {
+    clearTimeout(sharedEngineIdleTimer)
+  }
+  sharedEngineIdleTimer = setTimeout(() => {
+    sharedEngineIdleTimer = null
+    if (sharedAssistantEngine) {
+      sharedAssistantEngine.destroy()
+      sharedAssistantEngine = null
+    }
+  }, ASSISTANT_ENGINE_IDLE_MS)
   return sharedAssistantEngine
 }
 
@@ -619,7 +631,20 @@ export async function executeAssistantToolCall(
 
       const allGames = ctx.db.listGames('', 5000)
       const following = ctx.db.listFollowing()
-      const res = searchGamesByPosition(targetFen, allGames, following)
+      const res = await searchGamesByPositionAsync(targetFen, allGames, following, {
+        batchSize: 25,
+        signal: ctx.signal,
+        onProgress: (scanned, total) => {
+          if (total > 0) {
+            ctx.onProgress?.(
+              'search_position',
+              ctx.isEs
+                ? `Buscando posición en partidas (${scanned}/${total})...`
+                : `Searching position across games (${scanned}/${total})...`
+            )
+          }
+        }
+      })
 
       const filteredMatches = playerFilter
         ? res.matches.filter(
