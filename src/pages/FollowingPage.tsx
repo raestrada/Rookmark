@@ -311,12 +311,12 @@ export function FollowingPage() {
   const isEs = locale.startsWith('es')
   const playersPager = usePagination(
     filteredPlayers,
-    15,
+    12,
     `${filteredPlayers.length}:${archetypeFilter}:${fedFilter}:${playerSearch}:${sortKey}:${sortDir}:${primaryId ?? ''}`
   )
   const gamesPager = usePagination(
     filteredLinkedGames,
-    20,
+    12,
     `${favFilter}:${gamesColorFilter}:${gamesSortOrder}:${filteredLinkedGames.length}`
   )
 
@@ -775,6 +775,7 @@ export function FollowingPage() {
             totalItems={playersPager.totalItems}
             pageSize={playersPager.pageSize}
             onPageChange={playersPager.setPage}
+            onPageSizeChange={playersPager.setPageSize}
           />
         </section>
         ) : null
@@ -890,6 +891,7 @@ export function FollowingPage() {
               totalItems={gamesPager.totalItems}
               pageSize={gamesPager.pageSize}
               onPageChange={gamesPager.setPage}
+              onPageSizeChange={gamesPager.setPageSize}
             />
             </>
           ) : (

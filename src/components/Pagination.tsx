@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 import { useLocale } from '../contexts/LocaleContext'
 
-export function usePagination<T>(items: readonly T[], pageSize = 20, resetKey?: string | number) {
+const DEFAULT_PAGE_SIZE_OPTIONS = [10, 15, 25, 50]
+
+export function usePagination<T>(items: readonly T[], initialPageSize = 15, resetKey?: string | number) {
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(initialPageSize)
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize))
 
   useEffect(() => {
@@ -26,6 +29,7 @@ export function usePagination<T>(items: readonly T[], pageSize = 20, resetKey?: 
     totalPages,
     totalItems: items.length,
     pageSize,
+    setPageSize,
     pagedItems
   }
 }
@@ -36,6 +40,8 @@ interface PaginationProps {
   totalItems: number
   pageSize: number
   onPageChange: (nextPage: number) => void
+  onPageSizeChange?: (nextSize: number) => void
+  pageSizeOptions?: number[]
 }
 
 function buildPageNumbers(current: number, total: number): Array<number | 'ellipsis'> {
@@ -50,58 +56,118 @@ function buildPageNumbers(current: number, total: number): Array<number | 'ellip
   return pages
 }
 
-export function Pagination({ page, totalPages, totalItems, pageSize, onPageChange }: PaginationProps) {
+export function Pagination({
+  page,
+  totalPages,
+  totalItems,
+  pageSize,
+  onPageChange,
+  onPageSizeChange,
+  pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS
+}: PaginationProps) {
   const { locale } = useLocale()
   const isEs = locale.startsWith('es')
 
-  if (totalPages <= 1) return null
+  const showSizeControl = Boolean(onPageSizeChange && totalItems > Math.min(...pageSizeOptions))
+  if (totalPages <= 1 && !showSizeControl) return null
 
-  const start = (page - 1) * pageSize + 1
+  const start = totalItems === 0 ? 0 : (page - 1) * pageSize + 1
   const end = Math.min(totalItems, page * pageSize)
   const numbers = buildPageNumbers(page, totalPages)
+  const normalizedOptions = pageSizeOptions.includes(pageSize)
+    ? pageSizeOptions
+    : [...pageSizeOptions, pageSize].sort((a, b) => a - b)
 
   return (
     <nav className="pagination-bar" aria-label={isEs ? 'Paginación' : 'Pagination'}>
-      <span className="pagination-bar__info">
-        {start}–{end} {isEs ? 'de' : 'of'} {totalItems}
-      </span>
-      <div className="pagination-bar__controls">
-        <button
-          type="button"
-          className="pagination-btn"
-          onClick={() => onPageChange(Math.max(1, page - 1))}
-          disabled={page <= 1}
-          aria-label={isEs ? 'Página anterior' : 'Previous page'}
-        >
-          <ChevronLeft size={15} />
-        </button>
-        {numbers.map((item, index) =>
-          item === 'ellipsis' ? (
-            <span className="pagination-ellipsis" key={`e-${index}`}>
-              …
-            </span>
-          ) : (
-            <button
-              key={item}
-              type="button"
-              className={`pagination-btn ${item === page ? 'is-active' : ''}`}
-              onClick={() => onPageChange(item)}
-              aria-current={item === page ? 'page' : undefined}
+      <div className="pagination-bar__left">
+        <span className="pagination-bar__info">
+          <strong>
+            {start}–{end}
+          </strong>{' '}
+          {isEs ? 'de' : 'of'} <strong>{totalItems}</strong>
+        </span>
+        {showSizeControl && onPageSizeChange ? (
+          <label className="pagination-size-select">
+            <span>{isEs ? 'Filas' : 'Rows'}</span>
+            <select
+              value={pageSize}
+              onChange={(e) => onPageSizeChange(Number(e.target.value))}
+              aria-label={isEs ? 'Filas por página' : 'Rows per page'}
             >
-              {item}
-            </button>
-          )
-        )}
-        <button
-          type="button"
-          className="pagination-btn"
-          onClick={() => onPageChange(Math.min(totalPages, page + 1))}
-          disabled={page >= totalPages}
-          aria-label={isEs ? 'Página siguiente' : 'Next page'}
-        >
-          <ChevronRight size={15} />
-        </button>
+              {normalizedOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
       </div>
+
+      {totalPages > 1 ? (
+        <div className="pagination-bar__controls">
+          {totalPages > 5 ? (
+            <button
+              type="button"
+              className="pagination-btn"
+              onClick={() => onPageChange(1)}
+              disabled={page <= 1}
+              aria-label={isEs ? 'Primera página' : 'First page'}
+              title={isEs ? 'Primera página' : 'First page'}
+            >
+              <ChevronsLeft size={14} />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="pagination-btn"
+            onClick={() => onPageChange(Math.max(1, page - 1))}
+            disabled={page <= 1}
+            aria-label={isEs ? 'Página anterior' : 'Previous page'}
+          >
+            <ChevronLeft size={14} />
+          </button>
+          {numbers.map((item, index) =>
+            item === 'ellipsis' ? (
+              <span className="pagination-ellipsis" key={`e-${index}`}>
+                …
+              </span>
+            ) : (
+              <button
+                key={item}
+                type="button"
+                className={`pagination-btn ${item === page ? 'is-active' : ''}`}
+                onClick={() => onPageChange(item)}
+                aria-current={item === page ? 'page' : undefined}
+              >
+                {item}
+              </button>
+            )
+          )}
+          <button
+            type="button"
+            className="pagination-btn"
+            onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+            disabled={page >= totalPages}
+            aria-label={isEs ? 'Página siguiente' : 'Next page'}
+          >
+            <ChevronRight size={14} />
+          </button>
+          {totalPages > 5 ? (
+            <button
+              type="button"
+              className="pagination-btn"
+              onClick={() => onPageChange(totalPages)}
+              disabled={page >= totalPages}
+              aria-label={isEs ? 'Última página' : 'Last page'}
+              title={isEs ? 'Última página' : 'Last page'}
+            >
+              <ChevronsRight size={14} />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </nav>
   )
 }

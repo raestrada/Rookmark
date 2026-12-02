@@ -418,7 +418,7 @@ export function TournamentPredictionTab({
     return onlyFollowed ? prediction.followedSummary : prediction.players
   }, [prediction, onlyFollowed])
 
-  const tablePager = usePagination(visibleRows, 25, `${tournament.id}:${onlyFollowed}:${prediction?.generatedAt ?? ''}`)
+  const tablePager = usePagination(visibleRows, 15, `${tournament.id}:${onlyFollowed}:${prediction?.generatedAt ?? ''}`)
 
   const latestSuggestions = useMemo(() => {
     for (let i = turns.length - 1; i >= 0; i -= 1) {
@@ -1247,6 +1247,7 @@ export function TournamentPredictionTab({
             totalItems={tablePager.totalItems}
             pageSize={tablePager.pageSize}
             onPageChange={tablePager.setPage}
+            onPageSizeChange={tablePager.setPageSize}
           />
         </section>
       ) : null}

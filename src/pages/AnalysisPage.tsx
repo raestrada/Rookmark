@@ -235,7 +235,7 @@ export function AnalysisPage() {
 
   const gamesPager = usePagination(
     filteredGames,
-    20,
+    12,
     `${favFilter}:${colorFilter}:${sortOrder}:${query}:${onlyPendingFilter ? 'p' : 'a'}`
   )
 
@@ -657,6 +657,7 @@ export function AnalysisPage() {
                 totalItems={gamesPager.totalItems}
                 pageSize={gamesPager.pageSize}
                 onPageChange={gamesPager.setPage}
+                onPageSizeChange={gamesPager.setPageSize}
               />
               </>
             ) : (

@@ -118,7 +118,7 @@ export function TournamentsPage() {
     return sortAsc ? <ArrowUp size={11} className="sort-icon" aria-hidden="true" /> : <ArrowDown size={11} className="sort-icon" aria-hidden="true" />
   }
 
-  const pager = usePagination(sorted, 25, `${favFilter}:${query}:${sortKey}:${sortAsc}`)
+  const pager = usePagination(sorted, 12, `${favFilter}:${query}:${sortKey}:${sortAsc}`)
 
   const seed = async () => {
     setSeeding(true)
@@ -244,6 +244,7 @@ export function TournamentsPage() {
             totalItems={pager.totalItems}
             pageSize={pager.pageSize}
             onPageChange={pager.setPage}
+            onPageSizeChange={pager.setPageSize}
           />
         </section>
       ) : (
