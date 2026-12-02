@@ -838,6 +838,15 @@ export class RookmarkDatabase {
     )
   }
 
+  async linkGameToPlayer(gameId: string, playerIdValue: string): Promise<void> {
+    this.db.run(`INSERT OR IGNORE INTO game_player_links(game_id, player_id, created_at) VALUES (?, ?, ?)`, [
+      gameId,
+      playerIdValue,
+      new Date().toISOString()
+    ])
+    await this.persist()
+  }
+
   async toggleGamePlayerLink(gameId: string, playerIdValue: string): Promise<boolean> {
     const linked = Boolean(
       this.one(`SELECT 1 FROM game_player_links WHERE game_id = ? AND player_id = ?`, [gameId, playerIdValue])
@@ -1331,6 +1340,34 @@ export class RookmarkDatabase {
     this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
       `player_fide:${playerIdValue}`,
       JSON.stringify(profile)
+    ])
+    await this.persist()
+  }
+
+  getPlayerOnlineHandles(playerIdValue: string): { lichessUser: string | null; chessComUser: string | null } {
+    const raw = this.getSetting(`player_handles:${playerIdValue}`)
+    if (!raw) return { lichessUser: null, chessComUser: null }
+    try {
+      const parsed = JSON.parse(raw) as { lichessUser?: string | null; chessComUser?: string | null }
+      return {
+        lichessUser: parsed.lichessUser?.trim() || null,
+        chessComUser: parsed.chessComUser?.trim() || null
+      }
+    } catch {
+      return { lichessUser: null, chessComUser: null }
+    }
+  }
+
+  async savePlayerOnlineHandles(
+    playerIdValue: string,
+    handles: { lichessUser: string | null; chessComUser: string | null }
+  ): Promise<void> {
+    this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
+      `player_handles:${playerIdValue}`,
+      JSON.stringify({
+        lichessUser: handles.lichessUser?.trim() || null,
+        chessComUser: handles.chessComUser?.trim() || null
+      })
     ])
     await this.persist()
   }

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Heart, Link2, Search, Star, Swords } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Globe, Heart, Link2, LoaderCircle, Search, Square, Star, Swords } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
+import { useToast } from '../contexts/ToastContext'
 import type { FollowedPlayer, Game } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
 import { buildPlayerCoachingProfile, detectPlayerSide } from '../engine/playerProfile'
@@ -11,6 +12,7 @@ import { ARCHETYPE_LABELS, type ArchetypeId, type PlayerArchetype } from '../eng
 import { ArchetypeIcon } from '../components/ArchetypeIcon'
 import { FederationFlag } from '../components/FederationFlag'
 import { cx, formatDate, formatNumber, normalizeName } from '../lib/utils'
+import { syncPlayerOnlineGames } from '../lib/onlineGames'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { LoadingState } from '../components/LoadingState'
@@ -30,7 +32,16 @@ export function FollowingPage() {
   const intl = useIntl()
   const { locale } = useLocale()
   const { db, revision, refresh } = useDatabase()
+  const { showToast } = useToast()
   const [players, setPlayers] = useState<FollowedPlayer[]>([])
+  const [syncingPlayerId, setSyncingPlayerId] = useState<string | null>(null)
+  const [bulkSyncProgress, setBulkSyncProgress] = useState<{
+    index: number
+    total: number
+    playerName: string
+    added: number
+  } | null>(null)
+  const bulkAbortRef = useRef<AbortController | null>(null)
   const [fideMap, setFideMap] = useState<Map<string, PlayerFideProfile | null>>(() => new Map())
   const [gamesCountMap, setGamesCountMap] = useState<Map<string, number>>(() => new Map())
   const [archetypeMap, setArchetypeMap] = useState<Map<string, PlayerArchetype | null>>(() => new Map())
@@ -222,6 +233,82 @@ export function FollowingPage() {
     refresh()
   }
 
+  const syncOnePlayerPgns = async (target: FollowedPlayer) => {
+    if (syncingPlayerId || bulkSyncProgress) return
+    setSyncingPlayerId(target.id)
+    try {
+      const summary = await syncPlayerOnlineGames(db, target)
+      refresh()
+      if (summary.added > 0) {
+        showToast(
+          isEs
+            ? `${target.name}: +${summary.added} ${summary.added === 1 ? 'nueva partida' : 'nuevas partidas'} (${summary.duplicates} ya existían).`
+            : `${target.name}: +${summary.added} new ${summary.added === 1 ? 'game' : 'games'} (${summary.duplicates} already saved).`,
+          'success'
+        )
+      } else {
+        showToast(
+          isEs
+            ? `${target.name}: sin partidas nuevas (${summary.duplicates} ya guardadas).`
+            : `${target.name}: no new games (${summary.duplicates} already saved).`,
+          'info'
+        )
+      }
+    } catch (err) {
+      console.error(err)
+      showToast(isEs ? 'Error al buscar PGNs en Lichess/Chess.com.' : 'Failed to fetch PGNs.', 'error')
+    } finally {
+      setSyncingPlayerId(null)
+    }
+  }
+
+  const syncAllPlayersPgns = async () => {
+    if (!filteredPlayers.length || bulkSyncProgress || syncingPlayerId) return
+    const controller = new AbortController()
+    bulkAbortRef.current = controller
+    const queue = [...filteredPlayers]
+    let totalAdded = 0
+
+    try {
+      for (let i = 0; i < queue.length; i += 1) {
+        if (controller.signal.aborted) break
+        const target = queue[i]
+        setBulkSyncProgress({
+          index: i + 1,
+          total: queue.length,
+          playerName: target.name,
+          added: totalAdded
+        })
+        try {
+          const summary = await syncPlayerOnlineGames(db, target, { signal: controller.signal })
+          totalAdded += summary.added
+        } catch {
+          // Continue with next player
+        }
+        if (controller.signal.aborted) break
+        if (i < queue.length - 1) {
+          await new Promise((r) => window.setTimeout(r, 250))
+        }
+      }
+      refresh()
+      showToast(
+        isEs
+          ? `Búsqueda completada: +${totalAdded} ${totalAdded === 1 ? 'nueva partida agregada' : 'nuevas partidas agregadas'}.`
+          : `Sync finished: +${totalAdded} new ${totalAdded === 1 ? 'game added' : 'games added'}.`,
+        totalAdded > 0 ? 'success' : 'info'
+      )
+    } finally {
+      bulkAbortRef.current = null
+      setBulkSyncProgress(null)
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      bulkAbortRef.current?.abort()
+    }
+  }, [])
+
   return (
     <div className="page">
       <header className="page-header">
@@ -232,13 +319,71 @@ export function FollowingPage() {
           <h1>{intl.formatMessage({ id: 'following.title' })}</h1>
           <p>{intl.formatMessage({ id: 'following.subtitle' })}</p>
         </div>
-        {players.length >= 2 ? (
-          <Link to="/following/compare" className="button button--primary">
-            <Swords size={17} />
-            {locale.startsWith('es') ? 'Comparar (IA)' : 'Compare (AI)'}
-          </Link>
-        ) : null}
+        <div className="row-actions">
+          {players.length > 0 ? (
+            bulkSyncProgress ? (
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={() => bulkAbortRef.current?.abort()}
+              >
+                <Square size={15} />
+                {isEs ? 'Detener búsqueda' : 'Stop sync'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={syncAllPlayersPgns}
+                disabled={Boolean(syncingPlayerId) || filteredPlayers.length === 0}
+                title={
+                  isEs
+                    ? 'Buscar automáticamente partidas PGN en Lichess Broadcasts (OTB), Lichess y Chess.com para todos los jugadores visibles'
+                    : 'Automatically search Lichess Broadcasts (OTB), Lichess, and Chess.com for all visible players'
+                }
+              >
+                <Globe size={16} />
+                {isEs
+                  ? `Buscar PGNs (${filteredPlayers.length})`
+                  : `Find PGNs (${filteredPlayers.length})`}
+              </button>
+            )
+          ) : null}
+          {players.length >= 2 ? (
+            <Link to="/following/compare" className="button button--primary">
+              <Swords size={17} />
+              {locale.startsWith('es') ? 'Comparar (IA)' : 'Compare (AI)'}
+            </Link>
+          ) : null}
+        </div>
       </header>
+
+      {bulkSyncProgress ? (
+        <section className="batch-bar" style={{ marginBottom: '1rem' }}>
+          <div className="batch-bar__info">
+            <span className="kicker">
+              <Globe size={13} /> Lichess + Chess.com
+            </span>
+            <strong>
+              {isEs
+                ? `Buscando ${bulkSyncProgress.index} de ${bulkSyncProgress.total}: ${bulkSyncProgress.playerName} · +${bulkSyncProgress.added} nuevas`
+                : `Searching ${bulkSyncProgress.index} of ${bulkSyncProgress.total}: ${bulkSyncProgress.playerName} · +${bulkSyncProgress.added} new`}
+            </strong>
+            <div className="progress-track">
+              <span
+                style={{
+                  width: `${Math.max(3, (bulkSyncProgress.index / Math.max(1, bulkSyncProgress.total)) * 100)}%`
+                }}
+              />
+            </div>
+          </div>
+          <div className="batch-bar__controls">
+            <button type="button" className="button button--outline" onClick={() => bulkAbortRef.current?.abort()}>
+              <Square size={15} /> {isEs ? 'Detener' : 'Stop'}
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       {players.length ? (
         <nav className="dash-tabs" role="tablist" aria-label={intl.formatMessage({ id: 'following.title' })}>
@@ -485,6 +630,24 @@ export function FollowingPage() {
                             aria-label={isEs ? 'Favorita principal' : 'Primary favorite'}
                           >
                             <Star size={16} fill={isPrimary ? 'currentColor' : 'none'} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            onClick={() => syncOnePlayerPgns(player)}
+                            disabled={Boolean(syncingPlayerId) || Boolean(bulkSyncProgress)}
+                            title={
+                              isEs
+                                ? 'Buscar más PGNs (Lichess Broadcasts, Lichess y Chess.com)'
+                                : 'Find more PGNs (Lichess Broadcasts, Lichess & Chess.com)'
+                            }
+                            aria-label={isEs ? 'Buscar más PGNs' : 'Find more PGNs'}
+                          >
+                            {syncingPlayerId === player.id ? (
+                              <LoaderCircle size={15} className="spin" />
+                            ) : (
+                              <Globe size={15} />
+                            )}
                           </button>
                           <Link
                             to={`/following/${player.id}`}

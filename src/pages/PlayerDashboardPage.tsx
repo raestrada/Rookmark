@@ -13,6 +13,7 @@ import {
   ExternalLink,
   Flame,
   GitBranch,
+  Globe,
   LoaderCircle,
   Pencil,
   RefreshCw,
@@ -56,6 +57,7 @@ import {
   syncPlayerFideProfileIfNeeded,
   type PlayerFideProfile
 } from '../lib/fide'
+import { syncPlayerOnlineGames } from '../lib/onlineGames'
 
 const DEPTHS = { quick: 8, standard: 12, deep: 16 } as const
 
@@ -90,7 +92,10 @@ export function PlayerDashboardPage() {
   const [stdInput, setStdInput] = useState('')
   const [rpdInput, setRpdInput] = useState('')
   const [blzInput, setBlzInput] = useState('')
+  const [lichessUserInput, setLichessUserInput] = useState('')
+  const [chessComUserInput, setChessComUserInput] = useState('')
   const [fideBusy, setFideBusy] = useState(false)
+  const [pgnSyncBusy, setPgnSyncBusy] = useState(false)
   const [batchRunning, setBatchRunning] = useState(false)
   const [batchProgress, setBatchProgress] = useState<{
     gameIndex: number
@@ -134,6 +139,9 @@ export function PlayerDashboardPage() {
         setStdInput(savedFide?.standard ? String(savedFide.standard) : '')
         setRpdInput(savedFide?.rapid ? String(savedFide.rapid) : '')
         setBlzInput(savedFide?.blitz ? String(savedFide.blitz) : '')
+        const handles = db.getPlayerOnlineHandles(found.id)
+        setLichessUserInput(handles.lichessUser ?? '')
+        setChessComUserInput(handles.chessComUser ?? '')
       } else {
         setGames([])
         setTournamentHistory([])
@@ -321,9 +329,15 @@ export function PlayerDashboardPage() {
 
   const handleSaveFideManual = async () => {
     if (!player) return
+    await db.savePlayerOnlineHandles(player.id, {
+      lichessUser: lichessUserInput,
+      chessComUser: chessComUserInput
+    })
     const cleaned = cleanFideId(fideIdInput)
     if (!cleaned) {
-      showToast(isEs ? 'Ingresa un ID FIDE válido.' : 'Enter a valid FIDE ID.', 'error')
+      setFideEditorOpen(false)
+      refresh()
+      showToast(isEs ? 'Cuentas Lichess/Chess.com guardadas en SQLite.' : 'Lichess/Chess.com handles saved to SQLite.', 'success')
       return
     }
     const toNum = (s: string) => {
@@ -346,7 +360,47 @@ export function PlayerDashboardPage() {
     setFideProfile(nextProfile)
     setFideEditorOpen(false)
     refresh()
-    showToast(isEs ? 'Datos FIDE guardados en SQLite.' : 'FIDE data saved to SQLite.', 'success')
+    showToast(isEs ? 'Datos guardados en SQLite.' : 'Profile data saved to SQLite.', 'success')
+  }
+
+  const handleSyncOnlineGames = async () => {
+    if (!player || pgnSyncBusy) return
+    setPgnSyncBusy(true)
+    try {
+      await db.savePlayerOnlineHandles(player.id, {
+        lichessUser: lichessUserInput,
+        chessComUser: chessComUserInput
+      })
+      const summary = await syncPlayerOnlineGames(db, player)
+      refresh()
+      if (summary.added > 0) {
+        showToast(
+          isEs
+            ? `+${summary.added} ${summary.added === 1 ? 'nueva partida importada' : 'nuevas partidas importadas'} (${summary.duplicates} ya existían).`
+            : `+${summary.added} new ${summary.added === 1 ? 'game imported' : 'games imported'} (${summary.duplicates} already saved).`,
+          'success'
+        )
+      } else if (summary.fetched > 0) {
+        showToast(
+          isEs
+            ? `Sin partidas nuevas (${summary.duplicates} ya estaban en SQLite).`
+            : `No new games (${summary.duplicates} already in SQLite).`,
+          'info'
+        )
+      } else {
+        showToast(
+          isEs
+            ? 'No se encontraron PGNs en Lichess Broadcasts. Puedes agregar su usuario de Lichess o Chess.com en "Editar perfil".'
+            : 'No PGNs found on Lichess Broadcasts. You can add their Lichess or Chess.com username in "Edit profile".',
+          'info'
+        )
+      }
+    } catch (err) {
+      console.error(err)
+      showToast(isEs ? 'Error al buscar PGNs en Lichess/Chess.com.' : 'Failed to fetch PGNs from Lichess/Chess.com.', 'error')
+    } finally {
+      setPgnSyncBusy(false)
+    }
   }
 
   const insights = useMemo(() => {
@@ -618,9 +672,29 @@ export function PlayerDashboardPage() {
               {isEs ? 'Actualizar FIDE' : 'Refresh FIDE'}
             </button>
           ) : null}
+          <button
+            type="button"
+            className="button button--outline button--sm"
+            onClick={handleSyncOnlineGames}
+            disabled={pgnSyncBusy}
+            title={
+              isEs
+                ? 'Buscar partidas nuevas en Lichess Broadcasts (OTB), Lichess y Chess.com'
+                : 'Search for new games on Lichess Broadcasts (OTB), Lichess, and Chess.com'
+            }
+          >
+            {pgnSyncBusy ? <LoaderCircle size={14} className="spin" /> : <Globe size={14} />}
+            {pgnSyncBusy
+              ? isEs
+                ? 'Buscando PGNs...'
+                : 'Searching PGNs...'
+              : isEs
+                ? 'Buscar más PGNs'
+                : 'Find more PGNs'}
+          </button>
           <button className="button button--outline button--sm" onClick={() => setFideEditorOpen((v) => !v)}>
             <Pencil size={14} />
-            {safeFideId ? (isEs ? 'Editar FIDE' : 'Edit FIDE') : isEs ? 'Agregar ID FIDE' : 'Add FIDE ID'}
+            {safeFideId ? (isEs ? 'Editar FIDE / Cuentas' : 'Edit FIDE / Accounts') : isEs ? 'Editar FIDE / Cuentas' : 'Add FIDE / Accounts'}
           </button>
         </div>
       </header>
@@ -663,6 +737,24 @@ export function PlayerDashboardPage() {
             <label className="field">
               <span>Elo Blitz</span>
               <input value={blzInput} onChange={(e) => setBlzInput(e.target.value)} placeholder="1400" inputMode="numeric" />
+            </label>
+            <label className="field">
+              <span>{isEs ? 'Usuario Lichess (opcional)' : 'Lichess username (optional)'}</span>
+              <input
+                value={lichessUserInput}
+                onChange={(e) => setLichessUserInput(e.target.value)}
+                placeholder="username o URL"
+                autoCapitalize="none"
+              />
+            </label>
+            <label className="field">
+              <span>{isEs ? 'Usuario Chess.com (opcional)' : 'Chess.com username (optional)'}</span>
+              <input
+                value={chessComUserInput}
+                onChange={(e) => setChessComUserInput(e.target.value)}
+                placeholder="username o URL"
+                autoCapitalize="none"
+              />
             </label>
           </div>
           <div className="fide-editor-card__foot">
