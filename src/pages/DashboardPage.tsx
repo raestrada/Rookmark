@@ -3,10 +3,13 @@ import {
   ArrowRight,
   BarChart3,
   BookOpen,
+  Cpu,
+  Crosshair,
   Heart,
   LockKeyhole,
   Sparkles,
   TrendingUp,
+  Trophy,
   Upload,
   Users
 } from 'lucide-react'
@@ -229,6 +232,26 @@ export function DashboardPage() {
       )}
 
       {!hasData ? (
+        <>
+        <section className="landing-highlights" aria-label={isEs ? 'Ventajas clave' : 'Key highlights'}>
+          <span className="landing-highlight-pill">
+            <LockKeyhole size={13} />
+            {isEs ? 'SQLite 100% local · Sin servidor' : '100% local SQLite · Zero servers'}
+          </span>
+          <span className="landing-highlight-pill">
+            <Cpu size={13} />
+            {isEs ? 'Stockfish WASM + Comentarista GM' : 'Stockfish WASM + GM Commentator'}
+          </span>
+          <span className="landing-highlight-pill">
+            <Trophy size={13} />
+            {isEs ? 'Simulador Suizo Davidson + Monte Carlo' : 'Davidson + Monte Carlo Swiss Simulator'}
+          </span>
+          <span className="landing-highlight-pill">
+            <Crosshair size={13} />
+            {isEs ? 'Preparación de rival & Árbol de aperturas' : 'Match Prep & Opening Tree'}
+          </span>
+        </section>
+
         <section className="landing-pillars" aria-label={isEs ? 'Capacidades de Rookmark' : 'Rookmark features'}>
           <article className="pillar-card">
             <div className="pillar-card__icon">
@@ -238,21 +261,47 @@ export function DashboardPage() {
             <h2>{isEs ? 'Torneos presenciales claros y filtrables' : 'Modern Chess-Results standings'}</h2>
             <p>
               {isEs
-                ? 'Importa tus propios Excel/CSV en español o inglés. Filtra al instante por Sub-12, Sub-14, Sub-16, Sub-18, Elo o federación y destaca a tus jugadores seguidos.'
-                : 'Import your own Excel/CSV exports. Filter standings by U12–U18, Elo, federation, or title, with followed players highlighted automatically.'}
+                ? 'Importa tus propios Excel/CSV en español o inglés. Filtra al instante por Sub-8 a Sub-18, Elo o federación, deduplica inscritos y destaca a tus seguidos.'
+                : 'Import your own Excel/CSV exports. Filter standings by U8–U18, Elo, federation, or title, with automatic deduplication and followed players highlighted.'}
             </p>
           </article>
 
           <article className="pillar-card">
             <div className="pillar-card__icon">
-              <BarChart3 size={20} />
+              <Trophy size={20} />
             </div>
-            <span className="kicker">Stockfish WASM · Batch</span>
-            <h2>{isEs ? 'Análisis PGN en lote sin subir partidas' : 'Offline batch Stockfish PGN analysis'}</h2>
+            <span className="kicker">{isEs ? 'Simulador Suizo · Davidson + IA' : 'Swiss Simulator · Davidson + AI'}</span>
+            <h2>{isEs ? 'Pronóstico probabilístico y escenario real' : 'Probabilistic forecast & realistic scenario'}</h2>
             <p>
               {isEs
-                ? 'Analiza bibliotecas completas en tu CPU: libro ECO local, precisión por etapa (apertura, medio juego, final), táctica, estrategia, agresividad, profilaxis y brillantes (!!).'
-                : 'Analyze full game libraries on your device: local ECO opening book, phase accuracy, tactics, strategy, aggressiveness, prophylaxis, and brilliant moves (!!).'}
+                ? 'Simula torneos suizos con calibración Stockfish→FIDE, modelo Davidson, micro-factores de estilo, Escenario Real ronda por ronda y Pronóstico GM IA exportable a HTML.'
+                : 'Simulate Swiss events with Stockfish-to-FIDE calibration, Davidson ternary odds, style micro-factors, round-by-round Realistic Scenario, and exportable GM AI forecasts.'}
+            </p>
+          </article>
+
+          <article className="pillar-card">
+            <div className="pillar-card__icon">
+              <Cpu size={20} />
+            </div>
+            <span className="kicker">Stockfish WASM · Batch + GM</span>
+            <h2>{isEs ? 'Análisis en lote y comentarista didáctico' : 'Batch analysis & didactic GM commentator'}</h2>
+            <p>
+              {isEs
+                ? 'Analiza bibliotecas PGN completas en un clic sobre tu CPU: libro ECO, precisión por fase, 8 arquetipos, brillantes (!!), filtro de bucles DGT y comentarista GM.'
+                : 'Batch-analyze full PGN libraries on your CPU: local ECO book, phase accuracy, 8 archetypes, brilliant moves (!!), DGT anomaly filtering, and a didactic GM commentator.'}
+            </p>
+          </article>
+
+          <article className="pillar-card">
+            <div className="pillar-card__icon">
+              <Crosshair size={20} />
+            </div>
+            <span className="kicker">{isEs ? 'Scouting · Árbol + H2H' : 'Scouting · Tree + H2H'}</span>
+            <h2>{isEs ? 'Preparación de rival y árbol de aperturas' : 'Match Prep & interactive opening tree'}</h2>
+            <p>
+              {isEs
+                ? 'Explora el repertorio con blancas y negras de cualquier jugador, detecta puntos débiles por fase, compara cara a cara (H2H) y genera un plan táctico pre-partida.'
+                : 'Explore White and Black opening trees, spot phase weaknesses, run Head-to-Head (H2H) comparisons, and generate AI pre-game scouting plans.'}
             </p>
           </article>
 
@@ -261,11 +310,11 @@ export function DashboardPage() {
               <TrendingUp size={20} />
             </div>
             <span className="kicker">FIDE + Dashboard</span>
-            <h2>{isEs ? 'Evolución torneo a torneo y perfil FIDE' : 'Evolution charts & FIDE profile'}</h2>
+            <h2>{isEs ? 'Seguimiento, edad FIDE y evolución' : 'Player tracking, FIDE sync & evolution'}</h2>
             <p>
               {isEs
-                ? 'Conecta el ID FIDE (edad y Elo Clásico/Rápido/Blitz), sigue curvas de rendimiento por torneo y precisión partida a partida en un expediente unificado.'
-                : 'Sync official FIDE ratings and age, and track tournament-by-tournament score and game-by-game accuracy curves in one unified player dashboard.'}
+                ? 'Sincroniza Elo oficial (Clásico/Rápido/Blitz) y edad FIDE, ordena decenas de seguidos por nivel o torneos y revisa curvas de rendimiento y precisión.'
+                : 'Sync official FIDE ratings (Standard/Rapid/Blitz) and age, sort large followed rosters by Elo or activity, and track score and accuracy curves.'}
             </p>
           </article>
 
@@ -274,14 +323,15 @@ export function DashboardPage() {
               <LockKeyhole size={20} />
             </div>
             <span className="kicker">{isEs ? 'Entrenador IA · SQLite local' : 'Browser AI Coach · Local SQLite'}</span>
-            <h2>{isEs ? 'Informes IA con OpenRouter y 100% privacidad' : 'OpenRouter AI reports & total privacy'}</h2>
+            <h2>{isEs ? 'Informes HTML con OpenRouter y 100% privacidad' : 'OpenRouter HTML reports & total privacy'}</h2>
             <p>
               {isEs
-                ? 'Usa tu propio token de OpenRouter directo desde el navegador para diagnósticos HTML de entrenador sobre toda tu base SQLite. Sin cuentas, sin servidor y con respaldo .sqlite.'
-                : 'Bring your own OpenRouter token directly in the browser for GM-level HTML coaching reports over your entire SQLite database. Zero servers, portable .sqlite backup.'}
+                ? 'Conecta tu clave de OpenRouter directo en el navegador para informes de entrenador sobre tu SQLite. Sin cuentas, en 11 idiomas y con respaldo .sqlite portátil.'
+                : 'Use your own OpenRouter key directly in the browser for GM coaching HTML reports over your SQLite DB. Zero accounts, 11 languages, and portable .sqlite backup.'}
             </p>
           </article>
         </section>
+        </>
       ) : null}
 
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />

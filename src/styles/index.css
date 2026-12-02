@@ -6923,11 +6923,34 @@ h3 {
   }
 }
 
-/* ---------- Updated 4-pillar SEO Landing Grid ---------- */
+/* ---------- Updated 6-pillar SEO Landing Grid ---------- */
+
+.landing-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.landing-highlight-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.landing-highlight-pill svg {
+  color: var(--accent-strong);
+}
 
 .landing-pillars {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -6988,7 +7011,13 @@ h3 {
   line-height: 1.6;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1080px) {
+  .landing-pillars {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
   .landing-pillars {
     grid-template-columns: 1fr;
   }
