@@ -23,6 +23,9 @@ jobs:
           node-version: 22
       - name: Build D1 seed from the official FIDE lists
         working-directory: workers/rookmark-proxy
+        env:
+          # FIDE blocks GitHub runner IPs; the Worker can reach the ZIPs.
+          FIDE_PROXY: https://rookmark-proxy.rodrigo-estrada.workers.dev
         run: node scripts/build-fide-data.mjs
       - name: Apply schema
         working-directory: workers/rookmark-proxy

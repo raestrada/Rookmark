@@ -9,6 +9,9 @@
  * Requires the `unzip` binary. The lists are the same ones FIDE publishes at
  * https://ratings.fide.com/download/{standard,rapid,blitz}_rating_list.zip and
  * are authoritative (the profile page is not reachable from Cloudflare).
+ *
+ * FIDE blocks datacenter IPs, including GitHub Actions. Set FIDE_PROXY to the
+ * rookmark-proxy base URL to download the ZIPs through the Worker instead.
  */
 import { execFileSync } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -30,7 +33,9 @@ const outPath = path.resolve(root, arg('out', 'data/fide-data.sql'))
 const cacheDir = path.resolve(root, arg('cache', '.cache'))
 
 const KINDS = ['standard', 'rapid', 'blitz']
-const URL = (kind) => `https://ratings.fide.com/download/${kind}_rating_list.zip`
+const SOURCE = (kind) => `https://ratings.fide.com/download/${kind}_rating_list.zip`
+const PROXY = process.env.FIDE_PROXY?.replace(/\/+$/, '')
+const URL = (kind) => (PROXY ? `${PROXY}/proxy?url=${encodeURIComponent(SOURCE(kind))}` : SOURCE(kind))
 const ZIP_TEXT = (kind) => `${kind}_rating_list.txt`
 
 // Fixed-width columns of FIDE's rating list (header: ID Number / Name / Fed / ...).
