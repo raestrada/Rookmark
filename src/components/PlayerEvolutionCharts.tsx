@@ -94,7 +94,7 @@ export function PlayerEvolutionCharts({ tournaments, games }: PlayerEvolutionCha
 
   const gameSeries = useMemo(() => {
     return games
-      .filter((g) => g.analyzed && g.accuracy !== null)
+      .filter((g) => g.analyzed && !g.anomaly && g.accuracy !== null)
       .map((g, idx) => ({
         ...g,
         acc: g.accuracy!,
