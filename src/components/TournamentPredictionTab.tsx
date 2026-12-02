@@ -96,6 +96,7 @@ export function TournamentPredictionTab({
   const { showToast } = useToast()
 
   const predKey = `tournament_prediction:${tournament.id}`
+  const scenarioKey = `tournament_scenario:${tournament.id}`
   const aiKey = `ai_tournament_prediction:${tournament.id}`
 
   const [prediction, setPrediction] = useState<TournamentPredictionResult | null>(null)
@@ -166,23 +167,63 @@ export function TournamentPredictionTab({
     }
   }, [db, predKey, tournament, players])
 
-  // Load persisted AI forecast thread
+  // Load persisted realistic scenario
+  useEffect(() => {
+    const raw = db.getSetting(scenarioKey)
+    if (!raw) {
+      setScenario(null)
+      return
+    }
+    try {
+      const parsed = JSON.parse(raw) as SimulatedTournamentScenario
+      setScenario(parsed && Array.isArray(parsed.standings) ? parsed : null)
+    } catch {
+      setScenario(null)
+    }
+  }, [db, scenarioKey])
+
+  // Load persisted AI forecast thread (SQLite primary + localStorage safety mirror)
   useEffect(() => {
     abortRef.current?.abort()
     abortRef.current = null
     setStreamingText('')
     setAiBusy(false)
-    const raw = db.getSetting(aiKey)
-    if (!raw) {
-      setTurns([])
-      return
+
+    const normalizeTurns = (raw: string | null): ChatTurn[] | null => {
+      if (!raw) return null
+      try {
+        const parsed = JSON.parse(raw) as ChatTurn[]
+        if (!Array.isArray(parsed)) return null
+        return parsed.map((t) => {
+          if (t.role === 'assistant' && !t.html && t.rawContent) {
+            const reparsed = parseAiCoachOutput(t.rawContent)
+            return { ...t, html: reparsed.html, suggestions: t.suggestions ?? reparsed.suggestions }
+          }
+          return t
+        })
+      } catch {
+        return null
+      }
     }
-    try {
-      const parsed = JSON.parse(raw) as ChatTurn[]
-      setTurns(Array.isArray(parsed) ? parsed : [])
-    } catch {
-      setTurns([])
+
+    const fromDb = normalizeTurns(db.getSetting(aiKey))
+    if (fromDb && fromDb.length > 0) {
+      setTurns(fromDb)
+    } else {
+      let fromLs: ChatTurn[] | null = null
+      try {
+        fromLs = normalizeTurns(localStorage.getItem(aiKey))
+      } catch {
+        fromLs = null
+      }
+      if (fromLs && fromLs.length > 0) {
+        setTurns(fromLs)
+        void db.setSetting(aiKey, JSON.stringify(fromLs))
+      } else {
+        setTurns([])
+      }
     }
+
     return () => {
       abortRef.current?.abort()
     }
@@ -206,9 +247,16 @@ export function TournamentPredictionTab({
     }
   }, [])
 
-  const persistTurns = (nextTurns: ChatTurn[]) => {
+  const persistTurns = async (nextTurns: ChatTurn[]) => {
     setTurns(nextTurns)
-    void db.setSetting(aiKey, JSON.stringify(nextTurns))
+    const serialized = JSON.stringify(nextTurns)
+    try {
+      if (nextTurns.length > 0) localStorage.setItem(aiKey, serialized)
+      else localStorage.removeItem(aiKey)
+    } catch {
+      // Ignore storage quota errors
+    }
+    await db.setSetting(aiKey, serialized)
   }
 
   const handleRecalculate = async () => {
@@ -349,11 +397,13 @@ export function TournamentPredictionTab({
       return
     }
 
+    const previousTurns = turns
     const userTurn: ChatTurn | null = isInitial
       ? null
       : { id: `u-${Date.now()}`, role: 'user', userText: promptText, rawContent: promptText }
     const baseTurns = isInitial ? [] : [...turns, ...(userTurn ? [userTurn] : [])]
-    persistTurns(baseTurns)
+    // Update UI optimistically without wiping the persisted forecast until the new reply succeeds
+    setTurns(baseTurns)
 
     setAiBusy(true)
     setStreamingText('')
@@ -387,23 +437,37 @@ export function TournamentPredictionTab({
           setStreamingText(acc)
         }
       })
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted) {
+        setTurns(previousTurns)
+        return
+      }
 
-      const parsed = parseAiCoachOutput(full || acc)
+      const content = full || acc
+      if (!content.trim()) {
+        setTurns(previousTurns)
+        return
+      }
+
+      const parsed = parseAiCoachOutput(content)
       const modelLabel = models.find((m) => m.id === model)?.name ?? model
-      persistTurns([
+      await persistTurns([
         ...baseTurns,
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
-          rawContent: full || acc,
+          rawContent: content,
           html: parsed.html,
           suggestions: parsed.suggestions,
           model: modelLabel
         }
       ])
       setStreamingText('')
+      showToast(
+        isEs ? 'Pronóstico GM IA guardado en SQLite.' : 'GM AI forecast saved to SQLite.',
+        'success'
+      )
     } catch (err) {
+      setTurns(previousTurns)
       if ((err as Error)?.name !== 'AbortError') {
         showToast((err as Error)?.message ?? 'Error OpenRouter', 'error')
       }
@@ -439,6 +503,7 @@ export function TournamentPredictionTab({
       const freshPlayers = db.getTournamentPlayers(tournament.id)
       const next = await simulateOneRealisticScenarioAsync(db, tournament, freshPlayers, Date.now())
       setScenario(next)
+      await db.setSetting(scenarioKey, JSON.stringify(next))
     } finally {
       setScenarioBusy(false)
     }
