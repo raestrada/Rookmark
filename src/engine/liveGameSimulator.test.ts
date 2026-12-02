@@ -4,6 +4,7 @@ import {
   TIME_CONTROL_PRESETS,
   buildPlayerSimModel,
   buildSimulatedPgn,
+  computeSeriesScore,
   cpToWinPercent,
   runLiveMonteCarloProjection,
   selectHumanMove
@@ -245,5 +246,75 @@ describe('liveGameSimulator', () => {
     expect(move.source).toBe('maia')
     expect(move.san).toBe('h3')
     expect(move.reasonEs).toContain('Maia')
+  })
+
+  it('aggregates alternating-color N-game match series scores accurately', () => {
+    const score = computeSeriesScore(
+      { id: 'a', name: 'Alice' },
+      { id: 'b', name: 'Bob' },
+      [
+        {
+          gameNumber: 1,
+          whiteId: 'a',
+          whiteName: 'Alice',
+          blackId: 'b',
+          blackName: 'Bob',
+          result: '1-0',
+          plies: 40,
+          reasonEs: 'Mate',
+          reasonEn: 'Mate',
+          openingLabel: null,
+          pgn: '1. e4 1-0'
+        },
+        {
+          gameNumber: 2,
+          whiteId: 'b',
+          whiteName: 'Bob',
+          blackId: 'a',
+          blackName: 'Alice',
+          result: '0-1',
+          plies: 52,
+          reasonEs: 'Mate',
+          reasonEn: 'Mate',
+          openingLabel: null,
+          pgn: '1. d4 0-1'
+        },
+        {
+          gameNumber: 3,
+          whiteId: 'a',
+          whiteName: 'Alice',
+          blackId: 'b',
+          blackName: 'Bob',
+          result: '1/2-1/2',
+          plies: 60,
+          reasonEs: 'Draw',
+          reasonEn: 'Draw',
+          openingLabel: null,
+          pgn: '1. c4 1/2-1/2'
+        },
+        {
+          gameNumber: 4,
+          whiteId: 'b',
+          whiteName: 'Bob',
+          blackId: 'a',
+          blackName: 'Alice',
+          result: '1-0',
+          plies: 36,
+          reasonEs: 'Mate',
+          reasonEn: 'Mate',
+          openingLabel: null,
+          pgn: '1. e4 1-0'
+        }
+      ],
+      6
+    )
+
+    expect(score.winsA).toBe(2)
+    expect(score.draws).toBe(1)
+    expect(score.winsB).toBe(1)
+    expect(score.scoreA).toBe(2.5)
+    expect(score.scoreB).toBe(1.5)
+    expect(score.completedGames).toBe(4)
+    expect(score.totalGames).toBe(6)
   })
 })
