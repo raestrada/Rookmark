@@ -7,10 +7,18 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { FollowedPlayer, Game } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
-import { buildPlayerCoachingProfile, detectPlayerSide } from '../engine/playerProfile'
+import {
+  buildPlayerCoachingProfile,
+  computeGameQualityScore,
+  detectGameAnomaly,
+  detectPlayerSide,
+  type GameColorFilter,
+  type GameSortOrder
+} from '../engine/playerProfile'
 import { ARCHETYPE_LABELS, type ArchetypeId, type PlayerArchetype } from '../engine/playerArchetype'
 import { ArchetypeIcon } from '../components/ArchetypeIcon'
 import { FederationFlag } from '../components/FederationFlag'
+import { GameListControls } from '../components/GameListControls'
 import { cx, formatDate, formatNumber, normalizeName } from '../lib/utils'
 import { syncPlayerOnlineGames } from '../lib/onlineGames'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
@@ -56,6 +64,8 @@ export function FollowingPage() {
   const [gamesLoadedKey, setGamesLoadedKey] = useState<string | null>(null)
   const [gamesLoading, setGamesLoading] = useState(false)
   const [favFilter, setFavFilter] = useState<FavoriteFilterValue>('all')
+  const [gamesColorFilter, setGamesColorFilter] = useState<GameColorFilter>('all')
+  const [gamesSortOrder, setGamesSortOrder] = useState<GameSortOrder>('recent')
   const [activeTab, setActiveTab] = useState<'players' | 'games'>('players')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
@@ -103,6 +113,7 @@ export function FollowingPage() {
       if (!active) return
       const linked = db.gamesForFollowedPlayers(5000)
       setLinkedGames(linked)
+      setAnalyses(linked.length ? db.getGameAnalysesMap(linked.map((g) => g.id)) : new Map())
       setGamesLoadedKey(revKey)
       setGamesLoading(false)
     }, 0)
@@ -204,10 +215,98 @@ export function FollowingPage() {
     }
   }
 
-  const filteredLinkedGames = useMemo(() => {
+  const linkedGamesByPlayer = useMemo(() => {
     if (favFilter === 'all' || favFilter === 'followed') return linkedGames
     return linkedGames.filter((g) => g.linkedPlayerId === favFilter)
   }, [linkedGames, favFilter])
+
+  const linkedGamesWithSide = useMemo(() => {
+    return linkedGamesByPlayer.map((g) => {
+      const side = detectPlayerSide(
+        { name: g.linkedPlayerName, normalizedName: g.linkedPlayerName.toLowerCase() },
+        g
+      )
+      return { game: g, side }
+    })
+  }, [linkedGamesByPlayer])
+
+  const linkedColorCounts = useMemo(
+    () => ({
+      all: linkedGamesWithSide.length,
+      white: linkedGamesWithSide.filter((item) => item.side === 'w').length,
+      black: linkedGamesWithSide.filter((item) => item.side === 'b').length
+    }),
+    [linkedGamesWithSide]
+  )
+
+  const filteredLinkedGames = useMemo(() => {
+    const byColor =
+      gamesColorFilter === 'all'
+        ? linkedGamesWithSide
+        : linkedGamesWithSide.filter((item) => item.side === gamesColorFilter)
+
+    if (gamesSortOrder === 'recent') return byColor.map((item) => item.game)
+
+    const metricsOf = (item: (typeof byColor)[number]) => {
+      const cached = analyses.get(item.game.id)?.analysis
+      if (!cached || !item.side) {
+        return { analyzed: false, acc: null, acpl: null, blunders: 0, mistakes: 0, brilliant: 0, plies: null, anomaly: null, outcome: 'unknown' as const }
+      }
+      const isWhite = item.side === 'w'
+      const acc = isWhite ? cached.whiteAccuracy : cached.blackAccuracy
+      const acpl = isWhite ? cached.whiteAcpl : cached.blackAcpl
+      const blunders = isWhite ? cached.whiteBlunders : cached.blackBlunders
+      const mistakes = isWhite ? cached.whiteMistakes : cached.blackMistakes
+      const brilliant = isWhite ? cached.style?.white.brilliantMoves ?? 0 : cached.style?.black.brilliantMoves ?? 0
+      const plies = cached.moves.length
+      const anomaly = detectGameAnomaly(plies)
+      const cleanRes = item.game.result.trim()
+      const outcome: 'win' | 'draw' | 'loss' | 'unknown' =
+        cleanRes === '1/2-1/2' || cleanRes === '½-½'
+          ? 'draw'
+          : cleanRes === '1-0'
+            ? isWhite
+              ? 'win'
+              : 'loss'
+            : cleanRes === '0-1'
+              ? isWhite
+                ? 'loss'
+                : 'win'
+              : 'unknown'
+      return { analyzed: true, acc, acpl, blunders, mistakes, brilliant, plies, anomaly, outcome }
+    }
+
+    const scoreOf = (item: (typeof byColor)[number]) => {
+      const m = metricsOf(item)
+      return computeGameQualityScore({
+        analyzed: m.analyzed,
+        accuracy: m.acc,
+        acpl: m.acpl,
+        blunders: m.blunders,
+        mistakes: m.mistakes,
+        brilliantMoves: m.brilliant,
+        outcome: m.outcome,
+        plies: m.plies,
+        anomaly: m.anomaly
+      })
+    }
+
+    return [...byColor]
+      .sort((a, b) => {
+        if (gamesSortOrder === 'best') return scoreOf(b) - scoreOf(a)
+        const ma = metricsOf(a)
+        const mb = metricsOf(b)
+        if (gamesSortOrder === 'accuracy') {
+          const aa = ma.analyzed && !ma.anomaly ? ma.acc ?? -1 : -1
+          const bb = mb.analyzed && !mb.anomaly ? mb.acc ?? -1 : -1
+          return bb - aa
+        }
+        const diff = mb.brilliant - ma.brilliant
+        if (diff !== 0) return diff
+        return (mb.acc ?? -1) - (ma.acc ?? -1)
+      })
+      .map((item) => item.game)
+  }, [linkedGamesWithSide, gamesColorFilter, gamesSortOrder, analyses])
 
   const isEs = locale.startsWith('es')
   const playersPager = usePagination(
@@ -215,13 +314,11 @@ export function FollowingPage() {
     15,
     `${filteredPlayers.length}:${archetypeFilter}:${fedFilter}:${playerSearch}:${sortKey}:${sortDir}:${primaryId ?? ''}`
   )
-  const gamesPager = usePagination(filteredLinkedGames, 20, `${favFilter}:${filteredLinkedGames.length}`)
-
-  useEffect(() => {
-    if (activeTab !== 'games') return
-    const ids = gamesPager.pagedItems.map((g) => g.id)
-    setAnalyses(ids.length ? db.getGameAnalysesMap(ids) : new Map())
-  }, [db, activeTab, gamesPager.pagedItems, revision])
+  const gamesPager = usePagination(
+    filteredLinkedGames,
+    20,
+    `${favFilter}:${gamesColorFilter}:${gamesSortOrder}:${filteredLinkedGames.length}`
+  )
 
   const unfollow = async (id: string) => {
     await db.toggleFollow(id)
@@ -708,6 +805,15 @@ export function FollowingPage() {
           </div>
           {players.length > 1 ? (
             <PlayerFilterBar following={players} value={favFilter} onChange={setFavFilter} />
+          ) : null}
+          {linkedGames.length ? (
+            <GameListControls
+              colorFilter={gamesColorFilter}
+              onColorChange={setGamesColorFilter}
+              sortOrder={gamesSortOrder}
+              onSortChange={setGamesSortOrder}
+              counts={linkedColorCounts}
+            />
           ) : null}
           {gamesLoading ? (
             <LoadingState

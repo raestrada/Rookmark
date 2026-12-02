@@ -37,9 +37,16 @@ import { buildReplay } from '../lib/pgn'
 import { cx, formatDate, formatNumber } from '../lib/utils'
 import { StockfishEngine } from '../engine/stockfish'
 import { analyzeFullGame, type FullGameAnalysis } from '../engine/analysis'
-import { buildPlayerCoachingProfile, type OpeningRepertoireRow } from '../engine/playerProfile'
+import {
+  buildPlayerCoachingProfile,
+  computeGameQualityScore,
+  type GameColorFilter,
+  type GameSortOrder,
+  type OpeningRepertoireRow
+} from '../engine/playerProfile'
 import { buildTournamentProfile } from '../engine/tournamentProfile'
 import { AiCoachPanel } from '../components/AiCoachPanel'
+import { GameListControls } from '../components/GameListControls'
 import { PlayerEvolutionCharts, type TournamentHistoryPoint } from '../components/PlayerEvolutionCharts'
 import { TournamentRecord } from '../components/TournamentRecord'
 import { DeleteGameButton } from '../components/DeleteGameButton'
@@ -192,7 +199,55 @@ export function PlayerDashboardPage() {
     [tournamentHistory]
   )
 
-  const gamesPager = usePagination(profile?.games ?? [], 20, `${playerId}:${profile?.totalGames ?? 0}`)
+  const [gamesColorFilter, setGamesColorFilter] = useState<GameColorFilter>('all')
+  const [gamesSortOrder, setGamesSortOrder] = useState<GameSortOrder>('recent')
+
+  const gamesColorCounts = useMemo(() => {
+    const list = profile?.games ?? []
+    return {
+      all: list.length,
+      white: list.filter((g) => g.side === 'w').length,
+      black: list.filter((g) => g.side === 'b').length
+    }
+  }, [profile?.games])
+
+  const filteredSortedGames = useMemo(() => {
+    const list = profile?.games ?? []
+    const byColor = gamesColorFilter === 'all' ? list : list.filter((g) => g.side === gamesColorFilter)
+    if (gamesSortOrder === 'recent') return byColor
+
+    const scoreOf = (item: (typeof byColor)[number]) =>
+      computeGameQualityScore({
+        analyzed: item.analyzed,
+        accuracy: item.accuracy,
+        acpl: item.acpl,
+        blunders: item.blunders,
+        mistakes: item.mistakes,
+        brilliantMoves: item.brilliantMoves,
+        outcome: item.outcome,
+        plies: item.plies,
+        anomaly: item.anomaly
+      })
+
+    return [...byColor].sort((a, b) => {
+      if (gamesSortOrder === 'best') return scoreOf(b) - scoreOf(a)
+      if (gamesSortOrder === 'accuracy') {
+        const aa = a.analyzed && !a.anomaly ? a.accuracy ?? -1 : -1
+        const bb = b.analyzed && !b.anomaly ? b.accuracy ?? -1 : -1
+        return bb - aa
+      }
+      // 'brilliant'
+      const ba = b.brilliantMoves - a.brilliantMoves
+      if (ba !== 0) return ba
+      return (b.accuracy ?? -1) - (a.accuracy ?? -1)
+    })
+  }, [profile?.games, gamesColorFilter, gamesSortOrder])
+
+  const gamesPager = usePagination(
+    filteredSortedGames,
+    20,
+    `${playerId}:${profile?.totalGames ?? 0}:${gamesColorFilter}:${gamesSortOrder}`
+  )
 
   const combinedElo = useMemo(
     () =>
@@ -1202,10 +1257,20 @@ export function PlayerDashboardPage() {
             <span className="kicker">PGN · {isEs ? 'Historial completo' : 'Complete archive'}</span>
             <h2>{intl.formatMessage({ id: 'following.linkedGames' })}</h2>
           </div>
-          <span className="result-count">{profile.totalGames}</span>
+          <span className="result-count">{filteredSortedGames.length}</span>
         </div>
 
         {profile.games.length ? (
+          <GameListControls
+            colorFilter={gamesColorFilter}
+            onColorChange={setGamesColorFilter}
+            sortOrder={gamesSortOrder}
+            onSortChange={setGamesSortOrder}
+            counts={gamesColorCounts}
+          />
+        ) : null}
+
+        {filteredSortedGames.length ? (
           <>
           <div className="linked-games-list">
             {gamesPager.pagedItems.map((item) => (

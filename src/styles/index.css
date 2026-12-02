@@ -8409,6 +8409,15 @@ h3 {
   color: var(--ink);
 }
 
+.game-list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
 .follow-filter-toolbar {
   display: flex;
   flex-direction: column;

@@ -7,6 +7,9 @@ import type { OpeningFamily } from './openings'
 
 export type PlayerSide = 'w' | 'b'
 
+export type GameColorFilter = 'all' | 'w' | 'b'
+export type GameSortOrder = 'recent' | 'best' | 'accuracy' | 'brilliant'
+
 export type GameAnomalyReason = 'too_short' | 'too_long'
 
 /** Minimum plies (4 full moves) for an analyzed game to count in Stockfish averages. */
@@ -19,6 +22,47 @@ export function detectGameAnomaly(plies: number | null | undefined): GameAnomaly
   if (plies < MIN_VALID_GAME_PLIES) return 'too_short'
   if (plies > MAX_VALID_GAME_PLIES) return 'too_long'
   return null
+}
+
+/**
+ * Composite chess game quality score used to rank "Best games":
+ *   Quality = 0.55*Accuracy + max(0, 20 - 0.12*ACPL) + OutcomeBonus (+18 W / +4 D / -10 L)
+ *           + min(18, 6*Brilliant) - min(20, 4*Blunders + 1.5*Mistakes) + DepthSolidBonus
+ * Anomalous games (< 12 plies or > 250 plies) are penalized (-35) so quick forfeits
+ * or corrupted DGT loops never outrank genuine well-played games.
+ */
+export function computeGameQualityScore(input: {
+  analyzed: boolean
+  accuracy: number | null
+  acpl: number | null
+  blunders?: number
+  mistakes?: number
+  brilliantMoves?: number
+  outcome?: 'win' | 'draw' | 'loss' | 'unknown'
+  plies?: number | null
+  anomaly?: GameAnomalyReason | null
+}): number {
+  const outcome = input.outcome ?? 'unknown'
+  if (!input.analyzed || input.accuracy === null) {
+    const base = outcome === 'win' ? 9 : outcome === 'draw' ? 6 : 4
+    return input.anomaly ? base - 10 : base
+  }
+
+  const accPart = input.accuracy * 0.55
+  const acplPart = input.acpl !== null ? Math.max(0, 20 - input.acpl * 0.12) : 0
+  const outcomePart = outcome === 'win' ? 18 : outcome === 'draw' ? 4 : outcome === 'loss' ? -10 : 0
+  const brilliantPart = Math.min(18, (input.brilliantMoves ?? 0) * 6)
+  const errorPenalty = Math.min(20, (input.blunders ?? 0) * 4 + (input.mistakes ?? 0) * 1.5)
+  const plies = input.plies ?? null
+  const isTooShort = plies !== null && plies < 12
+  const lengthPart = plies !== null && plies >= 40 && !input.anomaly ? 4 : 0
+  const raw = accPart + acplPart + outcomePart + brilliantPart - errorPenalty + lengthPart
+
+  if (input.anomaly || isTooShort) {
+    return Math.round(Math.max(10, Math.min(22, raw - 45)) * 10) / 10
+  }
+
+  return Math.round(raw * 10) / 10
 }
 
 export interface OpeningRepertoireRow {
