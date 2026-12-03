@@ -296,51 +296,16 @@ export function LandingShowcaseCarousel({
       onBlurCapture={() => setPaused(false)}
       onKeyDown={handleKeyDown}
     >
-      <div className="hero-carousel__top">
-        <div className="showcase-tabs" role="tablist" aria-label={isEs ? 'Vistas destacadas' : 'Featured views'}>
-          {slides.map((slide, idx) => {
-            const Icon = slide.icon
-            const active = idx === safeIndex
-            return (
-              <button
-                key={slide.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`showcase-tab ${active ? 'is-active' : ''}`}
-                onClick={() => setActiveIndex(idx)}
-              >
-                <Icon size={13} />
-                <span>{slide.tabLabel}</span>
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="hero-carousel__controls">
-          <button
-            type="button"
-            className="hero-carousel__arrow"
-            onClick={goPrev}
-            aria-label={isEs ? 'Diapositiva anterior' : 'Previous slide'}
-          >
-            <ChevronLeft size={16} />
-          </button>
-          <span className="showcase-counter">
-            {safeIndex + 1} / {slideCount}
-          </span>
-          <button
-            type="button"
-            className="hero-carousel__arrow"
-            onClick={goNext}
-            aria-label={isEs ? 'Siguiente diapositiva' : 'Next slide'}
-          >
-            <ChevronRight size={16} />
-          </button>
-        </div>
-      </div>
-
       <div className={`hero-carousel__card ${current.isHero ? 'is-hero' : 'is-feature'}`}>
+        <button
+          type="button"
+          className="showcase-nav showcase-nav--prev"
+          onClick={goPrev}
+          aria-label={isEs ? 'Diapositiva anterior' : 'Previous slide'}
+        >
+          <ChevronLeft size={20} />
+        </button>
+
         <div className="hero-carousel__copy">
           <span className="eyebrow">
             <span className="privacy-dot" />
@@ -435,6 +400,15 @@ export function LandingShowcaseCarousel({
             </button>
           )}
         </div>
+
+        <button
+          type="button"
+          className="showcase-nav showcase-nav--next"
+          onClick={goNext}
+          aria-label={isEs ? 'Siguiente diapositiva' : 'Next slide'}
+        >
+          <ChevronRight size={20} />
+        </button>
       </div>
 
       <div className="showcase-dots" aria-label={isEs ? 'Indicador de diapositivas' : 'Slide indicators'}>
@@ -444,7 +418,8 @@ export function LandingShowcaseCarousel({
             type="button"
             className={`showcase-dot ${idx === safeIndex ? 'is-active' : ''}`}
             onClick={() => setActiveIndex(idx)}
-            aria-label={`${idx + 1}. ${slide.tabLabel}`}
+            title={slide.tabLabel}
+            aria-label={slide.tabLabel}
             aria-current={idx === safeIndex ? 'true' : undefined}
           />
         ))}
