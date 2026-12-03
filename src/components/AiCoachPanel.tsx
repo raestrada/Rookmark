@@ -13,6 +13,7 @@ import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { FollowedPlayer } from '../types'
+import { PlayerPicker } from './PlayerPicker'
 import {
   DEFAULT_OPENROUTER_MODEL,
   listOpenRouterModels,
@@ -85,10 +86,8 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
     setFollowing(list)
     if (fixedPlayerId) {
       setSelectedPlayerId(fixedPlayerId)
-    } else if ((!selectedPlayerId || !list.some((p) => p.id === selectedPlayerId)) && list.length > 0) {
-      setSelectedPlayerId(list[0].id)
-    } else if (list.length === 0) {
-      setSelectedPlayerId('')
+    } else if (!selectedPlayerId || !db.getPlayerRecord(selectedPlayerId)) {
+      setSelectedPlayerId(list[0]?.id ?? '')
     }
   }, [db, revision, fixedPlayerId, selectedPlayerId])
 
@@ -143,8 +142,8 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
   }, [])
 
   const selectedPlayer = useMemo(
-    () => following.find((p) => p.id === selectedPlayerId) ?? null,
-    [following, selectedPlayerId]
+    () => (selectedPlayerId ? db.getPlayerRecord(selectedPlayerId) : null),
+    [db, revision, selectedPlayerId]
   )
 
   const saveKey = (value: string) => {
@@ -383,20 +382,17 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
 
       <div className="ai-coach-launch">
         {!fixedPlayerId ? (
-          <label className="field ai-player-select">
-            <span>{isEs ? 'Jugador seguido (SQLite)' : 'Followed player (SQLite)'}</span>
-            <select value={selectedPlayerId} onChange={(e) => setSelectedPlayerId(e.target.value)} disabled={busy}>
-              {following.length ? (
-                following.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.tournamentsCount} {isEs ? 'torneos' : 'tournaments'})
-                  </option>
-                ))
-              ) : (
-                <option value="">{isEs ? 'Sigue a un jugador primero' : 'Follow a player first'}</option>
-              )}
-            </select>
-          </label>
+          <div className="field ai-player-select">
+            <span>{isEs ? 'Jugador (directorio SQLite)' : 'Player (SQLite directory)'}</span>
+            <PlayerPicker
+              value={selectedPlayerId}
+              onChange={setSelectedPlayerId}
+              followed={following}
+              selected={selectedPlayer}
+              disabled={busy}
+              placeholder={isEs ? 'Buscar jugador…' : 'Search player…'}
+            />
+          </div>
         ) : null}
         <button
           type="button"

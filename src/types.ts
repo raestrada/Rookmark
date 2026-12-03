@@ -80,6 +80,14 @@ export interface FollowedPlayer extends Player {
   latestTournament: string | null
 }
 
+export interface PlayerDirectoryEntry extends Player {
+  rating: number | null
+  tournamentsCount: number
+  gamesCount: number
+  isFollowed: boolean
+  isPrimary: boolean
+}
+
 export interface ImportMetadata {
   name?: string
   dateText?: string

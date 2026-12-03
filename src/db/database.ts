@@ -6,6 +6,7 @@ import type {
   ParsedGame,
   ParsedTournament,
   Player,
+  PlayerDirectoryEntry,
   PlayerFilters,
   Tournament,
   TournamentPlayer,
@@ -126,6 +127,23 @@ interface FollowedPlayerRow {
   average_score: number | null
   average_score_percent: number | null
   latest_tournament: string | null
+}
+
+interface PlayerDirectoryRow {
+  id: string
+  fide_id: string | null
+  name: string
+  normalized_name: string
+  federation: string | null
+  title: string | null
+  sex: string | null
+  birth_year: number | null
+  club: string | null
+  rating: number | null
+  tournaments_count: number
+  games_count: number
+  is_followed: number
+  is_primary: number
 }
 
 interface GameRow {
@@ -418,6 +436,45 @@ function asGame(row: GameRow): Game {
     lichessId: row.lichess_id,
     lichessUrl: row.lichess_url,
     importedAt: row.imported_at
+  }
+}
+
+function asFollowedPlayer(row: FollowedPlayerRow): FollowedPlayer {
+  return {
+    id: row.id,
+    fideId: row.fide_id,
+    name: row.name,
+    normalizedName: row.normalized_name,
+    federation: row.federation,
+    title: row.title,
+    sex: row.sex,
+    birthYear: row.birth_year,
+    club: row.club,
+    note: row.note,
+    followedAt: row.created_at ?? '',
+    tournamentsCount: row.tournaments_count ?? 0,
+    averageScore: row.average_score ?? null,
+    averageScorePercent: row.average_score_percent ?? null,
+    latestTournament: row.latest_tournament ?? null
+  }
+}
+
+function asPlayerDirectoryEntry(row: PlayerDirectoryRow): PlayerDirectoryEntry {
+  return {
+    id: row.id,
+    fideId: row.fide_id,
+    name: row.name,
+    normalizedName: row.normalized_name,
+    federation: row.federation,
+    title: row.title,
+    sex: row.sex,
+    birthYear: row.birth_year,
+    club: row.club,
+    rating: row.rating ?? null,
+    tournamentsCount: row.tournaments_count ?? 0,
+    gamesCount: row.games_count ?? 0,
+    isFollowed: Boolean(row.is_followed),
+    isPrimary: Boolean(row.is_primary)
   }
 }
 
@@ -727,25 +784,101 @@ export class RookmarkDatabase {
       params
     )
     const primaryId = this.getPrimaryFavoriteId()
-    const mapped = rows.map((row) => ({
-      id: row.id,
-      fideId: row.fide_id,
-      name: row.name,
-      normalizedName: row.normalized_name,
-      federation: row.federation,
-      title: row.title,
-      sex: row.sex,
-      birthYear: row.birth_year,
-      club: row.club,
-      note: row.note,
-      followedAt: row.created_at,
-      tournamentsCount: row.tournaments_count,
-      averageScore: row.average_score,
-      averageScorePercent: row.average_score_percent,
-      latestTournament: row.latest_tournament
-    }))
+    const mapped = rows.map(asFollowedPlayer)
     if (!primaryId) return mapped
     return mapped.sort((a, b) => (a.id === primaryId ? -1 : b.id === primaryId ? 1 : 0))
+  }
+
+  /**
+   * Searches the full local player directory (not just followed players).
+   * Tokens are matched against name, federation, club and FIDE id. The result
+   * is intentionally over-fetched and ranked in memory by the picker helper.
+   */
+  searchPlayers(
+    query = '',
+    options: { limit?: number; excludeId?: string } = {}
+  ): PlayerDirectoryEntry[] {
+    const tokens = normalizeName(query).split(/\s+/).filter(Boolean)
+    const limit = Math.max(1, Math.min(options.limit ?? (tokens.length ? 240 : 80), 500))
+    const clauses: string[] = []
+    const params: SqlValue[] = []
+
+    if (options.excludeId) {
+      clauses.push('p.id != ?')
+      params.push(options.excludeId)
+    }
+
+    for (const token of tokens) {
+      clauses.push(
+        `(p.normalized_name LIKE ? OR COALESCE(p.club, '') LIKE ? OR COALESCE(p.federation, '') LIKE ? OR COALESCE(p.fide_id, '') LIKE ?)`
+      )
+      const like = `%${token}%`
+      params.push(like, like, like, like)
+    }
+
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
+    const normalizedQuery = tokens.join(' ')
+    const namePrefix = tokens[0] ? `${tokens[0]}%` : null
+
+    const rows = this.query<PlayerDirectoryRow>(
+      `SELECT p.id, p.fide_id, p.name, p.normalized_name, p.federation, p.title, p.sex,
+              p.birth_year, p.club,
+              MAX(COALESCE(tp.fide_rating, tp.rating_used, tp.national_rating)) AS rating,
+              COUNT(DISTINCT tp.tournament_id) AS tournaments_count,
+              COUNT(DISTINCT l.game_id) AS games_count,
+              CASE WHEN f.player_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed,
+              CASE WHEN s.value = p.id THEN 1 ELSE 0 END AS is_primary
+       FROM players p
+       LEFT JOIN follows f ON f.player_id = p.id
+       LEFT JOIN settings s ON s.key = 'primary_favorite_player_id'
+       LEFT JOIN tournament_players tp ON tp.player_id = p.id
+       LEFT JOIN game_player_links l ON l.player_id = p.id
+       ${where}
+       GROUP BY p.id
+       ORDER BY
+         CASE
+           WHEN ? IS NOT NULL AND p.normalized_name = ? THEN 0
+           WHEN ? IS NOT NULL AND p.normalized_name LIKE ? THEN 1
+           ELSE 2
+         END,
+         is_followed DESC,
+         COALESCE(rating, 0) DESC,
+         p.name COLLATE NOCASE
+       LIMIT ?`,
+      [...params, normalizedQuery, normalizedQuery, namePrefix, namePrefix, limit]
+    )
+
+    return rows.map(asPlayerDirectoryEntry)
+  }
+
+  /**
+   * Resolves any player in the local directory to the same aggregate shape
+   * used by followed-player views. This lets flows like prep, compare and the
+   * AI coach work with players that are not followed yet.
+   */
+  getPlayerRecord(playerIdValue: string): FollowedPlayer | null {
+    const row = this.one<FollowedPlayerRow>(
+      `SELECT p.*, f.note, COALESCE(f.created_at, '') AS created_at,
+        COUNT(DISTINCT tp.tournament_id) AS tournaments_count,
+        AVG(tp.points) AS average_score,
+        CASE
+          WHEN SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END) > 0
+          THEN MIN(100.0, ROUND(100.0 * SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tp.points ELSE 0 END)
+               / SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END), 1))
+          ELSE NULL
+        END AS average_score_percent,
+        (SELECT t.name FROM tournament_players tp2
+          JOIN tournaments t ON t.id = tp2.tournament_id
+          WHERE tp2.player_id = p.id ORDER BY t.imported_at DESC LIMIT 1) AS latest_tournament
+       FROM players p
+       LEFT JOIN follows f ON f.player_id = p.id
+       LEFT JOIN tournament_players tp ON tp.player_id = p.id
+       LEFT JOIN tournaments tour ON tour.id = tp.tournament_id
+       WHERE p.id = ?
+       GROUP BY p.id`,
+      [playerIdValue]
+    )
+    return row ? asFollowedPlayer(row) : null
   }
 
   listGames(query = '', limit = 50): Game[] {

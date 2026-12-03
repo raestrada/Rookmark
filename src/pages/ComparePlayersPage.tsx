@@ -16,6 +16,7 @@ import {
 import { useIntl } from 'react-intl'
 import { Link, useSearchParams } from 'react-router-dom'
 import { LiveMatchSimulator } from '../components/LiveMatchSimulator'
+import { PlayerPicker } from '../components/PlayerPicker'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
@@ -103,7 +104,11 @@ export function ComparePlayersPage() {
   useEffect(() => {
     const list = db.listFollowing()
     setFollowing(list)
-    if (requestedCloneId && appliedCloneRef.current !== requestedCloneId && list.some((p) => p.id === requestedCloneId)) {
+    if (
+      requestedCloneId &&
+      appliedCloneRef.current !== requestedCloneId &&
+      db.getPlayerRecord(requestedCloneId)
+    ) {
       const other = list.find((p) => p.id !== requestedCloneId)
       if (other) {
         appliedCloneRef.current = requestedCloneId
@@ -112,8 +117,14 @@ export function ComparePlayersPage() {
         return
       }
     }
-    if (list.length >= 1 && (!idA || !list.some((p) => p.id === idA))) setIdA(list[0].id)
-    if (list.length >= 2 && (!idB || !list.some((p) => p.id === idB))) setIdB(list[1].id)
+    const resolvedA = idA && db.getPlayerRecord(idA) ? idA : (list[0]?.id ?? '')
+    if (resolvedA !== idA) setIdA(resolvedA)
+    const currentBValid = Boolean(idB && idB !== resolvedA && db.getPlayerRecord(idB))
+    if (!currentBValid) {
+      const fallback = list.find((p) => p.id !== resolvedA)
+      const nextB = fallback?.id ?? ''
+      if (nextB !== idB) setIdB(nextB)
+    }
   }, [db, revision, idA, idB, requestedCloneId])
 
   useEffect(() => {
@@ -134,8 +145,8 @@ export function ComparePlayersPage() {
     }
   }, [])
 
-  const playerA = useMemo(() => following.find((p) => p.id === idA) ?? null, [following, idA])
-  const playerB = useMemo(() => following.find((p) => p.id === idB) ?? null, [following, idB])
+  const playerA = useMemo(() => (idA ? db.getPlayerRecord(idA) : null), [db, revision, idA])
+  const playerB = useMemo(() => (idB ? db.getPlayerRecord(idB) : null), [db, revision, idB])
 
   useEffect(() => {
     let active = true
@@ -476,27 +487,31 @@ export function ComparePlayersPage() {
       </header>
 
       <section className="compare-picker">
-        <label className="field">
+        <div className="field">
           <span>{mode === 'sim' ? (isEs ? 'Jugador A (Blancas ♔)' : 'Player A (White ♔)') : isEs ? 'Jugador A' : 'Player A'}</span>
-          <select value={idA} onChange={(e) => setIdA(e.target.value)} disabled={busy}>
-            {following.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
+          <PlayerPicker
+            value={idA}
+            onChange={setIdA}
+            followed={following}
+            selected={playerA}
+            excludeId={idB !== idA ? idB : undefined}
+            disabled={busy}
+            placeholder={isEs ? 'Buscar jugador A…' : 'Search player A…'}
+          />
+        </div>
         <span className="compare-vs">VS</span>
-        <label className="field">
+        <div className="field">
           <span>{mode === 'sim' ? (isEs ? 'Jugador B (Negras ♚)' : 'Player B (Black ♚)') : isEs ? 'Jugador B' : 'Player B'}</span>
-          <select value={idB} onChange={(e) => setIdB(e.target.value)} disabled={busy}>
-            {following.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
+          <PlayerPicker
+            value={idB}
+            onChange={setIdB}
+            followed={following}
+            selected={playerB}
+            excludeId={idA !== idB ? idA : undefined}
+            disabled={busy}
+            placeholder={isEs ? 'Buscar jugador B…' : 'Search player B…'}
+          />
+        </div>
       </section>
 
       {playerA && playerB && dataA && dataB && playerA.id !== playerB.id ? (

@@ -34,6 +34,7 @@ import {
   type PrepColor
 } from '../engine/matchPrep'
 import { LoadingState } from './LoadingState'
+import { PlayerPicker } from './PlayerPicker'
 import { getOpeningTreePath } from '../engine/openingTree'
 import { findHeadToHeadMatchups } from '../engine/headToHead'
 import { StockfishEngine } from '../engine/stockfish'
@@ -101,12 +102,12 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
   const { showToast } = useToast()
   const isEs = locale.startsWith('es')
 
-  const opponents = useMemo(
+  const following = useMemo(
     () => db.listFollowing().filter((p) => p.id !== player.id),
     [db, player.id, revision]
   )
 
-  const [opponentId, setOpponentId] = useState<string>(() => opponents[0]?.id ?? '')
+  const [opponentId, setOpponentId] = useState<string>(() => following[0]?.id ?? '')
   const [ourColor, setOurColor] = useState<PrepColor>('w')
   const [prepSection, setPrepSection] = useState<'edges' | 'lab' | 'ai'>('edges')
   const [labPanel, setLabPanel] = useState<LabPanel>('tree')
@@ -131,14 +132,14 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
-    if (!opponents.some((o) => o.id === opponentId)) {
-      setOpponentId(opponents[0]?.id ?? '')
+    if (!opponentId && following.length) {
+      setOpponentId(following[0].id)
     }
-  }, [opponents, opponentId])
+  }, [following, opponentId])
 
   const opponent = useMemo(
-    () => opponents.find((o) => o.id === opponentId) ?? null,
-    [opponents, opponentId]
+    () => (opponentId ? db.getPlayerRecord(opponentId) : null),
+    [db, opponentId, revision]
   )
 
   // Reset board & engine eval when opponent or color changes
@@ -465,21 +466,6 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
     )
   }
 
-  if (opponents.length === 0) {
-    return (
-      <article className="coach-card">
-        <h3>
-          <Crosshair size={18} /> {isEs ? 'Preparación contra rival' : 'Opponent preparation'}
-        </h3>
-        <p className="empty-copy">
-          {isEs
-            ? 'Sigue al menos a otro jugador en la app para activar la sala de preparación pre-partida.'
-            : 'Follow at least one other player in the app to activate the pre-game preparation room.'}
-        </p>
-      </article>
-    )
-  }
-
   const oppColorLabel = ourColor === 'w' ? (isEs ? 'Negras' : 'Black') : isEs ? 'Blancas' : 'White'
   const ourColorLabel = ourColor === 'w' ? (isEs ? 'Blancas' : 'White') : isEs ? 'Negras' : 'Black'
 
@@ -500,23 +486,16 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
             </p>
           </div>
           <div className="prep-controls">
-            <label className="prep-select-wrap">
+            <div className="prep-select-wrap">
               <span className="prep-label">{isEs ? 'Rival a preparar' : 'Target opponent'}</span>
-              <select
-                className="select"
+              <PlayerPicker
                 value={opponentId}
-                onChange={(e) => setOpponentId(e.target.value)}
-              >
-                {opponents.map((o) => {
-                  const gCount = db.gameIdsForPlayer(o.id).size
-                  return (
-                    <option key={o.id} value={o.id}>
-                      {o.name} {o.federation ? `(${o.federation})` : ''} · {gCount} PGN
-                    </option>
-                  )
-                })}
-              </select>
-            </label>
+                onChange={setOpponentId}
+                followed={following}
+                selected={opponent}
+                placeholder={isEs ? 'Buscar rival en todos los torneos…' : 'Search any tournament opponent…'}
+              />
+            </div>
 
             <div className="prep-color-wrap">
               <span className="prep-label">{isEs ? 'Tu color' : 'Your color'}</span>
@@ -572,6 +551,16 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
           </div>
         ) : null}
       </section>
+
+      {!opponent && !reportLoading ? (
+        <section className="coach-card">
+          <p className="empty-copy">
+            {isEs
+              ? 'Busca a cualquier jugador del directorio (nombre, FIDE, federación o club) para preparar el duelo. No hace falta que lo sigas.'
+              : 'Search any player in the directory (name, FIDE, federation or club) to prepare the matchup. They do not need to be followed.'}
+          </p>
+        </section>
+      ) : null}
 
       {reportLoading ? (
         <LoadingState
