@@ -11292,72 +11292,6 @@ button.player-id-chip:hover {
   gap: 10px;
 }
 
-.hero-carousel__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.showcase-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.showcase-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--ink-soft);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-
-.showcase-tab:hover {
-  border-color: var(--accent);
-  color: var(--ink);
-}
-
-.showcase-tab.is-active {
-  background: var(--forest);
-  border-color: var(--forest);
-  color: var(--cream);
-}
-
-.hero-carousel__controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.hero-carousel__arrow {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--ink);
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-
-.hero-carousel__arrow:hover {
-  border-color: var(--accent);
-  color: var(--accent-strong);
-}
-
 .hero-carousel__card {
   position: relative;
   display: grid;
@@ -11381,7 +11315,7 @@ button.player-id-chip:hover {
   justify-content: center;
   align-items: flex-start;
   gap: 11px;
-  padding: 26px 28px;
+  padding: 26px 24px 26px 56px;
 }
 
 .hero-carousel__copy .eyebrow {
@@ -11469,7 +11403,7 @@ button.player-id-chip:hover {
   justify-content: center;
   width: 100%;
   height: 100%;
-  padding: 14px;
+  padding: 14px 52px 14px 14px;
   border: 0;
   background: transparent;
   cursor: zoom-in;
@@ -11489,7 +11423,7 @@ button.player-id-chip:hover {
 
 .hero-carousel__zoom-pill {
   position: absolute;
-  right: 24px;
+  right: 62px;
   bottom: 24px;
   display: inline-flex;
   align-items: center;
@@ -11513,18 +11447,19 @@ button.player-id-chip:hover {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  z-index: 2;
+  z-index: 4;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.24);
   background: rgba(12, 27, 23, 0.78);
   color: #f5f0e3;
   cursor: pointer;
   backdrop-filter: blur(6px);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .showcase-nav:hover {
@@ -11533,11 +11468,11 @@ button.player-id-chip:hover {
 }
 
 .showcase-nav--prev {
-  left: 12px;
+  left: 10px;
 }
 
 .showcase-nav--next {
-  right: 12px;
+  right: 10px;
 }
 
 .showcase-dots {
@@ -11561,13 +11496,6 @@ button.player-id-chip:hover {
 .showcase-dot.is-active {
   width: 24px;
   background: var(--accent);
-}
-
-.showcase-counter {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .showcase-lightbox {
@@ -11644,7 +11572,7 @@ button.player-id-chip:hover {
     min-height: 0;
   }
   .hero-carousel__copy {
-    padding: 20px;
+    padding: 20px 48px;
   }
   .hero-carousel__artwork {
     min-height: 220px;
@@ -11654,6 +11582,9 @@ button.player-id-chip:hover {
     background: linear-gradient(180deg, var(--forest) 0%, rgba(17, 42, 36, 0.35) 26%, transparent 60%);
   }
   .hero-carousel__shot {
-    padding: 0 14px 14px;
+    padding: 0 48px 14px;
+  }
+  .hero-carousel__zoom-pill {
+    right: 56px;
   }
 }
