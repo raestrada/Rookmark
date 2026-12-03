@@ -3,6 +3,9 @@ import type { TournamentPlayer } from '../types'
 
 export type TournamentTimeControl = 'standard' | 'rapid' | 'blitz'
 
+/** Which half of the field gets White on board 1. Swiss-Manager can use either. */
+export type FirstBoardColor = 'top' | 'bottom'
+
 export interface Round1PlayerSlot {
   id: string
   fideId: string | null
@@ -22,6 +25,7 @@ export interface Round1Board {
 export interface PersistedRound1Pairing {
   tournamentId: string
   timeControl: TournamentTimeControl
+  firstBoardColor?: FirstBoardColor
   calculatedAt: string
   fideUpdatedCount: number
   totalPlayers: number
@@ -69,7 +73,8 @@ export function calculateRound1Pairing(
   tournamentId: string,
   players: TournamentPlayer[],
   timeControl: TournamentTimeControl,
-  fideUpdatedCount = 0
+  fideUpdatedCount = 0,
+  firstBoardColor: FirstBoardColor = 'top'
 ): PersistedRound1Pairing {
   const effectiveRating = (p: TournamentPlayer) => p.fideRating ?? p.ratingUsed ?? p.nationalRating ?? 0
 
@@ -99,7 +104,8 @@ export function calculateRound1Pairing(
   for (let i = 0; i < half; i += 1) {
     const top = toSlot(sorted[i], i + 1)
     const bottom = toSlot(sorted[half + i], half + i + 1)
-    const topIsWhite = i % 2 === 0
+    // Swiss-Manager lets the organizer choose which half is White on board 1.
+    const topIsWhite = firstBoardColor === 'bottom' ? i % 2 === 1 : i % 2 === 0
     boards.push({
       board: i + 1,
       white: topIsWhite ? top : bottom,
@@ -112,6 +118,7 @@ export function calculateRound1Pairing(
   return {
     tournamentId,
     timeControl,
+    firstBoardColor,
     calculatedAt: new Date().toISOString(),
     fideUpdatedCount,
     totalPlayers: sorted.length,
