@@ -41,6 +41,18 @@ describe('swissPairing Round 1', () => {
     expect(pickRatingForTimeControl({ standard: 1500, rapid: null, blitz: 1428 }, 'rapid')).toBeNull()
   })
 
+  it('supports both board-1 color conventions used by Swiss-Manager', () => {
+    const players = [p('p1', 'Player A', 1600), p('p2', 'Player B', 1500), p('p3', 'Player C', 1400), p('p4', 'Player D', 1300)]
+    const top = calculateRound1Pairing('t1', players, 'standard', 0, 'top')
+    const bottom = calculateRound1Pairing('t1', players, 'standard', 0, 'bottom')
+    expect(top.boards[0].white.name).toBe('Player A')
+    expect(top.boards[0].black.name).toBe('Player C')
+    expect(bottom.boards[0].white.name).toBe('Player C')
+    expect(bottom.boards[0].black.name).toBe('Player A')
+    expect(bottom.boards[1].white.name).toBe('Player B')
+    expect(bottom.firstBoardColor).toBe('bottom')
+  })
+
   it('pairs S1 vs S2 with alternating Round 1 colors and bye for odd players', () => {
     const players = [
       p('p3', 'Player C', 1400),

@@ -64,6 +64,7 @@ export function TournamentPage() {
   const [selected, setSelected] = useState<TournamentPlayer | null>(null)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [r1Pairing, setR1Pairing] = useState<PersistedRound1Pairing | null>(null)
+  const [r1ColorMode, setR1ColorMode] = useState<'top' | 'bottom'>('top')
   const [activeTab, setActiveTab] = useState<'details' | 'pairing' | 'prediction'>('details')
   const [r1Busy, setR1Busy] = useState(false)
   const [r1Progress, setR1Progress] = useState<{ done: number; total: number } | null>(null)
@@ -76,7 +77,9 @@ export function TournamentPage() {
     setPlayers(db.getTournamentPlayers(id))
     setSnapshots(db.listSnapshots(id))
     setFollowed(db.followedIds())
-    setR1Pairing(db.getRound1Pairing(id))
+    const pairing = db.getRound1Pairing(id)
+    setR1Pairing(pairing)
+    setR1ColorMode(pairing?.firstBoardColor ?? 'top')
     if (prevTournamentIdRef.current !== id) {
       prevTournamentIdRef.current = id
       setActiveTab('details')
@@ -141,7 +144,7 @@ export function TournamentPage() {
 
       await db.applyTournamentFideUpdates(tournament.id, updates)
       const freshPlayers = db.getTournamentPlayers(tournament.id)
-      const pairing = calculateRound1Pairing(tournament.id, freshPlayers, timeControl, updates.length)
+      const pairing = calculateRound1Pairing(tournament.id, freshPlayers, timeControl, updates.length, r1ColorMode)
       await db.saveRound1Pairing(pairing)
       setR1Pairing(pairing)
       setPlayers(freshPlayers)
@@ -395,32 +398,46 @@ export function TournamentPage() {
               <p className="muted chart-sub">
                 {r1Pairing
                   ? isEs
-                    ? `Calculado: ${formatDate(r1Pairing.calculatedAt, locale)} · Ritmo: ${r1Pairing.timeControl.toUpperCase()} · ${r1Pairing.fideUpdatedCount} perfiles FIDE actualizados.`
-                    : `Calculated: ${formatDate(r1Pairing.calculatedAt, locale)} · ${r1Pairing.timeControl.toUpperCase()} · ${r1Pairing.fideUpdatedCount} FIDE profiles refreshed.`
+                    ? `Calculado: ${formatDate(r1Pairing.calculatedAt, locale)} · Ritmo: ${r1Pairing.timeControl.toUpperCase()} · Mesa 1: ${r1Pairing.firstBoardColor === 'bottom' ? 'parte baja' : 'parte alta'} · ${r1Pairing.fideUpdatedCount} perfiles FIDE actualizados.`
+                    : `Calculated: ${formatDate(r1Pairing.calculatedAt, locale)} · ${r1Pairing.timeControl.toUpperCase()} · Board 1: ${r1Pairing.firstBoardColor === 'bottom' ? 'bottom half' : 'top half'} · ${r1Pairing.fideUpdatedCount} FIDE profiles refreshed.`
                   : isEs
                     ? 'Actualiza el Elo FIDE al día de los jugadores y calcula los tableros de la Ronda 1 según reglas FIDE.'
                     : 'Fetch up-to-date FIDE ratings for all players and calculate Round 1 boards per FIDE Swiss rules.'}
               </p>
             </div>
-            <button
-              type="button"
-              className="button button--primary button--sm"
-              onClick={handleCalculateRound1}
-              disabled={r1Busy || players.length < 2}
-            >
-              {r1Busy ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />}
-              {r1Busy && r1Progress
-                ? isEs
-                  ? `Actualizando FIDE ${r1Progress.done}/${r1Progress.total}...`
-                  : `Refreshing FIDE ${r1Progress.done}/${r1Progress.total}...`
-                : r1Pairing
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <label className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                {isEs ? 'Mesa 1:' : 'Board 1:'}
+                <select
+                  value={r1ColorMode}
+                  onChange={(event) => setR1ColorMode(event.target.value as 'top' | 'bottom')}
+                  disabled={r1Busy}
+                  style={{ padding: '4px 6px', borderRadius: 6 }}
+                >
+                  <option value="top">{isEs ? 'Parte alta con blancas' : 'Top half White'}</option>
+                  <option value="bottom">{isEs ? 'Parte baja con blancas' : 'Bottom half White'}</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                className="button button--primary button--sm"
+                onClick={handleCalculateRound1}
+                disabled={r1Busy || players.length < 2}
+              >
+                {r1Busy ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />}
+                {r1Busy && r1Progress
                   ? isEs
-                    ? 'Refrescar FIDE y recalcular'
-                    : 'Refresh FIDE & recalculate'
-                  : isEs
-                    ? 'Calcular Ronda 1 (FIDE al día)'
-                    : 'Calculate Round 1 (Live FIDE)'}
-            </button>
+                    ? `Actualizando FIDE ${r1Progress.done}/${r1Progress.total}...`
+                    : `Refreshing FIDE ${r1Progress.done}/${r1Progress.total}...`
+                  : r1Pairing
+                    ? isEs
+                      ? 'Refrescar FIDE y recalcular'
+                      : 'Refresh FIDE & recalculate'
+                    : isEs
+                      ? 'Calcular Ronda 1 (FIDE al día)'
+                      : 'Calculate Round 1 (Live FIDE)'}
+              </button>
+            </div>
           </div>
 
           {r1Pairing && r1Pairing.boards.length > 0 ? (
