@@ -7,8 +7,11 @@ import {
   ChevronRight,
   Cpu,
   Database,
+  GitBranch,
   Maximize2,
   Sparkles,
+  Swords,
+  Target,
   Trophy,
   Upload,
   Users,
@@ -101,6 +104,42 @@ export function LandingShowcaseCarousel({
       icon: Users
     },
     {
+      id: 'opening-tree',
+      image: asset('art/showcase/opening-tree.webp'),
+      route: '/following',
+      tabLabel: isEs ? 'Árbol Aperturas' : 'Opening Tree',
+      eyebrow: isEs ? 'Repertorio Real · Blancas / Negras' : 'Real Repertoire · White / Black',
+      title: isEs
+        ? 'Árbol interactivo de aperturas con tasas de victoria jugada a jugada'
+        : 'Interactive opening tree with move-by-move win/draw/loss bars',
+      description: isEs
+        ? 'Explora las respuestas reales de cada rival o alumno en tablero interactivo, filtra por color y accede al instante a las partidas exactas de cada línea.'
+        : 'Explore each player’s real repertoire move by move on an interactive chessboard, filter by color, and jump straight into any underlying PGN game.',
+      ctaLabel: isEs ? 'Explorar repertorios' : 'Explore Repertoires',
+      highlights: isEs
+        ? ['Barras V/E/D en vivo', 'Filtro Blancas y Negras', 'Salto directo a PGN']
+        : ['Live W/D/L bars', 'White & Black splits', 'Direct PGN jump'],
+      icon: GitBranch
+    },
+    {
+      id: 'mistake-trainer',
+      image: asset('art/showcase/mistake-trainer.webp'),
+      route: '/following',
+      tabLabel: isEs ? 'Entrenar Errores' : 'Mistake Trainer',
+      eyebrow: isEs ? 'Repetición Espaciada (SRS)' : 'Spaced Repetition (SRS)',
+      title: isEs
+        ? 'Convierte tus blunders reales en ejercicios interactivos SRS'
+        : 'Turn your real tournament blunders into SRS puzzles',
+      description: isEs
+        ? 'Rookmark extrae automáticamente tus errores graves (??) e imprecisiones tras el análisis Stockfish para repasarlos sobre el tablero con pista y programación espaciada.'
+        : 'Rookmark turns Stockfish-detected blunders and mistakes from your own games into interactive board puzzles scheduled with spaced repetition.',
+      ctaLabel: isEs ? 'Entrenar sobre el tablero' : 'Practice Mistakes',
+      highlights: isEs
+        ? ['Cola SRS inteligente', 'Solo blunders / color', 'Pista y solución exacta']
+        : ['Smart SRS queue', 'Filter blunders & color', 'Hints & engine solution'],
+      icon: Target
+    },
+    {
       id: 'analysis-workbench',
       image: asset('art/showcase/analysis-workbench.webp'),
       route: '/analysis',
@@ -135,6 +174,24 @@ export function LandingShowcaseCarousel({
         ? ['Escenario Real + batacazos', 'Podio y Top 5 %', 'Informe HTML portátil']
         : ['Realistic Scenario', 'Champion / Podium %', 'Portable HTML report'],
       icon: Trophy
+    },
+    {
+      id: 'h2h-compare',
+      image: asset('art/showcase/h2h-compare.webp'),
+      route: '/following/compare',
+      tabLabel: isEs ? 'Duelo H2H' : 'H2H Compare',
+      eyebrow: isEs ? 'Cara a Cara · SQLite + IA' : 'Head-to-Head · SQLite + AI',
+      title: isEs
+        ? 'Compara rivales lado a lado y prepara la partida en minutos'
+        : 'Side-by-side Head-to-Head scouting and pre-game Match Prep',
+      description: isEs
+        ? 'Contrasta Elo FIDE, fuerza estimada, precisión por fase, ejes táctico-posicionales, historial directo y veredicto comparativo IA entre dos jugadores.'
+        : 'Compare FIDE Elo, estimated strength, phase accuracy, tactical/positional profile, direct H2H history, and AI matchup verdict between any two players.',
+      ctaLabel: isEs ? 'Comparar jugadores' : 'Compare Players',
+      highlights: isEs
+        ? ['Métricas lado a lado', 'Split por fase y estilo', 'Plan pre-partida IA']
+        : ['Side-by-side metrics', 'Phase & style split', 'AI Match Prep report'],
+      icon: Swords
     },
     {
       id: 'sql-assistant',
