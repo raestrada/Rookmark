@@ -1503,7 +1503,7 @@ export class RookmarkDatabase {
       `DELETE FROM game_player_links; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM players; DELETE FROM saved_filters;`
     )
     this.db.exec(
-      `DELETE FROM settings WHERE key = 'primary_favorite_player_id' OR key LIKE 'player_fide:%' OR key LIKE 'ai_coach_thread:%' OR key LIKE 'ai_compare_thread:%' OR key LIKE 'ai_match_prep:%' OR key LIKE 'ai_game_commentary:%' OR key LIKE 'tournament_r1_pairing:%' OR key LIKE 'tournament_prediction:%' OR key LIKE 'ai_tournament_prediction:%';`
+      `DELETE FROM settings WHERE key IN ('primary_favorite_player_id', 'ai_sql_assistant_sessions') OR key LIKE 'player_fide:%' OR key LIKE 'ai_coach_thread:%' OR key LIKE 'ai_compare_thread:%' OR key LIKE 'ai_prep_thread:%' OR key LIKE 'ai_match_prep:%' OR key LIKE 'ai_game_commentary:%' OR key LIKE 'tournament_r1_pairing:%' OR key LIKE 'tournament_prediction:%' OR key LIKE 'tournament_scenario:%' OR key LIKE 'ai_tournament_prediction:%';`
     )
     this.analysisCache.clear()
     await this.flushPersist()

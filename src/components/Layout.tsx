@@ -1,5 +1,5 @@
-import { Suspense } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Suspense, useMemo, useState } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BarChart3,
   BookOpen,
@@ -8,14 +8,17 @@ import {
   Home,
   Languages,
   Moon,
+  RotateCcw,
   Settings,
   Sparkles,
   Sun,
   Upload
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
+import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale, LOCALES } from '../contexts/LocaleContext'
 import { useTheme } from '../contexts/ThemeContext'
+import { useToast } from '../contexts/ToastContext'
 import { asset } from '../lib/assets'
 import { cx } from '../lib/utils'
 import { ErrorBoundary } from './ErrorBoundary'
@@ -32,8 +35,40 @@ const navItems = [
 export function Layout() {
   const intl = useIntl()
   const location = useLocation()
+  const navigate = useNavigate()
+  const { db, revision, refresh } = useDatabase()
+  const { showToast } = useToast()
   const { locale, setLocale } = useLocale()
   const { resolvedTheme, setTheme } = useTheme()
+  const [resettingDemo, setResettingDemo] = useState(false)
+
+  const isEs = locale.startsWith('es')
+  const isDemoMode = useMemo(() => {
+    const tournaments = db.listTournaments()
+    return tournaments.length > 0 && tournaments.every((t) => t.isDemo)
+  }, [db, revision])
+
+  const resetDemoWorkspace = async () => {
+    setResettingDemo(true)
+    try {
+      await db.clearAllData()
+      try {
+        localStorage.removeItem('rookmark.sql_assistant.sessions')
+      } catch {
+        // Ignore storage errors in restricted contexts
+      }
+      refresh()
+      showToast(
+        isEs ? 'Base reiniciada a cero. Ya puedes cargar tus propios datos.' : 'Workspace reset to zero. Ready for your own data.',
+        'success'
+      )
+      navigate('/')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), 'error')
+    } finally {
+      setResettingDemo(false)
+    }
+  }
 
   const toggleTheme = () => {
     setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
@@ -121,6 +156,41 @@ export function Layout() {
         </header>
 
         <main className="main">
+          {isDemoMode ? (
+            <div className="demo-banner" role="region" aria-label={isEs ? 'Modo demostración' : 'Demo mode'}>
+              <div className="demo-banner__copy">
+                <span className="demo-banner__badge">{isEs ? 'Demo' : 'Demo'}</span>
+                <span>
+                  {isEs
+                    ? 'Estás viendo torneos, partidas, seguidos e informes IA de ejemplo.'
+                    : 'You are exploring sample demo tournaments, games, followed players, and AI reports.'}
+                </span>
+              </div>
+              <div className="demo-banner__actions">
+                <button
+                  type="button"
+                  className="button button--primary button--sm"
+                  onClick={resetDemoWorkspace}
+                  disabled={resettingDemo}
+                >
+                  <RotateCcw size={14} />
+                  {resettingDemo
+                    ? intl.formatMessage({ id: 'common.loading' })
+                    : isEs
+                      ? 'Volver a cero y cargar mis datos'
+                      : 'Reset & load my data'}
+                </button>
+                <button
+                  type="button"
+                  className="button button--outline button--sm"
+                  onClick={() => navigate('/tournaments?import=1')}
+                >
+                  <Upload size={14} />
+                  {isEs ? 'Importar torneos' : 'Import tournaments'}
+                </button>
+              </div>
+            </div>
+          ) : null}
           <ErrorBoundary scope="route" resetKey={`${location.pathname}${location.search}`}>
             <Suspense
               fallback={
