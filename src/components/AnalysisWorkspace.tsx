@@ -784,6 +784,26 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                     orientation={boardOrientation}
                     onOrientationChange={setBoardOrientation}
                   />
+                  <button
+                    type="button"
+                    className="board-nav-arrow board-nav-arrow--prev"
+                    onClick={() => setCurrentPly((value) => Math.max(0, value - 1))}
+                    disabled={currentPly === 0}
+                    aria-label={isEs ? 'Jugada anterior' : 'Previous move'}
+                    title={isEs ? 'Jugada anterior' : 'Previous move'}
+                  >
+                    <ChevronLeft size={22} />
+                  </button>
+                  <button
+                    type="button"
+                    className="board-nav-arrow board-nav-arrow--next"
+                    onClick={() => setCurrentPly((value) => Math.min(replay.moves.length, value + 1))}
+                    disabled={currentPly >= replay.moves.length}
+                    aria-label={isEs ? 'Jugada siguiente' : 'Next move'}
+                    title={isEs ? 'Jugada siguiente' : 'Next move'}
+                  >
+                    <ChevronRight size={22} />
+                  </button>
                 </div>
                 {renderPlayerBar(bottomPlayer, 'bottom')}
                 {variation ? (
