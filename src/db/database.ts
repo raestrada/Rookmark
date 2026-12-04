@@ -1393,8 +1393,13 @@ export class RookmarkDatabase {
     )
     const existing =
       existingRows.find((row) => row.source_key === sourceKey) ??
+      // Only fall back to name/year/federation for tournaments that do not
+      // have their own chess-results identity yet. Two different TNRs with the
+      // same generic name (e.g. "Campeonato Regional Metropolitano") must stay
+      // as separate tournaments.
       existingRows.find(
         (row) =>
+          (!row.source_key || row.source_key.startsWith('name:')) &&
           normalizeName(row.name) === normalizedName &&
           (year === null || row.year === null || row.year === year) &&
           (!federation || !row.federation || row.federation === federation)
