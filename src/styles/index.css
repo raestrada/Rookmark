@@ -10254,7 +10254,8 @@ button.player-id-chip:hover {
   }
 
   html:not([data-force-tablet='true']) .analysis-workspace {
-    height: calc(100vh - 46px);
+    height: calc(100vh - 100px);
+    height: calc(100dvh - 100px);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -10291,7 +10292,8 @@ button.player-id-chip:hover {
   html:not([data-force-tablet='true']) .analysis-layout {
     flex: 1;
     min-height: 0;
-    grid-template-columns: minmax(290px, min(40vw, calc(100vh - 255px), 480px)) minmax(360px, 1fr);
+    grid-template-columns: minmax(250px, min(40vw, max(250px, calc(100vh - 350px)), 450px)) minmax(360px, 1fr);
+    grid-template-columns: minmax(250px, min(40vw, max(250px, calc(100dvh - 350px)), 450px)) minmax(360px, 1fr);
     gap: 14px;
     align-items: stretch;
   }
@@ -10310,7 +10312,8 @@ button.player-id-chip:hover {
   }
 
   html:not([data-force-tablet='true']) .board-column .board-wrap {
-    max-width: min(100%, calc(100vh - 295px), 450px);
+    max-width: min(100%, max(250px, calc(100vh - 350px)), 450px);
+    max-width: min(100%, max(250px, calc(100dvh - 350px)), 450px);
   }
 
   html:not([data-force-tablet='true']) .board-column .move-controls {
