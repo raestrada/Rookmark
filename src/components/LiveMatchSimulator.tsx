@@ -25,7 +25,7 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { RookmarkDatabase } from '../db/database'
-import { formatEvaluation } from '../engine/analysis'
+import { formatEvaluation, evaluationWhite, lineToWhite, uciToSan } from '../engine/analysis'
 import {
   TIME_CONTROL_PRESETS,
   buildPlayerSimModel,
@@ -48,7 +48,7 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import { parsePgnGames } from '../lib/pgn'
 import { START_FEN, cx } from '../lib/utils'
-import type { FollowedPlayer } from '../types'
+import type { FollowedPlayer, EngineEvaluation } from '../types'
 import { Chessboard, EvaluationBar, type BoardArrow } from './Chessboard'
 
 export type LiveSimMode = 'watch' | 'play' | 'series'
@@ -157,6 +157,8 @@ export function LiveMatchSimulator({
       : blackPlayer.id
   )
   const [hideAssist, setHideAssist] = useState(true)
+  const [liveEval, setLiveEval] = useState<{ fen: string; data: EngineEvaluation } | null>(null)
+  const [liveEvalBusy, setLiveEvalBusy] = useState(false)
 
   // N-Game Series state
   const [seriesTargetGames, setSeriesTargetGames] = useState<4 | 6 | 10>(6)
@@ -850,10 +852,83 @@ export function LiveMatchSimulator({
   const isHumanTurn = simMode === 'play' && activeTurn === humanColor && !terminal && !thinking && inspectPly === null
   const assistHidden = simMode === 'play' && hideAssist && !terminal
 
+  // When the player asks for help on their turn, evaluate the *current*
+  // position so the arrows and suggestions belong to the side to move.
+  useEffect(() => {
+    if (simMode !== 'play' || assistHidden || terminal || !isHumanTurn) {
+      setLiveEval(null)
+      setLiveEvalBusy(false)
+      return
+    }
+    const fen = displayFen
+    let active = true
+    setLiveEvalBusy(true)
+    const timer = window.setTimeout(() => {
+      getOrCreateEngine()
+        .evaluate(fen, Math.max(9, engineDepth), 3)
+        .then((data) => {
+          if (active) setLiveEval({ fen, data })
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (active) setLiveEvalBusy(false)
+        })
+    }, 180)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [simMode, assistHidden, terminal, isHumanTurn, displayFen, engineDepth])
+
+  const liveSuggestionFen = isHumanTurn && liveEval && liveEval.fen === displayFen ? displayFen : null
+  const currentSuggestions = useMemo(() => {
+    if (!liveSuggestionFen || !liveEval) return []
+    const list: Array<{
+      uci: string
+      from: string
+      to: string
+      san: string
+      evalWhite: number
+      multipv: number
+      depth: number
+    }> = []
+    for (const line of liveEval.data.lines.slice(0, 3)) {
+      const uci = line.pv[0]
+      if (!uci || uci.length < 4) continue
+      list.push({
+        uci,
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        san: uciToSan(liveSuggestionFen, uci) ?? uci,
+        evalWhite: lineToWhite(line, liveSuggestionFen),
+        multipv: line.multipv,
+        depth: line.depth
+      })
+    }
+    return list
+  }, [liveEval, liveSuggestionFen])
+
+  const liveEvalWhite =
+    liveSuggestionFen && liveEval ? evaluationWhite(liveEval.data, liveSuggestionFen) : null
+  const barScoreWhite = liveEvalWhite ?? displayEvalCp
+  const barBusy = liveEvalBusy && isHumanTurn && !liveEval
   const opening = useMemo(() => detectOpening(plies.map((p) => p.san), {}), [plies])
 
   const boardArrows: BoardArrow[] = useMemo(() => {
-    if (!activeRecord || assistHidden) return []
+    if (assistHidden) return []
+    if (simMode === 'play') {
+      if (!isHumanTurn || !currentSuggestions.length) return []
+      const colors = ['#2e9d68', '#2563eb', '#d97706']
+      return currentSuggestions.map((suggestion, idx) => ({
+        from: suggestion.from,
+        to: suggestion.to,
+        color: colors[idx] ?? colors[0],
+        opacity: idx === 0 ? 0.92 : Math.max(0.42, 0.78 - idx * 0.12),
+        width: idx === 0 ? 12 : 8,
+        label: `${idx + 1}`
+      }))
+    }
+    if (!activeRecord) return []
     const colors = ['#2e9d68', '#2563eb', '#d97706']
     return activeRecord.selected.candidates.slice(0, 3).map((c, idx) => ({
       from: c.from,
@@ -863,7 +938,7 @@ export function LiveMatchSimulator({
       width: idx === 0 ? 11 : 7,
       label: `${Math.round(c.prob * 100)}%`
     }))
-  }, [activeRecord, assistHidden])
+  }, [activeRecord, assistHidden, simMode, isHumanTurn, currentSuggestions])
 
   const movePairs = useMemo(() => {
     const pairs: Array<{ moveNumber: number; white?: SimPlyRecord; black?: SimPlyRecord }> = []
@@ -1278,8 +1353,8 @@ export function LiveMatchSimulator({
           <div className="board-and-eval">
             {!assistHidden ? (
               <EvaluationBar
-                scoreWhite={displayEvalCp}
-                label={formatEvaluation(displayEvalCp)}
+                scoreWhite={barScoreWhite}
+                label={barBusy ? '…' : formatEvaluation(barScoreWhite)}
                 orientation={orientation}
               />
             ) : null}
@@ -1461,9 +1536,21 @@ export function LiveMatchSimulator({
             <div className="coach-card live-sim-card">
               <div className="live-sim-card__head">
                 <strong>
-                  <Sparkles size={14} /> {isEs ? 'Modelo cognitivo de la jugada' : 'Move Decision Model'}
+                  <Sparkles size={14} />{' '}
+                  {isHumanTurn
+                    ? isEs
+                      ? 'Sugerencias para tu jugada'
+                      : 'Suggestions for your move'
+                    : isEs
+                      ? 'Modelo cognitivo de la jugada'
+                      : 'Move Decision Model'}
                 </strong>
-                {thinking ? (
+                {isHumanTurn ? (
+                  <span className="soft-badge">
+                    <Cpu size={12} />{' '}
+                    {liveEvalBusy ? 'Stockfish…' : `Stockfish D${liveEval?.data.depth ?? '—'}`}
+                  </span>
+                ) : thinking ? (
                   <span className="soft-badge">
                     <Cpu size={12} /> {policyMode === 'maia' && maiaSnap.status === 'ready' ? 'Maia + SF…' : 'Stockfish…'}
                   </span>
@@ -1489,7 +1576,63 @@ export function LiveMatchSimulator({
                 ) : null}
               </div>
 
-              {activeRecord ? (
+              {isHumanTurn ? (
+                currentSuggestions.length ? (
+                <div className="live-sim-thought">
+                  <p className="live-sim-thought__reason">
+                    <strong>
+                      {isEs ? 'Tu turno' : 'Your turn'} (
+                      {humanColor === 'w' ? (isEs ? 'Blancas' : 'White') : isEs ? 'Negras' : 'Black'})
+                    </strong>{' '}
+                    —{' '}
+                    {isEs
+                      ? 'Jugadas sugeridas por Stockfish para esta posición.'
+                      : 'Stockfish suggestions for this position.'}
+                  </p>
+                  <div className="live-sim-thought__meta">
+                    <span>
+                      {isEs ? 'Profundidad' : 'Depth'}:{' '}
+                      <strong>{currentSuggestions[0]?.depth ?? '—'}</strong>
+                    </span>
+                    <span>
+                      {isEs ? 'Mejor' : 'Best'}:{' '}
+                      <strong>{currentSuggestions[0]?.san ?? '—'}</strong>
+                    </span>
+                    <span>
+                      {isEs ? 'Perspectiva' : 'Perspective'}:{' '}
+                      <strong>{humanColor === 'w' ? (isEs ? 'Blancas' : 'White') : isEs ? 'Negras' : 'Black'}</strong>
+                    </span>
+                  </div>
+                  <div className="live-sim-candidates">
+                    {currentSuggestions.map((suggestion, idx) => (
+                      <div className="live-sim-cand-row" key={suggestion.uci}>
+                        <span className="live-sim-cand-row__san">{suggestion.san}</span>
+                        <div className="live-sim-cand-row__track">
+                          <div
+                            className="live-sim-cand-row__fill"
+                            style={{ width: `${Math.max(10, 100 - idx * 26)}%` }}
+                          />
+                        </div>
+                        <span className="live-sim-cand-row__pct">#{idx + 1}</span>
+                        <span className="live-sim-cand-row__eval">
+                          {formatEvaluation(humanColor === 'w' ? suggestion.evalWhite : -suggestion.evalWhite)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                ) : (
+                  <p className="muted" style={{ fontSize: '12.5px', margin: 0 }}>
+                    {isEs
+                      ? liveEvalBusy
+                        ? 'Calculando sugerencias para tu jugada…'
+                        : 'No se pudieron calcular sugerencias para esta posición.'
+                      : liveEvalBusy
+                        ? 'Calculating suggestions for your move…'
+                        : 'Could not calculate suggestions for this position.'}
+                  </p>
+                )
+              ) : activeRecord ? (
                 <div className="live-sim-thought">
                   <p className="live-sim-thought__reason">
                     <strong>

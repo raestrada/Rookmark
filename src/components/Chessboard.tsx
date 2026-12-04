@@ -341,14 +341,22 @@ export function EvaluationBar({
   orientation?: 'white' | 'black'
 }) {
   const whitePercent = evaluationBarPercent(scoreWhite)
+  const sideMark =
+    Math.abs(scoreWhite) < 15 ? '=' : scoreWhite > 0 ? '♔' : '♚'
+  const numericLabel = label.startsWith('+') || label.startsWith('−')
+  const displayLabel = numericLabel
+    ? Math.abs(scoreWhite) < 15
+      ? `= ${label.replace(/^[+−]/, '')}`
+      : `${sideMark} ${label}`
+    : label
   return (
     <div
       className={cx('eval-bar', orientation === 'black' && 'eval-bar--flipped')}
-      aria-label={label}
-      title={label}
+      aria-label={displayLabel}
+      title={displayLabel}
     >
       <div className="eval-bar__white" style={{ height: `${whitePercent}%` }} />
-      <span>{label}</span>
+      <span>{displayLabel}</span>
     </div>
   )
 }
