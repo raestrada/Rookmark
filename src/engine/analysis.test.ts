@@ -37,13 +37,14 @@ describe('engine analysis helpers', () => {
     expect(formatEvaluation(-9970)).toBe('−M3')
   })
 
-  it('maps evaluations to a White-perspective bar', () => {
+  it('maps evaluations to a White-perspective bar with the Lichess curve', () => {
     expect(evaluationBarPercent(0)).toBe(50)
-    expect(evaluationBarPercent(100)).toBeGreaterThan(50)
-    expect(evaluationBarPercent(-100)).toBeLessThan(50)
-    expect(evaluationBarPercent(500)).toBeGreaterThan(evaluationBarPercent(300))
-    expect(evaluationBarPercent(9_980)).toBe(99)
-    expect(evaluationBarPercent(-9_990)).toBe(1)
+    expect(evaluationBarPercent(100)).toBeCloseTo(59.1, 0)
+    expect(evaluationBarPercent(-100)).toBeCloseTo(40.9, 0)
+    expect(evaluationBarPercent(300)).toBeCloseTo(75.1, 0)
+    expect(evaluationBarPercent(500)).toBeCloseTo(86.3, 0)
+    expect(evaluationBarPercent(9_980)).toBe(100)
+    expect(evaluationBarPercent(-9_990)).toBe(0)
   })
 
   it('converts an engine move to SAN', () => {

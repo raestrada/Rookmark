@@ -162,10 +162,9 @@ export function formatEvaluation(cpWhite: number): string {
 }
 
 export function evaluationBarPercent(cpWhite: number): number {
-  if (Math.abs(cpWhite) >= 9_000) return cpWhite > 0 ? 99 : 1
-  const curved = Math.sqrt(Math.min(Math.abs(cpWhite), 2_000) / 2_000)
-  const share = 48 * curved
-  return Math.max(2, Math.min(98, 50 + (cpWhite >= 0 ? share : -share)))
+  // Lichess eval gauge: the same logistic win-probability curve used for
+  // accuracy (Win% = 50 + 50 * (2 / (1 + exp(-0.00368208 * cp)) - 1)).
+  return winPercent(cpWhite)
 }
 
 export function uciToSan(fen: string, uci: string | null): string | null {
