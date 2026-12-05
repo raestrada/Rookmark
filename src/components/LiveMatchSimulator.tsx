@@ -50,6 +50,8 @@ import { parsePgnGames } from '../lib/pgn'
 import { START_FEN, cx } from '../lib/utils'
 import type { FollowedPlayer, EngineEvaluation } from '../types'
 import { Chessboard, EvaluationBar, type BoardArrow } from './Chessboard'
+import { FocusModeButton } from './FocusModeButton'
+import { useFocusMode } from '../hooks/useFocusMode'
 
 export type LiveSimMode = 'watch' | 'play' | 'series'
 
@@ -140,6 +142,7 @@ export function LiveMatchSimulator({
   const isEs = locale.startsWith('es')
   const { showToast } = useToast()
   const navigate = useNavigate()
+  const { focusMode, toggleFocusMode } = useFocusMode()
 
   const [simMode, setSimMode] = useState<LiveSimMode>(initialSimMode)
   const [timeControlId, setTimeControlId] = useState<TimeControlPresetId>('rapid')
@@ -1037,6 +1040,7 @@ export function LiveMatchSimulator({
 
       <div className="live-sim-toolbar">
         <div className="live-sim-toolbar__group">
+          <FocusModeButton active={focusMode} onToggle={toggleFocusMode} isEs={isEs} />
           {simMode === 'watch' ? (
             <>
               {running ? (

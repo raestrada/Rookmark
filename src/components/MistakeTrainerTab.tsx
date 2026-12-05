@@ -25,6 +25,8 @@ import {
   type SrsProgressMap
 } from '../engine/mistakeTrainer'
 import { Chessboard, type BoardArrow } from './Chessboard'
+import { FocusModeButton } from './FocusModeButton'
+import { useFocusMode } from '../hooks/useFocusMode'
 
 interface MistakeTrainerTabProps {
   player: FollowedPlayer
@@ -37,6 +39,7 @@ type PuzzleStatus = 'solving' | 'wrong' | 'solved' | 'revealed'
 
 export function MistakeTrainerTab({ player, games, analyses }: MistakeTrainerTabProps) {
   const { locale } = useLocale()
+  const { focusMode, toggleFocusMode } = useFocusMode()
   const { db } = useDatabase()
   const isEs = locale.startsWith('es')
   const srsKey = `mistake_srs:${player.id}`
@@ -275,6 +278,7 @@ export function MistakeTrainerTab({ player, games, analyses }: MistakeTrainerTab
         </div>
 
         <div className="trainer-stats">
+          <FocusModeButton active={focusMode} onToggle={toggleFocusMode} isEs={isEs} />
           <span className="snapshot-chip">
             <Target size={12} /> {isEs ? 'Pendientes' : 'Due'}: <strong>{stats.dueCount}</strong>
           </span>
