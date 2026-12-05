@@ -26,7 +26,7 @@ import {
 } from '../engine/mistakeTrainer'
 import { Chessboard, type BoardArrow } from './Chessboard'
 import { FocusModeButton } from './FocusModeButton'
-import { useFocusMode } from '../hooks/useFocusMode'
+import { useFocusMode, shouldAutoFocusBoard } from '../hooks/useFocusMode'
 
 interface MistakeTrainerTabProps {
   player: FollowedPlayer
@@ -39,7 +39,7 @@ type PuzzleStatus = 'solving' | 'wrong' | 'solved' | 'revealed'
 
 export function MistakeTrainerTab({ player, games, analyses }: MistakeTrainerTabProps) {
   const { locale } = useLocale()
-  const { focusMode, toggleFocusMode } = useFocusMode()
+  const { focusMode, toggleFocusMode } = useFocusMode(shouldAutoFocusBoard())
   const { db } = useDatabase()
   const isEs = locale.startsWith('es')
   const srsKey = `mistake_srs:${player.id}`
