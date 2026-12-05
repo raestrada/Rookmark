@@ -57,6 +57,8 @@ import { Chessboard, EvaluationBar, type BoardArrow } from './Chessboard'
 import { AnalysisProgress } from './AnalysisProgress'
 import { GameAiCommentator } from './GameAiCommentator'
 import { Modal } from './Modal'
+import { FocusModeButton } from './FocusModeButton'
+import { useFocusMode } from '../hooks/useFocusMode'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useToast } from '../contexts/ToastContext'
 
@@ -176,6 +178,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const [previewBetter, setPreviewBetter] = useState(false)
   const [variation, setVariation] = useState<VariationExplorer | null>(null)
   const isEs = locale.startsWith('es')
+  const { focusMode, toggleFocusMode } = useFocusMode()
 
   const replayResult = useMemo(() => {
     try {
@@ -687,6 +690,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
           </div>
         </div>
         <div className="game-header__actions">
+          <FocusModeButton active={focusMode} onToggle={toggleFocusMode} isEs={isEs} />
           <button
             type="button"
             className="button button--outline button--sm"
