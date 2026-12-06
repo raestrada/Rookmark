@@ -6,6 +6,7 @@ type MessageHandler = (line: string) => void
 
 interface SearchAccumulator {
   lines: Map<number, EngineLine>
+  exactByPv: Map<number, boolean>
   bestMove: string | null
   ponder: string | null
   depth: number
@@ -15,6 +16,7 @@ export class StockfishEngine {
   private worker: Worker | null = null
   private readyPromise: Promise<void> | null = null
   private handlers = new Set<MessageHandler>()
+  private availableOptions = new Set<string>()
   private queue: Promise<unknown> = Promise.resolve()
   private search: SearchAccumulator | null = null
   private searchResolve: ((value: EngineEvaluation) => void) | null = null
@@ -27,6 +29,7 @@ export class StockfishEngine {
   async init(): Promise<void> {
     if (this.destroyed) throw new Error('engine-destroyed')
     if (this.readyPromise) return this.readyPromise
+    this.availableOptions.clear()
     this.readyPromise = new Promise<void>((resolve, reject) => {
       let settled = false
       const failInit = (err: Error) => {
@@ -43,7 +46,9 @@ export class StockfishEngine {
       }
 
       try {
-        this.worker = new Worker(asset('engine/engine.worker.js'))
+        // Use stockfish-19-lite-single.js directly as the Worker entrypoint so it
+        // automatically resolves its sibling stockfish-19-lite-single.wasm relative URL.
+        this.worker = new Worker(asset('engine/stockfish-19-lite-single.js'))
       } catch (error) {
         failInit(error instanceof Error ? error : new Error('worker'))
         return
@@ -70,9 +75,23 @@ export class StockfishEngine {
       this.worker.onmessage = (event: MessageEvent) => {
         const line = String(event.data)
         for (const handler of this.handlers) handler(line)
-        if (line === 'uciok') {
+        if (line.startsWith('option name ')) {
+          const optMatch = line.match(/^option name (.+?) type\b/)
+          if (optMatch) this.availableOptions.add(optMatch[1].trim())
+        } else if (line === 'uciok') {
           uciReady = true
-          this.worker?.postMessage('setoption name UCI_AnalyseMode value true')
+          if (this.availableOptions.has('UCI_AnalyseMode')) {
+            this.worker?.postMessage('setoption name UCI_AnalyseMode value true')
+          }
+          if (this.availableOptions.has('Contempt')) {
+            this.worker?.postMessage('setoption name Contempt value 0')
+          }
+          if (this.availableOptions.has('Analysis Contempt')) {
+            this.worker?.postMessage('setoption name Analysis Contempt value Off')
+          }
+          if (this.availableOptions.has('UCI_ShowWDL')) {
+            this.worker?.postMessage('setoption name UCI_ShowWDL value true')
+          }
           this.worker?.postMessage('setoption name MultiPV value 3')
           this.worker?.postMessage('isready')
         } else if (line === 'readyok' && uciReady) {
@@ -105,9 +124,18 @@ export class StockfishEngine {
     const depth = Number(line.match(/\bdepth (\d+)/)?.[1] ?? 0)
     const multipv = Number(line.match(/\bmultipv (\d+)/)?.[1] ?? 1)
     const scoreMatch = line.match(/\bscore (cp|mate) (-?\d+)/)
+    if (!scoreMatch) return
+
+    const isBound = /\b(?:lowerbound|upperbound)\b/.test(line)
+    const prev = accumulator.lines.get(multipv)
+    const prevExact = accumulator.exactByPv.get(multipv) ?? false
+    if (prev) {
+      if (depth < prev.depth) return
+      if (isBound && prevExact && depth === prev.depth) return
+    }
+
     const pvMatch = line.match(/\bpv (.+)$/)
     const wdlMatch = line.match(/\bwdl (\d+) (\d+) (\d+)/)
-    if (!scoreMatch) return
     const lineData: EngineLine = {
       multipv,
       depth,
@@ -119,6 +147,7 @@ export class StockfishEngine {
         : {})
     }
     accumulator.lines.set(multipv, lineData)
+    accumulator.exactByPv.set(multipv, !isBound)
     accumulator.depth = Math.max(accumulator.depth, depth)
   }
 
@@ -177,7 +206,7 @@ export class StockfishEngine {
         this.currentMultiPv = clampedMultiPv
       }
       return new Promise<EngineEvaluation>((resolve, reject) => {
-        this.search = { lines: new Map(), bestMove: null, ponder: null, depth: 0 }
+        this.search = { lines: new Map(), exactByPv: new Map(), bestMove: null, ponder: null, depth: 0 }
         this.searchResolve = resolve
         this.searchReject = reject
         this.worker?.postMessage(`position fen ${fen}`)

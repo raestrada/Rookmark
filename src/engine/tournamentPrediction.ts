@@ -198,10 +198,10 @@ export function buildStockfishCalibrator(
   }
   if (pairs.length >= 1) {
     const offsets = pairs.map((p) => p.sf - p.fide)
-    const medOffset = Math.max(50, Math.min(450, median(offsets)))
+    const medOffset = Math.max(-120, Math.min(250, median(offsets)))
     return (rawSf: number) => Math.max(900, Math.min(2850, Math.round(rawSf - medOffset)))
   }
-  return (rawSf: number) => Math.max(900, Math.min(2850, Math.round(rawSf - 280)))
+  return (rawSf: number) => Math.max(900, Math.min(2850, Math.round(rawSf)))
 }
 
 /**

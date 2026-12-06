@@ -191,8 +191,8 @@ function gameOutcome(result: string, side: PlayerSide | null): 'win' | 'draw' | 
 }
 
 export function estimateEloFromAcpl(acpl: number): number {
-  // Empirical FIDE OTB-to-ACPL curve calibrated for Stockfish depth 12 across U10 (1400) to GM (2700+)
-  const raw = 3600 - 770 * Math.log(Math.max(12, acpl) / 10)
+  // Empirical FIDE OTB-to-ACPL curve calibrated for Stockfish 19 NNUE depth 12 (±1000 cp clamp)
+  const raw = 2480 - 565 * Math.log(Math.max(6, acpl) / 10)
   return Math.max(700, Math.min(2800, Math.round(raw / 5) * 5))
 }
 
