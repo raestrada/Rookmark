@@ -4,6 +4,7 @@ import type {
   Game,
   FollowedPlayer,
   ParsedGame,
+  ParsedPlayer,
   ParsedTournament,
   Player,
   PlayerDirectoryEntry,
@@ -250,6 +251,7 @@ CREATE TABLE IF NOT EXISTS tournament_snapshots (
   last_source_update TEXT,
   filename TEXT,
   players_count INTEGER NOT NULL DEFAULT 0,
+  players_json TEXT,
   imported_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_snapshots_tournament ON tournament_snapshots(tournament_id);
@@ -536,6 +538,7 @@ export class RookmarkDatabase {
       ensureColumn(service.db, 'tournaments', 'last_source_update', 'TEXT')
       ensureColumn(service.db, 'tournaments', 'source_key', 'TEXT')
       ensureColumn(service.db, 'tournaments', 'auto_update', 'INTEGER NOT NULL DEFAULT 0')
+      ensureColumn(service.db, 'tournament_snapshots', 'players_json', 'TEXT')
       ensureColumn(service.db, 'tournament_players', 'snapshot_round', 'INTEGER')
       ensureColumn(service.db, 'games', 'lichess_url', 'TEXT')
       ensureColumn(service.db, 'games', 'identity_key', 'TEXT')
@@ -690,6 +693,20 @@ export class RookmarkDatabase {
        ORDER BY COALESCE(round, -1), is_final, imported_at`,
       [tournamentId]
     ).map(asSnapshot)
+  }
+
+  getSnapshotPlayers(snapshotId: string): ParsedPlayer[] {
+    const row = this.one<{ players_json: string | null }>(
+      `SELECT players_json FROM tournament_snapshots WHERE id = ?`,
+      [snapshotId]
+    )
+    if (!row?.players_json) return []
+    try {
+      const parsed = JSON.parse(row.players_json)
+      return Array.isArray(parsed) ? (parsed as ParsedPlayer[]) : []
+    } catch {
+      return []
+    }
   }
 
   getTournamentPlayers(tournamentId: string): TournamentPlayer[] {
@@ -1745,8 +1762,8 @@ export class RookmarkDatabase {
         )}`
         this.db.run(
           `INSERT OR REPLACE INTO tournament_snapshots(
-             id, tournament_id, round, is_final, snapshot_type, last_source_update, filename, players_count, imported_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             id, tournament_id, round, is_final, snapshot_type, last_source_update, filename, players_count, players_json, imported_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             snapshotId,
             id,
@@ -1756,6 +1773,8 @@ export class RookmarkDatabase {
             incomingLastSourceUpdate,
             options.filename ?? null,
             parsed.players.length,
+            // The raw spreadsheet columns are not needed to render a snapshot.
+            JSON.stringify(parsed.players.map(({ raw: _raw, ...player }) => player)),
             importedAt
           ]
         )
