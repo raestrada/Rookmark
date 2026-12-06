@@ -1983,6 +1983,18 @@ h3 {
   gap: 5px;
 }
 
+.snapshot-strip__hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+@media (max-width: 680px) {
+  .snapshot-strip__hint {
+    display: none;
+  }
+}
+
 .snapshot-chip {
   display: inline-flex;
   align-items: center;
@@ -1992,8 +2004,16 @@ h3 {
   border: 1px solid var(--line);
   background: var(--surface-soft);
   color: var(--ink-soft);
+  font-family: inherit;
   font-size: 9px;
   font-weight: 700;
+  cursor: pointer;
+  transition: 140ms ease;
+}
+
+.snapshot-chip:hover {
+  border-color: var(--ink-soft);
+  color: var(--ink);
 }
 
 .snapshot-chip.is-starting {

@@ -23,7 +23,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import type { Tournament, TournamentPlayer, TournamentSnapshot } from '../types'
+import type { ParsedPlayer, Tournament, TournamentPlayer, TournamentSnapshot } from '../types'
 import { cx, formatDate, formatNumber, formatScore, safeExternalUrl } from '../lib/utils'
 import {
   EMPTY_FILTERS,
@@ -41,6 +41,7 @@ import {
 } from '../engine/swissPairing'
 import { cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
 import { ImportDialog } from '../components/ImportDialog'
+import { Modal } from '../components/Modal'
 import { TournamentPredictionTab } from '../components/TournamentPredictionTab'
 import { FederationFlag } from '../components/FederationFlag'
 
@@ -63,6 +64,7 @@ export function TournamentPage() {
   const [mobileFilters, setMobileFilters] = useState(false)
   const [selected, setSelected] = useState<TournamentPlayer | null>(null)
   const [updateOpen, setUpdateOpen] = useState(false)
+  const [snapshotOpen, setSnapshotOpen] = useState<TournamentSnapshot | null>(null)
   const [r1Pairing, setR1Pairing] = useState<PersistedRound1Pairing | null>(null)
   const [r1ColorMode, setR1ColorMode] = useState<'top' | 'bottom'>('top')
   const [activeTab, setActiveTab] = useState<'details' | 'pairing' | 'prediction'>('details')
@@ -247,6 +249,27 @@ export function TournamentPage() {
           candidate.snapshotType === snapshot.snapshotType
       ) === index
   )
+  const snapshotPlayers = useMemo(
+    () => (snapshotOpen ? db.getSnapshotPlayers(snapshotOpen.id) : []),
+    [db, revision, snapshotOpen]
+  )
+  const snapshotTitle = snapshotOpen
+    ? snapshotOpen.isFinal
+      ? isEs
+        ? 'Clasificación final'
+        : 'Final standings'
+      : snapshotOpen.round === 0
+        ? isEs
+          ? 'Lista inicial'
+          : 'Starting list'
+        : snapshotOpen.round !== null
+          ? isEs
+            ? `Ronda ${snapshotOpen.round}`
+            : `Round ${snapshotOpen.round}`
+          : isEs
+            ? 'Corte del torneo'
+            : 'Tournament snapshot'
+    : ''
 
   if (!tournament) {
     return (
@@ -333,10 +356,12 @@ export function TournamentPage() {
           <span className="filter-label">{intl.formatMessage({ id: 'tournament.snapshots' })}</span>
           <div className="snapshot-chips">
             {uniqueSnapshots.map((snapshot) => (
-              <span
+              <button
+                type="button"
                 className={`snapshot-chip ${snapshot.isFinal ? 'is-final' : snapshot.round === 0 ? 'is-starting' : ''}`}
                 key={snapshot.id}
                 title={snapshot.lastSourceUpdate ?? snapshot.importedAt}
+                onClick={() => setSnapshotOpen(snapshot)}
               >
                 {snapshot.isFinal
                   ? intl.formatMessage({ id: 'tournament.final' })
@@ -345,9 +370,12 @@ export function TournamentPage() {
                     : snapshot.round !== null
                       ? intl.formatMessage({ id: 'import.roundSnapshot' }, { round: snapshot.round })
                       : intl.formatMessage({ id: 'common.unknown' })}
-              </span>
+              </button>
             ))}
           </div>
+          <small className="snapshot-strip__hint">
+            {isEs ? 'Haz clic en un corte para ver el listado.' : 'Click a snapshot to view its standings.'}
+          </small>
         </div>
       ) : null}
 
@@ -735,6 +763,67 @@ export function TournamentPage() {
         </section>
       </div>
       ) : null}
+
+      <Modal
+        open={Boolean(snapshotOpen)}
+        title={snapshotTitle}
+        onClose={() => setSnapshotOpen(null)}
+        closeLabel={intl.formatMessage({ id: 'common.close' })}
+        wide
+      >
+        {snapshotPlayers.length ? (
+          <div className="table-scroll standings-table-wrap">
+            <table className="standings-table">
+              <thead>
+                <tr>
+                  <th>{isEs ? 'Puesto' : 'Rank'}</th>
+                  <th className="align-left">{isEs ? 'Jugador' : 'Player'}</th>
+                  <th>FIDE</th>
+                  <th>{isEs ? 'Fed' : 'Fed'}</th>
+                  <th>Elo</th>
+                  <th>{isEs ? 'Pts' : 'Pts'}</th>
+                  <th>{isEs ? 'Perf.' : 'Perf.'}</th>
+                  <th>{isEs ? 'Tab.' : 'Board'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...snapshotPlayers]
+                  .sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999))
+                  .map((player, index) => (
+                    <tr key={`${player.name}-${player.fideId ?? index}`}>
+                      <td>{player.rank ?? '—'}</td>
+                      <td className="align-left">
+                        <span className="title-row" style={{ justifyContent: 'flex-start' }}>
+                          {player.title ? <span className="title-badge">{player.title}</span> : null}
+                          <strong>{player.name}</strong>
+                        </span>
+                      </td>
+                      <td>{player.fideId ?? '—'}</td>
+                      <td>
+                        <span className="fed-badge">
+                          <FederationFlag code={player.federation} />
+                        </span>
+                      </td>
+                      <td>{formatNumber(player.ratingUsed ?? player.fideRating, locale)}</td>
+                      <td>{formatScore(player.points)}</td>
+                      <td>{formatNumber(player.performance, locale)}</td>
+                      <td>{player.board ?? '—'}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty-state empty-state--compact">
+            <Clock3 size={26} />
+            <p>
+              {isEs
+                ? 'Este corte no tiene listado guardado. Vuelve a actualizar el torneo para guardar la lista inicial y cada ronda.'
+                : 'This snapshot has no stored standings yet. Update the tournament again to save the starting list and every round.'}
+            </p>
+          </div>
+        )}
+      </Modal>
 
       <PlayerDrawer
         player={selected}
