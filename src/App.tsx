@@ -36,6 +36,9 @@ const AnalysisPage = lazyWithRetry(() =>
 const FollowingPage = lazyWithRetry(() =>
   import('./pages/FollowingPage').then((module) => ({ default: module.FollowingPage }))
 )
+const PlayersPage = lazyWithRetry(() =>
+  import('./pages/PlayersPage').then((module) => ({ default: module.PlayersPage }))
+)
 const PlayerDashboardPage = lazyWithRetry(() =>
   import('./pages/PlayerDashboardPage').then((module) => ({ default: module.PlayerDashboardPage }))
 )
@@ -83,6 +86,7 @@ export function App() {
                       <Route path="tournaments" element={<TournamentsPage />} />
                       <Route path="tournament/:id" element={<TournamentPage />} />
                       <Route path="analysis" element={<AnalysisPage />} />
+                      <Route path="players" element={<PlayersPage />} />
                       <Route path="following" element={<FollowingPage />} />
                       <Route path="following/compare" element={<ComparePlayersPage />} />
                       <Route path="following/:playerId" element={<PlayerDashboardPage />} />

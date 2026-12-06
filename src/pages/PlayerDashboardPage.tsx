@@ -14,6 +14,7 @@ import {
   Flame,
   GitBranch,
   Globe,
+  Heart,
   LoaderCircle,
   Pencil,
   RefreshCw,
@@ -133,7 +134,7 @@ export function PlayerDashboardPage() {
     const timer = window.setTimeout(() => {
       if (!active) return
       loadedPlayerIdRef.current = playerId
-      const found = db.getFollowedPlayer(playerId)
+      const found = db.getPlayerRecord(playerId)
       setPlayer(found)
       if (found) {
         const playerGames = db.gamesForPlayer(found.id)
@@ -582,13 +583,13 @@ export function PlayerDashboardPage() {
   if (!player || !profile) {
     return (
       <div className="page">
-        <Link to="/following" className="back-link">
+        <Link to="/players" className="back-link">
           <ArrowLeft size={16} />
-          {intl.formatMessage({ id: 'nav.following' })}
+          {intl.formatMessage({ id: 'nav.players' })}
         </Link>
         <div className="empty-state">
-          <h2>{intl.formatMessage({ id: 'following.empty' })}</h2>
-          <Link to="/following" className="button button--primary">
+          <h2>{isEs ? 'Jugador no encontrado' : 'Player not found'}</h2>
+          <Link to="/players" className="button button--primary">
             {intl.formatMessage({ id: 'common.back' })}
           </Link>
         </div>
@@ -600,6 +601,7 @@ export function PlayerDashboardPage() {
   const safeFideId = resolvedFideId && /^\d{4,12}$/.test(resolvedFideId) ? resolvedFideId : null
   const resolvedBirthYear = fideProfile?.birthYear ?? player.birthYear
   const resolvedAge = ageFromBirthYear(resolvedBirthYear)
+  const isFollowingPlayer = db.isFollowing(player.id)
   const isPrimaryFavorite = db.getPrimaryFavoriteId() === player.id
   const savedHandles = db.getPlayerOnlineHandles(player.id)
 
@@ -642,9 +644,9 @@ export function PlayerDashboardPage() {
 
   return (
     <div className="page player-dashboard">
-      <Link to="/following" className="back-link">
+      <Link to="/players" className="back-link">
         <ArrowLeft size={16} />
-        {intl.formatMessage({ id: 'nav.following' })}
+        {intl.formatMessage({ id: 'nav.players' })}
       </Link>
 
       <header className="player-hero">
@@ -728,21 +730,40 @@ export function PlayerDashboardPage() {
           <div className="player-hero__actions">
             <button
               type="button"
-              className={`button button--sm ${isPrimaryFavorite ? 'button--primary' : 'button--outline'}`}
+              className={`button button--sm ${isFollowingPlayer ? 'button--outline' : 'button--primary'}`}
               onClick={async () => {
-                await db.setPrimaryFavoriteId(isPrimaryFavorite ? null : player.id)
+                await db.toggleFollow(player.id)
                 refresh()
               }}
             >
-              <Star size={14} fill={isPrimaryFavorite ? 'currentColor' : 'none'} />{' '}
-              {isPrimaryFavorite
+              <Heart size={14} fill={isFollowingPlayer ? 'currentColor' : 'none'} />{' '}
+              {isFollowingPlayer
                 ? isEs
-                  ? 'Principal'
-                  : 'Primary'
+                  ? 'Siguiendo'
+                  : 'Following'
                 : isEs
-                  ? 'Hacer principal'
-                  : 'Set primary'}
+                  ? 'Seguir'
+                  : 'Follow'}
             </button>
+            {isFollowingPlayer ? (
+              <button
+                type="button"
+                className={`button button--sm ${isPrimaryFavorite ? 'button--primary' : 'button--outline'}`}
+                onClick={async () => {
+                  await db.setPrimaryFavoriteId(isPrimaryFavorite ? null : player.id)
+                  refresh()
+                }}
+              >
+                <Star size={14} fill={isPrimaryFavorite ? 'currentColor' : 'none'} />{' '}
+                {isPrimaryFavorite
+                  ? isEs
+                    ? 'Principal'
+                    : 'Primary'
+                  : isEs
+                    ? 'Hacer principal'
+                    : 'Set primary'}
+              </button>
+            ) : null}
             <button
               type="button"
               className="button button--outline button--sm"

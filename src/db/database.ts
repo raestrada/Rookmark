@@ -798,14 +798,43 @@ export class RookmarkDatabase {
     query = '',
     options: { limit?: number; excludeId?: string } = {}
   ): PlayerDirectoryEntry[] {
+    return this.searchPlayersPage(query, options).entries
+  }
+
+  /**
+   * Paginated directory search used by the general Players page. The picker
+   * still uses `searchPlayers`, which preserves its old signature and defaults.
+   */
+  searchPlayersPage(
+    query = '',
+    options: {
+      limit?: number
+      offset?: number
+      excludeId?: string
+      federation?: string | null
+      followed?: 'all' | 'followed' | 'unfollowed'
+      sort?: 'relevance' | 'name' | 'rating' | 'tournaments' | 'games'
+      direction?: 'asc' | 'desc'
+    } = {}
+  ): { entries: PlayerDirectoryEntry[]; total: number } {
     const tokens = normalizeName(query).split(/\s+/).filter(Boolean)
     const limit = Math.max(1, Math.min(options.limit ?? (tokens.length ? 240 : 80), 500))
+    const offset = Math.max(0, options.offset ?? 0)
     const clauses: string[] = []
     const params: SqlValue[] = []
 
     if (options.excludeId) {
       clauses.push('p.id != ?')
       params.push(options.excludeId)
+    }
+    if (options.federation) {
+      clauses.push('p.federation = ?')
+      params.push(options.federation.toUpperCase())
+    }
+    if (options.followed === 'followed') {
+      clauses.push('EXISTS (SELECT 1 FROM follows f2 WHERE f2.player_id = p.id)')
+    } else if (options.followed === 'unfollowed') {
+      clauses.push('NOT EXISTS (SELECT 1 FROM follows f2 WHERE f2.player_id = p.id)')
     }
 
     for (const token of tokens) {
@@ -819,6 +848,36 @@ export class RookmarkDatabase {
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
     const normalizedQuery = tokens.join(' ')
     const namePrefix = tokens[0] ? `${tokens[0]}%` : null
+    const countRow = this.one<{ total: number }>(`SELECT COUNT(*) AS total FROM players p ${where}`, params)
+    const total = countRow?.total ?? 0
+
+    const direction = options.direction === 'asc' ? 'ASC' : 'DESC'
+    let orderBy: string
+    switch (options.sort) {
+      case 'name':
+        orderBy = `p.name COLLATE NOCASE ${direction}`
+        break
+      case 'rating':
+        orderBy = `COALESCE(rating, 0) ${direction}, p.name COLLATE NOCASE`
+        break
+      case 'tournaments':
+        orderBy = `tournaments_count ${direction}, p.name COLLATE NOCASE`
+        break
+      case 'games':
+        orderBy = `games_count ${direction}, p.name COLLATE NOCASE`
+        break
+      case 'relevance':
+      default:
+        orderBy = `CASE
+             WHEN ? IS NOT NULL AND p.normalized_name = ? THEN 0
+             WHEN ? IS NOT NULL AND p.normalized_name LIKE ? THEN 1
+             ELSE 2
+           END,
+           is_followed DESC,
+           COALESCE(rating, 0) DESC,
+           p.name COLLATE NOCASE`
+        break
+    }
 
     const rows = this.query<PlayerDirectoryRow>(
       `SELECT p.id, p.fide_id, p.name, p.normalized_name, p.federation, p.title, p.sex,
@@ -835,20 +894,30 @@ export class RookmarkDatabase {
        LEFT JOIN game_player_links l ON l.player_id = p.id
        ${where}
        GROUP BY p.id
-       ORDER BY
-         CASE
-           WHEN ? IS NOT NULL AND p.normalized_name = ? THEN 0
-           WHEN ? IS NOT NULL AND p.normalized_name LIKE ? THEN 1
-           ELSE 2
-         END,
-         is_followed DESC,
-         COALESCE(rating, 0) DESC,
-         p.name COLLATE NOCASE
-       LIMIT ?`,
-      [...params, normalizedQuery, normalizedQuery, namePrefix, namePrefix, limit]
+       ORDER BY ${orderBy}
+       LIMIT ? OFFSET ?`,
+      [
+        ...params,
+        ...(options.sort === 'relevance' || !options.sort
+          ? [normalizedQuery, normalizedQuery, namePrefix, namePrefix]
+          : []),
+        limit,
+        offset
+      ]
     )
 
-    return rows.map(asPlayerDirectoryEntry)
+    return { entries: rows.map(asPlayerDirectoryEntry), total }
+  }
+
+  /** Federations present in the local directory, ordered by player count. */
+  listPlayerFederations(): Array<{ federation: string; count: number }> {
+    return this.query<{ federation: string; count: number }>(
+      `SELECT p.federation AS federation, COUNT(*) AS count
+       FROM players p
+       WHERE p.federation IS NOT NULL AND p.federation != ''
+       GROUP BY p.federation
+       ORDER BY count DESC, p.federation`
+    )
   }
 
   /**
