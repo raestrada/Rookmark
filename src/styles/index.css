@@ -986,6 +986,70 @@ h3 {
   padding: 10px 18px 12px;
 }
 
+.tournament-update-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 2px 2px 10px;
+}
+
+.tournament-update-bar__select {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tournament-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.tournament-update-count {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.tournament-select-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.tournament-select-row--head {
+  border-bottom: 0;
+}
+
+.tournament-select-row > .tournament-row,
+.tournament-select-row > .tournament-index__head {
+  flex: 1;
+  min-width: 0;
+}
+
+.tournament-select-row > .tournament-row--index {
+  border-bottom: 0;
+}
+
+.tournament-list > .tournament-select-row:last-child {
+  border-bottom: 0;
+}
+
+.tournament-select-checkbox {
+  flex: none;
+  margin: 0;
+}
+
+.tournament-select-spacer {
+  flex: none;
+  width: 13px;
+}
+
 .tournament-index__head,
 .tournament-row--index {
   display: grid;

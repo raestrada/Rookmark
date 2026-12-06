@@ -1,5 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Globe, Plus, Search, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
+  Globe,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Square
+} from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -12,6 +24,7 @@ import { ImportDialog } from '../components/ImportDialog'
 import { FideTournamentImportDialog } from '../components/FideTournamentImportDialog'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { Pagination, usePagination } from '../components/Pagination'
+import { chessResultsTnrFromTournament, updateTournamentFromChessResults } from '../lib/tournamentUpdates'
 
 type TournamentSortKey = 'date' | 'name' | 'players' | 'round' | 'status'
 
@@ -44,6 +57,18 @@ export function TournamentsPage() {
   const [importOpen, setImportOpen] = useState(params.get('import') === '1')
   const [fideOpen, setFideOpen] = useState(false)
   const [seeding, setSeeding] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [updating, setUpdating] = useState(false)
+  const [updateProgress, setUpdateProgress] = useState<{
+    index: number
+    total: number
+    name: string
+    round: number
+    totalRounds: number
+    snapshots: number
+    failures: number
+  } | null>(null)
+  const updateAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     setTournaments(db.listTournaments())
@@ -53,6 +78,14 @@ export function TournamentsPage() {
   useEffect(() => {
     setImportOpen(params.get('import') === '1')
   }, [params])
+
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [favFilter, query])
+
+  useEffect(() => {
+    return () => updateAbortRef.current?.abort()
+  }, [])
 
   const closeImport = () => {
     setImportOpen(false)
@@ -121,6 +154,146 @@ export function TournamentsPage() {
   }
 
   const pager = usePagination(sorted, 12, `${favFilter}:${query}:${sortKey}:${sortAsc}`)
+  const selectedTournaments = useMemo(
+    () => tournaments.filter((tournament) => selectedIds.has(tournament.id)),
+    [tournaments, selectedIds]
+  )
+  const filteredWithTnr = useMemo(
+    () => filtered.filter((tournament) => chessResultsTnrFromTournament(tournament)),
+    [filtered]
+  )
+  const pageWithTnr = useMemo(
+    () => pager.pagedItems.filter((tournament) => chessResultsTnrFromTournament(tournament)),
+    [pager.pagedItems]
+  )
+  const allPageSelected =
+    pageWithTnr.length > 0 && pageWithTnr.every((tournament) => selectedIds.has(tournament.id))
+
+  const toggleSelected = (id: string) => {
+    if (updating) return
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const togglePageSelection = () => {
+    if (updating) return
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (allPageSelected) pageWithTnr.forEach((tournament) => next.delete(tournament.id))
+      else pageWithTnr.forEach((tournament) => next.add(tournament.id))
+      return next
+    })
+  }
+
+  const runUpdate = async (targets: Tournament[], scope: 'selected' | 'all') => {
+    if (updating) return
+    const withTnrs = targets.filter((tournament) => chessResultsTnrFromTournament(tournament))
+    if (!withTnrs.length) {
+      showToast(
+        isEs
+          ? 'No hay torneos con enlace a Chess-Results para actualizar.'
+          : 'No tournaments with a Chess-Results link to update.',
+        'info'
+      )
+      return
+    }
+    const skipped = targets.length - withTnrs.length
+    if (scope === 'all') {
+      const ok = window.confirm(
+        isEs
+          ? `¿Actualizar ${withTnrs.length} torneos y descargar las rondas publicadas de cada uno? Puede tardar varios minutos.${skipped ? ` Se omitirán ${skipped} sin enlace a Chess-Results.` : ''}`
+          : `Update ${withTnrs.length} tournaments and download every published round? This can take several minutes.${skipped ? ` ${skipped} without a Chess-Results link will be skipped.` : ''}`
+      )
+      if (!ok) return
+    }
+
+    const controller = new AbortController()
+    updateAbortRef.current = controller
+    setUpdating(true)
+    setUpdateProgress({
+      index: 1,
+      total: withTnrs.length,
+      name: withTnrs[0].name,
+      round: 0,
+      totalRounds: withTnrs[0].totalRounds ?? 0,
+      snapshots: 0,
+      failures: 0
+    })
+    let snapshots = 0
+    let failures = 0
+    let processed = 0
+
+    try {
+      for (let index = 0; index < withTnrs.length; index += 1) {
+        if (controller.signal.aborted) break
+        const target = withTnrs[index]
+        setUpdateProgress({
+          index: index + 1,
+          total: withTnrs.length,
+          name: target.name,
+          round: 0,
+          totalRounds: target.totalRounds ?? 0,
+          snapshots,
+          failures
+        })
+        try {
+          const result = await updateTournamentFromChessResults(db, target, {
+            signal: controller.signal,
+            onProgress: (progress) => {
+              setUpdateProgress({
+                index: index + 1,
+                total: withTnrs.length,
+                name: target.name,
+                round: progress.round,
+                totalRounds: progress.totalRounds,
+                snapshots: snapshots + progress.snapshots,
+                failures
+              })
+            }
+          })
+          snapshots += result.snapshots
+          if (result.errors.length) failures += 1
+          processed += 1
+        } catch (reason) {
+          if (controller.signal.aborted) break
+          failures += 1
+          console.error(reason)
+        }
+        if (index < withTnrs.length - 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 650))
+        }
+      }
+      refresh()
+      if (controller.signal.aborted) {
+        showToast(
+          isEs
+            ? `Actualización detenida: ${processed} torneos procesados, ${snapshots} cortes nuevos.`
+            : `Update stopped: ${processed} tournaments processed, ${snapshots} new snapshots.`,
+          'info'
+        )
+      } else {
+        showToast(
+          isEs
+            ? `${processed} torneos actualizados · ${snapshots} cortes nuevos${failures ? ` · ${failures} con problemas` : ''}.`
+            : `${processed} tournaments updated · ${snapshots} new snapshots${failures ? ` · ${failures} with issues` : ''}.`,
+          failures ? 'info' : 'success'
+        )
+      }
+      setSelectedIds(new Set())
+    } finally {
+      updateAbortRef.current = null
+      setUpdating(false)
+      setUpdateProgress(null)
+    }
+  }
+
+  const stopUpdate = () => {
+    updateAbortRef.current?.abort()
+  }
 
   const seed = async () => {
     setSeeding(true)
@@ -189,23 +362,139 @@ export function TournamentsPage() {
 
       {filtered.length ? (
         <section className="section-block tournament-index">
-          <div className="tournament-index__head">
-            <button type="button" className={sortKey === 'name' ? 'is-sorted' : undefined} onClick={() => toggleSort('name')}>
-              {isEs ? 'Torneo' : 'Tournament'} {renderSortIcon('name')}
-            </button>
-            <button type="button" className={sortKey === 'date' ? 'is-sorted' : undefined} onClick={() => toggleSort('date')}>
-              {isEs ? 'Fecha' : 'Date'} {renderSortIcon('date')}
-            </button>
-            <button type="button" className={sortKey === 'players' ? 'is-sorted' : undefined} onClick={() => toggleSort('players')}>
-              {isEs ? 'Jugadores' : 'Players'} {renderSortIcon('players')}
-            </button>
-            <button type="button" className={sortKey === 'round' ? 'is-sorted' : undefined} onClick={() => toggleSort('round')}>
-              {isEs ? 'Ronda' : 'Round'} {renderSortIcon('round')}
-            </button>
-            <button type="button" className={sortKey === 'status' ? 'is-sorted' : undefined} onClick={() => toggleSort('status')}>
-              {isEs ? 'Estado' : 'Status'} {renderSortIcon('status')}
-            </button>
-            <span />
+          <div className="tournament-update-bar">
+            <div className="tournament-update-bar__select">
+              <label className="tournament-select-all">
+                <input
+                  type="checkbox"
+                  checked={allPageSelected}
+                  onChange={togglePageSelection}
+                  disabled={updating || pageWithTnr.length === 0}
+                />
+                <span>{isEs ? 'Seleccionar página' : 'Select page'}</span>
+              </label>
+              <span className="tournament-update-count">
+                {selectedIds.size
+                  ? isEs
+                    ? `${selectedIds.size} seleccionados`
+                    : `${selectedIds.size} selected`
+                  : isEs
+                    ? 'Ninguno seleccionado'
+                    : 'None selected'}
+              </span>
+              {filtered.length > filteredWithTnr.length ? (
+                <span className="tournament-update-count">
+                  {filtered.length - filteredWithTnr.length}{' '}
+                  {isEs ? 'sin enlace a Chess-Results' : 'without a Chess-Results link'}
+                </span>
+              ) : null}
+            </div>
+            <div className="row-actions">
+              <button
+                type="button"
+                className="button button--primary button--sm"
+                onClick={() => runUpdate(selectedTournaments, 'selected')}
+                disabled={updating || selectedIds.size === 0}
+              >
+                {updating ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />}
+                {isEs
+                  ? `Actualizar seleccionados (${selectedIds.size})`
+                  : `Update selected (${selectedIds.size})`}
+              </button>
+              <button
+                type="button"
+                className="button button--outline button--sm"
+                onClick={() => runUpdate(filteredWithTnr, 'all')}
+                disabled={updating || filteredWithTnr.length === 0}
+                title={
+                  isEs
+                    ? 'Actualiza todos los torneos del filtro actual, descargando la clasificación de cada ronda publicada'
+                    : 'Update every tournament in the current filter, downloading each published round'
+                }
+              >
+                <RefreshCw size={15} />
+                {isEs
+                  ? `Actualizar todos los filtrados (${filteredWithTnr.length})`
+                  : `Update all filtered (${filteredWithTnr.length})`}
+              </button>
+              {updating ? (
+                <button type="button" className="button button--outline button--sm" onClick={stopUpdate}>
+                  <Square size={14} />
+                  {isEs ? 'Detener' : 'Stop'}
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          {updateProgress ? (
+            <section className="batch-bar" style={{ marginBottom: '1rem' }}>
+              <div className="batch-bar__info">
+                <span className="kicker">
+                  <RefreshCw size={13} /> Chess-Results
+                </span>
+                <strong>
+                  {isEs
+                    ? `Actualizando ${updateProgress.index} de ${updateProgress.total}: ${updateProgress.name}`
+                    : `Updating ${updateProgress.index} of ${updateProgress.total}: ${updateProgress.name}`}
+                  {updateProgress.totalRounds > 0
+                    ? isEs
+                      ? ` · Ronda ${updateProgress.round}/${updateProgress.totalRounds}`
+                      : ` · Round ${updateProgress.round}/${updateProgress.totalRounds}`
+                    : ''}
+                </strong>
+                <small>
+                  {isEs
+                    ? `${updateProgress.snapshots} cortes nuevos${updateProgress.failures ? ` · ${updateProgress.failures} con problemas` : ''}`
+                    : `${updateProgress.snapshots} new snapshots${updateProgress.failures ? ` · ${updateProgress.failures} with issues` : ''}`}
+                </small>
+                <div className="progress-track">
+                  <span
+                    style={{
+                      width: `${Math.max(
+                        3,
+                        Math.min(
+                          100,
+                          ((updateProgress.index -
+                            1 +
+                            (updateProgress.totalRounds > 0
+                              ? updateProgress.round / updateProgress.totalRounds
+                              : 0)) /
+                            Math.max(1, updateProgress.total)) *
+                            100
+                        )
+                      )}%`
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="batch-bar__controls">
+                <button type="button" className="button button--outline" onClick={stopUpdate}>
+                  <Square size={15} /> {isEs ? 'Detener' : 'Stop'}
+                </button>
+              </div>
+            </section>
+          ) : null}
+
+          <div className="tournament-select-row tournament-select-row--head">
+            <span className="tournament-select-spacer" aria-hidden="true" />
+            <div className="tournament-index__head">
+              <button type="button" className={sortKey === 'name' ? 'is-sorted' : undefined} onClick={() => toggleSort('name')}>
+                {isEs ? 'Torneo' : 'Tournament'} {renderSortIcon('name')}
+              </button>
+              <button type="button" className={sortKey === 'date' ? 'is-sorted' : undefined} onClick={() => toggleSort('date')}>
+                {isEs ? 'Fecha' : 'Date'} {renderSortIcon('date')}
+              </button>
+              <button type="button" className={sortKey === 'players' ? 'is-sorted' : undefined} onClick={() => toggleSort('players')}>
+                {isEs ? 'Jugadores' : 'Players'} {renderSortIcon('players')}
+              </button>
+              <button type="button" className={sortKey === 'round' ? 'is-sorted' : undefined} onClick={() => toggleSort('round')}>
+                {isEs ? 'Ronda' : 'Round'} {renderSortIcon('round')}
+              </button>
+              <button type="button" className={sortKey === 'status' ? 'is-sorted' : undefined} onClick={() => toggleSort('status')}>
+                {isEs ? 'Estado' : 'Status'} {renderSortIcon('status')}
+              </button>
+              <span />
+            </div>
           </div>
           <div className="tournament-list">
             {pager.pagedItems.map((tournament) => {
@@ -213,36 +502,72 @@ export function TournamentsPage() {
                 tournament.currentRound !== null && tournament.currentRound > 0
                   ? `${tournament.currentRound}${tournament.totalRounds ? `/${tournament.totalRounds}` : ''}`
                   : '—'
+              const tnr = chessResultsTnrFromTournament(tournament)
               return (
-                <Link to={`/tournament/${tournament.id}`} className="tournament-row tournament-row--index" key={tournament.id}>
-                  <div className="tournament-row__main">
-                    <div className="fed-monogram">{tournament.federation ?? '♜'}</div>
-                    <div className="tournament-row__body">
-                      <div className="title-row">
-                        <strong>{tournament.name}</strong>
-                        {tournament.isDemo ? (
-                          <span className="soft-badge">{intl.formatMessage({ id: 'tournament.demoBadge' })}</span>
-                        ) : null}
+                <div className="tournament-select-row" key={tournament.id}>
+                  <input
+                    type="checkbox"
+                    className="tournament-select-checkbox"
+                    checked={selectedIds.has(tournament.id)}
+                    onChange={() => toggleSelected(tournament.id)}
+                    disabled={updating || !tnr}
+                    aria-label={
+                      isEs
+                        ? `Seleccionar ${tournament.name}`
+                        : `Select ${tournament.name}`
+                    }
+                    title={
+                      tnr
+                        ? isEs
+                          ? 'Seleccionar para actualizar'
+                          : 'Select for update'
+                        : isEs
+                          ? 'Sin enlace a Chess-Results'
+                          : 'No Chess-Results link'
+                    }
+                  />
+                  <Link to={`/tournament/${tournament.id}`} className="tournament-row tournament-row--index">
+                    <div className="tournament-row__main">
+                      <div className="fed-monogram">{tournament.federation ?? '♜'}</div>
+                      <div className="tournament-row__body">
+                        <div className="title-row">
+                          <strong>{tournament.name}</strong>
+                          {tournament.isDemo ? (
+                            <span className="soft-badge">{intl.formatMessage({ id: 'tournament.demoBadge' })}</span>
+                          ) : null}
+                          {tournament.snapshotsCount > 0 ? (
+                            <span
+                              className="soft-badge"
+                              title={
+                                isEs
+                                  ? `${tournament.snapshotsCount} cortes importados`
+                                  : `${tournament.snapshotsCount} imported snapshots`
+                              }
+                            >
+                              {tournament.snapshotsCount} {isEs ? 'cortes' : 'snaps'}
+                            </span>
+                          ) : null}
+                        </div>
+                        <span className="tournament-row__mobile-meta">
+                          {formatDate(tournament.dateText, locale)} ·{' '}
+                          {intl.formatMessage({ id: 'common.playersCount' }, { count: tournament.playersCount })}
+                          {tournament.currentRound !== null && tournament.currentRound > 0
+                            ? ` · ${intl.formatMessage({ id: 'analysis.round' })} ${round}`
+                            : ''}
+                        </span>
                       </div>
-                      <span className="tournament-row__mobile-meta">
-                        {formatDate(tournament.dateText, locale)} ·{' '}
-                        {intl.formatMessage({ id: 'common.playersCount' }, { count: tournament.playersCount })}
-                        {tournament.currentRound !== null && tournament.currentRound > 0
-                          ? ` · ${intl.formatMessage({ id: 'analysis.round' })} ${round}`
-                          : ''}
-                      </span>
                     </div>
-                  </div>
-                  <span className="tournament-index__date">{formatDate(tournament.dateText, locale)}</span>
-                  <span className="tournament-index__players">{tournament.playersCount}</span>
-                  <span className="tournament-index__round">{round}</span>
-                  <span className="tournament-index__status">
-                    <span className={`snapshot-status ${tournament.isFinal ? 'is-final' : 'is-partial'}`}>
-                      {intl.formatMessage({ id: tournament.isFinal ? 'tournament.final' : 'tournament.notFinal' })}
+                    <span className="tournament-index__date">{formatDate(tournament.dateText, locale)}</span>
+                    <span className="tournament-index__players">{tournament.playersCount}</span>
+                    <span className="tournament-index__round">{round}</span>
+                    <span className="tournament-index__status">
+                      <span className={`snapshot-status ${tournament.isFinal ? 'is-final' : 'is-partial'}`}>
+                        {intl.formatMessage({ id: tournament.isFinal ? 'tournament.final' : 'tournament.notFinal' })}
+                      </span>
                     </span>
-                  </span>
-                  <ArrowRight size={17} />
-                </Link>
+                    <ArrowRight size={17} />
+                  </Link>
+                </div>
               )
             })}
           </div>
