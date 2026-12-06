@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Plus, Search, Sparkles } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Globe, Plus, Search, Sparkles } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -9,6 +9,7 @@ import { seedDemoData } from '../db/demo'
 import type { FollowedPlayer, Tournament } from '../types'
 import { formatDate, normalizeName } from '../lib/utils'
 import { ImportDialog } from '../components/ImportDialog'
+import { FideTournamentImportDialog } from '../components/FideTournamentImportDialog'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { Pagination, usePagination } from '../components/Pagination'
 
@@ -41,6 +42,7 @@ export function TournamentsPage() {
   const [sortKey, setSortKey] = useState<TournamentSortKey>('date')
   const [sortAsc, setSortAsc] = useState(false)
   const [importOpen, setImportOpen] = useState(params.get('import') === '1')
+  const [fideOpen, setFideOpen] = useState(false)
   const [seeding, setSeeding] = useState(false)
 
   useEffect(() => {
@@ -139,10 +141,16 @@ export function TournamentsPage() {
           <h1>{intl.formatMessage({ id: 'tournaments.title' })}</h1>
           <p>{intl.formatMessage({ id: 'tournaments.subtitle' })}</p>
         </div>
-        <button className="button button--primary" onClick={() => setImportOpen(true)}>
-          <Plus size={18} />
-          {intl.formatMessage({ id: 'common.import' })}
-        </button>
+        <div className="row-actions">
+          <button className="button button--outline" onClick={() => setFideOpen(true)}>
+            <Globe size={18} />
+            {isEs ? 'Buscar por FIDE ID' : 'Search by FIDE ID'}
+          </button>
+          <button className="button button--primary" onClick={() => setImportOpen(true)}>
+            <Plus size={18} />
+            {intl.formatMessage({ id: 'common.import' })}
+          </button>
+        </div>
       </header>
 
       <div className="toolbar">
@@ -267,6 +275,7 @@ export function TournamentsPage() {
       )}
 
       <ImportDialog open={importOpen} onClose={closeImport} />
+      <FideTournamentImportDialog open={fideOpen} onClose={() => setFideOpen(false)} />
     </div>
   )
 }

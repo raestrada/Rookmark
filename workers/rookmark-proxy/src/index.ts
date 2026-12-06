@@ -13,6 +13,7 @@
  *   GET  /fide/calculations?id=..&period=2026-12-01&rating=0 -> HTML fragment
  *   GET  /chess-results?path=/tnr123.aspx?lan=2&art=1...
  *   POST /chess-results?path=/PartieSuche.aspx  (form body forwarded)
+ *   GET  /chess-results/player-tournaments?fide=3464687 -> JSON tournament list
  *   GET  /proxy?url=https://s2.chess-results.com/...  (allow-listed hosts)
  */
 
@@ -405,6 +406,107 @@ function normalizeChessResultsPath(path: string): string {
   return path
 }
 
+export interface PlayerTournament {
+  tnr: string
+  name: string
+  playerName: string
+  date: string | null
+  federation: string | null
+  rank: number | null
+  rounds: number | null
+  players: number | null
+}
+
+function attrValue(tag: string, name: string): string | null {
+  const match = tag.match(new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, 'i'))
+  return match ? decodeEntities(match[1]) : null
+}
+
+function numberOrNull(value: string): number | null {
+  const digits = value.replace(/[^\d]/g, '')
+  if (!digits) return null
+  const number = Number(digits)
+  return Number.isFinite(number) ? number : null
+}
+
+/** Parses the grid returned by Chess-Results' player search form. */
+export function parsePlayerTournamentRows(html: string): PlayerTournament[] {
+  const byTnr = new Map<string, PlayerTournament>()
+  const rowPattern = /<tr[^>]*class="\s*CRg[12]\s*"[^>]*>([\s\S]*?)<\/tr>/gi
+  for (const rowMatch of html.matchAll(rowPattern)) {
+    const row = rowMatch[1]
+    const hrefs = [...row.matchAll(/<a[^>]*href="([^"]*tnr\d+\.aspx[^"]*)"/gi)].map((match) =>
+      decodeEntities(match[1])
+    )
+    const tournamentHref = hrefs.find((href) => !/art=9/i.test(href)) ?? hrefs[0]
+    const tnr = tournamentHref?.match(/tnr(\d+)\.aspx/i)?.[1]
+    if (!tnr) continue
+
+    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((match) => stripTags(match[1]))
+    if (cells.length < 10) continue
+
+    const date = cells[6]?.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/)
+    const federation = cells[4]?.match(/^[A-Za-z]{2,3}$/) ? cells[4].toUpperCase() : null
+    const entry: PlayerTournament = {
+      tnr,
+      name: cells[5] || `Tournament ${tnr}`,
+      playerName: cells[0] || '',
+      date: date ? `${date[1]}-${date[2].padStart(2, '0')}-${date[3].padStart(2, '0')}` : null,
+      federation,
+      rank: numberOrNull(cells[7]) || null,
+      rounds: numberOrNull(cells[8]),
+      players: numberOrNull(cells[9])
+    }
+    const previous = byTnr.get(tnr)
+    if (!previous) {
+      byTnr.set(tnr, entry)
+    } else if (previous.rank === null && entry.rank !== null) {
+      byTnr.set(tnr, { ...previous, rank: entry.rank })
+    }
+  }
+  return [...byTnr.values()].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
+}
+
+async function handlePlayerTournaments(url: URL): Promise<Response> {
+  const fideId = (url.searchParams.get('fide') ?? '').trim()
+  if (!/^\d{4,12}$/.test(fideId)) return json({ error: 'invalid-fide-id' }, 400)
+
+  const searchUrl = 'https://s2.chess-results.com/SpielerSuche.aspx?lan=1&SNode=S0'
+  const formResponse = await fetchWithTimeout(searchUrl, { headers: { Accept: 'text/html' } }, 20000)
+  if (!formResponse.ok) return json({ error: 'chess-results-form', status: formResponse.status }, 502)
+  const formHtml = await formResponse.text()
+
+  const fields = new URLSearchParams()
+  for (const tag of formHtml.match(/<input\b[^>]*>/gi) ?? []) {
+    const name = attrValue(tag, 'name')
+    if (!name) continue
+    const type = (attrValue(tag, 'type') ?? 'text').toLowerCase()
+    if (type === 'submit' || type === 'button' || type === 'image') continue
+    if ((type === 'checkbox' || type === 'radio') && !/\bchecked\b/i.test(tag)) continue
+    fields.append(name, attrValue(tag, 'value') ?? '')
+  }
+  fields.set('ctl00$P1$txt_fideID', fideId)
+  fields.set('ctl00$P1$combo_Sort', '2')
+  fields.set('ctl00$P1$combo_anzahl_zeilen', '5')
+  fields.set('ctl00$P1$cb_suchen', 'Search')
+
+  const response = await fetchWithTimeout(
+    searchUrl,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'text/html'
+      },
+      body: fields.toString()
+    },
+    30000
+  )
+  if (!response.ok) return json({ error: 'chess-results-search', status: response.status }, 502)
+
+  return json({ fideId, tournaments: parsePlayerTournamentRows(await response.text()) })
+}
+
 async function handleChessResults(request: Request, url: URL): Promise<Response> {
   const path = url.searchParams.get('path')
   if (!path) return json({ error: 'missing-path' }, 400)
@@ -580,6 +682,7 @@ export default {
         return await handleFideProfile(fidePlayer[1], url.searchParams.get('debug') === '1', env.FIDE_DB)
       }
       if (path === '/fide/calculations') return await handleFideCalculations(url)
+      if (path === '/chess-results/player-tournaments') return await handlePlayerTournaments(url)
       if (path === '/chess-results') return await handleChessResults(request, url)
       if (path === '/proxy') return await handleProxy(url)
       return json({ error: 'not-found' }, 404)
