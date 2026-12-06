@@ -149,6 +149,29 @@ export interface ParsedGame {
   plies: number
 }
 
+export interface ParsedPairing {
+  round: number
+  board: number | null
+  whiteName: string
+  blackName: string
+  whiteTitle: string | null
+  blackTitle: string | null
+  whiteRating: number | null
+  blackRating: number | null
+  whitePoints: number | null
+  blackPoints: number | null
+  result: string
+}
+
+export interface TournamentPairing extends ParsedPairing {
+  id: string
+  tournamentId: string
+  whitePlayerId: string | null
+  blackPlayerId: string | null
+  source: string | null
+  importedAt: string
+}
+
 export interface PlayerFilters {
   query: string
   minAge: string

@@ -4,12 +4,14 @@ import type {
   Game,
   FollowedPlayer,
   ParsedGame,
+  ParsedPairing,
   ParsedPlayer,
   ParsedTournament,
   Player,
   PlayerDirectoryEntry,
   PlayerFilters,
   Tournament,
+  TournamentPairing,
   TournamentPlayer,
   TournamentSnapshot
 } from '../types'
@@ -178,6 +180,26 @@ interface SnapshotRow {
   imported_at: string
 }
 
+interface TournamentPairingRow {
+  id: string
+  tournament_id: string
+  round: number
+  board: number | null
+  white_name: string
+  black_name: string
+  white_player_id: string | null
+  black_player_id: string | null
+  white_title: string | null
+  black_title: string | null
+  white_rating: number | null
+  black_rating: number | null
+  white_points: number | null
+  black_points: number | null
+  result: string
+  source: string | null
+  imported_at: string
+}
+
 interface ExistingTournamentPlayerRow {
   player_id: string
   rank: number | null
@@ -255,6 +277,27 @@ CREATE TABLE IF NOT EXISTS tournament_snapshots (
   imported_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_snapshots_tournament ON tournament_snapshots(tournament_id);
+CREATE TABLE IF NOT EXISTS tournament_pairings (
+  id TEXT PRIMARY KEY,
+  tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+  round INTEGER NOT NULL,
+  board INTEGER,
+  white_name TEXT NOT NULL,
+  black_name TEXT NOT NULL,
+  white_player_id TEXT,
+  black_player_id TEXT,
+  white_title TEXT,
+  black_title TEXT,
+  white_rating INTEGER,
+  black_rating INTEGER,
+  white_points REAL,
+  black_points REAL,
+  result TEXT NOT NULL,
+  source TEXT,
+  imported_at TEXT NOT NULL,
+  UNIQUE(tournament_id, round, board)
+);
+CREATE INDEX IF NOT EXISTS idx_pairings_tournament ON tournament_pairings(tournament_id, round, board);
 CREATE TABLE IF NOT EXISTS games (
   id TEXT PRIMARY KEY,
   tournament_id TEXT REFERENCES tournaments(id) ON DELETE SET NULL,
@@ -391,6 +434,28 @@ function asSnapshot(row: SnapshotRow): TournamentSnapshot {
     lastSourceUpdate: row.last_source_update,
     filename: row.filename,
     playersCount: row.players_count,
+    importedAt: row.imported_at
+  }
+}
+
+function asTournamentPairing(row: TournamentPairingRow): TournamentPairing {
+  return {
+    id: row.id,
+    tournamentId: row.tournament_id,
+    round: row.round,
+    board: row.board,
+    whiteName: row.white_name,
+    blackName: row.black_name,
+    whitePlayerId: row.white_player_id,
+    blackPlayerId: row.black_player_id,
+    whiteTitle: row.white_title,
+    blackTitle: row.black_title,
+    whiteRating: row.white_rating,
+    blackRating: row.black_rating,
+    whitePoints: row.white_points,
+    blackPoints: row.black_points,
+    result: row.result,
+    source: row.source,
     importedAt: row.imported_at
   }
 }
@@ -693,6 +758,85 @@ export class RookmarkDatabase {
        ORDER BY COALESCE(round, -1), is_final, imported_at`,
       [tournamentId]
     ).map(asSnapshot)
+  }
+
+  async saveTournamentPairings(
+    tournamentId: string,
+    round: number,
+    pairings: ParsedPairing[]
+  ): Promise<number> {
+    const roster = this.query<{ id: string; normalized_name: string }>(
+      `SELECT p.id, p.normalized_name
+       FROM tournament_players tp
+       JOIN players p ON p.id = tp.player_id
+       WHERE tp.tournament_id = ?`,
+      [tournamentId]
+    )
+    const byName = new Map<string, string>()
+    for (const row of roster) {
+      if (!byName.has(row.normalized_name)) byName.set(row.normalized_name, row.id)
+    }
+    const importedAt = new Date().toISOString()
+    let saved = 0
+    this.db.run('BEGIN TRANSACTION')
+    try {
+      this.db.run(`DELETE FROM tournament_pairings WHERE tournament_id = ? AND round = ?`, [
+        tournamentId,
+        round
+      ])
+      for (const pairing of pairings) {
+        const boardKey = pairing.board ?? `${pairing.whiteName}|${pairing.blackName}`
+        const id = `pairing-${hashString(`${tournamentId}|${round}|${boardKey}`)}`
+        this.db.run(
+          `INSERT INTO tournament_pairings(
+             id, tournament_id, round, board, white_name, black_name, white_player_id, black_player_id,
+             white_title, black_title, white_rating, black_rating, white_points, black_points, result, source, imported_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            id,
+            tournamentId,
+            round,
+            pairing.board,
+            pairing.whiteName,
+            pairing.blackName,
+            byName.get(normalizeName(pairing.whiteName)) ?? null,
+            byName.get(normalizeName(pairing.blackName)) ?? null,
+            pairing.whiteTitle,
+            pairing.blackTitle,
+            pairing.whiteRating,
+            pairing.blackRating,
+            pairing.whitePoints,
+            pairing.blackPoints,
+            pairing.result,
+            'chess-results',
+            importedAt
+          ]
+        )
+        saved += 1
+      }
+      this.db.run('COMMIT')
+    } catch (error) {
+      this.db.run('ROLLBACK')
+      throw error
+    }
+    await this.persist()
+    return saved
+  }
+
+  listTournamentPairings(tournamentId: string, round?: number): TournamentPairing[] {
+    const rows =
+      round === undefined
+        ? this.query<TournamentPairingRow>(
+            `SELECT * FROM tournament_pairings WHERE tournament_id = ?
+             ORDER BY round DESC, COALESCE(board, 9999), white_name`,
+            [tournamentId]
+          )
+        : this.query<TournamentPairingRow>(
+            `SELECT * FROM tournament_pairings WHERE tournament_id = ? AND round = ?
+             ORDER BY COALESCE(board, 9999), white_name`,
+            [tournamentId, round]
+          )
+    return rows.map(asTournamentPairing)
   }
 
   getSnapshotPlayers(snapshotId: string): ParsedPlayer[] {
@@ -1795,6 +1939,7 @@ export class RookmarkDatabase {
   }
 
   async removeTournament(id: string): Promise<void> {
+    this.db.run(`DELETE FROM tournament_pairings WHERE tournament_id = ?`, [id])
     this.db.run(`DELETE FROM tournaments WHERE id = ?`, [id])
     this.db.run(`DELETE FROM players WHERE id NOT IN (SELECT DISTINCT player_id FROM tournament_players)`)
     this.db.run(
@@ -1806,7 +1951,7 @@ export class RookmarkDatabase {
 
   async clearAllData(): Promise<void> {
     this.db.exec(
-      `DELETE FROM game_player_links; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM players; DELETE FROM saved_filters;`
+      `DELETE FROM game_player_links; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_pairings; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM players; DELETE FROM saved_filters;`
     )
     this.db.exec(
       `DELETE FROM settings WHERE key IN ('primary_favorite_player_id', 'ai_sql_assistant_sessions') OR key LIKE 'player_fide:%' OR key LIKE 'ai_coach_thread:%' OR key LIKE 'ai_compare_thread:%' OR key LIKE 'ai_prep_thread:%' OR key LIKE 'ai_match_prep:%' OR key LIKE 'ai_game_commentary:%' OR key LIKE 'tournament_r1_pairing:%' OR key LIKE 'tournament_prediction:%' OR key LIKE 'tournament_scenario:%' OR key LIKE 'ai_tournament_prediction:%';`
