@@ -5,8 +5,10 @@ import {
   Clock3,
   ExternalLink,
   FileUp,
+  Globe,
   Library,
   Link2,
+  LoaderCircle,
   Plus,
   Search,
   Sparkles,
@@ -31,6 +33,9 @@ import {
 import { StockfishEngine } from '../engine/stockfish'
 import { buildReplay, parsePgnGames } from '../lib/pgn'
 import { fetchLichessGame } from '../lib/lichess'
+import { fetchFideProfile } from '../lib/fide'
+import { fetchChessResultsGamesByFideId, parseFideIds, politeChessResultsPause } from '../lib/chessResultsPgns'
+import { isUsableGame } from '../lib/onlineGames'
 import { formatDate, normalizeName } from '../lib/utils'
 import { Modal } from '../components/Modal'
 import { AnalysisWorkspace } from '../components/AnalysisWorkspace'
@@ -39,7 +44,7 @@ import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerF
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { Pagination, usePagination } from '../components/Pagination'
 
-type ModalKind = 'paste' | 'upload' | 'lichess' | null
+type ModalKind = 'paste' | 'upload' | 'lichess' | 'fide' | null
 
 const BATCH_DEPTHS = { quick: 8, standard: 12, deep: 16 } as const
 
@@ -70,6 +75,19 @@ export function AnalysisPage() {
   const [error, setError] = useState<string | null>(null)
   const [lichessUrl, setLichessUrl] = useState('')
   const [lichessUser, setLichessUser] = useState('')
+  const [fideInput, setFideInput] = useState('')
+  const [fideProgress, setFideProgress] = useState<{ index: number; total: number; fideId: string } | null>(null)
+  const [fideReport, setFideReport] = useState<
+    Array<{
+      fideId: string
+      name: string
+      added: number
+      duplicates: number
+      repeated: number
+      discarded: number
+      error?: string
+    }>
+  >([])
   const uploadRef = useRef<HTMLInputElement>(null)
 
   const [batchDepthKey, setBatchDepthKey] = useState<keyof typeof BATCH_DEPTHS>('standard')
@@ -344,6 +362,8 @@ export function AnalysisPage() {
     setModal(null)
     setError(null)
     setPgnText('')
+    setFideInput('')
+    setFideReport([])
   }
 
   const openGame = (id: string) => {
@@ -429,6 +449,153 @@ export function AnalysisPage() {
     }
   }
 
+  const importFideGames = async () => {
+    const ids = parseFideIds(fideInput)
+    if (!ids.length) {
+      setError(
+        isEs
+          ? 'Pega al menos un FIDE ID válido (4 a 12 dígitos).'
+          : 'Paste at least one valid FIDE ID (4–12 digits).'
+      )
+      return
+    }
+    setBusy(true)
+    setError(null)
+    setFideReport([])
+    const report: typeof fideReport = []
+    let totalAdded = 0
+    let totalDuplicates = 0
+    let totalRepeated = 0
+    try {
+      for (let index = 0; index < ids.length; index += 1) {
+        const fideId = ids[index]
+        setFideProgress({ index: index + 1, total: ids.length, fideId })
+        try {
+          // The FIDE profile names the player; Chess-Results provides the PGNs.
+          // Both are independent, so start them together and keep going when only
+          // the profile lookup fails (some unrated IDs are absent from FIDE lists).
+          const [profileResult, gamesResult] = await Promise.allSettled([
+            fetchFideProfile(fideId),
+            fetchChessResultsGamesByFideId(fideId)
+          ])
+          if (gamesResult.status === 'rejected') throw gamesResult.reason
+          const profile = profileResult.status === 'fulfilled' ? profileResult.value : null
+          const profileError =
+            profileResult.status === 'rejected'
+              ? profileResult.reason instanceof Error
+                ? profileResult.reason.message
+                : 'error'
+              : null
+          const name = profile?.name?.trim() || `FIDE ${fideId}`
+          const { games, errors } = gamesResult.value
+          let added = 0
+          let duplicates = 0
+          let repeated = 0
+          // Games that chess-results published without moves are skipped by the
+          // parser; count them as discarded instead of failing the whole import.
+          let discarded = errors.length
+          if (games.length > 0) {
+            const playerRowId = await db.ensureFidePlayer({
+              fideId,
+              name,
+              federation: profile?.federation,
+              title: profile?.title,
+              birthYear: profile?.birthYear
+            })
+            const seenInBatch = new Set<string>()
+            for (const parsed of games) {
+              if (!isUsableGame(parsed)) {
+                discarded += 1
+                continue
+              }
+              const saved = await db.saveGame(parsed)
+              await db.linkGameToPlayer(saved.id, playerRowId)
+              if (saved.duplicate) {
+                // Chess-Results sometimes publishes the same game twice. Only count
+                // it as "already saved" when it was not part of this same download.
+                if (seenInBatch.has(saved.id)) repeated += 1
+                else duplicates += 1
+              } else {
+                added += 1
+              }
+              seenInBatch.add(saved.id)
+            }
+          }
+          totalAdded += added
+          totalDuplicates += duplicates
+          totalRepeated += repeated
+          report.push({
+            fideId,
+            name,
+            added,
+            duplicates,
+            repeated,
+            discarded,
+            error:
+              games.length === 0 && profileError
+                ? profileError === 'fide-proxy-http-404'
+                  ? isEs
+                    ? 'ID no encontrado en FIDE.'
+                    : 'ID not found on FIDE.'
+                  : profileError
+                : undefined
+          })
+        } catch (reason) {
+          const message = reason instanceof Error ? reason.message : 'error'
+          report.push({
+            fideId,
+            name: `FIDE ${fideId}`,
+            added: 0,
+            duplicates: 0,
+            repeated: 0,
+            discarded: 0,
+            error:
+              message === 'fide-proxy-http-404'
+                ? isEs
+                  ? 'ID no encontrado en FIDE.'
+                  : 'ID not found on FIDE.'
+                : message
+          })
+        }
+        setFideReport([...report])
+        if (index < ids.length - 1) await politeChessResultsPause()
+      }
+      refresh()
+      if (totalAdded > 0) {
+        showToast(
+          isEs
+            ? `+${totalAdded} ${totalAdded === 1 ? 'partida nueva importada' : 'partidas nuevas importadas'} desde Chess-Results (${totalDuplicates} ya existían, ${totalRepeated} repetidas en el origen).`
+            : `+${totalAdded} new ${totalAdded === 1 ? 'game imported' : 'games imported'} from Chess-Results (${totalDuplicates} already saved, ${totalRepeated} repeated at the source).`,
+          'success'
+        )
+      } else if (totalRepeated > 0) {
+        showToast(
+          isEs
+            ? `Sin partidas nuevas: ${totalDuplicates} ya estaban en tu biblioteca y ${totalRepeated} venían repetidas en el origen.`
+            : `No new games: ${totalDuplicates} already in your library and ${totalRepeated} repeated at the source.`,
+          'info'
+        )
+      } else if (totalDuplicates > 0) {
+        showToast(
+          isEs
+            ? `Sin partidas nuevas: ${totalDuplicates} ya estaban en tu biblioteca.`
+            : `No new games: ${totalDuplicates} already in your library.`,
+          'info'
+        )
+      } else {
+        showToast(
+          isEs
+            ? 'No se encontraron PGNs publicados en Chess-Results para esos FIDE IDs.'
+            : 'No PGNs published on Chess-Results for those FIDE IDs.',
+          'info'
+        )
+      }
+    } finally {
+      setBusy(false)
+      setFideProgress(null)
+    }
+  }
+
   const deleteGame = async () => {
     if (!game) return
     if (!window.confirm(intl.formatMessage({ id: 'analysis.deleteGameConfirm' }))) return
@@ -468,6 +635,11 @@ export function AnalysisPage() {
               <span className="launch-card__icon"><Link2 size={23} /></span>
               <strong>{intl.formatMessage({ id: 'analysis.fromLichess' })}</strong>
               <span>lichess.org</span>
+            </button>
+            <button className="launch-card" onClick={() => setModal('fide')}>
+              <span className="launch-card__icon"><Globe size={23} /></span>
+              <strong>{isEs ? 'Buscar por FIDE ID' : 'Search by FIDE ID'}</strong>
+              <span>chess-results.com</span>
             </button>
           </section>
 
@@ -788,6 +960,117 @@ export function AnalysisPage() {
         </div>
         {error ? <div className="inline-alert inline-alert--error">{error}</div> : null}
         <p className="privacy-note">{intl.formatMessage({ id: 'settings.privacyCopy' })}</p>
+      </Modal>
+
+      <Modal
+        open={modal === 'fide'}
+        title={isEs ? 'Importar partidas por FIDE ID' : 'Import games by FIDE ID'}
+        onClose={closeModal}
+        closeLabel={intl.formatMessage({ id: 'common.close' })}
+        wide
+        footer={
+          <>
+            <button className="button button--ghost" onClick={closeModal} disabled={busy}>
+              {intl.formatMessage({ id: 'common.cancel' })}
+            </button>
+            <button
+              className="button button--primary"
+              onClick={importFideGames}
+              disabled={busy || !fideInput.trim()}
+            >
+              {busy ? (
+                <>
+                  <LoaderCircle size={16} className="spin" />
+                  {isEs ? 'Buscando…' : 'Searching…'}
+                </>
+              ) : (
+                <>
+                  <Search size={16} />
+                  {isEs ? 'Buscar e importar' : 'Search and import'}
+                </>
+              )}
+            </button>
+          </>
+        }
+      >
+        <label className="field">
+          <span>{isEs ? 'Uno o varios FIDE IDs' : 'One or more FIDE IDs'}</span>
+          <textarea
+            className="pgn-textarea"
+            value={fideInput}
+            onChange={(event) => setFideInput(event.target.value)}
+            placeholder={'3464687\n3490718'}
+            rows={5}
+            spellCheck={false}
+            disabled={busy}
+          />
+        </label>
+        <p className="privacy-note">
+          {isEs
+            ? 'Pega IDs separados por líneas, comas o espacios. También acepta URLs de ratings.fide.com. Se descargan los PGN publicados en Chess-Results y solo se guardan las partidas que aún no están en la biblioteca.'
+            : 'Paste IDs separated by lines, commas or spaces. ratings.fide.com profile URLs also work. Published Chess-Results PGNs are downloaded and only games missing from the library are saved.'}
+        </p>
+
+        {fideProgress ? (
+          <div className="fide-progress">
+            <div className="progress-track">
+              <span
+                style={{
+                  width: `${Math.max(
+                    4,
+                    ((fideProgress.index - 1) / Math.max(1, fideProgress.total)) * 100
+                  )}%`
+                }}
+              />
+            </div>
+            <small>
+              {isEs
+                ? `Procesando ${fideProgress.index} de ${fideProgress.total} · FIDE ${fideProgress.fideId}`
+                : `Processing ${fideProgress.index} of ${fideProgress.total} · FIDE ${fideProgress.fideId}`}
+            </small>
+          </div>
+        ) : null}
+
+        {fideReport.length ? (
+          <ul className="fide-report">
+            {fideReport.map((row) => (
+              <li key={row.fideId} className={row.error ? 'is-error' : undefined}>
+                <div>
+                  <strong>{row.name}</strong>
+                  <small>
+                    FIDE {row.fideId} · chess-results
+                  </small>
+                </div>
+                <span>
+                  {row.error
+                    ? row.error
+                    : row.added + row.duplicates + row.repeated + row.discarded === 0
+                      ? isEs
+                        ? 'Sin PGN publicados en Chess-Results.'
+                        : 'No PGNs published on Chess-Results.'
+                      : [
+                        isEs ? `+${row.added} nuevas` : `+${row.added} new`,
+                        isEs ? `${row.duplicates} ya existían` : `${row.duplicates} already saved`,
+                        row.repeated
+                          ? isEs
+                            ? `${row.repeated} repetidas en el origen`
+                            : `${row.repeated} repeated at the source`
+                          : null,
+                        row.discarded
+                          ? isEs
+                            ? `${row.discarded} descartadas`
+                            : `${row.discarded} discarded`
+                          : null
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {error ? <div className="inline-alert inline-alert--error">{error}</div> : null}
       </Modal>
     </div>
   )

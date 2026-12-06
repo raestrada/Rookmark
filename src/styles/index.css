@@ -2644,7 +2644,7 @@ h3 {
 
 .analysis-launch-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 12px;
 }
 
@@ -2666,6 +2666,65 @@ h3 {
   transform: translateY(-2px);
   border-color: var(--ink-soft);
   box-shadow: var(--shadow-md);
+}
+
+.fide-progress {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.fide-progress small {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.fide-report {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fide-report li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft, var(--surface));
+}
+
+.fide-report li.is-error {
+  border-color: color-mix(in srgb, var(--danger, #c0392b) 35%, var(--line));
+}
+
+.fide-report li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fide-report li strong {
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fide-report li small {
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+}
+
+.fide-report li > span {
+  flex: none;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  text-align: end;
 }
 
 .launch-card__icon {
