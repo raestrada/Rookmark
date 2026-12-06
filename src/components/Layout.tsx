@@ -12,7 +12,8 @@ import {
   Settings,
   Sparkles,
   Sun,
-  Upload
+  Upload,
+  Users
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -26,6 +27,7 @@ import { ErrorBoundary } from './ErrorBoundary'
 const navItems = [
   { to: '/', label: 'nav.home', icon: Home, end: true },
   { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
+  { to: '/players', label: 'nav.players', icon: Users },
   { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
   { to: '/following', label: 'nav.following', icon: Heart },
   { to: '/assistant', label: 'nav.assistant', icon: Sparkles },

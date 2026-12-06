@@ -74,6 +74,30 @@ describe('player directory search', () => {
     expect(db.searchPlayers('', { excludeId: 'p1' }).map((p) => p.id)).not.toContain('p1')
   })
 
+  it('paginates the full directory and returns the total count', async () => {
+    const { db } = await seed()
+    const first = db.searchPlayersPage('', { limit: 1, offset: 0, sort: 'name', direction: 'asc' })
+    const second = db.searchPlayersPage('', { limit: 1, offset: 1, sort: 'name', direction: 'asc' })
+
+    expect(first.total).toBe(3)
+    expect(first.entries).toHaveLength(1)
+    expect(second.entries).toHaveLength(1)
+    expect(second.entries[0].id).not.toBe(first.entries[0].id)
+  })
+
+  it('filters by federation and follow state', async () => {
+    const { db } = await seed()
+
+    expect(db.searchPlayersPage('', { federation: 'PER' }).total).toBe(1)
+    expect(db.searchPlayersPage('', { followed: 'followed' }).entries.map((p) => p.id)).toEqual(['p1'])
+    expect(db.searchPlayersPage('', { followed: 'unfollowed' }).total).toBe(2)
+  })
+
+  it('lists federations present in the directory', async () => {
+    const { db } = await seed()
+    expect(db.listPlayerFederations().map((row) => row.federation).sort()).toEqual(['NOR', 'PER', 'USA'])
+  })
+
   it('resolves non-followed players with aggregate tournament data', async () => {
     const { db } = await seed()
     const record = db.getPlayerRecord('p2')

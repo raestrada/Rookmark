@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Globe, Heart, Link2, LoaderCircle, Play, Search, Square, Star, Swords } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Globe, Heart, Link2, LoaderCircle, Play, Search, Square, Star, Swords, Users } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -449,6 +449,10 @@ export function FollowingPage() {
           <p>{intl.formatMessage({ id: 'following.subtitle' })}</p>
         </div>
         <div className="row-actions">
+          <Link to="/players" className="button button--outline">
+            <Users size={16} />
+            {isEs ? 'Directorio' : 'Directory'}
+          </Link>
           {players.length > 0 ? (
             bulkSyncProgress ? (
               <button
