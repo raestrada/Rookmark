@@ -45,7 +45,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/*', 'art/*', 'art/showcase/*', 'engine/*.wasm'],
+      includeAssets: ['icons/*', 'art/*', 'art/showcase/*', 'engine/*'],
       manifest: {
         name: 'Rookmark — Maia Clone Simulator, Swiss Predictor & Stockfish AI',
         short_name: 'Rookmark',

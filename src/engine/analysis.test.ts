@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   analyzeFullGame,
+  computeLichessAccuracy,
   detectGamePhases,
   enrichGameAnalysis,
   evaluationBarPercent,
@@ -9,6 +10,7 @@ import {
   lineToCentipawns,
   MOVE_NOTATION,
   STYLE_METRICS_VERSION,
+  summarizeEvaluatedGame,
   uciToSan,
   uciVariationToSan,
   type FullGameAnalysis
@@ -270,5 +272,26 @@ describe('engine analysis helpers', () => {
     expect(getDisplayMoveCategory({ ...baseMove, ply: 12, secondBestGap: 180 }, 6)).toBe('great')
     expect(getDisplayMoveCategory({ ...baseMove, ply: 12, tags: ['brilliant'] }, 6)).toBe('brilliant')
     expect(getDisplayMoveCategory({ ...baseMove, ply: 3, classification: 'blunder' }, 6)).toBe('blunder')
+  })
+
+  it('awards 0 cpLoss / 0 winDrop on #1 best moves and clamps ACPL at ±1000', () => {
+    const replay = buildReplay('1. e4 e5 2. Nf3')
+    const evaluations = [
+      // White plays e2e4 (#1 best move), even if eval fluctuates 80 -> 25 cp loss must be 0
+      { score: 80, bestMove: 'e2e4', secondBestGap: 40 },
+      // Black plays e7e5 (not #1), position jumps from +25 to +1400 -> clamped to +1000 before delta
+      { score: 25, bestMove: 'c7c5', secondBestGap: 20 },
+      { score: 1400, bestMove: 'g1f3', secondBestGap: 10 },
+      { score: 1400, bestMove: null, secondBestGap: null }
+    ]
+    const result = summarizeEvaluatedGame(replay, evaluations, 12)
+    expect(result.engineName).toBe('Stockfish 19 NNUE')
+    expect(result.moves[0].classification).toBe('best')
+    expect(result.moves[0].centipawnLoss).toBe(0)
+    expect(result.moves[0].winPercentDrop).toBe(0)
+    // Black's 1...e5 loss should clamp 1400 -> 1000 so delta = 1000 - 25 = 975 (not 1375)
+    expect(result.moves[1].centipawnLoss).toBe(975)
+    expect(result.whiteAccuracy).toBe(100)
+    expect(computeLichessAccuracy(result.moves, 'w')).toBe(100)
   })
 })

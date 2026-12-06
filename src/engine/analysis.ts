@@ -46,6 +46,7 @@ export interface FullGameAnalysis {
   blackInaccuracies: number
   keyMoment: MoveAnalysis | null
   depth: number
+  engineName?: string
   styleVersion?: number
   opening?: DetectedOpening | null
   reachedPhase?: GamePhase
@@ -191,9 +192,65 @@ function moverWinPercent(cpWhite: number, color: 'w' | 'b'): number {
   return color === 'w' ? white : 100 - white
 }
 
-function accuracyFromDrop(averageDrop: number): number {
-  if (!Number.isFinite(averageDrop)) return 0
-  return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * averageDrop) - 3.1669))
+function clampCpForAcpl(cp: number): number {
+  return Math.max(-1_000, Math.min(1_000, cp))
+}
+
+export function moveAccuracyFromDrop(drop: number): number {
+  if (!Number.isFinite(drop)) return 100
+  return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * Math.max(0, drop)) - 3.1669 + 1))
+}
+
+/**
+ * Official Lichess Accuracy% formula:
+ *   50% volatility-weighted mean + 50% harmonic mean of per-move accuracies.
+ * Sliding volatility window over White's win% curve emphasizes critical positions
+ * while rewarding steady technique via the harmonic mean.
+ */
+export function computeLichessAccuracy(
+  subset: MoveAnalysis[],
+  color: 'w' | 'b',
+  contextMoves: MoveAnalysis[] = subset
+): number {
+  const valid = subset.filter((m) => m.color === color && m.scoreAfterWhite !== null)
+  if (!valid.length) return 0
+
+  const series = contextMoves.length ? contextMoves : subset
+  const allWinPcts = series.map((m) => winPercent(m.scoreBeforeWhite))
+  const last = series[series.length - 1]
+  if (last?.scoreAfterWhite !== null && last?.scoreAfterWhite !== undefined) {
+    allWinPcts.push(winPercent(last.scoreAfterWhite))
+  }
+  const plyToIndex = new Map<number, number>()
+  series.forEach((m, idx) => plyToIndex.set(m.ply, idx))
+  const winSize = Math.max(2, Math.min(8, Math.floor(series.length / 10)))
+
+  let weightedSum = 0
+  let weightTotal = 0
+  let invAccSum = 0
+
+  for (let i = 0; i < valid.length; i += 1) {
+    const move = valid[i]
+    const acc = moveAccuracyFromDrop(move.winPercentDrop ?? 0)
+    const idx = plyToIndex.get(move.ply) ?? i
+    const start = Math.max(0, idx - Math.floor(winSize / 2))
+    const end = Math.min(allWinPcts.length, start + winSize)
+    const window = allWinPcts.slice(start, end)
+    let vol = 0.5
+    if (window.length >= 2) {
+      const mean = window.reduce((s, v) => s + v, 0) / window.length
+      const variance = window.reduce((s, v) => s + (v - mean) ** 2, 0) / window.length
+      vol = Math.sqrt(variance)
+    }
+    const weight = Math.max(0.5, Math.min(12, vol))
+    weightedSum += acc * weight
+    weightTotal += weight
+    invAccSum += 1 / Math.max(1, acc)
+  }
+
+  const weightedMean = weightTotal > 0 ? weightedSum / weightTotal : 0
+  const harmonicMean = valid.length / Math.max(1e-9, invAccSum)
+  return Math.max(0, Math.min(100, (weightedMean + harmonicMean) / 2))
 }
 
 function classify(drop: number, best: boolean): MoveAnalysis['classification'] {
@@ -428,11 +485,10 @@ function buildPhaseBreakdown(moves: MoveAnalysis[], color: 'w' | 'b'): PhaseBrea
     if (!subset.length) {
       return { moves: 0, accuracy: null, acpl: null, blunders: 0, mistakes: 0 }
     }
-    const avgDrop = subset.reduce((s, m) => s + (m.winPercentDrop ?? 0), 0) / subset.length
     const acpl = subset.reduce((s, m) => s + (m.centipawnLoss ?? 0), 0) / subset.length
     return {
       moves: subset.length,
-      accuracy: Math.round(accuracyFromDrop(avgDrop) * 10) / 10,
+      accuracy: Math.round(computeLichessAccuracy(subset, color, moves) * 10) / 10,
       acpl: Math.round(acpl),
       blunders: subset.filter((m) => m.classification === 'blunder').length,
       mistakes: subset.filter((m) => m.classification === 'mistake').length
@@ -466,9 +522,8 @@ function buildStyleMetrics(moves: MoveAnalysis[], color: 'w' | 'b', _phases: Pha
   const sacrifices = sideMoves.filter((m) => m.tags?.includes('sacrifice')).length
 
   const accFor = (subset: MoveAnalysis[]): number | null => {
-    if (!subset.length) return null
-    const avgDrop = subset.reduce((s, m) => s + (m.winPercentDrop ?? 0), 0) / subset.length
-    return Math.round(accuracyFromDrop(avgDrop))
+    if (!subset.some((m) => m.scoreAfterWhite !== null)) return null
+    return Math.round(computeLichessAccuracy(subset, color, moves))
   }
 
   const aggressiveRatio = aggressiveMoves.length / total
@@ -488,7 +543,7 @@ function buildStyleMetrics(moves: MoveAnalysis[], color: 'w' | 'b', _phases: Pha
   }
 }
 
-function buildMoveAnalysis(
+export function buildMoveAnalysis(
   replay: GameReplay,
   evaluations: Array<{ score: number; bestMove: string | null; secondBestGap: number | null }>,
   index: number,
@@ -500,24 +555,28 @@ function buildMoveAnalysis(
   const fenBefore = replay.positions[index]
   const scoreBeforeWhite = before?.score ?? 0
   const scoreAfterWhite = after?.score ?? null
+  const best = Boolean(before?.bestMove && before.bestMove === move.uci)
+  const clampedBefore = clampCpForAcpl(scoreBeforeWhite)
+  const clampedAfter = scoreAfterWhite === null ? null : clampCpForAcpl(scoreAfterWhite)
   const rawLoss =
-    scoreAfterWhite === null
+    best || clampedAfter === null
       ? 0
       : move.color === 'w'
-        ? scoreBeforeWhite - scoreAfterWhite
-        : scoreAfterWhite - scoreBeforeWhite
-  const centipawnLoss = Math.max(0, Math.min(2_000, Math.round(rawLoss)))
+        ? clampedBefore - clampedAfter
+        : clampedAfter - clampedBefore
+  const centipawnLoss = best ? 0 : Math.max(0, Math.min(2_000, Math.round(rawLoss)))
   const winPercentDrop =
-    scoreAfterWhite === null
-      ? null
-      : Math.max(
-          0,
-          Math.min(
-            100,
-            moverWinPercent(scoreBeforeWhite, move.color) - moverWinPercent(scoreAfterWhite, move.color)
+    best
+      ? 0
+      : scoreAfterWhite === null
+        ? null
+        : Math.max(
+            0,
+            Math.min(
+              100,
+              moverWinPercent(scoreBeforeWhite, move.color) - moverWinPercent(scoreAfterWhite, move.color)
+            )
           )
-        )
-  const best = Boolean(before?.bestMove && before.bestMove === move.uci)
   const secondBestGap = before?.secondBestGap ?? null
 
   const base: MoveAnalysis = {
@@ -602,7 +661,7 @@ export async function analyzeFullGame(
   for (let index = 0; index < total; index += 1) {
     if (shouldStop()) throw new Error('analysis-stopped')
     const fen = replay.positions[index]
-    const evaluation = await engine.evaluate(fen, depth)
+    const evaluation = await engine.evaluate(fen, depth, 2)
     const line1 = evaluation.lines[0]
     const line2 = evaluation.lines[1]
     const secondBestGap =
@@ -620,6 +679,15 @@ export async function analyzeFullGame(
     onProgress(index + 1, total)
   }
 
+  return summarizeEvaluatedGame(replay, evaluations, depth, phaseInfo)
+}
+
+export function summarizeEvaluatedGame(
+  replay: GameReplay,
+  evaluations: Array<{ score: number; bestMove: string | null; secondBestGap: number | null }>,
+  depth: number,
+  phaseInfo = detectGamePhases(replay.positions)
+): FullGameAnalysis {
   const moves: MoveAnalysis[] = replay.moves.map((_, index) =>
     buildMoveAnalysis(replay, evaluations, index, phaseInfo.phases[index] ?? 'opening')
   )
@@ -629,11 +697,6 @@ export async function analyzeFullGame(
     const groupMoves = group(color)
     if (!groupMoves.length) return 0
     return groupMoves.reduce((sum, move) => sum + (move.centipawnLoss ?? 0), 0) / groupMoves.length
-  }
-  const averageDrop = (color: 'w' | 'b') => {
-    const groupMoves = group(color)
-    if (!groupMoves.length) return 0
-    return groupMoves.reduce((sum, move) => sum + (move.winPercentDrop ?? 0), 0) / groupMoves.length
   }
   const count = (color: 'w' | 'b', type: MoveAnalysis['classification']) =>
     group(color).filter((move) => move.classification === type).length
@@ -648,8 +711,8 @@ export async function analyzeFullGame(
 
   return {
     moves,
-    whiteAccuracy: accuracyFromDrop(averageDrop('w')),
-    blackAccuracy: accuracyFromDrop(averageDrop('b')),
+    whiteAccuracy: computeLichessAccuracy(moves, 'w'),
+    blackAccuracy: computeLichessAccuracy(moves, 'b'),
     whiteAcpl,
     blackAcpl,
     whiteBlunders: count('w', 'blunder'),
@@ -660,6 +723,7 @@ export async function analyzeFullGame(
     blackInaccuracies: count('b', 'inaccuracy'),
     keyMoment,
     depth,
+    engineName: 'Stockfish 19 NNUE',
     styleVersion: STYLE_METRICS_VERSION,
     opening,
     reachedPhase: phaseInfo.reachedPhase,
