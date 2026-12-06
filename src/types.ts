@@ -14,6 +14,7 @@ export interface Tournament {
   isFinal: boolean
   lastSourceUpdate: string | null
   sourceKey: string | null
+  autoUpdate: boolean
   snapshotsCount: number
 }
 

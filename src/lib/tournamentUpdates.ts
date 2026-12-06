@@ -5,6 +5,7 @@ import {
   chessResultsTournamentSourceUrl
 } from './chessResultsTournaments'
 import { parseSpreadsheetBuffer } from './spreadsheet'
+import { resolveChessResultsTnr } from './chessResultsTournamentSearch'
 
 export interface TournamentUpdateStore {
   importTournament(
@@ -119,7 +120,9 @@ export async function updateTournamentFromChessResults(
   tournament: UpdateTournament,
   options: { signal?: AbortSignal; onProgress?: (progress: TournamentUpdateProgress) => void } = {}
 ): Promise<TournamentUpdateResult> {
-  const tnr = chessResultsTnrFromTournament(tournament)
+  const tnr =
+    chessResultsTnrFromTournament(tournament) ??
+    (await resolveChessResultsTnr(tournament.name, tournament.dateText, options.signal))
   if (!tnr) throw new Error('missing-chess-results-tnr')
 
   const sourceUrl = chessResultsTournamentSourceUrl(tnr)
