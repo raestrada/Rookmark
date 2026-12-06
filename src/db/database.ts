@@ -86,6 +86,7 @@ interface TournamentRow {
   is_final: number
   last_source_update: string | null
   source_key: string | null
+  auto_update: number
   snapshots_count: number
 }
 
@@ -208,7 +209,8 @@ CREATE TABLE IF NOT EXISTS tournaments (
   total_rounds INTEGER,
   is_final INTEGER NOT NULL DEFAULT 0,
   last_source_update TEXT,
-  source_key TEXT
+  source_key TEXT,
+  auto_update INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS players (
   id TEXT PRIMARY KEY,
@@ -372,6 +374,7 @@ function asTournament(row: TournamentRow): Tournament {
     isFinal: Boolean(row.is_final),
     lastSourceUpdate: row.last_source_update,
     sourceKey: row.source_key,
+    autoUpdate: Boolean(row.auto_update),
     snapshotsCount: row.snapshots_count ?? 0
   }
 }
@@ -532,6 +535,7 @@ export class RookmarkDatabase {
       ensureColumn(service.db, 'tournaments', 'is_final', 'INTEGER NOT NULL DEFAULT 0')
       ensureColumn(service.db, 'tournaments', 'last_source_update', 'TEXT')
       ensureColumn(service.db, 'tournaments', 'source_key', 'TEXT')
+      ensureColumn(service.db, 'tournaments', 'auto_update', 'INTEGER NOT NULL DEFAULT 0')
       ensureColumn(service.db, 'tournament_players', 'snapshot_round', 'INTEGER')
       ensureColumn(service.db, 'games', 'lichess_url', 'TEXT')
       ensureColumn(service.db, 'games', 'identity_key', 'TEXT')
@@ -673,6 +677,11 @@ export class RookmarkDatabase {
       [id]
     )
     return row ? asTournament(row) : null
+  }
+
+  async setTournamentAutoUpdate(id: string, enabled: boolean): Promise<void> {
+    this.db.run(`UPDATE tournaments SET auto_update = ? WHERE id = ?`, [enabled ? 1 : 0, id])
+    await this.persist()
   }
 
   listSnapshots(tournamentId: string): TournamentSnapshot[] {

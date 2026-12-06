@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowUpDown,
+  Clock3,
   Globe,
   LoaderCircle,
   Plus,
@@ -69,6 +70,7 @@ export function TournamentsPage() {
     failures: number
   } | null>(null)
   const updateAbortRef = useRef<AbortController | null>(null)
+  const autoRunRef = useRef(false)
 
   useEffect(() => {
     setTournaments(db.listTournaments())
@@ -78,10 +80,6 @@ export function TournamentsPage() {
   useEffect(() => {
     setImportOpen(params.get('import') === '1')
   }, [params])
-
-  useEffect(() => {
-    setSelectedIds(new Set())
-  }, [favFilter, query])
 
   useEffect(() => {
     return () => updateAbortRef.current?.abort()
@@ -158,16 +156,13 @@ export function TournamentsPage() {
     () => tournaments.filter((tournament) => selectedIds.has(tournament.id)),
     [tournaments, selectedIds]
   )
-  const filteredWithTnr = useMemo(
-    () => filtered.filter((tournament) => chessResultsTnrFromTournament(tournament)),
+  const missingTnrCount = useMemo(
+    () => filtered.filter((tournament) => !chessResultsTnrFromTournament(tournament)).length,
     [filtered]
   )
-  const pageWithTnr = useMemo(
-    () => pager.pagedItems.filter((tournament) => chessResultsTnrFromTournament(tournament)),
-    [pager.pagedItems]
-  )
+  const pageSelectable = pager.pagedItems
   const allPageSelected =
-    pageWithTnr.length > 0 && pageWithTnr.every((tournament) => selectedIds.has(tournament.id))
+    pageSelectable.length > 0 && pageSelectable.every((tournament) => selectedIds.has(tournament.id))
 
   const toggleSelected = (id: string) => {
     if (updating) return
@@ -183,30 +178,20 @@ export function TournamentsPage() {
     if (updating) return
     setSelectedIds((current) => {
       const next = new Set(current)
-      if (allPageSelected) pageWithTnr.forEach((tournament) => next.delete(tournament.id))
-      else pageWithTnr.forEach((tournament) => next.add(tournament.id))
+      if (allPageSelected) pageSelectable.forEach((tournament) => next.delete(tournament.id))
+      else pageSelectable.forEach((tournament) => next.add(tournament.id))
       return next
     })
   }
 
-  const runUpdate = async (targets: Tournament[], scope: 'selected' | 'all') => {
-    if (updating) return
-    const withTnrs = targets.filter((tournament) => chessResultsTnrFromTournament(tournament))
-    if (!withTnrs.length) {
-      showToast(
-        isEs
-          ? 'No hay torneos con enlace a Chess-Results para actualizar.'
-          : 'No tournaments with a Chess-Results link to update.',
-        'info'
-      )
-      return
-    }
-    const skipped = targets.length - withTnrs.length
+  const runUpdate = async (targets: Tournament[], scope: 'selected' | 'all' | 'auto') => {
+    if (updating || !targets.length) return
+    const lookupCount = targets.filter((tournament) => !chessResultsTnrFromTournament(tournament)).length
     if (scope === 'all') {
       const ok = window.confirm(
         isEs
-          ? `¿Actualizar ${withTnrs.length} torneos y descargar las rondas publicadas de cada uno? Puede tardar varios minutos.${skipped ? ` Se omitirán ${skipped} sin enlace a Chess-Results.` : ''}`
-          : `Update ${withTnrs.length} tournaments and download every published round? This can take several minutes.${skipped ? ` ${skipped} without a Chess-Results link will be skipped.` : ''}`
+          ? `¿Actualizar ${targets.length} torneos y descargar las rondas publicadas de cada uno? Puede tardar varios minutos.${lookupCount ? ` ${lookupCount} se buscarán por nombre en Chess-Results.` : ''}`
+          : `Update ${targets.length} tournaments and download every published round? This can take several minutes.${lookupCount ? ` ${lookupCount} will be looked up by name on Chess-Results.` : ''}`
       )
       if (!ok) return
     }
@@ -216,10 +201,10 @@ export function TournamentsPage() {
     setUpdating(true)
     setUpdateProgress({
       index: 1,
-      total: withTnrs.length,
-      name: withTnrs[0].name,
+      total: targets.length,
+      name: targets[0].name,
       round: 0,
-      totalRounds: withTnrs[0].totalRounds ?? 0,
+      totalRounds: targets[0].totalRounds ?? 0,
       snapshots: 0,
       failures: 0
     })
@@ -228,12 +213,12 @@ export function TournamentsPage() {
     let processed = 0
 
     try {
-      for (let index = 0; index < withTnrs.length; index += 1) {
+      for (let index = 0; index < targets.length; index += 1) {
         if (controller.signal.aborted) break
-        const target = withTnrs[index]
+        const target = targets[index]
         setUpdateProgress({
           index: index + 1,
-          total: withTnrs.length,
+          total: targets.length,
           name: target.name,
           round: 0,
           totalRounds: target.totalRounds ?? 0,
@@ -246,7 +231,7 @@ export function TournamentsPage() {
             onProgress: (progress) => {
               setUpdateProgress({
                 index: index + 1,
-                total: withTnrs.length,
+                total: targets.length,
                 name: target.name,
                 round: progress.round,
                 totalRounds: progress.totalRounds,
@@ -263,27 +248,28 @@ export function TournamentsPage() {
           failures += 1
           console.error(reason)
         }
-        if (index < withTnrs.length - 1) {
+        if (index < targets.length - 1) {
           await new Promise((resolve) => window.setTimeout(resolve, 650))
         }
       }
       refresh()
+      const prefix = scope === 'auto' ? (isEs ? 'Actualización automática: ' : 'Automatic update: ') : ''
       if (controller.signal.aborted) {
         showToast(
           isEs
-            ? `Actualización detenida: ${processed} torneos procesados, ${snapshots} cortes nuevos.`
-            : `Update stopped: ${processed} tournaments processed, ${snapshots} new snapshots.`,
+            ? `${prefix}detenida · ${processed} torneos procesados, ${snapshots} cortes nuevos.`
+            : `${prefix}stopped · ${processed} tournaments processed, ${snapshots} new snapshots.`,
           'info'
         )
       } else {
         showToast(
           isEs
-            ? `${processed} torneos actualizados · ${snapshots} cortes nuevos${failures ? ` · ${failures} con problemas` : ''}.`
-            : `${processed} tournaments updated · ${snapshots} new snapshots${failures ? ` · ${failures} with issues` : ''}.`,
+            ? `${prefix}${processed} torneos actualizados · ${snapshots} cortes nuevos${failures ? ` · ${failures} con problemas` : ''}.`
+            : `${prefix}${processed} tournaments updated · ${snapshots} new snapshots${failures ? ` · ${failures} with issues` : ''}.`,
           failures ? 'info' : 'success'
         )
       }
-      setSelectedIds(new Set())
+      if (scope !== 'auto') setSelectedIds(new Set())
     } finally {
       updateAbortRef.current = null
       setUpdating(false)
@@ -294,6 +280,43 @@ export function TournamentsPage() {
   const stopUpdate = () => {
     updateAbortRef.current?.abort()
   }
+
+  const toggleAutoUpdate = async (tournament: Tournament) => {
+    const next = !tournament.autoUpdate
+    await db.setTournamentAutoUpdate(tournament.id, next)
+    refresh()
+    showToast(
+      next
+        ? isEs
+          ? 'Actualización automática activada.'
+          : 'Automatic updates enabled.'
+        : isEs
+          ? 'Actualización automática desactivada.'
+          : 'Automatic updates disabled.',
+      'success'
+    )
+    if (next && !updating) {
+      const last = Date.parse(tournament.importedAt)
+      if (!Number.isFinite(last) || Date.now() - last >= 60 * 60 * 1000) {
+        // Handle later toggles in the same session even if the mount effect
+        // already ran once.
+        autoRunRef.current = true
+        void runUpdate([tournament], 'auto')
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (autoRunRef.current || updating) return
+    const due = tournaments.filter((tournament) => {
+      if (!tournament.autoUpdate) return false
+      const last = Date.parse(tournament.importedAt)
+      return !Number.isFinite(last) || Date.now() - last >= 60 * 60 * 1000
+    })
+    if (!due.length) return
+    autoRunRef.current = true
+    void runUpdate(due, 'auto')
+  }, [tournaments, updating])
 
   const seed = async () => {
     setSeeding(true)
@@ -369,7 +392,7 @@ export function TournamentsPage() {
                   type="checkbox"
                   checked={allPageSelected}
                   onChange={togglePageSelection}
-                  disabled={updating || pageWithTnr.length === 0}
+                  disabled={updating || pageSelectable.length === 0}
                 />
                 <span>{isEs ? 'Seleccionar página' : 'Select page'}</span>
               </label>
@@ -382,10 +405,10 @@ export function TournamentsPage() {
                     ? 'Ninguno seleccionado'
                     : 'None selected'}
               </span>
-              {filtered.length > filteredWithTnr.length ? (
+              {missingTnrCount > 0 ? (
                 <span className="tournament-update-count">
-                  {filtered.length - filteredWithTnr.length}{' '}
-                  {isEs ? 'sin enlace a Chess-Results' : 'without a Chess-Results link'}
+                  {missingTnrCount}{' '}
+                  {isEs ? 'se buscarán por nombre' : 'will be looked up by name'}
                 </span>
               ) : null}
             </div>
@@ -404,8 +427,8 @@ export function TournamentsPage() {
               <button
                 type="button"
                 className="button button--outline button--sm"
-                onClick={() => runUpdate(filteredWithTnr, 'all')}
-                disabled={updating || filteredWithTnr.length === 0}
+                onClick={() => runUpdate(filtered, 'all')}
+                disabled={updating || filtered.length === 0}
                 title={
                   isEs
                     ? 'Actualiza todos los torneos del filtro actual, descargando la clasificación de cada ronda publicada'
@@ -414,9 +437,18 @@ export function TournamentsPage() {
               >
                 <RefreshCw size={15} />
                 {isEs
-                  ? `Actualizar todos los filtrados (${filteredWithTnr.length})`
-                  : `Update all filtered (${filteredWithTnr.length})`}
+                  ? `Actualizar todos los filtrados (${filtered.length})`
+                  : `Update all filtered (${filtered.length})`}
               </button>
+              {selectedIds.size > 0 && !updating ? (
+                <button
+                  type="button"
+                  className="button button--ghost button--sm"
+                  onClick={() => setSelectedIds(new Set())}
+                >
+                  {isEs ? 'Limpiar selección' : 'Clear selection'}
+                </button>
+              ) : null}
               {updating ? (
                 <button type="button" className="button button--outline button--sm" onClick={stopUpdate}>
                   <Square size={14} />
@@ -495,6 +527,7 @@ export function TournamentsPage() {
               </button>
               <span />
             </div>
+            <span className="tournament-select-spacer tournament-select-spacer--action" aria-hidden="true" />
           </div>
           <div className="tournament-list">
             {pager.pagedItems.map((tournament) => {
@@ -510,7 +543,7 @@ export function TournamentsPage() {
                     className="tournament-select-checkbox"
                     checked={selectedIds.has(tournament.id)}
                     onChange={() => toggleSelected(tournament.id)}
-                    disabled={updating || !tnr}
+                    disabled={updating}
                     aria-label={
                       isEs
                         ? `Seleccionar ${tournament.name}`
@@ -522,8 +555,8 @@ export function TournamentsPage() {
                           ? 'Seleccionar para actualizar'
                           : 'Select for update'
                         : isEs
-                          ? 'Sin enlace a Chess-Results'
-                          : 'No Chess-Results link'
+                          ? 'Sin enlace directo: se buscará por nombre en Chess-Results'
+                          : 'No direct link: it will be looked up by name on Chess-Results'
                     }
                   />
                   <Link to={`/tournament/${tournament.id}`} className="tournament-row tournament-row--index">
@@ -567,6 +600,33 @@ export function TournamentsPage() {
                     </span>
                     <ArrowRight size={17} />
                   </Link>
+                  <button
+                    type="button"
+                    className={`tournament-auto-button ${tournament.autoUpdate ? 'is-active' : ''}`}
+                    onClick={() => toggleAutoUpdate(tournament)}
+                    disabled={updating}
+                    aria-pressed={tournament.autoUpdate}
+                    aria-label={
+                      tournament.autoUpdate
+                        ? isEs
+                          ? `Desactivar actualización automática de ${tournament.name}`
+                          : `Disable automatic updates for ${tournament.name}`
+                        : isEs
+                          ? `Activar actualización automática de ${tournament.name}`
+                          : `Enable automatic updates for ${tournament.name}`
+                    }
+                    title={
+                      tournament.autoUpdate
+                        ? isEs
+                          ? 'Actualización automática activada'
+                          : 'Automatic updates enabled'
+                        : isEs
+                          ? 'Activar actualización automática'
+                          : 'Enable automatic updates'
+                    }
+                  >
+                    <Clock3 size={13} />
+                  </button>
                 </div>
               )
             })}

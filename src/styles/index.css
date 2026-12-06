@@ -1050,6 +1050,42 @@ h3 {
   width: 13px;
 }
 
+.tournament-select-spacer--action {
+  width: 28px;
+}
+
+.tournament-auto-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  transition: 140ms ease;
+}
+
+.tournament-auto-button:hover:not(:disabled) {
+  border-color: var(--ink-soft);
+  color: var(--ink);
+}
+
+.tournament-auto-button.is-active {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.tournament-auto-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .tournament-index__head,
 .tournament-row--index {
   display: grid;
