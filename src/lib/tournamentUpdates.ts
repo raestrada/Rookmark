@@ -41,7 +41,7 @@ export interface TournamentUpdateResult {
 
 type UpdateTournament = Pick<
   Tournament,
-  'name' | 'sourceKey' | 'sourceUrl' | 'dateText' | 'totalRounds'
+  'name' | 'sourceKey' | 'sourceUrl' | 'dateText' | 'totalRounds' | 'playersCount' | 'federation'
 >
 
 function requestSignal(signal?: AbortSignal, timeoutMs = 45000): AbortSignal {
@@ -122,7 +122,12 @@ export async function updateTournamentFromChessResults(
 ): Promise<TournamentUpdateResult> {
   const tnr =
     chessResultsTnrFromTournament(tournament) ??
-    (await resolveChessResultsTnr(tournament.name, tournament.dateText, options.signal))
+    (await resolveChessResultsTnr(
+      tournament.name,
+      tournament.dateText,
+      tournament.playersCount,
+      options.signal
+    ))
   if (!tnr) throw new Error('missing-chess-results-tnr')
 
   const sourceUrl = chessResultsTournamentSourceUrl(tnr)
