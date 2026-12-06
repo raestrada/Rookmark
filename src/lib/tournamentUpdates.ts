@@ -1,10 +1,11 @@
-import type { ParsedTournament, Tournament } from '../types'
+import type { ParsedPairing, ParsedTournament, Tournament } from '../types'
 import { ROOKMARK_PROXY_BASE } from './fide'
 import {
   chessResultsTournamentSourceKey,
   chessResultsTournamentSourceUrl
 } from './chessResultsTournaments'
 import { parseSpreadsheetBuffer } from './spreadsheet'
+import { parseChessResultsPairings } from './chessResultsPairings'
 import { resolveChessResultsTnr } from './chessResultsTournamentSearch'
 
 export interface TournamentUpdateStore {
@@ -23,25 +24,32 @@ export interface TournamentUpdateStore {
       snapshotType?: string | null
     }
   ): Promise<string>
+  saveTournamentPairings(
+    tournamentId: string,
+    round: number,
+    pairings: ParsedPairing[]
+  ): Promise<number>
 }
 
 export interface TournamentUpdateProgress {
   round: number
   totalRounds: number
   snapshots: number
+  pairings: number
 }
 
 export interface TournamentUpdateResult {
   tnr: string
   totalRounds: number
   snapshots: number
+  pairings: number
   skipped: number
   errors: string[]
 }
 
 type UpdateTournament = Pick<
   Tournament,
-  'name' | 'sourceKey' | 'sourceUrl' | 'dateText' | 'totalRounds' | 'playersCount' | 'federation'
+  'id' | 'name' | 'sourceKey' | 'sourceUrl' | 'dateText' | 'totalRounds' | 'playersCount' | 'federation'
 >
 
 function requestSignal(signal?: AbortSignal, timeoutMs = 45000): AbortSignal {
@@ -94,6 +102,36 @@ async function fetchSnapshot(
   return response.arrayBuffer()
 }
 
+async function fetchPairings(
+  tnr: string,
+  round: number,
+  signal?: AbortSignal
+): Promise<ArrayBuffer> {
+  const params = new URLSearchParams({
+    lan: '1',
+    zeilen: '0',
+    art: '2',
+    rd: String(round),
+    turdet: 'YES',
+    flag: '30',
+    prt: '4',
+    excel: '2010'
+  })
+  const path = `/tnr${tnr}.aspx?${params.toString()}`
+  const response = await fetch(
+    `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(path)}`,
+    {
+      signal: requestSignal(signal),
+      headers: {
+        Accept:
+          'application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      }
+    }
+  )
+  if (!response.ok) throw new Error(`chess-results-pairings-http-${response.status}`)
+  return response.arrayBuffer()
+}
+
 async function fetchRoundCount(tnr: string, signal?: AbortSignal): Promise<number> {
   const path = `/tnr${tnr}.aspx?lan=1&turdet=YES&flag=30`
   const response = await fetch(
@@ -133,6 +171,7 @@ export async function updateTournamentFromChessResults(
   const sourceUrl = chessResultsTournamentSourceUrl(tnr)
   const sourceKey = chessResultsTournamentSourceKey(tnr)
   let snapshots = 0
+  let pairings = 0
   let skipped = 0
   const errors: string[] = []
 
@@ -165,7 +204,7 @@ export async function updateTournamentFromChessResults(
   } else {
     skipped += 1
   }
-  options.onProgress?.({ round: 0, totalRounds, snapshots })
+  options.onProgress?.({ round: 0, totalRounds, snapshots, pairings })
   if (totalRounds > 0) await pause(600)
 
   for (let round = 1; round <= totalRounds; round += 1) {
@@ -195,7 +234,26 @@ export async function updateTournamentFromChessResults(
       if (options.signal?.aborted) throw reason
       errors.push(`round-${round}: ${reason instanceof Error ? reason.message : 'error'}`)
     }
-    options.onProgress?.({ round, totalRounds, snapshots })
+
+    await pause(400)
+    try {
+      const parsedPairings = parseChessResultsPairings(
+        await fetchPairings(tnr, round, options.signal),
+        round
+      )
+      if (parsedPairings.pairings.length) {
+        pairings += await store.saveTournamentPairings(
+          tournament.id,
+          round,
+          parsedPairings.pairings
+        )
+      }
+    } catch (reason) {
+      if (options.signal?.aborted) throw reason
+      errors.push(`pairings-${round}: ${reason instanceof Error ? reason.message : 'error'}`)
+    }
+
+    options.onProgress?.({ round, totalRounds, snapshots, pairings })
     if (round < totalRounds) {
       // The public proxy allows 120 requests/minute; this keeps a deep batch
       // below that limit even when many tournaments are selected.
@@ -203,5 +261,5 @@ export async function updateTournamentFromChessResults(
     }
   }
 
-  return { tnr, totalRounds, snapshots, skipped, errors }
+  return { tnr, totalRounds, snapshots, pairings, skipped, errors }
 }

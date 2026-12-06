@@ -67,6 +67,7 @@ export function TournamentsPage() {
     round: number
     totalRounds: number
     snapshots: number
+    pairings: number
     failures: number
   } | null>(null)
   const updateAbortRef = useRef<AbortController | null>(null)
@@ -206,9 +207,11 @@ export function TournamentsPage() {
       round: 0,
       totalRounds: targets[0].totalRounds ?? 0,
       snapshots: 0,
+      pairings: 0,
       failures: 0
     })
     let snapshots = 0
+    let pairings = 0
     let failures = 0
     let processed = 0
 
@@ -223,6 +226,7 @@ export function TournamentsPage() {
           round: 0,
           totalRounds: target.totalRounds ?? 0,
           snapshots,
+          pairings,
           failures
         })
         try {
@@ -236,11 +240,13 @@ export function TournamentsPage() {
                 round: progress.round,
                 totalRounds: progress.totalRounds,
                 snapshots: snapshots + progress.snapshots,
+                pairings: pairings + progress.pairings,
                 failures
               })
             }
           })
           snapshots += result.snapshots
+          pairings += result.pairings
           if (result.errors.length) failures += 1
           processed += 1
         } catch (reason) {
@@ -257,15 +263,15 @@ export function TournamentsPage() {
       if (controller.signal.aborted) {
         showToast(
           isEs
-            ? `${prefix}detenida · ${processed} torneos procesados, ${snapshots} cortes nuevos.`
-            : `${prefix}stopped · ${processed} tournaments processed, ${snapshots} new snapshots.`,
+            ? `${prefix}detenida · ${processed} torneos procesados, ${snapshots} cortes y ${pairings} partidas.`
+            : `${prefix}stopped · ${processed} tournaments processed, ${snapshots} snapshots and ${pairings} games.`,
           'info'
         )
       } else {
         showToast(
           isEs
-            ? `${prefix}${processed} torneos actualizados · ${snapshots} cortes nuevos${failures ? ` · ${failures} con problemas` : ''}.`
-            : `${prefix}${processed} tournaments updated · ${snapshots} new snapshots${failures ? ` · ${failures} with issues` : ''}.`,
+            ? `${prefix}${processed} torneos actualizados · ${snapshots} cortes · ${pairings} partidas${failures ? ` · ${failures} con problemas` : ''}.`
+            : `${prefix}${processed} tournaments updated · ${snapshots} snapshots · ${pairings} games${failures ? ` · ${failures} with issues` : ''}.`,
           failures ? 'info' : 'success'
         )
       }
@@ -476,8 +482,8 @@ export function TournamentsPage() {
                 </strong>
                 <small>
                   {isEs
-                    ? `${updateProgress.snapshots} cortes nuevos${updateProgress.failures ? ` · ${updateProgress.failures} con problemas` : ''}`
-                    : `${updateProgress.snapshots} new snapshots${updateProgress.failures ? ` · ${updateProgress.failures} with issues` : ''}`}
+                    ? `${updateProgress.snapshots} cortes · ${updateProgress.pairings} partidas${updateProgress.failures ? ` · ${updateProgress.failures} con problemas` : ''}`
+                    : `${updateProgress.snapshots} snapshots · ${updateProgress.pairings} games${updateProgress.failures ? ` · ${updateProgress.failures} with issues` : ''}`}
                 </small>
                 <div className="progress-track">
                   <span

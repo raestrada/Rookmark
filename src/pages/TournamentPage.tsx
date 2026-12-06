@@ -23,7 +23,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import type { ParsedPlayer, Tournament, TournamentPlayer, TournamentSnapshot } from '../types'
+import type {
+  ParsedPlayer,
+  Tournament,
+  TournamentPairing,
+  TournamentPlayer,
+  TournamentSnapshot
+} from '../types'
 import { cx, formatDate, formatNumber, formatScore, safeExternalUrl } from '../lib/utils'
 import {
   EMPTY_FILTERS,
@@ -57,6 +63,7 @@ export function TournamentPage() {
   const [tournament, setTournament] = useState<Tournament | null>(null)
   const [players, setPlayers] = useState<TournamentPlayer[]>([])
   const [snapshots, setSnapshots] = useState<TournamentSnapshot[]>([])
+  const [pairings, setPairings] = useState<TournamentPairing[]>([])
   const [followed, setFollowed] = useState<Set<string>>(new Set())
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [sortKey, setSortKey] = useState<SortKey>('rank')
@@ -67,7 +74,8 @@ export function TournamentPage() {
   const [snapshotOpen, setSnapshotOpen] = useState<TournamentSnapshot | null>(null)
   const [r1Pairing, setR1Pairing] = useState<PersistedRound1Pairing | null>(null)
   const [r1ColorMode, setR1ColorMode] = useState<'top' | 'bottom'>('top')
-  const [activeTab, setActiveTab] = useState<'details' | 'pairing' | 'prediction'>('details')
+  const [activeTab, setActiveTab] = useState<'details' | 'pairing' | 'rounds' | 'prediction'>('details')
+  const [pairingRound, setPairingRound] = useState<number | null>(null)
   const [r1Busy, setR1Busy] = useState(false)
   const [r1Progress, setR1Progress] = useState<{ done: number; total: number } | null>(null)
 
@@ -78,6 +86,7 @@ export function TournamentPage() {
     setTournament(db.getTournament(id))
     setPlayers(db.getTournamentPlayers(id))
     setSnapshots(db.listSnapshots(id))
+    setPairings(db.listTournamentPairings(id))
     setFollowed(db.followedIds())
     const pairing = db.getRound1Pairing(id)
     setR1Pairing(pairing)
@@ -87,6 +96,7 @@ export function TournamentPage() {
       setActiveTab('details')
       setFilters(EMPTY_FILTERS)
       setSelected(null)
+      setPairingRound(null)
     }
   }, [db, id, revision])
 
@@ -253,6 +263,23 @@ export function TournamentPage() {
     () => (snapshotOpen ? db.getSnapshotPlayers(snapshotOpen.id) : []),
     [db, revision, snapshotOpen]
   )
+  const pairingRounds = useMemo(
+    () => [...new Set(pairings.map((pairing) => pairing.round))].sort((a, b) => b - a),
+    [pairings]
+  )
+  const currentPairingRound =
+    pairingRound !== null && pairingRounds.includes(pairingRound)
+      ? pairingRound
+      : pairingRounds[0] ?? null
+  const currentPairings = useMemo(
+    () =>
+      currentPairingRound === null
+        ? []
+        : pairings
+            .filter((pairing) => pairing.round === currentPairingRound)
+            .sort((a, b) => (a.board ?? 9999) - (b.board ?? 9999)),
+    [pairings, currentPairingRound]
+  )
   const snapshotTitle = snapshotOpen
     ? snapshotOpen.isFinal
       ? isEs
@@ -390,6 +417,17 @@ export function TournamentPage() {
           >
             <Trophy size={15} /> {isEs ? 'Detalle del torneo' : 'Tournament details'} ({players.length})
           </button>
+          {pairings.length ? (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'rounds'}
+              className={cx('dash-tab', activeTab === 'rounds' && 'is-active')}
+              onClick={() => setActiveTab('rounds')}
+            >
+              <Swords size={15} /> {isEs ? 'Emparejamientos' : 'Pairings'} ({pairings.length})
+            </button>
+          ) : null}
           {isUnstarted || r1Pairing ? (
             <button
               type="button"
@@ -556,6 +594,86 @@ export function TournamentPage() {
           onSelectPlayer={(player) => setSelected(player)}
           onPlayersRefreshed={(fresh) => setPlayers(fresh)}
         />
+      ) : null}
+
+      {activeTab === 'rounds' ? (
+        <section className="standings-panel">
+          <div className="standings-toolbar">
+            <div className="snapshot-chips">
+              {pairingRounds.map((roundValue) => (
+                <button
+                  key={roundValue}
+                  type="button"
+                  className={cx('snapshot-chip', roundValue === currentPairingRound && 'is-final')}
+                  onClick={() => setPairingRound(roundValue)}
+                >
+                  {isEs ? `Ronda ${roundValue}` : `Round ${roundValue}`}
+                </button>
+              ))}
+            </div>
+            <span className="result-count">
+              {currentPairings.length} {isEs ? 'partidas' : 'games'}
+            </span>
+          </div>
+          <div className="table-scroll standings-table-wrap">
+            <table className="standings-table">
+              <thead>
+                <tr>
+                  <th>{isEs ? 'Tab.' : 'Board'}</th>
+                  <th className="align-left">{isEs ? 'Blancas' : 'White'}</th>
+                  <th>{isEs ? 'Resultado' : 'Result'}</th>
+                  <th className="align-left">{isEs ? 'Negras' : 'Black'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {currentPairings.map((pairing) => (
+                  <tr key={pairing.id}>
+                    <td>{pairing.board ?? '—'}</td>
+                    <td className="align-left">
+                      <span className="title-row" style={{ justifyContent: 'flex-start' }}>
+                        {pairing.whiteTitle ? (
+                          <span className="title-badge">{pairing.whiteTitle}</span>
+                        ) : null}
+                        {pairing.whitePlayerId ? (
+                          <Link to={`/following/${pairing.whitePlayerId}`}>
+                            <strong>{pairing.whiteName}</strong>
+                          </Link>
+                        ) : (
+                          <strong>{pairing.whiteName}</strong>
+                        )}
+                      </span>
+                      <small className="muted">
+                        {formatNumber(pairing.whiteRating, locale)} ·{' '}
+                        {formatScore(pairing.whitePoints)} pts
+                      </small>
+                    </td>
+                    <td>
+                      <strong>{pairing.result}</strong>
+                    </td>
+                    <td className="align-left">
+                      <span className="title-row" style={{ justifyContent: 'flex-start' }}>
+                        {pairing.blackTitle ? (
+                          <span className="title-badge">{pairing.blackTitle}</span>
+                        ) : null}
+                        {pairing.blackPlayerId ? (
+                          <Link to={`/following/${pairing.blackPlayerId}`}>
+                            <strong>{pairing.blackName}</strong>
+                          </Link>
+                        ) : (
+                          <strong>{pairing.blackName}</strong>
+                        )}
+                      </span>
+                      <small className="muted">
+                        {formatNumber(pairing.blackRating, locale)} ·{' '}
+                        {formatScore(pairing.blackPoints)} pts
+                      </small>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       ) : null}
 
       {activeTab === 'details' ? (
