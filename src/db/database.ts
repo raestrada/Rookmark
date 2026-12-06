@@ -881,6 +881,77 @@ export class RookmarkDatabase {
     return row ? asFollowedPlayer(row) : null
   }
 
+  /**
+   * Creates or updates the standalone player record for a FIDE profile. Used by
+   * the "search PGNs by FIDE ID" flow so imported games can be linked even when
+   * the player was not part of a previously imported tournament.
+   */
+  async ensureFidePlayer(input: {
+    fideId: string
+    name: string
+    federation?: string | null
+    title?: string | null
+    sex?: string | null
+    birthYear?: number | null
+  }): Promise<string> {
+    const existing = this.one<{ id: string }>(
+      `SELECT p.id FROM players p
+       LEFT JOIN follows f ON f.player_id = p.id
+       WHERE p.fide_id = ?
+       ORDER BY CASE WHEN f.player_id IS NOT NULL THEN 0 ELSE 1 END
+       LIMIT 1`,
+      [input.fideId]
+    )
+    // Reuse a player already imported from a tournament before this FIDE ID flow
+    // created a second row. Only merge when the name (and federation, when both
+    // are known) matches unambiguously, so two different people are never fused.
+    let nameMatchId: string | null = null
+    if (!existing) {
+      const candidates = this.query<{ id: string; federation: string | null; is_followed: number }>(
+        `SELECT p.id, p.federation, CASE WHEN f.player_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed
+         FROM players p
+         LEFT JOIN follows f ON f.player_id = p.id
+         WHERE p.normalized_name = ? AND (p.fide_id IS NULL OR p.fide_id = '')`,
+        [normalizeName(input.name)]
+      )
+      const federation = input.federation ?? null
+      const compatible = federation
+        ? candidates.filter((row) => row.federation === null || row.federation === federation)
+        : candidates
+      const exact = federation ? compatible.filter((row) => row.federation === federation) : compatible
+      const pool = exact.length ? exact : compatible
+      if (pool.length === 1) nameMatchId = pool[0].id
+    }
+    const id =
+      existing?.id ??
+      nameMatchId ??
+      playerId(input.fideId, input.name, input.federation ?? null, input.birthYear ?? null)
+    this.db.run(
+      `INSERT INTO players(id, fide_id, name, normalized_name, federation, title, sex, birth_year, club)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+       ON CONFLICT(id) DO UPDATE SET
+         fide_id=COALESCE(excluded.fide_id, players.fide_id),
+         name=excluded.name,
+         normalized_name=excluded.normalized_name,
+         federation=COALESCE(excluded.federation, players.federation),
+         title=COALESCE(excluded.title, players.title),
+         sex=COALESCE(excluded.sex, players.sex),
+         birth_year=COALESCE(excluded.birth_year, players.birth_year)`,
+      [
+        id,
+        input.fideId,
+        input.name,
+        normalizeName(input.name),
+        input.federation ?? null,
+        input.title ?? null,
+        input.sex ?? null,
+        input.birthYear ?? null
+      ]
+    )
+    await this.persist()
+    return id
+  }
+
   listGames(query = '', limit = 50): Game[] {
     const tokens = normalizeName(query).split(/\s+/).filter(Boolean)
     if (!tokens.length) {
