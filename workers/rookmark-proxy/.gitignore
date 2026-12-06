@@ -1,2 +1,3 @@
 .cache/
+.wrangler/
 data/fide-data.sql

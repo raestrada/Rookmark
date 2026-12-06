@@ -11,6 +11,7 @@ browser cannot call directly:
 | `GET /fide/calculations?id=..&period=YYYY-MM-DD&rating=0` | FIDE rating-calculation HTML fragment. |
 | `GET /chess-results?path=/tnr123.aspx?...` | Proxies a chess-results page (HTML, Excel, PGN). |
 | `POST /chess-results?path=/PartieSuche.aspx` | Same for form posts; the body is forwarded. |
+| `GET /chess-results/player-tournaments?fide=:id` | JSON list of Chess-Results tournaments played by a FIDE ID. |
 | `GET /proxy?url=https://s2.chess-results.com/...` | Allow-listed host proxy. |
 
 All responses include `Access-Control-Allow-Origin: *`.
