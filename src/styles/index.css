@@ -6351,7 +6351,62 @@ h3 {
 }
 
 .club-history-card {
-  margin-bottom: 16px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.club-history-card__summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px;
+  cursor: pointer;
+  color: var(--muted);
+  list-style: none;
+}
+
+.club-history-card__summary::-webkit-details-marker {
+  display: none;
+}
+
+.club-history-card__summary h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.club-history-card__current {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.74rem;
+}
+
+.club-history-card__summary::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 0.15s ease;
+}
+
+.club-history-card[open] .club-history-card__summary::after {
+  transform: rotate(-135deg);
+}
+
+.club-history-card[open] .club-history {
+  margin-top: 10px;
 }
 
 .club-history {
