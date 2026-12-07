@@ -2884,6 +2884,10 @@ h3 {
   border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
 }
 
+.fide-progress--inline {
+  position: static;
+}
+
 .fide-progress__head {
   display: flex;
   align-items: center;

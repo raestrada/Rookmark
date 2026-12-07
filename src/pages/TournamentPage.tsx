@@ -7,12 +7,14 @@ import {
   CheckCircle2,
   Clock3,
   ExternalLink,
+  FileUp,
   Heart,
   LoaderCircle,
   MapPin,
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Square,
   Swords,
   Trash2,
   TrendingUp,
@@ -30,7 +32,7 @@ import type {
   TournamentPlayer,
   TournamentSnapshot
 } from '../types'
-import { cx, formatDate, formatNumber, formatScore, safeExternalUrl } from '../lib/utils'
+import { cx, formatDate, formatDuration, formatNumber, formatScore, safeExternalUrl } from '../lib/utils'
 import {
   EMPTY_FILTERS,
   PlayerFiltersPanel,
@@ -46,6 +48,7 @@ import {
   type PersistedRound1Pairing
 } from '../engine/swissPairing'
 import { cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
+import { updateTournamentFromChessResults } from '../lib/tournamentUpdates'
 import { ImportDialog } from '../components/ImportDialog'
 import { Modal } from '../components/Modal'
 import { TournamentPredictionTab } from '../components/TournamentPredictionTab'
@@ -78,6 +81,17 @@ export function TournamentPage() {
   const [pairingRound, setPairingRound] = useState<number | null>(null)
   const [r1Busy, setR1Busy] = useState(false)
   const [r1Progress, setR1Progress] = useState<{ done: number; total: number } | null>(null)
+  const [autoBusy, setAutoBusy] = useState(false)
+  const [sourceUpdating, setSourceUpdating] = useState(false)
+  const [sourceProgress, setSourceProgress] = useState<{
+    round: number
+    totalRounds: number
+    snapshots: number
+    pairings: number
+    startedAt: number
+  } | null>(null)
+  const sourceAbortRef = useRef<AbortController | null>(null)
+  const autoRunRef = useRef<string | null>(null)
 
   const prevTournamentIdRef = useRef<string | undefined>(undefined)
 
@@ -103,6 +117,110 @@ export function TournamentPage() {
   const isEs = locale.startsWith('es')
   const isUnstarted = tournament ? isTournamentUnstarted(tournament) : false
   const r1BoardsPager = usePagination(r1Pairing?.boards ?? [], 15, `${tournament?.id ?? ''}:${r1Pairing?.calculatedAt ?? ''}`)
+
+  useEffect(() => {
+    return () => {
+      sourceAbortRef.current?.abort()
+    }
+  }, [])
+
+  const refreshTournamentFromSource = async () => {
+    if (!tournament || sourceUpdating) return
+    const controller = new AbortController()
+    sourceAbortRef.current = controller
+    setSourceUpdating(true)
+    setSourceProgress({
+      round: 0,
+      totalRounds: tournament.totalRounds ?? 0,
+      snapshots: 0,
+      pairings: 0,
+      startedAt: Date.now()
+    })
+    try {
+      const result = await updateTournamentFromChessResults(db, tournament, {
+        signal: controller.signal,
+        onProgress: (progress) => {
+          setSourceProgress((current) =>
+            current
+              ? {
+                  ...current,
+                  round: progress.round,
+                  totalRounds: progress.totalRounds,
+                  snapshots: progress.snapshots,
+                  pairings: progress.pairings
+                }
+              : current
+          )
+        }
+      })
+      refresh()
+      showToast(
+        isEs
+          ? `Torneo actualizado: ${result.snapshots} cortes · ${result.pairings} partidas${result.errors.length ? ` · ${result.errors.length} avisos` : ''}.`
+          : `Tournament updated: ${result.snapshots} snapshots · ${result.pairings} games${result.errors.length ? ` · ${result.errors.length} warnings` : ''}.`,
+        result.errors.length ? 'info' : 'success'
+      )
+    } catch (reason) {
+      if ((reason as Error)?.name !== 'AbortError') {
+        const message = reason instanceof Error ? reason.message : 'error'
+        showToast(
+          message === 'missing-chess-results-tnr'
+            ? isEs
+              ? 'No se encontró este torneo en Chess-Results.'
+              : 'This tournament was not found on Chess-Results.'
+            : message.startsWith('chess-results-')
+              ? isEs
+                ? 'No se pudo descargar el torneo desde Chess-Results. Revisa la conexión e inténtalo de nuevo.'
+                : 'Could not download the tournament from Chess-Results. Check your connection and try again.'
+              : message,
+          'error'
+        )
+      }
+    } finally {
+      sourceAbortRef.current = null
+      setSourceProgress(null)
+      setSourceUpdating(false)
+    }
+  }
+
+  const toggleAutoUpdate = async () => {
+    if (!tournament || autoBusy) return
+    setAutoBusy(true)
+    try {
+      const next = !tournament.autoUpdate
+      await db.setTournamentAutoUpdate(tournament.id, next)
+      refresh()
+      showToast(
+        next
+          ? isEs
+            ? 'Actualización automática activada.'
+            : 'Automatic updates enabled.'
+          : isEs
+            ? 'Actualización automática desactivada.'
+            : 'Automatic updates disabled.',
+        'success'
+      )
+      if (next && !sourceUpdating) {
+        const last = Date.parse(tournament.importedAt)
+        if (!Number.isFinite(last) || Date.now() - last >= 60 * 60 * 1000) {
+          autoRunRef.current = tournament.id
+          void refreshTournamentFromSource()
+        }
+      }
+    } finally {
+      setAutoBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!tournament || !tournament.autoUpdate || sourceUpdating) return
+    if (autoRunRef.current === tournament.id) return
+    autoRunRef.current = tournament.id
+    const last = Date.parse(tournament.importedAt)
+    if (!Number.isFinite(last) || Date.now() - last >= 60 * 60 * 1000) {
+      void refreshTournamentFromSource()
+    }
+  }, [tournament?.id, tournament?.autoUpdate])
 
   const handleCalculateRound1 = async () => {
     if (!tournament || r1Busy) return
@@ -311,6 +429,24 @@ export function TournamentPage() {
     )
   }
 
+  const sourcePercent = sourceProgress
+    ? sourceProgress.totalRounds > 0
+      ? Math.min(100, Math.max(5, Math.round((sourceProgress.round / sourceProgress.totalRounds) * 100)))
+      : sourceProgress.snapshots > 0
+        ? 50
+        : 10
+    : 0
+  const sourceElapsed = sourceProgress ? Math.max(0, (Date.now() - sourceProgress.startedAt) / 1000) : 0
+  const sourceStageLabel = sourceProgress
+    ? sourceProgress.round === 0
+      ? isEs
+        ? 'Descargando y guardando la lista inicial…'
+        : 'Downloading and saving the starting list…'
+      : isEs
+        ? `Procesando ronda ${sourceProgress.round} de ${sourceProgress.totalRounds || '?'}…`
+        : `Processing round ${sourceProgress.round} of ${sourceProgress.totalRounds || '?'}…`
+    : ''
+
   return (
     <div className="page">
       <Link to="/tournaments" className="back-link">
@@ -354,15 +490,106 @@ export function TournamentPage() {
           ) : null}
         </div>
         <div className="tournament-hero__actions">
-          <button className="button button--outline button--sm" onClick={() => setUpdateOpen(true)}>
-            <RefreshCw size={15} />
-            {intl.formatMessage({ id: 'tournament.updateData' })}
+          <button
+            className="button button--primary button--sm"
+            onClick={refreshTournamentFromSource}
+            disabled={sourceUpdating || tournament.isDemo}
+            title={
+              tournament.isDemo
+                ? isEs
+                  ? 'Los torneos de demostración no tienen fuente Chess-Results'
+                  : 'Demo tournaments have no Chess-Results source'
+                : isEs
+                  ? 'Descargar la última lista inicial y todas las rondas publicadas desde Chess-Results'
+                  : 'Download the latest starting list and every published round from Chess-Results'
+            }
+          >
+            {sourceUpdating ? (
+              <LoaderCircle size={15} className="spin" />
+            ) : (
+              <RefreshCw size={15} />
+            )}
+            {sourceUpdating
+              ? isEs
+                ? 'Actualizando…'
+                : 'Updating…'
+              : isEs
+                ? 'Actualizar torneo'
+                : 'Update tournament'}
+          </button>
+          {sourceUpdating ? (
+            <button
+              className="button button--outline button--sm"
+              onClick={() => sourceAbortRef.current?.abort()}
+            >
+              <Square size={13} />
+              {isEs ? 'Detener' : 'Stop'}
+            </button>
+          ) : null}
+          <button
+            className={`button button--sm ${tournament.autoUpdate ? 'button--primary' : 'button--outline'}`}
+            onClick={toggleAutoUpdate}
+            disabled={autoBusy || sourceUpdating || tournament.isDemo}
+            aria-pressed={tournament.autoUpdate}
+            title={
+              tournament.autoUpdate
+                ? isEs
+                  ? 'Actualización automática activada'
+                  : 'Automatic updates enabled'
+                : isEs
+                  ? 'Activar actualización automática de este torneo'
+                  : 'Enable automatic updates for this tournament'
+            }
+          >
+            {autoBusy ? <LoaderCircle size={14} className="spin" /> : <Clock3 size={14} />}
+            {tournament.autoUpdate
+              ? isEs
+                ? 'Auto: activa'
+                : 'Auto: on'
+              : isEs
+                ? 'Auto-actualizar'
+                : 'Auto-update'}
+          </button>
+          <button
+            className="icon-button"
+            onClick={() => setUpdateOpen(true)}
+            title={
+              isEs
+                ? 'Importar una nueva clasificación desde archivo Excel'
+                : 'Import a new ranking from an Excel file'
+            }
+            aria-label={isEs ? 'Importar archivo' : 'Import file'}
+          >
+            <FileUp size={17} />
           </button>
           <button className="icon-button icon-button--danger" onClick={removeTournament} title={intl.formatMessage({ id: 'tournament.remove' })}>
             <Trash2 size={18} />
           </button>
         </div>
       </header>
+
+      {sourceProgress ? (
+        <div className="fide-progress fide-progress--import" role="status" aria-live="polite">
+          <div className="fide-progress__head">
+            <span className="kicker">
+              <LoaderCircle size={13} className="spin" />{' '}
+              {isEs ? 'Actualizando desde Chess-Results' : 'Updating from Chess-Results'}
+            </span>
+            <strong>{sourcePercent}%</strong>
+          </div>
+          <div className="progress-track progress-track--thick">
+            <span style={{ width: `${sourcePercent}%` }} />
+          </div>
+          <div className="fide-progress__meta">
+            <strong>{sourceStageLabel}</strong>
+            <span>
+              {sourceProgress.snapshots} {isEs ? 'cortes' : 'snapshots'} ·{' '}
+              {sourceProgress.pairings} {isEs ? 'partidas' : 'games'} ·{' '}
+              {formatDuration(sourceElapsed)}
+            </span>
+          </div>
+        </div>
+      ) : null}
 
       {!tournament.isFinal ? (
         <div className="inline-alert inline-alert--warning tournament-partial">

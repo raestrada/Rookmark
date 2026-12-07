@@ -36,7 +36,7 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { FollowedPlayer, Game, GamePhase, PlayerClub } from '../types'
 import { buildReplay } from '../lib/pgn'
-import { cx, formatDate, formatNumber } from '../lib/utils'
+import { cx, formatDate, formatDuration, formatNumber } from '../lib/utils'
 import { StockfishEngine } from '../engine/stockfish'
 import { analyzeFullGame, type FullGameAnalysis } from '../engine/analysis'
 import {
@@ -68,7 +68,7 @@ import {
   syncPlayerFideProfileIfNeeded,
   type PlayerFideProfile
 } from '../lib/fide'
-import { syncPlayerOnlineGames } from '../lib/onlineGames'
+import { syncPlayerOnlineGames, type OnlineSyncProgress } from '../lib/onlineGames'
 
 const DEPTHS = { quick: 8, standard: 12, deep: 16 } as const
 
@@ -108,6 +108,9 @@ export function PlayerDashboardPage() {
   const [chessComUserInput, setChessComUserInput] = useState('')
   const [fideBusy, setFideBusy] = useState(false)
   const [pgnSyncBusy, setPgnSyncBusy] = useState(false)
+  const [pgnSyncProgress, setPgnSyncProgress] = useState<
+    (OnlineSyncProgress & { startedAt: number }) | null
+  >(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [batchRunning, setBatchRunning] = useState(false)
   const [batchProgress, setBatchProgress] = useState<{
@@ -429,12 +432,23 @@ export function PlayerDashboardPage() {
   const handleSyncOnlineGames = async () => {
     if (!player || pgnSyncBusy) return
     setPgnSyncBusy(true)
+    const startedAt = Date.now()
+    setPgnSyncProgress({
+      phase: 'broadcasts',
+      added: 0,
+      duplicates: 0,
+      discarded: 0,
+      fetched: 0,
+      startedAt
+    })
     try {
       await db.savePlayerOnlineHandles(player.id, {
         lichessUser: lichessUserInput,
         chessComUser: chessComUserInput
       })
-      const summary = await syncPlayerOnlineGames(db, player)
+      const summary = await syncPlayerOnlineGames(db, player, {
+        onProgress: (progress) => setPgnSyncProgress({ ...progress, startedAt })
+      })
       refresh()
       if (summary.added > 0) {
         showToast(
@@ -463,6 +477,7 @@ export function PlayerDashboardPage() {
       showToast(isEs ? 'Error al buscar PGNs en Lichess/Chess.com.' : 'Failed to fetch PGNs from Lichess/Chess.com.', 'error')
     } finally {
       setPgnSyncBusy(false)
+      setPgnSyncProgress(null)
     }
   }
 
@@ -647,6 +662,54 @@ export function PlayerDashboardPage() {
       )}
     </div>
   )
+
+  const pgnSyncBase =
+    pgnSyncProgress?.phase === 'broadcasts'
+      ? 10
+      : pgnSyncProgress?.phase === 'lichess'
+        ? 30
+        : pgnSyncProgress?.phase === 'chesscom'
+          ? 50
+          : 50
+  const pgnSyncPercent = pgnSyncProgress
+    ? pgnSyncProgress.phase === 'saving'
+      ? Math.min(
+          100,
+          50 +
+            Math.round(
+              ((pgnSyncProgress.index ?? 0) / Math.max(1, pgnSyncProgress.total ?? 1)) * 50
+            )
+        )
+      : pgnSyncBase
+    : 0
+  const pgnSyncElapsed = pgnSyncProgress
+    ? Math.max(0, (Date.now() - pgnSyncProgress.startedAt) / 1000)
+    : 0
+  const pgnSyncEta =
+    pgnSyncProgress?.phase === 'saving' &&
+    pgnSyncProgress.index &&
+    pgnSyncProgress.total &&
+    pgnSyncProgress.index > 0
+      ? (pgnSyncElapsed / pgnSyncProgress.index) *
+        Math.max(0, pgnSyncProgress.total - pgnSyncProgress.index)
+      : null
+  const pgnSyncStageLabel = pgnSyncProgress
+    ? pgnSyncProgress.phase === 'broadcasts'
+      ? isEs
+        ? 'Buscando en Lichess Broadcasts (OTB)…'
+        : 'Searching Lichess Broadcasts (OTB)…'
+      : pgnSyncProgress.phase === 'lichess'
+        ? isEs
+          ? 'Buscando en Lichess…'
+          : 'Searching Lichess…'
+        : pgnSyncProgress.phase === 'chesscom'
+          ? isEs
+            ? 'Buscando en Chess.com…'
+            : 'Searching Chess.com…'
+          : isEs
+            ? `Guardando partida ${pgnSyncProgress.index ?? 0} de ${pgnSyncProgress.total ?? 0}…`
+            : `Saving game ${pgnSyncProgress.index ?? 0} of ${pgnSyncProgress.total ?? 0}…`
+    : ''
 
   return (
     <div className="page player-dashboard">
@@ -885,6 +948,31 @@ export function PlayerDashboardPage() {
           </div>
         </div>
       </header>
+
+      {pgnSyncProgress ? (
+        <div className="fide-progress fide-progress--inline" role="status" aria-live="polite">
+          <div className="fide-progress__head">
+            <span className="kicker">
+              <LoaderCircle size={13} className="spin" />{' '}
+              {isEs ? 'Buscando PGNs nuevos' : 'Searching for new PGNs'}
+            </span>
+            <strong>{pgnSyncPercent}%</strong>
+          </div>
+          <div className="progress-track progress-track--thick">
+            <span style={{ width: `${pgnSyncPercent}%` }} />
+          </div>
+          <div className="fide-progress__meta">
+            <strong>{pgnSyncStageLabel}</strong>
+            <span>
+              {pgnSyncProgress.fetched} {isEs ? 'encontradas' : 'found'} ·{' '}
+              {pgnSyncProgress.added} {isEs ? 'nuevas' : 'new'} ·{' '}
+              {pgnSyncProgress.duplicates} {isEs ? 'ya existían' : 'already saved'} ·{' '}
+              {formatDuration(pgnSyncElapsed)}
+              {pgnSyncEta !== null ? ` · ~${formatDuration(pgnSyncEta)} ${isEs ? 'restantes' : 'left'}` : ''}
+            </span>
+          </div>
+        </div>
+      ) : null}
 
       {fideEditorOpen ? (
         <section className="fide-editor-card">

@@ -19,6 +19,16 @@ export interface OnlineSyncSummary {
   }
 }
 
+export interface OnlineSyncProgress {
+  phase: 'broadcasts' | 'lichess' | 'chesscom' | 'saving'
+  index?: number
+  total?: number
+  added: number
+  duplicates: number
+  discarded: number
+  fetched: number
+}
+
 export interface OnlineGameStore {
   getPlayerOnlineHandles(playerId: string): OnlineHandles
   getPlayerTournamentHistory(playerId: string): Array<{ name: string; dateText?: string | null }>
@@ -385,35 +395,72 @@ export function isUsableGame(game: ParsedGame): boolean {
 export async function syncPlayerOnlineGames(
   store: OnlineGameStore,
   player: Pick<FollowedPlayer, 'id' | 'name' | 'fideId'>,
-  options?: { signal?: AbortSignal; maxUserGames?: number }
+  options?: {
+    signal?: AbortSignal
+    maxUserGames?: number
+    onProgress?: (progress: OnlineSyncProgress) => void
+  }
 ): Promise<OnlineSyncSummary> {
   const handles = store.getPlayerOnlineHandles(player.id)
   const history = store.getPlayerTournamentHistory(player.id)
   const tournamentNames = history.slice(0, MAX_TOURNAMENT_QUERIES).map((t) => t.name)
+  const baseProgress = { added: 0, duplicates: 0, discarded: 0, fetched: 0 }
 
+  options?.onProgress?.({ phase: 'broadcasts', ...baseProgress })
   const broadcastGames = await fetchLichessBroadcastGamesForPlayer(player, tournamentNames, options?.signal)
-  const lichessUserGames = handles.lichessUser
-    ? await fetchLichessUserGames(handles.lichessUser, options?.maxUserGames ?? 40, options?.signal).catch(() => [])
-    : []
-  const chessComGames = handles.chessComUser
-    ? await fetchChessComUserGames(handles.chessComUser, 2, options?.maxUserGames ?? 50, options?.signal).catch(() => [])
-    : []
+  let lichessUserGames: ParsedGame[] = []
+  if (handles.lichessUser) {
+    options?.onProgress?.({
+      phase: 'lichess',
+      ...baseProgress,
+      fetched: broadcastGames.length
+    })
+    lichessUserGames = await fetchLichessUserGames(
+      handles.lichessUser,
+      options?.maxUserGames ?? 40,
+      options?.signal
+    ).catch(() => [])
+  }
+  let chessComGames: ParsedGame[] = []
+  if (handles.chessComUser) {
+    options?.onProgress?.({
+      phase: 'chesscom',
+      ...baseProgress,
+      fetched: broadcastGames.length + lichessUserGames.length
+    })
+    chessComGames = await fetchChessComUserGames(
+      handles.chessComUser,
+      2,
+      options?.maxUserGames ?? 50,
+      options?.signal
+    ).catch(() => [])
+  }
 
   const all = [...broadcastGames, ...lichessUserGames, ...chessComGames]
   let added = 0
   let duplicates = 0
   let discarded = 0
 
-  for (const parsed of all) {
+  for (let index = 0; index < all.length; index += 1) {
+    const parsed = all[index]
     if (options?.signal?.aborted) break
     if (!isUsableGame(parsed)) {
       discarded += 1
-      continue
+    } else {
+      const saved = await store.saveGame(parsed)
+      await store.linkGameToPlayer(saved.id, player.id)
+      if (saved.duplicate) duplicates += 1
+      else added += 1
     }
-    const saved = await store.saveGame(parsed)
-    await store.linkGameToPlayer(saved.id, player.id)
-    if (saved.duplicate) duplicates += 1
-    else added += 1
+    options?.onProgress?.({
+      phase: 'saving',
+      index: index + 1,
+      total: all.length,
+      added,
+      duplicates,
+      discarded,
+      fetched: all.length
+    })
   }
 
   return {
