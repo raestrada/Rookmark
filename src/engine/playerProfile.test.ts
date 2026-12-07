@@ -254,3 +254,59 @@ describe('computeGameQualityScore', () => {
     expect(shortForfeit).toBeGreaterThan(unanalyzed)
   })
 })
+
+describe('buildPlayerCoachingProfile time windows and evolution', () => {
+  it('defaults to recency-weighted metrics while keeping exact counts and supporting 6m/1y/all windows', () => {
+    const player = makePlayer()
+    const refMs = Date.UTC(2026, 6, 1)
+
+    const old1 = { ...makeGame('old1', player.name, 'Rival A', '0-1'), date: '2024.06.01' }
+    const old2 = { ...makeGame('old2', player.name, 'Rival B', '0-1'), date: '2024.08.01' }
+    const mid1 = { ...makeGame('mid1', player.name, 'Rival C', '1-0'), date: '2025.10.01' }
+    const rec1 = { ...makeGame('rec1', player.name, 'Rival D', '1-0'), date: '2026.05.15' }
+    const rec2 = { ...makeGame('rec2', player.name, 'Rival E', '1-0'), date: '2026.06.15' }
+
+    const makeEnriched = (plies: number, whiteAcpl: number, whiteAcc: number, whiteBlunders: number): FullGameAnalysis => ({
+      ...makeAnalysis(plies, whiteAcpl, whiteAcc, whiteBlunders),
+      opening: null
+    })
+
+    const analyses = new Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>([
+      ['old1', { depth: 12, analyzedAt: '2024-06-02', analysis: makeEnriched(60, 90, 62, 3) }],
+      ['old2', { depth: 12, analyzedAt: '2024-08-02', analysis: makeEnriched(60, 86, 64, 2) }],
+      ['mid1', { depth: 12, analyzedAt: '2025-10-02', analysis: makeEnriched(60, 50, 78, 1) }],
+      ['rec1', { depth: 12, analyzedAt: '2026-05-16', analysis: makeEnriched(60, 28, 89, 0) }],
+      ['rec2', { depth: 12, analyzedAt: '2026-06-16', analysis: makeEnriched(60, 26, 91, 0) }]
+    ])
+
+    const games = [old1, old2, mid1, rec1, rec2]
+    const weighted = buildPlayerCoachingProfile(player, games, analyses, { referenceDateMs: refMs })
+    const allTime = buildPlayerCoachingProfile(player, games, analyses, { referenceDateMs: refMs, window: 'all' })
+    const last6m = buildPlayerCoachingProfile(player, games, analyses, { referenceDateMs: refMs, window: '6m' })
+    const last1y = buildPlayerCoachingProfile(player, games, analyses, { referenceDateMs: refMs, window: '1y' })
+
+    // Weighted mode reflects recent improvement while keeping discrete counts across all 5 games
+    expect(weighted.timeWindow).toBe('weighted')
+    expect(weighted.analyzedGames).toBe(5)
+    expect(weighted.overall.wins).toBe(3)
+    expect(weighted.overall.losses).toBe(2)
+    expect(weighted.overall.avgAccuracy!).toBeGreaterThan(allTime.overall.avgAccuracy!)
+    expect(weighted.overall.avgAcpl!).toBeLessThan(allTime.overall.avgAcpl!)
+    expect(weighted.phases.endgame.avgAccuracy!).toBeGreaterThan(allTime.phases.endgame.avgAccuracy!)
+
+    // Hard windows filter games cleanly
+    expect(last6m.analyzedGames).toBe(2)
+    expect(last6m.overall.wins).toBe(2)
+    expect(last6m.overall.losses).toBe(0)
+    expect(last6m.overall.avgAccuracy).toBe(90)
+    expect(last6m.unfilteredTotalGames).toBe(5)
+
+    expect(last1y.analyzedGames).toBe(3)
+
+    // Evolution detects positive accuracy gain and negative ACPL drop
+    expect(weighted.evolution).not.toBeNull()
+    expect(weighted.evolution!.accuracyDelta!).toBeGreaterThan(10)
+    expect(weighted.evolution!.acplDelta!).toBeLessThan(-20)
+    expect(weighted.evolution!.phases.opening!).toBeGreaterThan(10)
+  })
+})

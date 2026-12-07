@@ -248,7 +248,25 @@ describe('compactHistoryContent & assistant tools', () => {
       JSON.stringify({ player: 'Victoria' }),
       { db, isEs: true, getEngine: () => fakeEngine }
     )
-    expect((profileRes.payload as { player: { fideStandard: number } }).player.fideStandard).toBe(1450)
+    const profilePayload = profileRes.payload as {
+      player: { fideStandard: number }
+      strength: { estimatedElo: number | null; sigma: number | null; source: string | null }
+      coaching: { timeWindow: string; isRecencyWeighted: boolean }
+    }
+    expect(profilePayload.player.fideStandard).toBe(1450)
+    expect(profilePayload.strength.estimatedElo).not.toBeNull()
+    expect(profilePayload.strength.sigma).not.toBeNull()
+    expect(profilePayload.coaching.timeWindow).toBe('weighted')
+    expect(profilePayload.coaching.isRecencyWeighted).toBe(true)
+
+    const allWindowRes = await executeAssistantToolCall(
+      'get_player_profile',
+      JSON.stringify({ player: 'Victoria', window: 'all' }),
+      { db, isEs: true, getEngine: () => fakeEngine }
+    )
+    expect(
+      (allWindowRes.payload as { coaching: { timeWindow: string; isRecencyWeighted: boolean } }).coaching
+    ).toMatchObject({ timeWindow: 'all', isRecencyWeighted: false })
   })
 
   it('keeps tools declared with tool_choice="none" on final synthesis and handles multi-turn follow-up cleanly', async () => {

@@ -20,7 +20,7 @@ export const ASSISTANT_SCHEMA_DOC = `ESQUEMA SQLITE DISPONIBLE EN ROOKMARK (solo
 
 HERRAMIENTAS DISPONIBLES:
 - \`run_sql\`: Consultas SELECT / WITH de solo lectura para rankings, filtros, promedios y cruces entre torneos y partidas. Recuerda filtrar partidas anómalas con \`plies >= 8 AND plies <= 250\` al promediar ACPL/precisión.
-- \`get_player_profile\`: Perfil GM calibrado (Elo estimado por ACPL, arquetipo, aperturas, fases, splits Blancas/Negras y torneos) de un jugador seguido.
+- \`get_player_profile\`: Fuerza estimada temporal Kalman (\`elo ± sigma\`, tendencia Elo/año y línea temporal), métricas de motor ponderadas por recencia por defecto (\`window="weighted"\`, o \`"6m"\`/\`"1y"\`/\`"all"\`), deltas de evolución por fase/estilo, arquetipo, aperturas, splits Blancas/Negras y torneos de un jugador seguido.
 - \`inspect_game\`: Lee el PGN completo numerado (sin truncamiento) y los momentos críticos Stockfish guardados (\`ply\`, \`fenBefore\`, \`playedSan\`, \`bestMoveSan\`, \`cpLoss\`) de un \`game_id\`.
 - \`evaluate_position\`: Ejecuta **Stockfish WASM local** (MultiPV 3) sobre cualquier \`fen\` o sobre \`game_id\` + \`ply\`. Devuelve mejor jugada SAN, evaluación y 3 variantes principales.
 - \`analyze_game_stockfish\`: Ejecuta **Stockfish WASM local** sobre una partida completa (\`game_id\`), guarda el análisis en SQLite y devuelve precisión, ACPL y momentos críticos. Úsala cuando una partida aún no esté analizada o se pida análisis de motor.

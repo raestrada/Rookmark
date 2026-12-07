@@ -9185,6 +9185,70 @@ button.player-id-chip:hover {
   color: var(--muted);
 }
 
+.section-heading--wrap {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.engine-window-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.engine-window-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.engine-window-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.engine-window-btn:hover {
+  color: var(--ink);
+}
+
+.engine-window-btn.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.metric-delta {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.metric-delta--good {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.metric-delta--bad {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.12);
+}
+
 .player-inline-link {
   color: inherit;
   text-decoration: none;
