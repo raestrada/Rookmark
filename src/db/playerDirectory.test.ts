@@ -10,6 +10,7 @@ async function openTestDb() {
   const raw = new SQL.Database()
   raw.run(`
     CREATE TABLE players (id TEXT PRIMARY KEY, fide_id TEXT, name TEXT NOT NULL, normalized_name TEXT NOT NULL, federation TEXT, title TEXT, sex TEXT, birth_year INTEGER, club TEXT);
+    CREATE TABLE player_clubs (player_id TEXT NOT NULL, club TEXT NOT NULL, normalized_club TEXT NOT NULL, first_seen TEXT, last_seen TEXT, last_tournament_id TEXT, last_tournament_date TEXT, observations INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (player_id, normalized_club));
     CREATE TABLE follows (player_id TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL);
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE tournaments (id TEXT PRIMARY KEY, name TEXT NOT NULL, imported_at TEXT NOT NULL, total_rounds INTEGER);
@@ -96,6 +97,17 @@ describe('player directory search', () => {
   it('lists federations present in the directory', async () => {
     const { db } = await seed()
     expect(db.listPlayerFederations().map((row) => row.federation).sort()).toEqual(['NOR', 'PER', 'USA'])
+  })
+
+  it('keeps club history and displays the most recent club', async () => {
+    const { db } = await seed()
+
+    await db.recordPlayerClub('p2', 'Lima Chess', { tournamentDate: '2026-02-01' })
+    await db.recordPlayerClub('p2', 'Club De Ajedrez Chile', { tournamentDate: '2026-09-12' })
+
+    const clubs = db.getPlayerClubs('p2')
+    expect(clubs.map((club) => club.club)).toEqual(['Club De Ajedrez Chile', 'Lima Chess'])
+    expect(db.getPlayerRecord('p2')?.club).toBe('Club De Ajedrez Chile')
   })
 
   it('resolves non-followed players with aggregate tournament data', async () => {
