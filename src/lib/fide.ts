@@ -188,8 +188,21 @@ export async function syncPlayerFideProfileIfNeeded(
   }
   try {
     const fresh = await fetchFideProfile(fideId)
-    await store.savePlayerFideProfile(playerId, fresh)
-    return { profile: fresh, updated: true }
+    // FIDE occasionally answers with ratings omitted (for example when the
+    // official page is temporarily unavailable). Do not wipe a good saved
+    // rating just because the refresh came back empty.
+    const merged = {
+      ...fresh,
+      name: fresh.name ?? existing?.name ?? null,
+      federation: fresh.federation ?? existing?.federation ?? null,
+      title: fresh.title ?? existing?.title ?? null,
+      birthYear: fresh.birthYear ?? existing?.birthYear ?? null,
+      standard: fresh.standard ?? existing?.standard ?? null,
+      rapid: fresh.rapid ?? existing?.rapid ?? null,
+      blitz: fresh.blitz ?? existing?.blitz ?? null
+    }
+    await store.savePlayerFideProfile(playerId, merged)
+    return { profile: merged, updated: true }
   } catch {
     return { profile: existing, updated: false }
   }

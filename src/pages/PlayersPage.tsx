@@ -154,7 +154,7 @@ export function PlayersPage() {
                 >
                   <option value="relevance">{isEs ? 'Relevancia' : 'Relevance'}</option>
                   <option value="name">{isEs ? 'Nombre (A–Z)' : 'Name (A–Z)'}</option>
-                  <option value="rating">{isEs ? 'Elo' : 'Rating'}</option>
+                  <option value="rating">{isEs ? 'Elo FIDE' : 'FIDE Elo'}</option>
                   <option value="tournaments">{isEs ? 'Torneos' : 'Tournaments'}</option>
                   <option value="games">{isEs ? 'Partidas PGN' : 'PGN games'}</option>
                 </select>
@@ -229,7 +229,7 @@ export function PlayersPage() {
                         className={cx('follow-th-sort', sortKey === 'rating' && 'is-active')}
                         onClick={() => changeSort('rating')}
                       >
-                        Elo
+                        {isEs ? 'Elo FIDE' : 'FIDE Elo'}
                         {sortKey === 'rating' ? (
                           sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
                         ) : null}
@@ -294,8 +294,20 @@ export function PlayersPage() {
                           <FederationFlag code={player.federation} />
                         </span>
                       </td>
-                      <td className="follow-table__hide-mobile">
-                        <strong>{player.rating ? formatNumber(player.rating, locale) : '—'}</strong>
+                      <td
+                        className="follow-table__hide-mobile"
+                        title={
+                          isEs
+                            ? 'Elo FIDE real. La estimación desde torneos aparece como secundaria.'
+                            : 'Real FIDE rating. The tournament estimate is shown as secondary.'
+                        }
+                      >
+                        <div className="rating-stack">
+                          <strong>{player.fideRating ? formatNumber(player.fideRating, locale) : '—'}</strong>
+                          {player.rating && player.rating !== player.fideRating ? (
+                            <small>Est. {formatNumber(player.rating, locale)}</small>
+                          ) : null}
+                        </div>
                       </td>
                       <td>
                         <strong>{formatNumber(player.tournamentsCount, locale)}</strong>

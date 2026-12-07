@@ -32,7 +32,10 @@ function isDirectoryEntry(player: PickerPlayer): player is PlayerDirectoryEntry 
 function playerMeta(player: PickerPlayer, isEs: boolean): string {
   const bits: string[] = []
   if (player.title) bits.push(player.title)
-  if (isDirectoryEntry(player) && player.rating) bits.push(`ELO ${player.rating}`)
+  if (isDirectoryEntry(player)) {
+    const rating = player.fideRating ?? player.rating
+    if (rating) bits.push(`ELO ${rating}`)
+  }
   if (player.federation) bits.push(player.federation)
   if (player.tournamentsCount) {
     bits.push(`${player.tournamentsCount} ${isEs ? 'torneos' : 'events'}`)
@@ -42,7 +45,8 @@ function playerMeta(player: PickerPlayer, isEs: boolean): string {
 
 function optionMeta(player: PlayerDirectoryEntry, isEs: boolean): string {
   const bits: string[] = []
-  if (player.rating) bits.push(`ELO ${player.rating}`)
+  if (player.fideRating) bits.push(`ELO FIDE ${player.fideRating}`)
+  else if (player.rating) bits.push(`ELO ${player.rating}`)
   if (player.club) bits.push(player.club)
   if (player.tournamentsCount) bits.push(`${player.tournamentsCount} ${isEs ? 'torneos' : 'events'}`)
   if (player.gamesCount) bits.push(`${player.gamesCount} PGN`)
@@ -108,6 +112,7 @@ export function PlayerPicker({
         birthYear: player.birthYear,
         club: player.club,
         rating: null,
+        fideRating: null,
         tournamentsCount: player.tournamentsCount,
         gamesCount: 0,
         isFollowed: true,
