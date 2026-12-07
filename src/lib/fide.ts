@@ -103,7 +103,7 @@ export function ageFromBirthYear(birthYear: number | null): number | null {
  * lists unrated players); when FIDE throttles the cloud IP, falls back to the Lichess
  * mirror of the official FIDE lists, which includes all three ratings.
  */
-export async function fetchFideProfile(rawId: string): Promise<PlayerFideProfile> {
+export async function fetchFideProfile(rawId: string, signal?: AbortSignal): Promise<PlayerFideProfile> {
   const fideId = cleanFideId(rawId)
   if (!fideId) {
     throw new Error('ID FIDE inválido (debe tener entre 4 y 12 dígitos).')
@@ -111,7 +111,7 @@ export async function fetchFideProfile(rawId: string): Promise<PlayerFideProfile
 
   let official: OfficialFidePayload | null = null
   try {
-    official = await fetchOfficialFideProfile(fideId)
+    official = await fetchOfficialFideProfile(fideId, signal)
   } catch (error) {
     // A 404 means neither the official page nor the mirror lists the ID.
     if (error instanceof Error && error.message === 'fide-proxy-http-404') {
@@ -137,7 +137,7 @@ export async function fetchFideProfile(rawId: string): Promise<PlayerFideProfile
 
   let mirror: OfficialFidePayload
   try {
-    mirror = await fetchLichessFideMirror(fideId)
+    mirror = await fetchLichessFideMirror(fideId, signal)
   } catch (error) {
     if (error instanceof Error && error.message === 'lichess-mirror-http-404') {
       throw new Error(
@@ -168,6 +168,45 @@ export function isFideProfileStale(profile: PlayerFideProfile | null, maxAgeHour
 }
 
 /**
+ * Keeps the last known profile fields when a refresh comes back incomplete.
+ * FIDE occasionally answers with ratings omitted when its page is throttled.
+ */
+function mergeFideProfile(
+  existing: PlayerFideProfile | null,
+  fresh: PlayerFideProfile
+): PlayerFideProfile {
+  return {
+    ...fresh,
+    name: fresh.name ?? existing?.name ?? null,
+    federation: fresh.federation ?? existing?.federation ?? null,
+    title: fresh.title ?? existing?.title ?? null,
+    birthYear: fresh.birthYear ?? existing?.birthYear ?? null,
+    standard: fresh.standard ?? existing?.standard ?? null,
+    rapid: fresh.rapid ?? existing?.rapid ?? null,
+    blitz: fresh.blitz ?? existing?.blitz ?? null
+  }
+}
+
+/**
+ * Forces a network refresh for a player's FIDE profile, regardless of cache
+ * age or manual edits. Used by explicit "update now" actions.
+ */
+export async function refreshPlayerFideProfile(
+  store: FideProfileStore,
+  playerId: string,
+  rawFideId: string | null | undefined,
+  signal?: AbortSignal
+): Promise<{ profile: PlayerFideProfile | null; updated: boolean }> {
+  const existing = store.getPlayerFideProfile(playerId)
+  const fideId = cleanFideId(rawFideId ?? existing?.fideId ?? '')
+  if (!fideId) return { profile: existing, updated: false }
+  const fresh = await fetchFideProfile(fideId, signal)
+  const merged = mergeFideProfile(existing, fresh)
+  await store.savePlayerFideProfile(playerId, merged)
+  return { profile: merged, updated: true }
+}
+
+/**
  * Ensures a player's FIDE profile is cached in SQLite if they have a valid FIDE ID
  * and no fresh profile exists yet. Network failures silently fall back to cached data.
  */
@@ -187,22 +226,7 @@ export async function syncPlayerFideProfileIfNeeded(
     return { profile: existing, updated: false }
   }
   try {
-    const fresh = await fetchFideProfile(fideId)
-    // FIDE occasionally answers with ratings omitted (for example when the
-    // official page is temporarily unavailable). Do not wipe a good saved
-    // rating just because the refresh came back empty.
-    const merged = {
-      ...fresh,
-      name: fresh.name ?? existing?.name ?? null,
-      federation: fresh.federation ?? existing?.federation ?? null,
-      title: fresh.title ?? existing?.title ?? null,
-      birthYear: fresh.birthYear ?? existing?.birthYear ?? null,
-      standard: fresh.standard ?? existing?.standard ?? null,
-      rapid: fresh.rapid ?? existing?.rapid ?? null,
-      blitz: fresh.blitz ?? existing?.blitz ?? null
-    }
-    await store.savePlayerFideProfile(playerId, merged)
-    return { profile: merged, updated: true }
+    return await refreshPlayerFideProfile(store, playerId, fideId)
   } catch {
     return { profile: existing, updated: false }
   }
