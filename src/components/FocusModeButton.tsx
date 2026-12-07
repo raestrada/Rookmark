@@ -56,7 +56,7 @@ export function FocusModeButton({ active, onToggle, isEs, className }: FocusMode
       : 'Fullscreen (F)'
 
   return (
-    <span className="focus-mode-control">
+    <span className={cx('focus-mode-control', active && 'is-active')}>
       <button
         type="button"
         className={cx('button button--outline button--sm focus-mode-button', className)}
@@ -73,20 +73,27 @@ export function FocusModeButton({ active, onToggle, isEs, className }: FocusMode
         <span className="focus-mode-button__label">
           {active ? (isEs ? 'Salir' : 'Exit') : isEs ? 'Pantalla completa' : 'Fullscreen'}
         </span>
-        {!active ? (
-          <kbd className="focus-mode-button__kbd" aria-hidden="true">
-            F
-          </kbd>
-        ) : null}
+        <kbd className="focus-mode-button__kbd" aria-hidden="true">
+          {active ? 'Esc' : 'F'}
+        </kbd>
       </button>
 
       {showHint && !active ? (
         <span className="focus-mode-hint" id={hintId} role="status">
           <Maximize2 size={13} />
-          <span>
-            {isEs ? '¿Tablero pequeño? Activa Pantalla completa' : 'Small board? Try Fullscreen'}
+          <button
+            type="button"
+            className="focus-mode-hint__action"
+            onClick={() => {
+              setShowHint(false)
+              onToggle()
+            }}
+          >
+            <span>
+              {isEs ? '¿Tablero pequeño? Activa Pantalla completa' : 'Small board? Try Fullscreen'}
+            </span>
             <kbd aria-hidden="true">F</kbd>
-          </span>
+          </button>
           <button
             type="button"
             className="focus-mode-hint__close"

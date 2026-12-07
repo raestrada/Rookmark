@@ -12710,6 +12710,53 @@ html[data-focus-mode='true'] .page {
   flex: none;
 }
 
+.focus-mode-button {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--accent-strong);
+  font-weight: 700;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.focus-mode-button:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  color: var(--accent-strong);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* In focus mode the exit control stays pinned in the corner so it is always
+   visible, whatever chrome the view hides. */
+.focus-mode-control.is-active {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  z-index: 90;
+}
+
+.focus-mode-control.is-active .focus-mode-button {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--surface);
+  box-shadow: 0 8px 22px rgba(23, 42, 36, 0.22);
+}
+
+.focus-mode-control.is-active .focus-mode-button:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+  transform: translateY(-1px);
+}
+
+.focus-mode-control.is-active .focus-mode-button__kbd {
+  border-color: color-mix(in srgb, var(--surface) 45%, transparent);
+  background: transparent;
+  color: inherit;
+}
+
 .focus-mode-button__label {
   white-space: nowrap;
 }
@@ -12752,10 +12799,21 @@ html[data-focus-mode='true'] .page {
   animation: focus-hint-in 0.18s ease-out;
 }
 
-.focus-mode-hint > span {
+.focus-mode-hint__action {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.focus-mode-hint__action:hover {
+  color: var(--text-primary);
 }
 
 .focus-mode-hint kbd {
@@ -12835,7 +12893,7 @@ html[data-focus-mode='true'] .analysis-workspace .game-header__actions {
   gap: 4px;
 }
 
-html[data-focus-mode='true'] .analysis-workspace .game-header__actions > :not(.focus-mode-button) {
+html[data-focus-mode='true'] .analysis-workspace .game-header__actions > :not(.focus-mode-control) {
   display: none;
 }
 
@@ -13047,6 +13105,10 @@ html[data-focus-mode='true'] .trainer-top {
   flex: 0 0 auto;
 }
 
+html[data-focus-mode='true'] .trainer-stats {
+  padding-right: 112px;
+}
+
 html[data-focus-mode='true'] .trainer-layout {
   flex: 1;
   min-height: 0;
@@ -13129,7 +13191,7 @@ html[data-focus-mode='true'] .trainer-panel {
     overflow-x: auto;
   }
 
-  html[data-focus-mode='true'] .analysis-workspace .game-header__actions > :not(.focus-mode-button) {
+  html[data-focus-mode='true'] .analysis-workspace .game-header__actions > :not(.focus-mode-control) {
     display: none;
   }
 
@@ -13180,6 +13242,10 @@ html[data-focus-mode='true'] .trainer-panel {
   .focus-mode-button__label,
   .focus-mode-button__kbd {
     display: none;
+  }
+
+  .focus-mode-control.is-active .focus-mode-button__label {
+    display: inline;
   }
 
   .focus-mode-hint kbd {
