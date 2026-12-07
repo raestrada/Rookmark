@@ -45,7 +45,8 @@ import {
   toTemporalGames,
   type GameColorFilter,
   type GameSortOrder,
-  type OpeningRepertoireRow
+  type OpeningRepertoireRow,
+  type ProfileTimeWindow
 } from '../engine/playerProfile'
 import { formatStrengthTrend } from '../engine/strengthModel'
 import { buildTournamentProfile } from '../engine/tournamentProfile'
@@ -78,6 +79,21 @@ function phaseLabel(phase: GamePhase, isEs: boolean): string {
   if (phase === 'opening') return isEs ? 'Apertura' : 'Opening'
   if (phase === 'middlegame') return isEs ? 'Medio juego' : 'Middlegame'
   return isEs ? 'Final' : 'Endgame'
+}
+
+function formatMetricDelta(
+  delta: number | null | undefined,
+  opts: { unit: string; threshold: number; lowerIsBetter?: boolean }
+): { text: string; tone: 'good' | 'bad' } | null {
+  if (delta === null || delta === undefined || Math.abs(delta) < opts.threshold) return null
+  const isPositive = delta > 0
+  const arrow = isPositive ? '↗' : '↘'
+  const sign = isPositive ? '+' : '-'
+  const isGood = opts.lowerIsBetter ? !isPositive : isPositive
+  return {
+    text: `${arrow} ${sign}${Math.abs(delta)}${opts.unit}`,
+    tone: isGood ? 'good' : 'bad'
+  }
 }
 
 export function PlayerDashboardPage() {
@@ -114,6 +130,7 @@ export function PlayerDashboardPage() {
     (OnlineSyncProgress & { startedAt: number }) | null
   >(null)
   const [exportOpen, setExportOpen] = useState(false)
+  const [engineWindow, setEngineWindow] = useState<ProfileTimeWindow>('weighted')
   const [batchRunning, setBatchRunning] = useState(false)
   const [batchProgress, setBatchProgress] = useState<{
     gameIndex: number
@@ -134,6 +151,7 @@ export function PlayerDashboardPage() {
     if (isNewPlayer) {
       setLoadingPlayer(true)
       defaultTabSetRef.current = false
+      setEngineWindow('weighted')
       stopRef.current = true
       engineRef.current?.destroy()
       engineRef.current = null
@@ -211,9 +229,20 @@ export function PlayerDashboardPage() {
     if (!player) return null
     return buildPlayerCoachingProfile(player, games, analyses, {
       tournamentDates,
-      birthYear: fideProfile?.birthYear ?? player.birthYear
+      birthYear: fideProfile?.birthYear ?? player.birthYear,
+      window: 'weighted'
     })
   }, [player, games, analyses, tournamentDates, fideProfile?.birthYear])
+
+  const engineProfile = useMemo(() => {
+    if (!player || !profile) return null
+    if (engineWindow === 'weighted') return profile
+    return buildPlayerCoachingProfile(player, games, analyses, {
+      tournamentDates,
+      birthYear: fideProfile?.birthYear ?? player.birthYear,
+      window: engineWindow
+    })
+  }, [player, profile, games, analyses, tournamentDates, fideProfile?.birthYear, engineWindow])
 
   const tournamentProfile = useMemo(
     () => buildTournamentProfile(tournamentHistory),
@@ -547,12 +576,47 @@ export function PlayerDashboardPage() {
       )
     }
 
-    if (profile.analyzedGames === 0) return items
+    const activeProfile = engineProfile ?? profile
+    if (activeProfile.analyzedGames === 0) return items
+
+    const ev = activeProfile.evolution
+    if (ev) {
+      const accD = ev.accuracyDelta
+      const acplD = ev.acplDelta
+      const phaseChanges = (['opening', 'middlegame', 'endgame'] as GamePhase[])
+        .map((p) => ({ phase: p, delta: ev.phases[p] }))
+        .filter((x): x is { phase: GamePhase; delta: number } => x.delta !== null && Math.abs(x.delta) >= 4)
+        .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+      if ((accD !== null && Math.abs(accD) >= 2.5) || (acplD !== null && Math.abs(acplD) >= 6) || phaseChanges.length > 0) {
+        const parts: string[] = []
+        if (accD !== null && Math.abs(accD) >= 1.5) {
+          parts.push(
+            isEs
+              ? `precisión ${accD > 0 ? `+${accD}` : accD}%`
+              : `accuracy ${accD > 0 ? `+${accD}` : accD}%`
+          )
+        }
+        if (acplD !== null && Math.abs(acplD) >= 4) {
+          parts.push(`ACPL ${acplD > 0 ? `+${acplD}` : acplD} CP`)
+        }
+        if (phaseChanges.length > 0) {
+          const top = phaseChanges[0]
+          parts.push(
+            `${phaseLabel(top.phase, isEs).toLowerCase()} ${top.delta > 0 ? `+${top.delta}` : top.delta}%`
+          )
+        }
+        items.push(
+          isEs
+            ? `Evolución reciente (${ev.comparedGames.recent} vs ${ev.comparedGames.previous} partidas): ${parts.join(' · ')}.`
+            : `Recent evolution (${ev.comparedGames.recent} vs ${ev.comparedGames.previous} games): ${parts.join(' · ')}.`
+        )
+      }
+    }
 
     const phaseEntries = [
-      { key: 'opening' as const, label: phaseLabel('opening', isEs), acc: profile.phases.opening.avgAccuracy },
-      { key: 'middlegame' as const, label: phaseLabel('middlegame', isEs), acc: profile.phases.middlegame.avgAccuracy },
-      { key: 'endgame' as const, label: phaseLabel('endgame', isEs), acc: profile.phases.endgame.avgAccuracy }
+      { key: 'opening' as const, label: phaseLabel('opening', isEs), acc: activeProfile.phases.opening.avgAccuracy },
+      { key: 'middlegame' as const, label: phaseLabel('middlegame', isEs), acc: activeProfile.phases.middlegame.avgAccuracy },
+      { key: 'endgame' as const, label: phaseLabel('endgame', isEs), acc: activeProfile.phases.endgame.avgAccuracy }
     ].filter((e): e is { key: GamePhase; label: string; acc: number } => e.acc !== null)
 
     if (phaseEntries.length >= 2) {
@@ -566,45 +630,45 @@ export function PlayerDashboardPage() {
       )
     }
 
-    if (profile.style.tactical !== null && profile.style.positional !== null) {
-      const diff = profile.style.tactical - profile.style.positional
+    if (activeProfile.style.tactical !== null && activeProfile.style.positional !== null) {
+      const diff = activeProfile.style.tactical - activeProfile.style.positional
       if (Math.abs(diff) >= 6) {
         items.push(
           diff > 0
             ? isEs
-              ? `Perfil más fuerte en táctica (${profile.style.tactical}%) que en juego posicional (${profile.style.positional}%).`
-              : `Stronger in tactics (${profile.style.tactical}%) than positional play (${profile.style.positional}%).`
+              ? `Perfil más fuerte en táctica (${activeProfile.style.tactical}%) que en juego posicional (${activeProfile.style.positional}%).`
+              : `Stronger in tactics (${activeProfile.style.tactical}%) than positional play (${activeProfile.style.positional}%).`
             : isEs
-              ? `Perfil más sólido en estrategia/posición (${profile.style.positional}%) que en táctica aguda (${profile.style.tactical}%).`
-              : `Stronger in positional play (${profile.style.positional}%) than sharp tactics (${profile.style.tactical}%).`
+              ? `Perfil más sólido en estrategia/posición (${activeProfile.style.positional}%) que en táctica aguda (${activeProfile.style.tactical}%).`
+              : `Stronger in positional play (${activeProfile.style.positional}%) than sharp tactics (${activeProfile.style.tactical}%).`
         )
       }
     }
 
-    if (profile.asWhite.avgAccuracy !== null && profile.asBlack.avgAccuracy !== null) {
-      const colorDiff = Math.round((profile.asWhite.avgAccuracy - profile.asBlack.avgAccuracy) * 10) / 10
+    if (activeProfile.asWhite.avgAccuracy !== null && activeProfile.asBlack.avgAccuracy !== null) {
+      const colorDiff = Math.round((activeProfile.asWhite.avgAccuracy - activeProfile.asBlack.avgAccuracy) * 10) / 10
       if (Math.abs(colorDiff) >= 5) {
         items.push(
           colorDiff > 0
             ? isEs
-              ? `Mejor precisión con Blancas (${profile.asWhite.avgAccuracy}%) que con Negras (${profile.asBlack.avgAccuracy}%).`
-              : `Higher accuracy with White (${profile.asWhite.avgAccuracy}%) than Black (${profile.asBlack.avgAccuracy}%).`
+              ? `Mejor precisión con Blancas (${activeProfile.asWhite.avgAccuracy}%) que con Negras (${activeProfile.asBlack.avgAccuracy}%).`
+              : `Higher accuracy with White (${activeProfile.asWhite.avgAccuracy}%) than Black (${activeProfile.asBlack.avgAccuracy}%).`
             : isEs
-              ? `Mejor precisión con Negras (${profile.asBlack.avgAccuracy}%) que con Blancas (${profile.asWhite.avgAccuracy}%).`
-              : `Higher accuracy with Black (${profile.asBlack.avgAccuracy}%) than White (${profile.asWhite.avgAccuracy}%).`
+              ? `Mejor precisión con Negras (${activeProfile.asBlack.avgAccuracy}%) que con Blancas (${activeProfile.asWhite.avgAccuracy}%).`
+              : `Higher accuracy with Black (${activeProfile.asBlack.avgAccuracy}%) than White (${activeProfile.asWhite.avgAccuracy}%).`
         )
       }
     }
 
-    const endgamePct = Math.round((profile.reachedDistribution.endgame / profile.analyzedGames) * 100)
+    const endgamePct = Math.round((activeProfile.reachedDistribution.endgame / activeProfile.analyzedGames) * 100)
     items.push(
       isEs
-        ? `${endgamePct}% de las partidas analizadas llegaron a final (${profile.reachedDistribution.endgame}/${profile.analyzedGames}).`
-        : `${endgamePct}% of analyzed games reached an endgame (${profile.reachedDistribution.endgame}/${profile.analyzedGames}).`
+        ? `${endgamePct}% de las partidas analizadas llegaron a final (${activeProfile.reachedDistribution.endgame}/${activeProfile.analyzedGames}).`
+        : `${endgamePct}% of analyzed games reached an endgame (${activeProfile.reachedDistribution.endgame}/${activeProfile.analyzedGames}).`
     )
 
     return items
-  }, [profile, fideProfile, tournamentProfile, combinedElo.elo, combinedElo.sigma, combinedElo.trendEloPerYear, combinedElo.trendDirection, isEs])
+  }, [profile, engineProfile, fideProfile, tournamentProfile, combinedElo.elo, combinedElo.sigma, combinedElo.trendEloPerYear, combinedElo.trendDirection, isEs])
 
   if (loadingPlayer) {
     return (
@@ -617,7 +681,7 @@ export function PlayerDashboardPage() {
     )
   }
 
-  if (!player || !profile) {
+  if (!player || !profile || !engineProfile) {
     return (
       <div className="page">
         <Link to="/players" className="back-link">
@@ -1264,44 +1328,111 @@ export function PlayerDashboardPage() {
       {/* Overview: Stockfish review for linked PGNs. */}
       {activeTab === 'overview' ? (
         <>
-          <div className="section-heading">
+          <div className="section-heading section-heading--wrap">
             <div>
               <span className="kicker">PGN · Stockfish</span>
               <h2>{isEs ? 'Revisión del motor' : 'Engine review'}</h2>
             </div>
-            <span className="result-count">
-              {profile.analyzedGames}/{profile.totalGames}
-            </span>
+            <div className="engine-window-bar">
+              {profile.analyzedGames > 0 ? (
+                <div
+                  className="engine-window-switch"
+                  role="tablist"
+                  aria-label={isEs ? 'Ventana temporal de métricas' : 'Metrics time window'}
+                  title={
+                    isEs
+                      ? 'Actual (ponderado) aplica decaimiento exponencial por recencia, igual que la Fuerza estimada.'
+                      : 'Current (weighted) applies exponential recency decay, matching Estimated Elo.'
+                  }
+                >
+                  {(
+                    [
+                      { id: 'weighted', es: 'Actual (ponderado)', en: 'Current (weighted)' },
+                      { id: '6m', es: '6 meses', en: '6 months' },
+                      { id: '1y', es: '1 año', en: '1 year' },
+                      { id: 'all', es: 'Todo', en: 'All time' }
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={engineWindow === opt.id}
+                      className={`engine-window-btn ${engineWindow === opt.id ? 'is-active' : ''}`}
+                      onClick={() => setEngineWindow(opt.id)}
+                    >
+                      {isEs ? opt.es : opt.en}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <span className="result-count">
+                {engineProfile.analyzedGames}/{engineProfile.totalGames}
+              </span>
+            </div>
           </div>
 
-          {profile.analyzedGames > 0 ? (
+          {engineProfile.analyzedGames > 0 ? (
             <>
           <section className="stat-strip">
+            {(() => {
+              const accDelta = formatMetricDelta(engineProfile.evolution?.accuracyDelta, {
+                unit: '%',
+                threshold: 1.5
+              })
+              const acplDelta = formatMetricDelta(engineProfile.evolution?.acplDelta, {
+                unit: ' CP',
+                threshold: 4,
+                lowerIsBetter: true
+              })
+              const sfEloLabel =
+                engineWindow === 'weighted'
+                  ? combinedElo.elo
+                    ? ` · ~${combinedElo.elo} Elo`
+                    : ''
+                  : engineProfile.estimatedElo
+                    ? ` · ~${engineProfile.estimatedElo} Elo`
+                    : ''
+              return (
+                <>
             <div className="stat-card">
               <Target size={18} />
-              <strong>{profile.overall.avgAccuracy !== null ? `${profile.overall.avgAccuracy}%` : '—'}</strong>
+              <strong>
+                {engineProfile.overall.avgAccuracy !== null ? `${engineProfile.overall.avgAccuracy}%` : '—'}
+                {accDelta ? (
+                  <span className={`metric-delta metric-delta--${accDelta.tone}`}>{accDelta.text}</span>
+                ) : null}
+              </strong>
               <span>{isEs ? 'Precisión global' : 'Overall accuracy'}</span>
             </div>
             <div className="stat-card">
               <Activity size={18} />
-              <strong>{profile.overall.avgAcpl !== null ? `${profile.overall.avgAcpl} CP` : '—'}</strong>
+              <strong>
+                {engineProfile.overall.avgAcpl !== null ? `${engineProfile.overall.avgAcpl} CP` : '—'}
+                {acplDelta ? (
+                  <span className={`metric-delta metric-delta--${acplDelta.tone}`}>{acplDelta.text}</span>
+                ) : null}
+              </strong>
               <span>
                 {isEs ? 'ACPL medio' : 'Avg ACPL'}
-                {combinedElo.elo ? ` · ~${combinedElo.elo} Elo` : ''}
+                {sfEloLabel}
               </span>
             </div>
+                </>
+              )
+            })()}
             <div className="stat-card">
               <Sparkles size={18} />
-              <strong>{profile.totalBrilliant}</strong>
+              <strong>{engineProfile.totalBrilliant}</strong>
               <span>{isEs ? 'Brillantes (!!)' : 'Brilliant (!!)'}</span>
             </div>
             <div className="stat-card">
               <Trophy size={18} />
               <strong>
-                {profile.overall.wins}-{profile.overall.draws}-{profile.overall.losses}
+                {engineProfile.overall.wins}-{engineProfile.overall.draws}-{engineProfile.overall.losses}
               </strong>
               <span>
-                {isEs ? 'Score' : 'Score'} ({profile.overall.scorePercent}%)
+                {isEs ? 'Score' : 'Score'} ({engineProfile.overall.scorePercent}%)
               </span>
             </div>
           </section>
@@ -1314,19 +1445,30 @@ export function PlayerDashboardPage() {
                   <BarChart3 size={17} /> {isEs ? 'Precisión por etapa' : 'Accuracy by phase'}
                 </h3>
                 <span className="soft-badge">
-                  {isEs ? 'Blancas' : 'White'} {profile.asWhite.avgAccuracy ?? '—'}% · {isEs ? 'Negras' : 'Black'}{' '}
-                  {profile.asBlack.avgAccuracy ?? '—'}%
+                  {isEs ? 'Blancas' : 'White'} {engineProfile.asWhite.avgAccuracy ?? '—'}% · {isEs ? 'Negras' : 'Black'}{' '}
+                  {engineProfile.asBlack.avgAccuracy ?? '—'}%
                 </span>
               </div>
 
               <div className="meter-list">
                 {(['opening', 'middlegame', 'endgame'] as GamePhase[]).map((phase) => {
-                  const data = profile.phases[phase]
+                  const data = engineProfile.phases[phase]
                   const pct = data.avgAccuracy ?? 0
+                  const phaseDelta = formatMetricDelta(engineProfile.evolution?.phases[phase], {
+                    unit: '%',
+                    threshold: 2
+                  })
                   return (
                     <div className="meter-row" key={phase}>
                       <div className="meter-row__top">
-                        <strong>{phaseLabel(phase, isEs)}</strong>
+                        <strong>
+                          {phaseLabel(phase, isEs)}
+                          {phaseDelta ? (
+                            <span className={`metric-delta metric-delta--${phaseDelta.tone}`}>
+                              {phaseDelta.text}
+                            </span>
+                          ) : null}
+                        </strong>
                         <span>
                           {data.avgAccuracy !== null ? `${data.avgAccuracy}%` : '—'}
                           {data.avgAcpl !== null ? ` · ${data.avgAcpl} CP` : ''}
@@ -1345,13 +1487,13 @@ export function PlayerDashboardPage() {
                 <span className="filter-label">{isEs ? 'Hasta qué fase llegan sus partidas' : 'Furthest phase reached'}</span>
                 <div className="phase-reach__chips">
                   <span className="snapshot-chip">
-                    {phaseLabel('opening', isEs)}: <strong>{profile.reachedDistribution.opening}</strong>
+                    {phaseLabel('opening', isEs)}: <strong>{engineProfile.reachedDistribution.opening}</strong>
                   </span>
                   <span className="snapshot-chip">
-                    {phaseLabel('middlegame', isEs)}: <strong>{profile.reachedDistribution.middlegame}</strong>
+                    {phaseLabel('middlegame', isEs)}: <strong>{engineProfile.reachedDistribution.middlegame}</strong>
                   </span>
                   <span className="snapshot-chip is-final">
-                    {phaseLabel('endgame', isEs)}: <strong>{profile.reachedDistribution.endgame}</strong>
+                    {phaseLabel('endgame', isEs)}: <strong>{engineProfile.reachedDistribution.endgame}</strong>
                   </span>
                 </div>
               </div>
@@ -1364,28 +1506,28 @@ export function PlayerDashboardPage() {
                   <Swords size={17} /> {isEs ? 'Perfil para el entrenador' : 'Coach playstyle profile'}
                 </h3>
                 <span className="soft-badge">
-                  {profile.totalProphylactic} {isEs ? 'profilácticas' : 'prophylactic'}
+                  {engineProfile.totalProphylactic} {isEs ? 'profilácticas' : 'prophylactic'}
                 </span>
               </div>
 
-              {profile.archetype ? (
+              {engineProfile.archetype ? (
                 <div className="archetype-box">
                   <div className="archetype-box__head">
                     <div>
                       <span className="archetype-pill">
-                        <ArchetypeIcon id={profile.archetype.id} size={13} />
-                        {isEs ? profile.archetype.nameEs : profile.archetype.nameEn}
+                        <ArchetypeIcon id={engineProfile.archetype.id} size={13} />
+                        {isEs ? engineProfile.archetype.nameEs : engineProfile.archetype.nameEn}
                       </span>
                       <small className="muted" style={{ marginLeft: 8 }}>
-                        {isEs ? 'Ref.' : 'Ref.'} {profile.archetype.reference}
+                        {isEs ? 'Ref.' : 'Ref.'} {engineProfile.archetype.reference}
                       </small>
                     </div>
                     <span className="soft-badge">
-                      {profile.archetype.confidence === 'high'
+                      {engineProfile.archetype.confidence === 'high'
                         ? isEs
                           ? 'Confianza alta'
                           : 'High confidence'
-                        : profile.archetype.confidence === 'medium'
+                        : engineProfile.archetype.confidence === 'medium'
                           ? isEs
                             ? 'Confianza media'
                             : 'Medium confidence'
@@ -1395,7 +1537,7 @@ export function PlayerDashboardPage() {
                     </span>
                   </div>
                   <p className="archetype-box__desc">
-                    {isEs ? profile.archetype.summaryEs : profile.archetype.summaryEn}
+                    {isEs ? engineProfile.archetype.summaryEs : engineProfile.archetype.summaryEn}
                   </p>
                   <div className="dorfman-axes">
                     <div className="dorfman-axis">
@@ -1406,7 +1548,7 @@ export function PlayerDashboardPage() {
                       </div>
                       <div className="dorfman-track">
                         <span className="dorfman-mid" />
-                        <span className="dorfman-dot" style={{ left: `${profile.archetype.dynamicAxis}%` }} />
+                        <span className="dorfman-dot" style={{ left: `${engineProfile.archetype.dynamicAxis}%` }} />
                       </div>
                     </div>
                     <div className="dorfman-axis">
@@ -1417,7 +1559,7 @@ export function PlayerDashboardPage() {
                       </div>
                       <div className="dorfman-track">
                         <span className="dorfman-mid" />
-                        <span className="dorfman-dot" style={{ left: `${profile.archetype.initiativeAxis}%` }} />
+                        <span className="dorfman-dot" style={{ left: `${engineProfile.archetype.initiativeAxis}%` }} />
                       </div>
                     </div>
                   </div>
@@ -1426,24 +1568,32 @@ export function PlayerDashboardPage() {
 
               <div className="meter-list">
                 {[
-                  { icon: Swords, label: isEs ? 'Táctica' : 'Tactics', val: profile.style.tactical },
-                  { icon: BookOpen, label: isEs ? 'Estrategia / Posicional' : 'Strategy / Positional', val: profile.style.positional },
-                  { icon: Flame, label: isEs ? 'Agresividad' : 'Aggressiveness', val: profile.style.aggressiveness },
-                  { icon: Shield, label: isEs ? 'Profilaxis / Defensa' : 'Prophylaxis / Defense', val: profile.style.prophylaxis },
-                  { icon: Trophy, label: isEs ? 'Finales' : 'Endgames', val: profile.style.endgame }
-                ].map(({ icon: Icon, label, val }) => (
-                  <div className="meter-row" key={label}>
-                    <div className="meter-row__top">
-                      <strong>
-                        <Icon size={14} /> {label}
-                      </strong>
-                      <span>{val !== null ? `${val}/100` : '—'}</span>
+                  { icon: Swords, label: isEs ? 'Táctica' : 'Tactics', val: engineProfile.style.tactical, delta: engineProfile.evolution?.style.tactical },
+                  { icon: BookOpen, label: isEs ? 'Estrategia / Posicional' : 'Strategy / Positional', val: engineProfile.style.positional, delta: engineProfile.evolution?.style.positional },
+                  { icon: Flame, label: isEs ? 'Agresividad' : 'Aggressiveness', val: engineProfile.style.aggressiveness, delta: engineProfile.evolution?.style.aggressiveness },
+                  { icon: Shield, label: isEs ? 'Profilaxis / Defensa' : 'Prophylaxis / Defense', val: engineProfile.style.prophylaxis, delta: engineProfile.evolution?.style.prophylaxis },
+                  { icon: Trophy, label: isEs ? 'Finales' : 'Endgames', val: engineProfile.style.endgame, delta: engineProfile.evolution?.style.endgame }
+                ].map(({ icon: Icon, label, val, delta }) => {
+                  const styleDelta = formatMetricDelta(delta, { unit: '', threshold: 3 })
+                  return (
+                    <div className="meter-row" key={label}>
+                      <div className="meter-row__top">
+                        <strong>
+                          <Icon size={14} /> {label}
+                          {styleDelta ? (
+                            <span className={`metric-delta metric-delta--${styleDelta.tone}`}>
+                              {styleDelta.text}
+                            </span>
+                          ) : null}
+                        </strong>
+                        <span>{val !== null ? `${val}/100` : '—'}</span>
+                      </div>
+                      <div className="meter-track meter-track--accent">
+                        <span style={{ width: `${val ?? 0}%` }} />
+                      </div>
                     </div>
-                    <div className="meter-track meter-track--accent">
-                      <span style={{ width: `${val ?? 0}%` }} />
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
 
               {insights.length ? (
@@ -1457,10 +1607,29 @@ export function PlayerDashboardPage() {
           </div>
 
           <div className="coach-grid">
-            {renderRepertoireTable(isEs ? 'Repertorio con Blancas' : 'Repertoire as White', profile.repertoireWhite)}
-            {renderRepertoireTable(isEs ? 'Defensas con Negras' : 'Defenses as Black', profile.repertoireBlack)}
+            {renderRepertoireTable(isEs ? 'Repertorio con Blancas' : 'Repertoire as White', engineProfile.repertoireWhite)}
+            {renderRepertoireTable(isEs ? 'Defensas con Negras' : 'Defenses as Black', engineProfile.repertoireBlack)}
           </div>
             </>
+          ) : profile.analyzedGames > 0 ? (
+            <article className="coach-card engine-empty">
+              <h3>
+                <Target size={17} /> {isEs ? 'Sin partidas analizadas en esta ventana' : 'No analyzed games in this window'}
+              </h3>
+              <p className="empty-copy">
+                {isEs
+                  ? `No hay partidas con fecha en ${engineWindow === '6m' ? 'los últimos 6 meses' : 'el último año'}. Cambia a Actual (ponderado) o Todo para ver el perfil completo.`
+                  : `No dated analyzed games found in ${engineWindow === '6m' ? 'the last 6 months' : 'the last year'}. Switch to Current (weighted) or All time to view the full profile.`}
+              </p>
+              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                <button type="button" className="btn-secondary" onClick={() => setEngineWindow('weighted')}>
+                  {isEs ? 'Ver Actual (ponderado)' : 'View Current (weighted)'}
+                </button>
+                <button type="button" className="btn-secondary" onClick={() => setEngineWindow('all')}>
+                  {isEs ? 'Ver Todo' : 'View All time'}
+                </button>
+              </div>
+            </article>
           ) : (
             <article className="coach-card engine-empty">
               <h3>

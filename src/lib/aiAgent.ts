@@ -76,7 +76,7 @@ export function buildAssistantToolPolicy(isEs: boolean): string {
   if (isEs) {
     return `HERRAMIENTAS DE DATOS (USO OBLIGATORIO):
 Tienes acceso real a SQLite y Stockfish WASM a través de herramientas. Los datos del mensaje son solo un punto de partida: amplíalos y verifícalos con herramientas antes de escribir el informe final.
-1. \`get_player_profile\`: perfil calibrado, arquetipo, repertorio, fases, splits Blancas/Negras y torneos de un jugador seguido. Úsala para cada jugador relevante.
+1. \`get_player_profile\`: fuerza estimada temporal Kalman (\`elo ± sigma\`, tendencia Elo/año), perfil de motor ponderado por recencia (\`window="weighted"\` por defecto, o \`"6m"\`/\`"1y"\`/\`"all"\`), deltas de evolución, arquetipo, repertorio, fases, splits Blancas/Negras y torneos de un jugador seguido. Úsala para cada jugador relevante.
 2. \`inspect_game\`: PGN completo y momentos críticos de un \`game_id\`. Úsala antes de comentar jugadas concretas.
 3. \`run_sql\`: rankings, historial, cruces, H2H, estadísticas y cualquier dato que no esté en el contexto.
 4. \`evaluate_position\`, \`analyze_game_stockfish\` y \`search_position\`: evidencia de motor o búsquedas posicionales cuando aporten valor.
@@ -86,7 +86,7 @@ ${ASSISTANT_SCHEMA_DOC}`
   }
   return `DATA TOOLS (MANDATORY):
 You have real access to SQLite and Stockfish WASM through tools. The attached data is only a starting point: expand and verify it with tools before writing the final report.
-1. \`get_player_profile\`: calibrated profile, archetype, repertoire, phases, White/Black splits and tournaments for a followed player. Use it for every relevant player.
+1. \`get_player_profile\`: temporal Kalman estimated Elo (\`elo ± sigma\`, Elo/year trend), recency-weighted engine profile (\`window="weighted"\` by default, or \`"6m"\`/\`"1y"\`/\`"all"\`), evolution deltas, archetype, repertoire, phases, White/Black splits and tournaments for a followed player. Use it for every relevant player.
 2. \`inspect_game\`: full PGN and critical moments for a \`game_id\`. Use it before commenting on concrete moves.
 3. \`run_sql\`: rankings, history, head-to-head, stats and any data missing from the context.
 4. \`evaluate_position\`, \`analyze_game_stockfish\` and \`search_position\`: engine evidence or position searches when they add value.

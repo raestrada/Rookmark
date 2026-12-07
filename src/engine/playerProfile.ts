@@ -5,10 +5,31 @@ import { enrichGameAnalysis, isAnalysisEnriched, type FullGameAnalysis } from '.
 import { classifyPlayerArchetype, type PlayerArchetype } from './playerArchetype'
 import type { OpeningFamily } from './openings'
 import {
+  computeGameRecencyWeight,
   computeRecencyWeightedStockfishElo,
   estimateEloFromAcpl,
   parseStrengthDateMs
 } from './strengthModel'
+
+export type ProfileTimeWindow = 'weighted' | '6m' | '1y' | 'all'
+
+export interface ProfileEvolutionDeltas {
+  comparedGames: { recent: number; previous: number }
+  accuracyDelta: number | null
+  acplDelta: number | null
+  phases: {
+    opening: number | null
+    middlegame: number | null
+    endgame: number | null
+  }
+  style: {
+    tactical: number | null
+    positional: number | null
+    aggressiveness: number | null
+    prophylaxis: number | null
+    endgame: number | null
+  }
+}
 
 export { estimateEloFromAcpl }
 
@@ -175,6 +196,9 @@ export interface PlayerCoachingProfile {
   repertoireWhite: OpeningRepertoireRow[]
   repertoireBlack: OpeningRepertoireRow[]
   games: PlayerGameSummary[]
+  timeWindow?: ProfileTimeWindow
+  evolution?: ProfileEvolutionDeltas | null
+  unfilteredTotalGames?: number
 }
 
 function nameTokens(name: string): string[] {
@@ -211,28 +235,137 @@ function gameOutcome(result: string, side: PlayerSide | null): 'win' | 'draw' | 
   return 'unknown'
 }
 
+const DAY_MS = 86_400_000
+
+interface WeightedValue {
+  value: number
+  weight: number
+}
+
 function avg(values: number[]): number | null {
   if (!values.length) return null
   return Math.round((values.reduce((s, v) => s + v, 0) / values.length) * 10) / 10
 }
 
-function buildSideRecord(items: PlayerGameSummary[]): SideRecord {
+function weightedAvg(entries: WeightedValue[]): number | null {
+  if (!entries.length) return null
+  let sumWV = 0
+  let sumW = 0
+  for (const e of entries) {
+    sumWV += e.value * e.weight
+    sumW += e.weight
+  }
+  if (sumW <= 0) return null
+  return Math.round((sumWV / sumW) * 10) / 10
+}
+
+interface DatedAnalyzedSample {
+  dateMs: number
+  accuracy: number
+  acpl: number
+  phaseAcc: Partial<Record<GamePhase, number>>
+  style: {
+    tactical: number | null
+    positional: number | null
+    aggressiveness: number
+    prophylaxis: number | null
+    endgame: number | null
+  } | null
+}
+
+function computeDelta(recentVals: number[], prevVals: number[], roundInt = false): number | null {
+  if (recentVals.length < 2 || prevVals.length < 2) return null
+  const rAvg = recentVals.reduce((s, v) => s + v, 0) / recentVals.length
+  const pAvg = prevVals.reduce((s, v) => s + v, 0) / prevVals.length
+  const diff = rAvg - pAvg
+  return roundInt ? Math.round(diff) : Math.round(diff * 10) / 10
+}
+
+function computeEvolutionDeltas(
+  datedSamples: DatedAnalyzedSample[],
+  window: ProfileTimeWindow,
+  refMs: number
+): ProfileEvolutionDeltas | null {
+  if (datedSamples.length < 4) return null
+  const sorted = [...datedSamples].sort((a, b) => a.dateMs - b.dateMs)
+
+  let recent: DatedAnalyzedSample[]
+  let previous: DatedAnalyzedSample[]
+
+  if (window === '6m' || window === '1y') {
+    const cutoffMs = (window === '6m' ? 183 : 365) * DAY_MS
+    recent = sorted.filter((s) => s.dateMs >= refMs - cutoffMs)
+    previous = sorted.filter((s) => s.dateMs >= refMs - 2 * cutoffMs && s.dateMs < refMs - cutoffMs)
+  } else {
+    if (sorted[sorted.length - 1].dateMs - sorted[0].dateMs < 30 * DAY_MS) return null
+    const mid = Math.floor(sorted.length / 2)
+    previous = sorted.slice(0, mid)
+    recent = sorted.slice(mid)
+  }
+
+  if (recent.length < 2 || previous.length < 2) return null
+
+  const phaseDelta = (phase: GamePhase) =>
+    computeDelta(
+      recent.map((s) => s.phaseAcc[phase]).filter((v): v is number => v !== undefined),
+      previous.map((s) => s.phaseAcc[phase]).filter((v): v is number => v !== undefined)
+    )
+
+  const styleDelta = (key: keyof NonNullable<DatedAnalyzedSample['style']>) =>
+    computeDelta(
+      recent.map((s) => s.style?.[key] ?? null).filter((v): v is number => v !== null),
+      previous.map((s) => s.style?.[key] ?? null).filter((v): v is number => v !== null),
+      true
+    )
+
+  return {
+    comparedGames: { recent: recent.length, previous: previous.length },
+    accuracyDelta: computeDelta(
+      recent.map((s) => s.accuracy),
+      previous.map((s) => s.accuracy)
+    ),
+    acplDelta: computeDelta(
+      recent.map((s) => s.acpl),
+      previous.map((s) => s.acpl),
+      true
+    ),
+    phases: {
+      opening: phaseDelta('opening'),
+      middlegame: phaseDelta('middlegame'),
+      endgame: phaseDelta('endgame')
+    },
+    style: {
+      tactical: styleDelta('tactical'),
+      positional: styleDelta('positional'),
+      aggressiveness: styleDelta('aggressiveness'),
+      prophylaxis: styleDelta('prophylaxis'),
+      endgame: styleDelta('endgame')
+    }
+  }
+}
+
+function buildSideRecord(items: Array<PlayerGameSummary & { weight: number }>): SideRecord {
   const wins = items.filter((i) => i.outcome === 'win').length
   const draws = items.filter((i) => i.outcome === 'draw').length
   const losses = items.filter((i) => i.outcome === 'loss').length
   const decided = wins + draws + losses
   const scorePercent = decided ? Math.round(((wins + draws * 0.5) / decided) * 100) : 0
   const validForEngine = items.filter((i) => !i.anomaly)
-  const accs = validForEngine.map((i) => i.accuracy).filter((v): v is number => v !== null)
-  const acpls = validForEngine.map((i) => i.acpl).filter((v): v is number => v !== null)
+  const accs = validForEngine
+    .filter((i): i is PlayerGameSummary & { accuracy: number; weight: number } => i.accuracy !== null)
+    .map((i) => ({ value: i.accuracy, weight: i.weight }))
+  const acpls = validForEngine
+    .filter((i): i is PlayerGameSummary & { acpl: number; weight: number } => i.acpl !== null)
+    .map((i) => ({ value: i.acpl, weight: i.weight }))
+  const avgAcplVal = weightedAvg(acpls)
   return {
     games: items.length,
     wins,
     draws,
     losses,
     scorePercent,
-    avgAccuracy: avg(accs),
-    avgAcpl: avg(acpls) !== null ? Math.round(avg(acpls)!) : null
+    avgAccuracy: weightedAvg(accs),
+    avgAcpl: avgAcplVal !== null ? Math.round(avgAcplVal) : null
   }
 }
 
@@ -240,6 +373,7 @@ export interface PlayerCoachingProfileOptions {
   tournamentDates?: Map<string, string | null>
   birthYear?: number | null
   referenceDateMs?: number
+  window?: ProfileTimeWindow
 }
 
 export function buildPlayerCoachingProfile(
@@ -248,20 +382,27 @@ export function buildPlayerCoachingProfile(
   analyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>,
   options?: PlayerCoachingProfileOptions
 ): PlayerCoachingProfile {
-  const summaries: PlayerGameSummary[] = []
+  const window: ProfileTimeWindow = options?.window ?? 'weighted'
+  const refMs = options?.referenceDateMs ?? Date.now()
+  const birthYear = options?.birthYear ?? player.birthYear
+  const windowCutoffMs =
+    window === '6m' ? refMs - 183 * DAY_MS : window === '1y' ? refMs - 365 * DAY_MS : null
 
-  const phaseAccs: Record<GamePhase, number[]> = { opening: [], middlegame: [], endgame: [] }
-  const phaseAcpls: Record<GamePhase, number[]> = { opening: [], middlegame: [], endgame: [] }
+  const summaries: Array<PlayerGameSummary & { weight: number }> = []
+  const allDatedSamples: DatedAnalyzedSample[] = []
+
+  const phaseAccs: Record<GamePhase, WeightedValue[]> = { opening: [], middlegame: [], endgame: [] }
+  const phaseAcpls: Record<GamePhase, WeightedValue[]> = { opening: [], middlegame: [], endgame: [] }
   const phaseMoves: Record<GamePhase, number> = { opening: 0, middlegame: 0, endgame: 0 }
   const phaseBlunders: Record<GamePhase, number> = { opening: 0, middlegame: 0, endgame: 0 }
   const phaseMistakes: Record<GamePhase, number> = { opening: 0, middlegame: 0, endgame: 0 }
   const reachedDistribution = { opening: 0, middlegame: 0, endgame: 0 }
 
-  const tacticalScores: number[] = []
-  const positionalScores: number[] = []
-  const aggressivenessScores: number[] = []
-  const prophylaxisScores: number[] = []
-  const endgameScores: number[] = []
+  const tacticalScores: WeightedValue[] = []
+  const positionalScores: WeightedValue[] = []
+  const aggressivenessScores: WeightedValue[] = []
+  const prophylaxisScores: WeightedValue[] = []
+  const endgameScores: WeightedValue[] = []
 
   let totalBlunders = 0
   let totalMistakes = 0
@@ -275,10 +416,11 @@ export function buildPlayerCoachingProfile(
     name: string
     family: OpeningFamily
     games: number
+    weightedGames: number
     wins: number
     draws: number
     losses: number
-    accs: number[]
+    accs: WeightedValue[]
   }
   const repWhite = new Map<string, RepAcc>()
   const repBlack = new Map<string, RepAcc>()
@@ -303,6 +445,42 @@ export function buildPlayerCoachingProfile(
       }
     }
 
+    if (enriched && side) {
+      const plies = enriched.moves.length
+      const anomaly = detectGameAnomaly(plies)
+      if (!anomaly && dateMs !== null) {
+        const isWhite = side === 'w'
+        const sideStyle = isWhite ? enriched.style?.white : enriched.style?.black
+        const sidePhases = isWhite ? enriched.phaseStats?.white : enriched.phaseStats?.black
+        const phaseAcc: Partial<Record<GamePhase, number>> = {}
+        if (sidePhases) {
+          for (const phase of ['opening', 'middlegame', 'endgame'] as GamePhase[]) {
+            const pm = sidePhases[phase]
+            if (pm.moves > 0 && pm.accuracy !== null) phaseAcc[phase] = pm.accuracy
+          }
+        }
+        allDatedSamples.push({
+          dateMs,
+          accuracy: Math.round((isWhite ? enriched.whiteAccuracy : enriched.blackAccuracy) * 10) / 10,
+          acpl: Math.round(isWhite ? enriched.whiteAcpl : enriched.blackAcpl),
+          phaseAcc,
+          style: sideStyle
+            ? {
+                tactical: sideStyle.tacticalScore,
+                positional: sideStyle.positionalScore,
+                aggressiveness: sideStyle.aggressiveness,
+                prophylaxis: sideStyle.prophylaxisScore,
+                endgame: sideStyle.endgameScore
+              }
+            : null
+        })
+      }
+    }
+
+    if (windowCutoffMs !== null && (dateMs === null || dateMs < windowCutoffMs)) {
+      continue
+    }
+
     if (!enriched || !side) {
       summaries.push({
         game,
@@ -322,13 +500,18 @@ export function buildPlayerCoachingProfile(
         reachedPhase: enriched?.reachedPhase ?? null,
         plies: enriched ? enriched.moves.length : null,
         anomaly: enriched ? detectGameAnomaly(enriched.moves.length) : null,
-        dateMs
+        dateMs,
+        weight: 1
       })
       continue
     }
 
     const plies = enriched.moves.length
     const anomaly = detectGameAnomaly(plies)
+    const weight =
+      window === 'weighted'
+        ? computeGameRecencyWeight({ dateMs, plies, source: game.source }, { referenceDateMs: refMs, birthYear })
+        : 1
     const isWhite = side === 'w'
     const accuracy = Math.round((isWhite ? enriched.whiteAccuracy : enriched.blackAccuracy) * 10) / 10
     const acpl = Math.round(isWhite ? enriched.whiteAcpl : enriched.blackAcpl)
@@ -357,18 +540,18 @@ export function buildPlayerCoachingProfile(
             phaseMoves[phase] += pm.moves
             phaseBlunders[phase] += pm.blunders
             phaseMistakes[phase] += pm.mistakes
-            if (pm.accuracy !== null) phaseAccs[phase].push(pm.accuracy)
-            if (pm.acpl !== null) phaseAcpls[phase].push(pm.acpl)
+            if (pm.accuracy !== null) phaseAccs[phase].push({ value: pm.accuracy, weight })
+            if (pm.acpl !== null) phaseAcpls[phase].push({ value: pm.acpl, weight })
           }
         }
       }
 
       if (sideStyle) {
-        if (sideStyle.tacticalScore !== null) tacticalScores.push(sideStyle.tacticalScore)
-        if (sideStyle.positionalScore !== null) positionalScores.push(sideStyle.positionalScore)
-        aggressivenessScores.push(sideStyle.aggressiveness)
-        if (sideStyle.prophylaxisScore !== null) prophylaxisScores.push(sideStyle.prophylaxisScore)
-        if (sideStyle.endgameScore !== null) endgameScores.push(sideStyle.endgameScore)
+        if (sideStyle.tacticalScore !== null) tacticalScores.push({ value: sideStyle.tacticalScore, weight })
+        if (sideStyle.positionalScore !== null) positionalScores.push({ value: sideStyle.positionalScore, weight })
+        aggressivenessScores.push({ value: sideStyle.aggressiveness, weight })
+        if (sideStyle.prophylaxisScore !== null) prophylaxisScores.push({ value: sideStyle.prophylaxisScore, weight })
+        if (sideStyle.endgameScore !== null) endgameScores.push({ value: sideStyle.endgameScore, weight })
       }
 
       if (enriched.opening) {
@@ -379,16 +562,18 @@ export function buildPlayerCoachingProfile(
           name: enriched.opening.name,
           family: enriched.opening.family,
           games: 0,
+          weightedGames: 0,
           wins: 0,
           draws: 0,
           losses: 0,
           accs: []
         }
         existing.games += 1
+        existing.weightedGames += weight
         if (outcome === 'win') existing.wins += 1
         else if (outcome === 'draw') existing.draws += 1
         else if (outcome === 'loss') existing.losses += 1
-        existing.accs.push(accuracy)
+        existing.accs.push({ value: accuracy, weight })
         map.set(key, existing)
       }
     }
@@ -411,7 +596,8 @@ export function buildPlayerCoachingProfile(
       reachedPhase: enriched.reachedPhase ?? null,
       plies,
       anomaly,
-      dateMs
+      dateMs,
+      weight
     })
   }
 
@@ -420,27 +606,38 @@ export function buildPlayerCoachingProfile(
       .map((entry) => {
         const decided = entry.wins + entry.draws + entry.losses
         return {
-          eco: entry.eco,
-          name: entry.name,
-          family: entry.family,
-          games: entry.games,
-          wins: entry.wins,
-          draws: entry.draws,
-          losses: entry.losses,
-          scorePercent: decided ? Math.round(((entry.wins + entry.draws * 0.5) / decided) * 100) : 0,
-          avgAccuracy: avg(entry.accs)
+          row: {
+            eco: entry.eco,
+            name: entry.name,
+            family: entry.family,
+            games: entry.games,
+            wins: entry.wins,
+            draws: entry.draws,
+            losses: entry.losses,
+            scorePercent: decided ? Math.round(((entry.wins + entry.draws * 0.5) / decided) * 100) : 0,
+            avgAccuracy: weightedAvg(entry.accs)
+          },
+          weightedGames: entry.weightedGames
         }
       })
-      .sort((a, b) => b.games - a.games || b.scorePercent - a.scorePercent)
+      .sort((a, b) =>
+        window === 'weighted'
+          ? b.weightedGames - a.weightedGames || b.row.games - a.row.games || b.row.scorePercent - a.row.scorePercent
+          : b.row.games - a.row.games || b.row.scorePercent - a.row.scorePercent
+      )
+      .map((item) => item.row)
 
-  const makePhaseSummary = (phase: GamePhase): PhaseSummary => ({
-    gamesWithPhase: phaseAccs[phase].length,
-    moves: phaseMoves[phase],
-    avgAccuracy: avg(phaseAccs[phase]),
-    avgAcpl: avg(phaseAcpls[phase]) !== null ? Math.round(avg(phaseAcpls[phase])!) : null,
-    blunders: phaseBlunders[phase],
-    mistakes: phaseMistakes[phase]
-  })
+  const makePhaseSummary = (phase: GamePhase): PhaseSummary => {
+    const avgAcplVal = weightedAvg(phaseAcpls[phase])
+    return {
+      gamesWithPhase: phaseAccs[phase].length,
+      moves: phaseMoves[phase],
+      avgAccuracy: weightedAvg(phaseAccs[phase]),
+      avgAcpl: avgAcplVal !== null ? Math.round(avgAcplVal) : null,
+      blunders: phaseBlunders[phase],
+      mistakes: phaseMistakes[phase]
+    }
+  }
 
   const analyzedGames = summaries.filter((s) => s.analyzed && !s.anomaly).length
   const excludedAnomalousGames = summaries.filter((s) => s.analyzed && s.anomaly !== null).length
@@ -453,13 +650,21 @@ export function buildPlayerCoachingProfile(
       source: s.game.source,
       dateMs: s.dateMs
     }))
-  const estimatedElo =
-    analyzedGames > 0
-      ? computeRecencyWeightedStockfishElo(sfSamples, {
-          birthYear: options?.birthYear ?? player.birthYear,
-          referenceDateMs: options?.referenceDateMs
-        }).elo
-      : null
+
+  let estimatedElo: number | null = null
+  if (analyzedGames > 0 && sfSamples.length > 0) {
+    if (window === 'weighted') {
+      estimatedElo = computeRecencyWeightedStockfishElo(sfSamples, {
+        birthYear,
+        referenceDateMs: refMs
+      }).elo
+    } else if (sfSamples.length === 1) {
+      estimatedElo = estimateEloFromAcpl(sfSamples[0].acpl)
+    } else {
+      const meanElo = sfSamples.reduce((sum, g) => sum + estimateEloFromAcpl(g.acpl), 0) / sfSamples.length
+      estimatedElo = Math.max(700, Math.min(2800, Math.round(meanElo / 5) * 5))
+    }
+  }
 
   const pgnOpponentElos: number[] = []
   for (const s of summaries) {
@@ -473,12 +678,16 @@ export function buildPlayerCoachingProfile(
     ? Math.round(pgnOpponentElos.reduce((sum, v) => sum + v, 0) / pgnOpponentElos.length)
     : null
 
+  const styleVal = (entries: WeightedValue[]) => {
+    const v = weightedAvg(entries)
+    return v !== null ? Math.round(v) : null
+  }
   const style = {
-    tactical: avg(tacticalScores) !== null ? Math.round(avg(tacticalScores)!) : null,
-    positional: avg(positionalScores) !== null ? Math.round(avg(positionalScores)!) : null,
-    aggressiveness: avg(aggressivenessScores) !== null ? Math.round(avg(aggressivenessScores)!) : null,
-    prophylaxis: avg(prophylaxisScores) !== null ? Math.round(avg(prophylaxisScores)!) : null,
-    endgame: avg(endgameScores) !== null ? Math.round(avg(endgameScores)!) : null
+    tactical: styleVal(tacticalScores),
+    positional: styleVal(positionalScores),
+    aggressiveness: styleVal(aggressivenessScores),
+    prophylaxis: styleVal(prophylaxisScores),
+    endgame: styleVal(endgameScores)
   }
   const repertoireWhite = toRepRows(repWhite)
   const repertoireBlack = toRepRows(repBlack)
@@ -488,11 +697,13 @@ export function buildPlayerCoachingProfile(
     repertoireWhite,
     repertoireBlack
   })
+  const evolution = computeEvolutionDeltas(allDatedSamples, window, refMs)
+  const cleanGames: PlayerGameSummary[] = summaries.map(({ weight: _w, ...rest }) => rest)
 
   return {
-    totalGames: games.length,
+    totalGames: summaries.length,
     analyzedGames,
-    pendingGames: Math.max(0, games.length - analyzedGames - excludedAnomalousGames),
+    pendingGames: Math.max(0, summaries.length - analyzedGames - excludedAnomalousGames),
     excludedAnomalousGames,
     estimatedElo,
     avgOpponentElo,
@@ -516,6 +727,9 @@ export function buildPlayerCoachingProfile(
     archetype,
     repertoireWhite,
     repertoireBlack,
-    games: summaries
+    games: cleanGames,
+    timeWindow: window,
+    evolution,
+    unfilteredTotalGames: games.length
   }
 }

@@ -10,10 +10,11 @@ import {
   uciVariationToSan,
   type FullGameAnalysis
 } from '../engine/analysis'
-import { buildPlayerCoachingProfile } from '../engine/playerProfile'
+import { buildPlayerCoachingProfile, toTemporalGames, type ProfileTimeWindow } from '../engine/playerProfile'
 import { searchGamesByPositionAsync } from '../engine/positionSearch'
 import { StockfishEngine } from '../engine/stockfish'
 import { buildTournamentProfile } from '../engine/tournamentProfile'
+import { estimateCombinedElo } from './fide'
 import { buildReplay } from './pgn'
 import { normalizeName } from './utils'
 import type { OpenRouterToolDefinition } from './openrouter'
@@ -216,13 +217,19 @@ export const GET_PLAYER_PROFILE_TOOL: OpenRouterToolDefinition = {
   function: {
     name: 'get_player_profile',
     description:
-      'Compute Rookmark calibrated GM coaching profile for a followed player (calibrated Elo from ACPL excluding anomalous games, archetype, White/Black splits, opening/middlegame/endgame breakdown, opening repertoire, and tournament history).',
+      'Compute Rookmark temporal Kalman Elo strength (elo, ±sigma, trendEloPerYear, trendDirection, recentTimeline) and recency-weighted Stockfish coaching profile (accuracy, ACPL, archetype, White/Black splits, opening/middlegame/endgame breakdown, repertoire, evolution deltas, and tournament history). Defaults to "weighted" (current recency-weighted form).',
     parameters: {
       type: 'object',
       properties: {
         player: {
           type: 'string',
           description: 'Followed player ID, FIDE ID, or full/partial name.'
+        },
+        window: {
+          type: 'string',
+          enum: ['weighted', '6m', '1y', 'all'],
+          description:
+            'Time window for Stockfish coaching metrics: "weighted" (default, recency-weighted current form), "6m" (last 6 months), "1y" (last year), or "all" (full unweighted history).'
         },
         purpose: {
           type: 'string',
@@ -715,6 +722,9 @@ export async function executeAssistantToolCall(
 
   if (name === 'get_player_profile') {
     const query = String(args.player ?? '').trim()
+    const rawWindow = String(args.window ?? 'weighted').trim()
+    const window: ProfileTimeWindow =
+      rawWindow === '6m' || rawWindow === '1y' || rawWindow === 'all' ? rawWindow : 'weighted'
     try {
       if (!query) throw new Error('`player` is required.')
       const followed = ctx.db.listFollowing()
@@ -737,10 +747,33 @@ export async function executeAssistantToolCall(
       const player = exact ?? matches[0]
       const games = ctx.db.gamesForPlayer(player.id)
       const analyses = ctx.db.getGameAnalysesMap(games.map((g) => g.id))
-      const coach = buildPlayerCoachingProfile(player, games, analyses)
       const tHistory = ctx.db.getPlayerTournamentHistory(player.id)
       const tProfile = buildTournamentProfile(tHistory)
       const fide = ctx.db.getPlayerFideProfile(player.id)
+      const birthYear = fide?.birthYear ?? player.birthYear ?? null
+      const tournamentDates = new Map(tHistory.map((t) => [t.id, t.dateText]))
+
+      const coach = buildPlayerCoachingProfile(player, games, analyses, {
+        tournamentDates,
+        birthYear,
+        window
+      })
+      const fullCoachForKalman =
+        window === 'weighted'
+          ? coach
+          : buildPlayerCoachingProfile(player, games, analyses, {
+              tournamentDates,
+              birthYear,
+              window: 'weighted'
+            })
+      const combinedElo = estimateCombinedElo({
+        stockfishElo: fullCoachForKalman.estimatedElo,
+        fideProfile: fide,
+        averagePerformance: tProfile.averagePerformance,
+        games: toTemporalGames(fullCoachForKalman.games),
+        tournaments: tHistory,
+        birthYear
+      })
 
       return {
         payload: {
@@ -750,17 +783,34 @@ export async function executeAssistantToolCall(
             fideId: player.fideId,
             federation: fide?.federation ?? player.federation,
             title: player.title,
-            birthYear: fide?.birthYear ?? player.birthYear,
+            birthYear,
             fideStandard: fide?.standard ?? null,
             fideRapid: fide?.rapid ?? null,
             fideBlitz: fide?.blitz ?? null
           },
+          strength: {
+            estimatedElo: combinedElo.elo,
+            sigma: combinedElo.sigma ?? null,
+            trendEloPerYear: combinedElo.trendEloPerYear ?? null,
+            trendDirection: combinedElo.trendDirection ?? null,
+            source: combinedElo.source,
+            effectiveSamples: combinedElo.effectiveSamples ?? null,
+            recentTimeline: (combinedElo.timeline ?? []).slice(-10).map((pt) => ({
+              date: new Date(pt.dateMs).toISOString().slice(0, 10),
+              elo: pt.elo,
+              sigma: pt.sigma
+            }))
+          },
           otherMatchedCandidates: matches.length > 1 ? matches.slice(0, 5).map((m) => ({ id: m.id, name: m.name })) : [],
           coaching: {
+            timeWindow: coach.timeWindow ?? window,
+            isRecencyWeighted: (coach.timeWindow ?? window) === 'weighted',
             totalGames: coach.totalGames,
+            unfilteredTotalGames: coach.unfilteredTotalGames ?? coach.totalGames,
             analyzedGames: coach.analyzedGames,
             excludedAnomalousGames: coach.excludedAnomalousGames,
             estimatedEloFromAcpl: coach.estimatedElo,
+            evolution: coach.evolution ?? null,
             archetype: coach.archetype
               ? {
                   id: coach.archetype.id,
@@ -807,7 +857,7 @@ export async function executeAssistantToolCall(
         },
         log: {
           toolName: 'get_player_profile',
-          sql: `get_player_profile("${player.name}")`,
+          sql: `get_player_profile("${player.name}", window="${window}")`,
           purpose,
           rowCount: coach.analyzedGames,
           truncated: false

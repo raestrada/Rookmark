@@ -12,11 +12,40 @@ import {
   type FullGameAnalysis
 } from '../engine/analysis'
 import { detectOpening, getBookPlyCount } from '../engine/openings'
-import { ageFromBirthYear, estimateCombinedElo } from './fide'
+import { ageFromBirthYear, estimateCombinedElo, type CombinedEloEstimate } from './fide'
 import { buildTournamentProfile, isTournamentUnstarted } from '../engine/tournamentProfile'
 import { findHeadToHeadMatchups } from '../engine/headToHead'
 import type { MatchPrepReport, PrepColor } from '../engine/matchPrep'
 import { normalizeName } from './utils'
+
+function formatTemporalTimeline(timeline: CombinedEloEstimate['timeline']) {
+  return (timeline ?? []).slice(-8).map((pt) => ({
+    fecha: new Date(pt.dateMs).toISOString().slice(0, 10),
+    elo: pt.elo,
+    sigma: pt.sigma
+  }))
+}
+
+function buildPlayerStrengthSnapshot(db: RookmarkDatabase, player: FollowedPlayer, excludeTournamentId?: string) {
+  const fide = db.getPlayerFideProfile(player.id)
+  const birthYear = fide?.birthYear ?? player.birthYear ?? null
+  const rawHistory = db.getPlayerTournamentHistory(player.id)
+  const history = excludeTournamentId ? rawHistory.filter((h) => h.id !== excludeTournamentId) : rawHistory
+  const tProfile = buildTournamentProfile(history)
+  const tournamentDates = new Map(rawHistory.map((t) => [t.id, t.dateText]))
+  const games = db.gamesForPlayer(player.id)
+  const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
+  const profile = buildPlayerCoachingProfile(player, games, analyses, { tournamentDates, birthYear })
+  const combinedElo = estimateCombinedElo({
+    stockfishElo: profile.estimatedElo,
+    fideProfile: fide,
+    averagePerformance: tProfile.averagePerformance,
+    games: toTemporalGames(profile.games),
+    tournaments: history,
+    birthYear
+  })
+  return { fide, birthYear, history, tProfile, profile, combinedElo }
+}
 
 export interface AiCoachResponse {
   html: string
@@ -317,6 +346,7 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
       incertidumbreEloSigma: combinedElo.sigma ?? null,
       tendenciaEloPorAno: combinedElo.trendEloPerYear ?? null,
       direccionTendencia: combinedElo.trendDirection ?? null,
+      trayectoriaFuerzaReciente: formatTemporalTimeline(combinedElo.timeline),
       performanceMediaTorneos: tournamentProfile.averagePerformance ? Math.round(tournamentProfile.averagePerformance) : null,
       eloPromedioRivales: tournamentProfile.averageOpponentElo ?? profile.avgOpponentElo,
       anosJugando: tournamentProfile.yearsPlaying,
@@ -328,11 +358,14 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
       puntuacionMediaPorcentaje: player.averageScorePercent
     },
     resumenStockfish: {
+      ventanaCalculo: profile.timeWindow ?? 'weighted',
+      ponderadoPorRecencia: (profile.timeWindow ?? 'weighted') === 'weighted',
       partidasTotales: profile.totalGames,
       partidasAnalizadas: profile.analyzedGames,
       eloEstimadoLocal: profile.estimatedElo,
       precisionGlobal: profile.overall.avgAccuracy,
       acplMedio: profile.overall.avgAcpl,
+      evolucionMotor: profile.evolution ?? null,
       scoreBlancas: profile.asWhite,
       scoreNegras: profile.asBlack,
       fases: profile.phases,
@@ -486,6 +519,7 @@ export function buildAiCompareContext(
       incertidumbreEloSigma: combinedElo.sigma ?? null,
       tendenciaEloPorAno: combinedElo.trendEloPerYear ?? null,
       direccionTendencia: combinedElo.trendDirection ?? null,
+      trayectoriaFuerzaReciente: formatTemporalTimeline(combinedElo.timeline),
       performanceMediaTorneos: tournamentProfile.averagePerformance ? Math.round(tournamentProfile.averagePerformance) : null,
       eloPromedioRivales: tournamentProfile.averageOpponentElo ?? profile.avgOpponentElo,
       anosJugando: tournamentProfile.yearsPlaying,
@@ -497,11 +531,14 @@ export function buildAiCompareContext(
       torneos: player.tournamentsCount,
       puntuacionMedia: player.averageScore,
       puntuacionMediaPorcentaje: tournamentProfile.overallScorePercent,
+      ventanaCalculo: profile.timeWindow ?? 'weighted',
+      ponderadoPorRecencia: (profile.timeWindow ?? 'weighted') === 'weighted',
       partidasAnalizadas: profile.analyzedGames,
       partidasTotales: profile.totalGames,
       eloEstimadoLocal: profile.estimatedElo,
       precisionGlobal: profile.overall.avgAccuracy,
       acplMedio: profile.overall.avgAcpl,
+      evolucionMotor: profile.evolution ?? null,
       fases: profile.phases,
       estilo: profile.style,
       repertorioBlancas: profile.repertoireWhite.slice(0, 6),
@@ -617,8 +654,8 @@ export function buildMatchPrepAiContext(
   ourColor: PrepColor,
   report: MatchPrepReport
 ): string {
-  const ourFide = db.getPlayerFideProfile(player.id)
-  const oppFide = db.getPlayerFideProfile(opponent.id)
+  const ourSnap = buildPlayerStrengthSnapshot(db, player)
+  const oppSnap = buildPlayerStrengthSnapshot(db, opponent)
   const h2h = findHeadToHeadMatchups(db, player, opponent)
 
   return JSON.stringify({
@@ -626,32 +663,46 @@ export function buildMatchPrepAiContext(
     colorRival: ourColor === 'w' ? 'Negras' : 'Blancas',
     nuestroJugador: {
       nombre: player.name,
-      federacion: ourFide?.federation ?? player.federation,
-      edad: ageFromBirthYear(ourFide?.birthYear ?? player.birthYear ?? null),
-      eloFide: ourFide
-        ? { clasico: ourFide.standard, rapido: ourFide.rapid, blitz: ourFide.blitz }
+      federacion: ourSnap.fide?.federation ?? player.federation,
+      edad: ageFromBirthYear(ourSnap.birthYear),
+      eloFide: ourSnap.fide
+        ? { clasico: ourSnap.fide.standard, rapido: ourSnap.fide.rapid, blitz: ourSnap.fide.blitz }
         : null,
-      eloEstimadoStockfish: report.ourProfile.estimatedElo,
-      partidasAnalizadas: report.ourProfile.analyzedGames,
-      precisionGlobal: report.ourProfile.overall.avgAccuracy,
-      estilo: report.ourProfile.style,
-      fases: report.ourProfile.phases,
-      rendimientoConEsteColor: ourColor === 'w' ? report.ourProfile.asWhite : report.ourProfile.asBlack,
+      eloEstimadoCombinado: ourSnap.combinedElo.elo,
+      incertidumbreEloSigma: ourSnap.combinedElo.sigma ?? null,
+      tendenciaEloPorAno: ourSnap.combinedElo.trendEloPerYear ?? null,
+      direccionTendencia: ourSnap.combinedElo.trendDirection ?? null,
+      eloEstimadoStockfish: ourSnap.profile.estimatedElo,
+      ventanaCalculo: ourSnap.profile.timeWindow ?? 'weighted',
+      partidasAnalizadas: ourSnap.profile.analyzedGames,
+      precisionGlobal: ourSnap.profile.overall.avgAccuracy,
+      acplMedio: ourSnap.profile.overall.avgAcpl,
+      evolucionMotor: ourSnap.profile.evolution ?? null,
+      estilo: ourSnap.profile.style,
+      fases: ourSnap.profile.phases,
+      rendimientoConEsteColor: ourColor === 'w' ? ourSnap.profile.asWhite : ourSnap.profile.asBlack,
       nuestroRepertorioConEsteColor: report.ourRepertoire
     },
     rival: {
       nombre: opponent.name,
-      federacion: oppFide?.federation ?? opponent.federation,
-      edad: ageFromBirthYear(oppFide?.birthYear ?? opponent.birthYear ?? null),
-      eloFide: oppFide
-        ? { clasico: oppFide.standard, rapido: oppFide.rapid, blitz: oppFide.blitz }
+      federacion: oppSnap.fide?.federation ?? opponent.federation,
+      edad: ageFromBirthYear(oppSnap.birthYear),
+      eloFide: oppSnap.fide
+        ? { clasico: oppSnap.fide.standard, rapido: oppSnap.fide.rapid, blitz: oppSnap.fide.blitz }
         : null,
-      eloEstimadoStockfish: report.oppProfile.estimatedElo,
-      partidasAnalizadas: report.oppProfile.analyzedGames,
-      precisionGlobal: report.oppProfile.overall.avgAccuracy,
-      estilo: report.oppProfile.style,
-      fases: report.oppProfile.phases,
-      rendimientoConSuColor: ourColor === 'w' ? report.oppProfile.asBlack : report.oppProfile.asWhite,
+      eloEstimadoCombinado: oppSnap.combinedElo.elo,
+      incertidumbreEloSigma: oppSnap.combinedElo.sigma ?? null,
+      tendenciaEloPorAno: oppSnap.combinedElo.trendEloPerYear ?? null,
+      direccionTendencia: oppSnap.combinedElo.trendDirection ?? null,
+      eloEstimadoStockfish: oppSnap.profile.estimatedElo,
+      ventanaCalculo: oppSnap.profile.timeWindow ?? 'weighted',
+      partidasAnalizadas: oppSnap.profile.analyzedGames,
+      precisionGlobal: oppSnap.profile.overall.avgAccuracy,
+      acplMedio: oppSnap.profile.overall.avgAcpl,
+      evolucionMotor: oppSnap.profile.evolution ?? null,
+      estilo: oppSnap.profile.style,
+      fases: oppSnap.profile.phases,
+      rendimientoConSuColor: ourColor === 'w' ? oppSnap.profile.asBlack : oppSnap.profile.asWhite,
       repertorioEsperadoDelRival: report.repertoireTargets.slice(0, 10).map((t) => ({
         eco: t.eco,
         apertura: t.name,
@@ -786,28 +837,31 @@ export function buildGameCommentaryContext(
 
   let studentProfile: Record<string, unknown> | null = null
   if (focusPlayer) {
-    const fide = db.getPlayerFideProfile(focusPlayer.id)
+    const snap = buildPlayerStrengthSnapshot(db, focusPlayer)
     const side = detectPlayerSideInGame(game, focusPlayer)
-    const games = db.gamesForPlayer(focusPlayer.id)
-    const analysesMap = db.getGameAnalysesMap(games.map((g) => g.id))
-    const profile = buildPlayerCoachingProfile(focusPlayer, games, analysesMap)
     studentProfile = {
       nombre: focusPlayer.name,
-      edad: ageFromBirthYear(fide?.birthYear ?? focusPlayer.birthYear ?? null),
-      federacion: fide?.federation ?? focusPlayer.federation,
-      eloFideClasico: fide?.standard ?? null,
-      eloFideRapido: fide?.rapid ?? null,
-      eloFideBlitz: fide?.blitz ?? null,
-      eloEstimadoStockfish: profile.estimatedElo,
-      arquetipo: profile.archetype?.nameEs ?? null,
+      edad: ageFromBirthYear(snap.birthYear),
+      federacion: snap.fide?.federation ?? focusPlayer.federation,
+      eloFideClasico: snap.fide?.standard ?? null,
+      eloFideRapido: snap.fide?.rapid ?? null,
+      eloFideBlitz: snap.fide?.blitz ?? null,
+      eloEstimadoCombinado: snap.combinedElo.elo,
+      incertidumbreEloSigma: snap.combinedElo.sigma ?? null,
+      tendenciaEloPorAno: snap.combinedElo.trendEloPerYear ?? null,
+      direccionTendencia: snap.combinedElo.trendDirection ?? null,
+      eloEstimadoStockfish: snap.profile.estimatedElo,
+      ventanaCalculo: snap.profile.timeWindow ?? 'weighted',
+      arquetipo: snap.profile.archetype?.nameEs ?? null,
       rolEnEstaPartida:
         side === 'w'
           ? 'Juega con Blancas'
           : side === 'b'
             ? 'Juega con Negras'
             : 'Estudia esta partida de terceros como material didáctico',
-      precisionHabitual: profile.overall.avgAccuracy,
-      acplHabitual: profile.overall.avgAcpl
+      precisionHabitual: snap.profile.overall.avgAccuracy,
+      acplHabitual: snap.profile.overall.avgAcpl,
+      evolucionMotor: snap.profile.evolution ?? null
     }
   }
 
@@ -981,38 +1035,39 @@ export function buildTournamentPredictionAiContext(
   const followedDossiers = prediction.followedSummary.map((row) => {
     const f = followedMap.get(row.playerId)
     if (!f) return null
-    const fide = db.getPlayerFideProfile(f.id)
-    const games = db.gamesForPlayer(f.id)
-    const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
-    const coach = buildPlayerCoachingProfile(f, games, analyses)
-    const history = db.getPlayerTournamentHistory(f.id).filter((h) => h.id !== tournament.id)
-    const tProfile = buildTournamentProfile(history)
+    const snap = buildPlayerStrengthSnapshot(db, f, tournament.id)
     return {
       nombre: f.name,
       favoritaPrincipal: row.isPrimaryFavorite,
-      edad: ageFromBirthYear(fide?.birthYear ?? f.birthYear ?? null),
-      fed: fide?.federation ?? f.federation,
-      eloFideClasico: fide?.standard ?? null,
-      eloFideRapido: fide?.rapid ?? null,
-      eloFideBlitz: fide?.blitz ?? null,
+      edad: ageFromBirthYear(snap.birthYear),
+      fed: snap.fide?.federation ?? f.federation,
+      eloFideClasico: snap.fide?.standard ?? null,
+      eloFideRapido: snap.fide?.rapid ?? null,
+      eloFideBlitz: snap.fide?.blitz ?? null,
       eloRealModelo: row.effectiveElo,
+      eloEstimadoCombinado: snap.combinedElo.elo,
+      incertidumbreEloSigma: snap.combinedElo.sigma ?? null,
+      tendenciaEloPorAno: snap.combinedElo.trendEloPerYear ?? null,
+      direccionTendencia: snap.combinedElo.trendDirection ?? null,
       puntosActuales: row.currentPoints,
       puntosEsperados: row.expectedPoints,
       puestoEsperado: row.expectedRank,
       probCampeonPct: row.winProb,
       probPodioPct: row.podiumProb,
       probTop5Pct: row.top5Prob,
-      partidasAnalizadas: coach.analyzedGames,
-      eloStockfish: coach.estimatedElo,
-      precisionGlobal: coach.overall.avgAccuracy,
-      acplMedio: coach.overall.avgAcpl,
-      arquetipo: coach.archetype?.nameEs ?? null,
-      estilo: coach.style,
-      fases: coach.phases,
-      torneosJugados: tProfile.totalTournaments,
-      podiosHistoricos: tProfile.podiumFinishes,
-      performanceMedia: tProfile.averagePerformance ? Math.round(tProfile.averagePerformance) : null,
-      scorePctHistorico: tProfile.overallScorePercent
+      partidasAnalizadas: snap.profile.analyzedGames,
+      ventanaCalculo: snap.profile.timeWindow ?? 'weighted',
+      eloStockfish: snap.profile.estimatedElo,
+      precisionGlobal: snap.profile.overall.avgAccuracy,
+      acplMedio: snap.profile.overall.avgAcpl,
+      evolucionMotor: snap.profile.evolution ?? null,
+      arquetipo: snap.profile.archetype?.nameEs ?? null,
+      estilo: snap.profile.style,
+      fases: snap.profile.phases,
+      torneosJugados: snap.tProfile.totalTournaments,
+      podiosHistoricos: snap.tProfile.podiumFinishes,
+      performanceMedia: snap.tProfile.averagePerformance ? Math.round(snap.tProfile.averagePerformance) : null,
+      scorePctHistorico: snap.tProfile.overallScorePercent
     }
   }).filter(Boolean)
 

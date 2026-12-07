@@ -169,6 +169,28 @@ export function parseStrengthDateMs(raw: string | null | undefined): number | nu
 }
 
 /**
+ * Computes a combined recency, length, and source weight for a single game sample.
+ * Half-life is 120 days for youth players (<= 18) and 180 days otherwise.
+ */
+export function computeGameRecencyWeight(
+  sample: { dateMs?: number | null; plies?: number | null; source?: string | null },
+  options?: { referenceDateMs?: number; birthYear?: number | null }
+): number {
+  const refMs = options?.referenceDateMs ?? Date.now()
+  const age = ageAtReference(options?.birthYear, refMs)
+  const halfLifeDays = age !== null && age <= 18 ? 120 : 180
+
+  let timeWeight = 0.5
+  if (sample.dateMs !== null && sample.dateMs !== undefined && Number.isFinite(sample.dateMs)) {
+    const ageDays = Math.max(0, (refMs - sample.dateMs) / DAY_MS)
+    timeWeight = Math.max(0.12, Math.exp((-Math.LN2 * ageDays) / halfLifeDays))
+  }
+  const lengthWeight = clamp((sample.plies ?? 40) / 40, 0.45, 1)
+  const sourceWeight = isOnlineSource(sample.source) ? 0.55 : 1.0
+  return timeWeight * lengthWeight * sourceWeight
+}
+
+/**
  * Estimates Stockfish Elo from per-game intrinsic Elo with recency, game length, and source weights.
  * Evaluates Elo per game before averaging to avoid Jensen's inequality bias on raw ACPL.
  */
@@ -182,24 +204,13 @@ export function computeRecencyWeightedStockfishElo(
     return { elo: estimateEloFromAcpl(valid[0].acpl), effectiveGames: 1 }
   }
 
-  const refMs = options?.referenceDateMs ?? Date.now()
-  const age = ageAtReference(options?.birthYear, refMs)
-  const halfLifeDays = age !== null && age <= 18 ? 120 : 180
-
   let sumWE = 0
   let sumW = 0
   let sumW2 = 0
 
   for (const sample of valid) {
     const gameElo = estimateEloFromAcpl(sample.acpl)
-    let timeWeight = 0.5
-    if (sample.dateMs !== null && sample.dateMs !== undefined && Number.isFinite(sample.dateMs)) {
-      const ageDays = Math.max(0, (refMs - sample.dateMs) / DAY_MS)
-      timeWeight = Math.max(0.12, Math.exp((-Math.LN2 * ageDays) / halfLifeDays))
-    }
-    const lengthWeight = clamp((sample.plies ?? 40) / 40, 0.45, 1)
-    const sourceWeight = isOnlineSource(sample.source) ? 0.55 : 1.0
-    const weight = timeWeight * lengthWeight * sourceWeight
+    const weight = computeGameRecencyWeight(sample, options)
 
     sumWE += weight * gameElo
     sumW += weight
