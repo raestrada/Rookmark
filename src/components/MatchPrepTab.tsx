@@ -37,7 +37,7 @@ import {
 import { LoadingState } from './LoadingState'
 import { PlayerPicker } from './PlayerPicker'
 import { FocusModeButton } from './FocusModeButton'
-import { useFocusMode, shouldAutoFocusBoard } from '../hooks/useFocusMode'
+import { useFocusMode } from '../hooks/useFocusMode'
 import { getOpeningTreePath } from '../engine/openingTree'
 import { findHeadToHeadMatchups } from '../engine/headToHead'
 import { StockfishEngine } from '../engine/stockfish'
@@ -101,7 +101,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
   const { locale } = useLocale()
   const { showToast } = useToast()
   const isEs = locale.startsWith('es')
-  const { focusMode, toggleFocusMode } = useFocusMode(shouldAutoFocusBoard())
+  const { focusMode, toggleFocusMode } = useFocusMode()
 
   const following = useMemo(
     () => db.listFollowing().filter((p) => p.id !== player.id),

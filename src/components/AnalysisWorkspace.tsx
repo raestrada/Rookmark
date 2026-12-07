@@ -58,7 +58,7 @@ import { AnalysisProgress } from './AnalysisProgress'
 import { GameAiCommentator } from './GameAiCommentator'
 import { Modal } from './Modal'
 import { FocusModeButton } from './FocusModeButton'
-import { useFocusMode, shouldAutoFocusBoard } from '../hooks/useFocusMode'
+import { useFocusMode } from '../hooks/useFocusMode'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useToast } from '../contexts/ToastContext'
 
@@ -178,7 +178,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const [previewBetter, setPreviewBetter] = useState(false)
   const [variation, setVariation] = useState<VariationExplorer | null>(null)
   const isEs = locale.startsWith('es')
-  const { focusMode, toggleFocusMode } = useFocusMode(shouldAutoFocusBoard())
+  const { focusMode, toggleFocusMode } = useFocusMode()
 
   const replayResult = useMemo(() => {
     try {
