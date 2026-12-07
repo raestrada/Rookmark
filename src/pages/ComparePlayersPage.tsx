@@ -29,9 +29,7 @@ import {
   DEFAULT_OPENROUTER_MODEL,
   listOpenRouterModels,
   sanitizeApiKey,
-  streamOpenRouterChat,
   testOpenRouterKey,
-  type OpenRouterMessage,
   type OpenRouterModel
 } from '../lib/openrouter'
 import {
@@ -40,6 +38,7 @@ import {
   exportStandaloneHtmlReport,
   parseAiCoachOutput
 } from '../lib/aiCoach'
+import { buildAssistantToolPolicy, runAiAgentTurn } from '../lib/aiAgent'
 import { formatDate, formatNumber } from '../lib/utils'
 
 const KEY_STORAGE = 'rookmark.openrouter.key'
@@ -96,6 +95,7 @@ export function ComparePlayersPage() {
 
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [streamingText, setStreamingText] = useState('')
+  const [toolStatus, setToolStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [question, setQuestion] = useState('')
   const abortRef = useRef<AbortController | null>(null)
@@ -314,39 +314,39 @@ export function ComparePlayersPage() {
 
     try {
       const contextJson = buildAiCompareContext(db, playerA, playerB)
-      const sys: OpenRouterMessage = { role: 'system', content: buildAiCompareSystemPrompt(isEs) }
-      const ctx: OpenRouterMessage = {
-        role: 'user',
-        content: isEs
-          ? `Datos SQLite comparados de Jugador A y Jugador B:\n\n${contextJson}\n\nGenera la comparativa completa en HTML y 4 preguntas sugeridas en <suggestions>.`
-          : `SQLite comparison data for Player A and Player B:\n\n${contextJson}\n\nGenerate the full HTML comparison and 4 suggested follow-ups in <suggestions>.`
-      }
-      const hist: OpenRouterMessage[] = baseTurns.map((t) => ({ role: t.role, content: t.rawContent }))
-      const messages = isInitial ? [sys, ctx] : [sys, ctx, ...hist]
+      const systemPrompt = `${buildAiCompareSystemPrompt(isEs)}\n\n${buildAssistantToolPolicy(isEs)}`
+      const question = isEs
+        ? `Compara a Jugador A: ${playerA.name} (${playerA.id}) y Jugador B: ${playerB.name} (${playerB.id}). Datos locales comparados (punto de partida; verifica y amplía con herramientas):\n\n${contextJson}\n\nUsa get_player_profile y run_sql para confirmar fuerzas, repertorios y H2H. Genera la comparativa completa en HTML y 4 preguntas sugeridas en <suggestions>.`
+        : `Compare Player A: ${playerA.name} (${playerA.id}) and Player B: ${playerB.name} (${playerB.id}). Local comparison data (starting point; verify and expand with tools):\n\n${contextJson}\n\nUse get_player_profile and run_sql to confirm strengths, repertoires and H2H. Generate the full HTML comparison and 4 suggested follow-ups in <suggestions>.`
 
-      let acc = ''
-      const full = await streamOpenRouterChat({
-        key: cleanKey,
+      setToolStatus(isEs ? 'Comparando jugadores…' : 'Comparing players…')
+      const result = await runAiAgentTurn({
+        apiKey: cleanKey,
         model,
-        messages,
-        onDelta: (c) => {
-          acc += c
-          setStreamingText(acc)
-        },
-        signal: controller.signal
+        db,
+        isEs,
+        systemPrompt,
+        question,
+        history: baseTurns.map((t) => ({ role: t.role, content: t.rawContent })),
+        signal: controller.signal,
+        onDelta: (chunk) => setStreamingText((prev) => prev + chunk),
+        onReset: () => setStreamingText(''),
+        onStatus: setToolStatus
       })
 
-      const parsed = parseAiCoachOutput(full || acc)
+      if (controller.signal.aborted) return
+      if (!result.rawContent.trim()) return
       const modelLabel = models.find((m) => m.id === model)?.name ?? model
       persistTurns([
         ...baseTurns,
-        { id: `a-${Date.now()}`, role: 'assistant', rawContent: full || acc, html: parsed.html, suggestions: parsed.suggestions, model: modelLabel }
+        { id: `a-${Date.now()}`, role: 'assistant', rawContent: result.rawContent, html: result.html, suggestions: result.suggestions, model: modelLabel }
       ])
       setStreamingText('')
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') showToast((err as Error)?.message ?? 'Error OpenRouter', 'error')
     } finally {
       abortRef.current = null
+      setToolStatus(null)
       setBusy(false)
     }
   }
@@ -781,6 +781,12 @@ export function ComparePlayersPage() {
                 </button>
               ) : null}
             </div>
+
+            {toolStatus ? (
+              <p className="ai-tool-status" role="status">
+                <LoaderCircle size={14} className="spin" /> {toolStatus}
+              </p>
+            ) : null}
 
             {turns.length > 0 || streamingText ? (
               <div className="ai-thread">

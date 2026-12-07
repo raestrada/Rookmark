@@ -18,17 +18,15 @@ import {
   DEFAULT_OPENROUTER_MODEL,
   listOpenRouterModels,
   sanitizeApiKey,
-  streamOpenRouterChat,
   testOpenRouterKey,
-  type OpenRouterMessage,
   type OpenRouterModel
 } from '../lib/openrouter'
 import {
   buildAiCoachSystemPrompt,
-  buildPlayerSqliteContext,
   exportStandaloneHtmlReport,
   parseAiCoachOutput
 } from '../lib/aiCoach'
+import { buildAssistantToolPolicy, runAiAgentTurn } from '../lib/aiAgent'
 
 const KEY_STORAGE = 'rookmark.openrouter.key'
 const MODEL_STORAGE = 'rookmark.openrouter.model'
@@ -77,6 +75,7 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
 
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [streamingText, setStreamingText] = useState('')
+  const [toolStatus, setToolStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [question, setQuestion] = useState('')
   const abortRef = useRef<AbortController | null>(null)
@@ -211,47 +210,47 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
     abortRef.current = controller
 
     try {
-      const sqliteContext = buildPlayerSqliteContext(db, selectedPlayer)
-      const systemMessage: OpenRouterMessage = {
-        role: 'system',
-        content: buildAiCoachSystemPrompt(isEs)
-      }
-      const contextMessage: OpenRouterMessage = {
-        role: 'user',
-        content: isEs
-          ? `Datos completos de SQLite para el jugador:\n\n${sqliteContext}\n\nHaz un diagnóstico profundo y humano como GM entrenador siguiendo las 5 secciones (Opinión del Maestro, Fortalezas vs Frenos, Radiografía por etapas y repertorio, Momentos instructivos clave y Plan de 4 semanas), y cierra con 4 sugerencias en <suggestions>.`
-          : `Complete SQLite data for the player:\n\n${sqliteContext}\n\nWrite a thorough, human GM-coach diagnostic following all 5 sections (Coach's Assessment, Real Strengths vs What's Costing Points, Phase & Repertoire Breakdown, Key Instructive Moments, and 4-Week Training Plan), and finish with 4 follow-ups in <suggestions>.`
-      }
+      const playerBrief = JSON.stringify({
+        playerId: selectedPlayer.id,
+        name: selectedPlayer.name,
+        fideId: selectedPlayer.fideId,
+        federation: selectedPlayer.federation,
+        title: selectedPlayer.title,
+        birthYear: selectedPlayer.birthYear
+      })
+      const systemPrompt = `${buildAiCoachSystemPrompt(isEs)}\n\n${buildAssistantToolPolicy(isEs)}`
+      const question = isEs
+        ? `Analiza al jugador ${selectedPlayer.name} (playerId: ${selectedPlayer.id}). Datos de identificación:\n${playerBrief}\n\nUsa las herramientas para obtener su perfil calibrado, torneos, partidas y momentos críticos. Después haz un diagnóstico profundo y humano como GM entrenador siguiendo las 5 secciones (Opinión del Maestro, Fortalezas vs Frenos, Radiografía por etapas y repertorio, Momentos instructivos clave y Plan de 4 semanas), y cierra con 4 sugerencias en <suggestions>.`
+        : `Analyze player ${selectedPlayer.name} (playerId: ${selectedPlayer.id}). Identity data:\n${playerBrief}\n\nUse the tools to gather the calibrated profile, tournaments, games and critical moments. Then write a thorough, human GM-coach diagnostic following all 5 sections (Coach's Assessment, Real Strengths vs What's Costing Points, Phase & Repertoire Breakdown, Key Instructive Moments, and 4-Week Training Plan), and finish with 4 follow-ups in <suggestions>.`
 
-      const historyMessages: OpenRouterMessage[] = baseTurns.map((t) => ({
-        role: t.role,
-        content: t.rawContent
-      }))
-
-      const messages: OpenRouterMessage[] = isInitial
-        ? [systemMessage, contextMessage]
-        : [systemMessage, contextMessage, ...historyMessages]
-
-      let accumulated = ''
-      const full = await streamOpenRouterChat({
-        key: cleanKey,
+      setToolStatus(isEs ? 'Iniciando análisis…' : 'Starting analysis…')
+      const result = await runAiAgentTurn({
+        apiKey: cleanKey,
         model,
-        messages,
-        onDelta: (chunk) => {
-          accumulated += chunk
-          setStreamingText(accumulated)
-        },
-        signal: controller.signal
+        db,
+        isEs,
+        systemPrompt,
+        question,
+        history: baseTurns.map((t) => ({ role: t.role, content: t.rawContent })),
+        signal: controller.signal,
+        onDelta: (chunk) => setStreamingText((prev) => prev + chunk),
+        onReset: () => setStreamingText(''),
+        onStatus: setToolStatus
       })
 
-      const parsed = parseAiCoachOutput(full || accumulated)
+      if (controller.signal.aborted) return
+      if (!result.rawContent.trim()) {
+        showToast(isEs ? 'La IA no devolvió contenido.' : 'The AI returned no content.', 'error')
+        return
+      }
+
       const modelLabel = models.find((m) => m.id === model)?.name ?? model
       const assistantTurn: ChatTurn = {
         id: `a-${Date.now()}`,
         role: 'assistant',
-        rawContent: full || accumulated,
-        html: parsed.html,
-        suggestions: parsed.suggestions,
+        rawContent: result.rawContent,
+        html: result.html,
+        suggestions: result.suggestions,
         model: modelLabel
       }
       persistTurns(selectedPlayer.id, [...baseTurns, assistantTurn])
@@ -262,6 +261,7 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
       }
     } finally {
       abortRef.current = null
+      setToolStatus(null)
       setBusy(false)
     }
   }
@@ -415,6 +415,12 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
           </button>
         ) : null}
       </div>
+
+      {toolStatus ? (
+        <p className="ai-tool-status" role="status">
+          <LoaderCircle size={14} className="spin" /> {toolStatus}
+        </p>
+      ) : null}
 
       {/* Rendered HTML Report & Chat Turns */}
       {turns.length > 0 || streamingText ? (

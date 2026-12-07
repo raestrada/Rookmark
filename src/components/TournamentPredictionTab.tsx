@@ -35,9 +35,7 @@ import {
   DEFAULT_OPENROUTER_MODEL,
   listOpenRouterModels,
   sanitizeApiKey,
-  streamOpenRouterChat,
   testOpenRouterKey,
-  type OpenRouterMessage,
   type OpenRouterModel
 } from '../lib/openrouter'
 import {
@@ -46,6 +44,7 @@ import {
   exportTournamentPredictionHtmlReport,
   parseAiCoachOutput
 } from '../lib/aiCoach'
+import { buildAssistantToolPolicy, runAiAgentTurn } from '../lib/aiAgent'
 import { Pagination, usePagination } from './Pagination'
 import { FederationFlag } from './FederationFlag'
 import { Modal } from './Modal'
@@ -119,6 +118,7 @@ export function TournamentPredictionTab({
   const [keyStatus, setKeyStatus] = useState<{ ok: boolean; text: string } | null>(null)
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [streamingText, setStreamingText] = useState('')
+  const [toolStatus, setToolStatus] = useState<string | null>(null)
   const [aiBusy, setAiBusy] = useState(false)
   const [question, setQuestion] = useState('')
   const abortRef = useRef<AbortController | null>(null)
@@ -412,52 +412,43 @@ export function TournamentPredictionTab({
 
     try {
       const contextJson = buildTournamentPredictionAiContext(db, tournament, prediction)
-      const sys: OpenRouterMessage = {
-        role: 'system',
-        content: buildTournamentPredictionSystemPrompt(isEs)
-      }
-      const ctx: OpenRouterMessage = {
-        role: 'user',
-        content: isEs
-          ? `Datos completos del torneo, simulación Monte Carlo, perfiles FIDE, Stockfish y H2H de jugadoras seguidas:\n\n${contextJson}\n\nGenera un pronóstico profundo y realista en HTML siguiendo las 4 secciones y termina con 4 preguntas en <suggestions>.`
-          : `Complete tournament data, Monte Carlo simulation, FIDE profiles, Stockfish metrics, and H2H records:\n\n${contextJson}\n\nGenerate a deep, realistic HTML tournament forecast following all 4 sections and finish with 4 questions in <suggestions>.`
-      }
-      const hist: OpenRouterMessage[] = baseTurns.map((t) => ({ role: t.role, content: t.rawContent }))
-      const messages = isInitial ? [sys, ctx] : [sys, ctx, ...hist]
+      const systemPrompt = `${buildTournamentPredictionSystemPrompt(isEs)}\n\n${buildAssistantToolPolicy(isEs)}`
+      const question = isEs
+        ? `Datos completos del torneo, simulación Monte Carlo, perfiles FIDE, Stockfish y H2H de jugadoras seguidas. tournament_id: ${tournament.id}\n\n${contextJson}\n\nVerifica y amplía los datos con las herramientas (run_sql para H2H y perfiles, get_player_profile para las seguidas). Genera un pronóstico profundo y realista en HTML siguiendo las 4 secciones y termina con 4 preguntas en <suggestions>.`
+        : `Complete tournament data, Monte Carlo simulation, FIDE profiles, Stockfish metrics, and H2H records. tournament_id: ${tournament.id}\n\n${contextJson}\n\nVerify and expand the data with the tools (run_sql for H2H and profiles, get_player_profile for followed players). Generate a deep, realistic HTML tournament forecast following all 4 sections and finish with 4 questions in <suggestions>.`
 
-      let acc = ''
-      const full = await streamOpenRouterChat({
-        key: cleanKey,
+      setToolStatus(isEs ? 'Analizando el torneo…' : 'Analyzing the tournament…')
+      const result = await runAiAgentTurn({
+        apiKey: cleanKey,
         model,
-        messages,
+        db,
+        isEs,
+        systemPrompt,
+        question,
+        history: baseTurns.map((t) => ({ role: t.role, content: t.rawContent })),
         signal: controller.signal,
-        onDelta: (chunk) => {
-          if (controller.signal.aborted) return
-          acc += chunk
-          setStreamingText(acc)
-        }
+        onDelta: (chunk) => setStreamingText((prev) => prev + chunk),
+        onReset: () => setStreamingText(''),
+        onStatus: setToolStatus
       })
       if (controller.signal.aborted) {
         setTurns(previousTurns)
         return
       }
-
-      const content = full || acc
-      if (!content.trim()) {
+      if (!result.rawContent.trim()) {
         setTurns(previousTurns)
         return
       }
 
-      const parsed = parseAiCoachOutput(content)
       const modelLabel = models.find((m) => m.id === model)?.name ?? model
       await persistTurns([
         ...baseTurns,
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
-          rawContent: content,
-          html: parsed.html,
-          suggestions: parsed.suggestions,
+          rawContent: result.rawContent,
+          html: result.html,
+          suggestions: result.suggestions,
           model: modelLabel
         }
       ])
@@ -473,6 +464,7 @@ export function TournamentPredictionTab({
       }
     } finally {
       if (abortRef.current === controller) abortRef.current = null
+      setToolStatus(null)
       setAiBusy(false)
     }
   }
@@ -1100,6 +1092,12 @@ export function TournamentPredictionTab({
               <p className={keyStatus.ok ? 'ai-key-status is-ok' : 'ai-key-status is-err'}>{keyStatus.text}</p>
             ) : null}
           </div>
+        ) : null}
+
+        {toolStatus ? (
+          <p className="ai-tool-status" role="status">
+            <LoaderCircle size={14} className="spin" /> {toolStatus}
+          </p>
         ) : null}
 
         {turns.length > 0 || streamingText ? (

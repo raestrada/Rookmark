@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   GitBranch,
+  LoaderCircle,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -47,11 +48,8 @@ import {
   exportStandaloneHtmlReport,
   parseAiCoachOutput
 } from '../lib/aiCoach'
-import {
-  DEFAULT_OPENROUTER_MODEL,
-  streamOpenRouterChat,
-  type OpenRouterMessage
-} from '../lib/openrouter'
+import { DEFAULT_OPENROUTER_MODEL } from '../lib/openrouter'
+import { buildAssistantToolPolicy, runAiAgentTurn } from '../lib/aiAgent'
 import { START_FEN, cx } from '../lib/utils'
 import { Chessboard, EvaluationBar } from './Chessboard'
 
@@ -130,6 +128,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
   // AI Prep Dossier state
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [streamingText, setStreamingText] = useState('')
+  const [toolStatus, setToolStatus] = useState<string | null>(null)
   const [aiBusy, setAiBusy] = useState(false)
   const [question, setQuestion] = useState('')
   const abortRef = useRef<AbortController | null>(null)
@@ -386,16 +385,10 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
     }
 
     const contextJson = buildMatchPrepAiContext(db, player, opponent, ourColor, report)
-    const systemPrompt = buildMatchPrepSystemPrompt(isEs)
-    const messages: OpenRouterMessage[] = [
-      { role: 'system', content: systemPrompt },
-      {
-        role: 'user',
-        content: isEs
-          ? `Prepara un plan de partida profesional para ${player.name} (${ourColor === 'w' ? 'con Blancas' : 'con Negras'}) contra ${opponent.name}. Aquí tienes los datos completos de Rookmark:\n${contextJson}`
-          : `Prepare a professional match plan for ${player.name} (${ourColor === 'w' ? 'as White' : 'as Black'}) against ${opponent.name}. Full Rookmark data:\n${contextJson}`
-      }
-    ]
+    const systemPrompt = `${buildMatchPrepSystemPrompt(isEs)}\n\n${buildAssistantToolPolicy(isEs)}`
+    const question = isEs
+      ? `Prepara un plan de partida profesional para ${player.name} (${player.id}) (${ourColor === 'w' ? 'con Blancas' : 'con Negras'}) contra ${opponent.name} (${opponent.id}). Datos locales de partida (úsalos como punto de partida, pero verifica y amplía con las herramientas):\n${contextJson}`
+      : `Prepare a professional match plan for ${player.name} (${player.id}) (${ourColor === 'w' ? 'as White' : 'as Black'}) against ${opponent.name} (${opponent.id}). Local match data (use as a starting point, but verify and expand with the tools):\n${contextJson}`
 
     const isInitial = !followUpPrompt
     const baseTurns = isInitial ? [] : [...turns]
@@ -412,37 +405,35 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
       setQuestion('')
     }
 
-    for (const t of baseTurns) {
-      messages.push({ role: t.role, content: t.role === 'user' ? (t.userText ?? t.rawContent) : t.rawContent })
-    }
-
     const controller = new AbortController()
     abortRef.current = controller
     const targetKey = prepThreadKey
     setAiBusy(true)
     setStreamingText('')
+    setToolStatus(isEs ? 'Iniciando preparación…' : 'Starting preparation…')
 
     try {
-      let full = ''
-      await streamOpenRouterChat({
-        key: apiKey,
+      const result = await runAiAgentTurn({
+        apiKey,
         model,
-        messages,
+        db,
+        isEs,
+        systemPrompt,
+        question,
+        history: baseTurns.map((t) => ({ role: t.role, content: t.rawContent })),
         signal: controller.signal,
-        onDelta: (chunk: string) => {
-          if (controller.signal.aborted) return
-          full += chunk
-          setStreamingText(full)
-        }
+        onDelta: (chunk) => setStreamingText((prev) => prev + chunk),
+        onReset: () => setStreamingText(''),
+        onStatus: setToolStatus
       })
       if (controller.signal.aborted || prepThreadKey !== targetKey) return
-      const parsed = parseAiCoachOutput(full)
+      if (!result.rawContent.trim()) return
       const assistantTurn: ChatTurn = {
         id: `a-${Date.now()}`,
         role: 'assistant',
-        rawContent: full,
-        html: parsed.html,
-        suggestions: parsed.suggestions,
+        rawContent: result.rawContent,
+        html: result.html,
+        suggestions: result.suggestions,
         model
       }
       await saveTurns([...baseTurns, assistantTurn])
@@ -453,6 +444,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
       }
     } finally {
       if (abortRef.current === controller) abortRef.current = null
+      setToolStatus(null)
       setAiBusy(false)
     }
   }
@@ -1114,6 +1106,12 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
               )}
             </div>
           </div>
+
+          {toolStatus ? (
+            <p className="ai-tool-status" role="status">
+              <LoaderCircle size={14} className="spin" /> {toolStatus}
+            </p>
+          ) : null}
 
           {turns.length === 0 && !streamingText ? (
             <p className="empty-copy">

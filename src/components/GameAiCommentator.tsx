@@ -27,9 +27,7 @@ import {
   DEFAULT_OPENROUTER_MODEL,
   listOpenRouterModels,
   sanitizeApiKey,
-  streamOpenRouterChat,
   testOpenRouterKey,
-  type OpenRouterMessage,
   type OpenRouterModel
 } from '../lib/openrouter'
 import {
@@ -40,6 +38,7 @@ import {
   exportStandaloneHtmlReport,
   parseAiCoachOutput
 } from '../lib/aiCoach'
+import { buildAssistantToolPolicy, runAiAgentTurn } from '../lib/aiAgent'
 import { cx } from '../lib/utils'
 
 const KEY_STORAGE = 'rookmark.openrouter.key'
@@ -122,6 +121,7 @@ export function GameAiCommentator({
 
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [streamingText, setStreamingText] = useState('')
+  const [toolStatus, setToolStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [question, setQuestion] = useState('')
   const abortRef = useRef<AbortController | null>(null)
@@ -247,46 +247,35 @@ export function GameAiCommentator({
 
     try {
       const gameContext = buildGameCommentaryContext(db, game, replay, analysis, focusPlayer)
-      const systemMessage: OpenRouterMessage = {
-        role: 'system',
-        content: buildGameCommentarySystemPrompt(isEs, focusPlayer?.name ?? null)
-      }
-      const contextMessage: OpenRouterMessage = {
-        role: 'user',
-        content: isEs
-          ? `Datos completos de la partida (PGN + Stockfish + perfil del alumno):\n\n${gameContext}\n\nRealiza el comentario completo de esta partida como un Gran Maestro didáctico siguiendo las 5 secciones HTML y termina con 4 preguntas en <suggestions>.`
-          : `Complete game data (PGN + Stockfish + student profile):\n\n${gameContext}\n\nDeliver the complete didactic GM commentary following all 5 HTML sections and finish with 4 follow-up questions in <suggestions>.`
-      }
+      const systemPrompt = `${buildGameCommentarySystemPrompt(isEs, focusPlayer?.name ?? null)}\n\n${buildAssistantToolPolicy(isEs)}`
+      const question = isEs
+        ? `Datos completos de la partida (PGN + Stockfish + perfil del alumno). game_id: ${game.id}${focusPlayer ? ` · focus_player_id: ${focusPlayer.id}` : ''}\n\n${gameContext}\n\nUsa las herramientas (inspect_game, get_player_profile, evaluate_position) para verificar y ampliar estos datos. Después realiza el comentario completo de esta partida como un Gran Maestro didáctico siguiendo las 5 secciones HTML y termina con 4 preguntas en <suggestions>.`
+        : `Complete game data (PGN + Stockfish + student profile). game_id: ${game.id}${focusPlayer ? ` · focus_player_id: ${focusPlayer.id}` : ''}\n\n${gameContext}\n\nUse the tools (inspect_game, get_player_profile, evaluate_position) to verify and expand this data. Then deliver the complete didactic GM commentary following all 5 HTML sections and finish with 4 follow-up questions in <suggestions>.`
 
-      const historyMessages: OpenRouterMessage[] = baseTurns.map((t) => ({
-        role: t.role,
-        content: t.rawContent
-      }))
-
-      const messages: OpenRouterMessage[] = isInitial
-        ? [systemMessage, contextMessage]
-        : [systemMessage, contextMessage, ...historyMessages]
-
-      let accumulated = ''
-      const full = await streamOpenRouterChat({
-        key: cleanKey,
+      setToolStatus(isEs ? 'Preparando comentario…' : 'Preparing commentary…')
+      const result = await runAiAgentTurn({
+        apiKey: cleanKey,
         model,
-        messages,
-        onDelta: (chunk) => {
-          accumulated += chunk
-          setStreamingText(accumulated)
-        },
-        signal: controller.signal
+        db,
+        isEs,
+        systemPrompt,
+        question,
+        history: baseTurns.map((t) => ({ role: t.role, content: t.rawContent })),
+        signal: controller.signal,
+        onDelta: (chunk) => setStreamingText((prev) => prev + chunk),
+        onReset: () => setStreamingText(''),
+        onStatus: setToolStatus
       })
 
-      const parsed = parseAiCoachOutput(full || accumulated)
+      if (controller.signal.aborted) return
+      if (!result.rawContent.trim()) return
       const modelLabel = models.find((m) => m.id === model)?.name ?? model
       const assistantTurn: ChatTurn = {
         id: `a-${Date.now()}`,
         role: 'assistant',
-        rawContent: full || accumulated,
-        html: parsed.html,
-        suggestions: parsed.suggestions,
+        rawContent: result.rawContent,
+        html: result.html,
+        suggestions: result.suggestions,
         model: modelLabel
       }
       persistTurns([...baseTurns, assistantTurn])
@@ -297,6 +286,7 @@ export function GameAiCommentator({
       }
     } finally {
       abortRef.current = null
+      setToolStatus(null)
       setBusy(false)
     }
   }
@@ -567,6 +557,12 @@ export function GameAiCommentator({
             ))}
           </div>
         </div>
+      ) : null}
+
+      {toolStatus ? (
+        <p className="ai-tool-status" role="status">
+          <LoaderCircle size={14} className="spin" /> {toolStatus}
+        </p>
       ) : null}
 
       {turns.length === 0 && !streamingText ? (
