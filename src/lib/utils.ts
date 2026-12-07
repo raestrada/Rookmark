@@ -9,6 +9,19 @@ export function normalizeName(value: string): string {
     .trim()
 }
 
+/**
+ * Club names exported by Chess-Results are sometimes truncated ("... de S").
+ * This keeps accent/case variants together without merging genuinely different
+ * clubs.
+ */
+export function normalizeClubName(value: string): string {
+  return normalizeName(value)
+    .replace(/\bde s\b/g, ' ')
+    .replace(/\s+\b(?:de|s)\b\s*$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 export function hashString(value: string): string {
   let hash = 2166136261
   for (let index = 0; index < value.length; index += 1) {

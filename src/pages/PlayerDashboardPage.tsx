@@ -16,6 +16,7 @@ import {
   Globe,
   Heart,
   LoaderCircle,
+  MapPin,
   Pencil,
   RefreshCw,
   Shield,
@@ -33,7 +34,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import type { FollowedPlayer, Game, GamePhase } from '../types'
+import type { FollowedPlayer, Game, GamePhase, PlayerClub } from '../types'
 import { buildReplay } from '../lib/pgn'
 import { cx, formatDate, formatNumber } from '../lib/utils'
 import { StockfishEngine } from '../engine/stockfish'
@@ -88,6 +89,7 @@ export function PlayerDashboardPage() {
   const [loadingPlayer, setLoadingPlayer] = useState(true)
   const [games, setGames] = useState<Game[]>([])
   const [tournamentHistory, setTournamentHistory] = useState<TournamentHistoryPoint[]>([])
+  const [clubs, setClubs] = useState<PlayerClub[]>([])
   const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'openings' | 'evolution' | 'trainer' | 'prep' | 'ai' | 'games'>('overview')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
@@ -141,6 +143,7 @@ export function PlayerDashboardPage() {
         setGames(playerGames)
         setAnalyses(db.getGameAnalysesMap(playerGames.map((g) => g.id)))
         setTournamentHistory(db.getPlayerTournamentHistory(found.id))
+        setClubs(db.getPlayerClubs(found.id))
         const savedFide = db.getPlayerFideProfile(found.id)
         setFideProfile(savedFide)
         setFideIdInput(savedFide?.fideId ?? found.fideId ?? '')
@@ -154,6 +157,7 @@ export function PlayerDashboardPage() {
       } else {
         setGames([])
         setTournamentHistory([])
+        setClubs([])
         setAnalyses(new Map())
         setFideProfile(null)
       }
@@ -1132,6 +1136,39 @@ export function PlayerDashboardPage() {
               {profile.analyzedGames}/{profile.totalGames}
             </span>
           </div>
+
+          {clubs.length ? (
+            <article className="coach-card club-history-card">
+              <div className="coach-card__head">
+                <h3>
+                  <MapPin size={17} /> {isEs ? 'Clubes' : 'Clubs'}
+                </h3>
+                <span className="soft-badge">{clubs.length}</span>
+              </div>
+              <div className="club-history">
+                {clubs.map((club, index) => (
+                  <div
+                    className={`club-history__row ${index === 0 ? 'is-current' : ''}`}
+                    key={`${club.playerId}-${club.normalizedClub}`}
+                  >
+                    <span className="club-history__dot" />
+                    <div>
+                      <strong>{club.club}</strong>
+                      <small>
+                        {club.lastTournamentDate ? formatDate(club.lastTournamentDate, locale) : ''}
+                        {club.observations
+                          ? ` · ${club.observations} ${isEs ? 'torneos' : 'events'}`
+                          : ''}
+                      </small>
+                    </div>
+                    {index === 0 ? (
+                      <span className="soft-badge">{isEs ? 'Actual' : 'Current'}</span>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </article>
+          ) : null}
 
           {profile.analyzedGames > 0 ? (
             <>

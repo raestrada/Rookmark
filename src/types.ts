@@ -89,6 +89,17 @@ export interface PlayerDirectoryEntry extends Player {
   isPrimary: boolean
 }
 
+export interface PlayerClub {
+  playerId: string
+  club: string
+  normalizedClub: string
+  firstSeen: string | null
+  lastSeen: string | null
+  lastTournamentId: string | null
+  lastTournamentDate: string | null
+  observations: number
+}
+
 export interface ImportMetadata {
   name?: string
   dateText?: string

@@ -8,6 +8,7 @@ import type {
   ParsedPlayer,
   ParsedTournament,
   Player,
+  PlayerClub,
   PlayerDirectoryEntry,
   PlayerFilters,
   Tournament,
@@ -16,7 +17,7 @@ import type {
   TournamentSnapshot
 } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
-import { hashString, normalizeName, playerId } from '../lib/utils'
+import { hashString, normalizeClubName, normalizeName, playerId } from '../lib/utils'
 import { gameIdentityKey } from '../lib/pgn'
 import type { PlayerFideProfile } from '../lib/fide'
 import type { PersistedRound1Pairing } from '../engine/swissPairing'
@@ -150,6 +151,17 @@ interface PlayerDirectoryRow {
   is_primary: number
 }
 
+interface PlayerClubRow {
+  player_id: string
+  club: string
+  normalized_club: string
+  first_seen: string | null
+  last_seen: string | null
+  last_tournament_id: string | null
+  last_tournament_date: string | null
+  observations: number
+}
+
 interface GameRow {
   id: string
   tournament_id: string | null
@@ -248,6 +260,18 @@ CREATE TABLE IF NOT EXISTS players (
 );
 CREATE INDEX IF NOT EXISTS idx_players_fide ON players(fide_id);
 CREATE INDEX IF NOT EXISTS idx_players_name ON players(normalized_name);
+CREATE TABLE IF NOT EXISTS player_clubs (
+  player_id TEXT NOT NULL,
+  club TEXT NOT NULL,
+  normalized_club TEXT NOT NULL,
+  first_seen TEXT,
+  last_seen TEXT,
+  last_tournament_id TEXT,
+  last_tournament_date TEXT,
+  observations INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (player_id, normalized_club)
+);
+CREATE INDEX IF NOT EXISTS idx_player_clubs_player ON player_clubs(player_id);
 CREATE TABLE IF NOT EXISTS tournament_players (
   tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
   player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
@@ -545,6 +569,19 @@ function asPlayerDirectoryEntry(row: PlayerDirectoryRow): PlayerDirectoryEntry {
     gamesCount: row.games_count ?? 0,
     isFollowed: Boolean(row.is_followed),
     isPrimary: Boolean(row.is_primary)
+  }
+}
+
+function asPlayerClub(row: PlayerClubRow): PlayerClub {
+  return {
+    playerId: row.player_id,
+    club: row.club,
+    normalizedClub: row.normalized_club,
+    firstSeen: row.first_seen,
+    lastSeen: row.last_seen,
+    lastTournamentId: row.last_tournament_id,
+    lastTournamentDate: row.last_tournament_date,
+    observations: row.observations
   }
 }
 
@@ -1118,6 +1155,113 @@ export class RookmarkDatabase {
       [playerIdValue]
     )
     return row ? asFollowedPlayer(row) : null
+  }
+
+  private eventDate(dateText: string | null | undefined): string {
+    const match = dateText?.match(/\b(19|20|21)\d{2}[-/.]\d{1,2}[-/.]\d{1,2}/)
+    return match ? match[0].replace(/[/.]/g, '-') : new Date().toISOString()
+  }
+
+  /**
+   * Records one club observation without persisting. Called inside the
+   * tournament import transaction so a 200-player import stays fast.
+   */
+  private recordPlayerClubSync(
+    playerIdValue: string,
+    club: string,
+    options: { tournamentId?: string | null; tournamentDate?: string | null; seenAt?: string | null }
+  ): void {
+    const normalizedClub = normalizeClubName(club)
+    if (!normalizedClub) return
+    const seenAt = options.seenAt ?? this.eventDate(options.tournamentDate)
+    const existing = this.one<PlayerClubRow>(
+      `SELECT * FROM player_clubs WHERE player_id = ? AND normalized_club = ?`,
+      [playerIdValue, normalizedClub]
+    )
+    if (!existing) {
+      this.db.run(
+        `INSERT INTO player_clubs(
+           player_id, club, normalized_club, first_seen, last_seen,
+           last_tournament_id, last_tournament_date, observations
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+        [
+          playerIdValue,
+          club,
+          normalizedClub,
+          seenAt,
+          seenAt,
+          options.tournamentId ?? null,
+          options.tournamentDate ?? null
+        ]
+      )
+      return
+    }
+    const isLatest = seenAt >= (existing.last_seen ?? existing.first_seen ?? '')
+    const firstSeen =
+      !existing.first_seen || seenAt < existing.first_seen ? seenAt : existing.first_seen
+    this.db.run(
+      `UPDATE player_clubs SET
+         club = ?, first_seen = ?, last_seen = ?,
+         last_tournament_id = ?, last_tournament_date = ?, observations = observations + 1
+       WHERE player_id = ? AND normalized_club = ?`,
+      [
+        isLatest ? club : existing.club,
+        firstSeen,
+        isLatest ? seenAt : existing.last_seen,
+        isLatest ? options.tournamentId ?? existing.last_tournament_id : existing.last_tournament_id,
+        isLatest
+          ? options.tournamentDate ?? existing.last_tournament_date
+          : existing.last_tournament_date,
+        playerIdValue,
+        normalizedClub
+      ]
+    )
+  }
+
+  private refreshPlayerClubSync(playerIdValue: string): void {
+    const latest = this.one<PlayerClubRow>(
+      `SELECT * FROM player_clubs WHERE player_id = ?
+       ORDER BY COALESCE(last_seen, first_seen, '') DESC, observations DESC
+       LIMIT 1`,
+      [playerIdValue]
+    )
+    if (latest) {
+      this.db.run(`UPDATE players SET club = ? WHERE id = ?`, [latest.club, playerIdValue])
+    }
+  }
+
+  async recordPlayerClub(
+    playerIdValue: string,
+    club: string,
+    options: { tournamentId?: string | null; tournamentDate?: string | null; seenAt?: string | null } = {}
+  ): Promise<void> {
+    this.recordPlayerClubSync(playerIdValue, club, options)
+    this.refreshPlayerClubSync(playerIdValue)
+    await this.persist()
+  }
+
+  getPlayerClubs(playerIdValue: string): PlayerClub[] {
+    return this.query<PlayerClubRow>(
+      `SELECT * FROM player_clubs WHERE player_id = ?
+       ORDER BY COALESCE(last_seen, first_seen, '') DESC, observations DESC, club COLLATE NOCASE`,
+      [playerIdValue]
+    ).map(asPlayerClub)
+  }
+
+  async refreshAllPlayerClubs(): Promise<number> {
+    const row = this.one<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM (SELECT DISTINCT player_id FROM player_clubs)`
+    )
+    this.db.run(
+      `UPDATE players SET club = (
+         SELECT pc.club FROM player_clubs pc WHERE pc.player_id = players.id
+         ORDER BY COALESCE(pc.last_seen, pc.first_seen, '') DESC, pc.observations DESC
+         LIMIT 1
+       )
+       WHERE id IN (SELECT DISTINCT player_id FROM player_clubs)`
+    )
+    await this.persist()
+    return row?.count ?? 0
   }
 
   /**
@@ -1808,6 +1952,7 @@ export class RookmarkDatabase {
       )) {
         if (!globalByFide.has(row.fide_id)) globalByFide.set(row.fide_id, row.id)
       }
+      const clubPlayers = new Set<string>()
 
       for (const player of parsed.players) {
         const normalizedPlayerName = normalizeName(player.name)
@@ -1898,7 +2043,16 @@ export class RookmarkDatabase {
           list.push({ playerId: idForPlayer, federation: player.federation })
           byName.set(normalizedPlayerName, list)
         }
+        if (player.club) {
+          clubPlayers.add(idForPlayer)
+          this.recordPlayerClubSync(idForPlayer, player.club, {
+            tournamentId: id,
+            tournamentDate: dateText,
+            seenAt: this.eventDate(dateText)
+          })
+        }
       }
+      for (const playerIdValue of clubPlayers) this.refreshPlayerClubSync(playerIdValue)
 
       if (parsed.players.length) {
         const snapshotId = `snap-${hashString(
@@ -1942,6 +2096,7 @@ export class RookmarkDatabase {
     this.db.run(`DELETE FROM tournament_pairings WHERE tournament_id = ?`, [id])
     this.db.run(`DELETE FROM tournaments WHERE id = ?`, [id])
     this.db.run(`DELETE FROM players WHERE id NOT IN (SELECT DISTINCT player_id FROM tournament_players)`)
+    this.db.run(`DELETE FROM player_clubs WHERE player_id NOT IN (SELECT id FROM players)`)
     this.db.run(
       `DELETE FROM settings WHERE key IN (?, ?, ?)`,
       [`tournament_r1_pairing:${id}`, `tournament_prediction:${id}`, `ai_tournament_prediction:${id}`]
@@ -1951,7 +2106,7 @@ export class RookmarkDatabase {
 
   async clearAllData(): Promise<void> {
     this.db.exec(
-      `DELETE FROM game_player_links; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_pairings; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM players; DELETE FROM saved_filters;`
+      `DELETE FROM game_player_links; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_pairings; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM player_clubs; DELETE FROM players; DELETE FROM saved_filters;`
     )
     this.db.exec(
       `DELETE FROM settings WHERE key IN ('primary_favorite_player_id', 'ai_sql_assistant_sessions') OR key LIKE 'player_fide:%' OR key LIKE 'ai_coach_thread:%' OR key LIKE 'ai_compare_thread:%' OR key LIKE 'ai_prep_thread:%' OR key LIKE 'ai_match_prep:%' OR key LIKE 'ai_game_commentary:%' OR key LIKE 'tournament_r1_pairing:%' OR key LIKE 'tournament_prediction:%' OR key LIKE 'tournament_scenario:%' OR key LIKE 'ai_tournament_prediction:%';`
