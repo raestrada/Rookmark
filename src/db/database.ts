@@ -145,6 +145,7 @@ interface PlayerDirectoryRow {
   birth_year: number | null
   club: string | null
   rating: number | null
+  real_fide_rating: number | null
   tournaments_count: number
   games_count: number
   is_followed: number
@@ -565,6 +566,7 @@ function asPlayerDirectoryEntry(row: PlayerDirectoryRow): PlayerDirectoryEntry {
     birthYear: row.birth_year,
     club: row.club,
     rating: row.rating ?? null,
+    fideRating: row.real_fide_rating ?? null,
     tournamentsCount: row.tournaments_count ?? 0,
     gamesCount: row.games_count ?? 0,
     isFollowed: Boolean(row.is_followed),
@@ -1053,7 +1055,7 @@ export class RookmarkDatabase {
     }
 
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
-    const normalizedQuery = tokens.join(' ')
+    const normalizedQuery = tokens.length ? tokens.join(' ') : null
     const namePrefix = tokens[0] ? `${tokens[0]}%` : null
     const countRow = this.one<{ total: number }>(`SELECT COUNT(*) AS total FROM players p ${where}`, params)
     const total = countRow?.total ?? 0
@@ -1065,7 +1067,7 @@ export class RookmarkDatabase {
         orderBy = `p.name COLLATE NOCASE ${direction}`
         break
       case 'rating':
-        orderBy = `COALESCE(rating, 0) ${direction}, p.name COLLATE NOCASE`
+        orderBy = `(real_fide_rating IS NULL) ASC, COALESCE(real_fide_rating, 0) ${direction}, COALESCE(rating, 0) ${direction}, p.name COLLATE NOCASE`
         break
       case 'tournaments':
         orderBy = `tournaments_count ${direction}, p.name COLLATE NOCASE`
@@ -1081,6 +1083,8 @@ export class RookmarkDatabase {
              ELSE 2
            END,
            is_followed DESC,
+           (real_fide_rating IS NULL) ASC,
+           COALESCE(real_fide_rating, 0) DESC,
            COALESCE(rating, 0) DESC,
            p.name COLLATE NOCASE`
         break
@@ -1090,6 +1094,26 @@ export class RookmarkDatabase {
       `SELECT p.id, p.fide_id, p.name, p.normalized_name, p.federation, p.title, p.sex,
               p.birth_year, p.club,
               MAX(COALESCE(tp.fide_rating, tp.rating_used, tp.national_rating)) AS rating,
+              CASE
+                WHEN p.fide_id IS NOT NULL AND p.fide_id != '' THEN COALESCE(
+                  MAX(
+                    CASE WHEN json_valid(fs.value) THEN COALESCE(
+                      json_extract(fs.value, '$.standard'),
+                      json_extract(fs.value, '$.rapid'),
+                      json_extract(fs.value, '$.blitz')
+                    ) END
+                  ),
+                  NULLIF(MAX(tp.fide_rating), 0),
+                  NULLIF(MAX(tp.rating_used), 0)
+                )
+                ELSE MAX(
+                  CASE WHEN json_valid(fs.value) THEN COALESCE(
+                    json_extract(fs.value, '$.standard'),
+                    json_extract(fs.value, '$.rapid'),
+                    json_extract(fs.value, '$.blitz')
+                  ) END
+                )
+              END AS real_fide_rating,
               COUNT(DISTINCT tp.tournament_id) AS tournaments_count,
               COUNT(DISTINCT l.game_id) AS games_count,
               CASE WHEN f.player_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed,
@@ -1097,6 +1121,7 @@ export class RookmarkDatabase {
        FROM players p
        LEFT JOIN follows f ON f.player_id = p.id
        LEFT JOIN settings s ON s.key = 'primary_favorite_player_id'
+       LEFT JOIN settings fs ON fs.key = 'player_fide:' || p.id
        LEFT JOIN tournament_players tp ON tp.player_id = p.id
        LEFT JOIN game_player_links l ON l.player_id = p.id
        ${where}

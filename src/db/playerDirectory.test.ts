@@ -55,6 +55,7 @@ describe('player directory search', () => {
       name: 'Carlsen, Magnus',
       federation: 'NOR',
       rating: 2830,
+      fideRating: 2830,
       tournamentsCount: 1,
       gamesCount: 2,
       isFollowed: true,
@@ -97,6 +98,17 @@ describe('player directory search', () => {
   it('lists federations present in the directory', async () => {
     const { db } = await seed()
     expect(db.listPlayerFederations().map((row) => row.federation).sort()).toEqual(['NOR', 'PER', 'USA'])
+  })
+
+  it('uses the real FIDE rating as the primary directory rating', async () => {
+    const { db, raw } = await seed()
+    raw.run(
+      `INSERT INTO settings(key, value) VALUES ('player_fide:p2', '{"fideId":"3801234","standard":null,"rapid":2310,"blitz":2280}')`
+    )
+
+    const player = db.searchPlayers('3801234')[0]
+    expect(player.rating).toBe(2200)
+    expect(player.fideRating).toBe(2310)
   })
 
   it('keeps club history and displays the most recent club', async () => {

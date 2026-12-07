@@ -12,6 +12,7 @@ export interface PlayerSearchItem {
   club?: string | null
   fideId?: string | null
   rating?: number | null
+  fideRating?: number | null
   isFollowed?: boolean
   isPrimary?: boolean
 }
@@ -90,7 +91,8 @@ export function rankPlayerMatches<T extends PlayerSearchItem>(
       if (Boolean(b.player.isFollowed) !== Boolean(a.player.isFollowed)) {
         return b.player.isFollowed ? 1 : -1
       }
-      const ratingDiff = (b.player.rating ?? 0) - (a.player.rating ?? 0)
+      const ratingDiff =
+        (b.player.fideRating ?? b.player.rating ?? 0) - (a.player.fideRating ?? a.player.rating ?? 0)
       if (ratingDiff !== 0) return ratingDiff
       return a.player.name.localeCompare(b.player.name, 'es', { sensitivity: 'base' })
     })

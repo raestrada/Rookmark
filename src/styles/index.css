@@ -7697,6 +7697,18 @@ h3 {
   gap: 6px;
 }
 
+.rating-stack {
+  display: grid;
+  gap: 1px;
+  line-height: 1.2;
+}
+
+.rating-stack small {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+
 .pagination-bar {
   display: flex;
   align-items: center;

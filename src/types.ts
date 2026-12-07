@@ -82,7 +82,10 @@ export interface FollowedPlayer extends Player {
 }
 
 export interface PlayerDirectoryEntry extends Player {
+  /** Estimated rating derived from tournament data. */
   rating: number | null
+  /** Official Standard/Rapid/Blitz rating saved from FIDE. */
+  fideRating: number | null
   tournamentsCount: number
   gamesCount: number
   isFollowed: boolean
