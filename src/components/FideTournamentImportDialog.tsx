@@ -13,6 +13,7 @@ import {
   type ChessResultsTournamentSummary
 } from '../lib/chessResultsTournaments'
 import { Modal } from './Modal'
+import { formatDuration } from '../lib/utils'
 
 interface FideTournamentImportDialogProps {
   open: boolean
@@ -23,7 +24,7 @@ interface TournamentCandidate extends ChessResultsTournamentSummary {
   fideId: string
   existing: boolean
   selected: boolean
-  status?: 'imported' | 'failed'
+  status?: 'queued' | 'importing' | 'imported' | 'failed'
   error?: string
 }
 
@@ -33,6 +34,32 @@ interface FideSearchSummary {
   found: number
   missing: number
   error?: string
+}
+
+type ImportStage = 'downloading' | 'processing' | 'saving' | 'waiting'
+
+interface ImportProgressState {
+  index: number
+  total: number
+  name: string
+  stage: ImportStage
+  imported: number
+  failed: number
+  startedAt: number
+}
+
+interface SearchProgressState {
+  index: number
+  total: number
+  fideId: string
+  done: number
+}
+
+const IMPORT_STAGE_WEIGHT: Record<ImportStage, number> = {
+  downloading: 0.15,
+  processing: 0.55,
+  saving: 0.85,
+  waiting: 0
 }
 
 const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -50,7 +77,8 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
   const [error, setError] = useState<string | null>(null)
   const [summaries, setSummaries] = useState<FideSearchSummary[]>([])
   const [candidates, setCandidates] = useState<TournamentCandidate[]>([])
-  const [progress, setProgress] = useState<{ index: number; total: number; name: string } | null>(null)
+  const [progress, setProgress] = useState<ImportProgressState | null>(null)
+  const [searchProgress, setSearchProgress] = useState<SearchProgressState | null>(null)
   const [report, setReport] = useState<{ imported: number; failed: number } | null>(null)
 
   const reset = () => {
@@ -62,6 +90,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
     setSummaries([])
     setCandidates([])
     setProgress(null)
+    setSearchProgress(null)
     setReport(null)
   }
 
@@ -74,6 +103,43 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
     [candidates]
   )
   const newCount = useMemo(() => candidates.filter((candidate) => !candidate.existing).length, [candidates])
+
+  const importCompleted = progress ? progress.imported + progress.failed : 0
+  const importPercent = progress
+    ? Math.min(
+        100,
+        Math.round(
+          ((importCompleted + IMPORT_STAGE_WEIGHT[progress.stage]) /
+            Math.max(1, progress.total)) *
+            100
+        )
+      )
+    : 0
+  const importElapsed = progress ? Math.max(0, (Date.now() - progress.startedAt) / 1000) : 0
+  const importEta =
+    progress && importCompleted > 0
+      ? (importElapsed / importCompleted) * Math.max(0, progress.total - importCompleted)
+      : null
+  const importStageLabel = progress
+    ? isEs
+      ? progress.stage === 'downloading'
+        ? 'Descargando clasificación…'
+        : progress.stage === 'processing'
+          ? 'Procesando Excel…'
+          : progress.stage === 'saving'
+            ? 'Guardando en SQLite…'
+            : 'Listo, siguiente torneo…'
+      : progress.stage === 'downloading'
+        ? 'Downloading standings…'
+        : progress.stage === 'processing'
+          ? 'Parsing spreadsheet…'
+          : progress.stage === 'saving'
+            ? 'Saving to SQLite…'
+            : 'Done, next tournament…'
+    : ''
+  const searchPercent = searchProgress
+    ? Math.round((searchProgress.done / Math.max(1, searchProgress.total)) * 100)
+    : 0
 
   const close = () => {
     if (importing) return
@@ -115,6 +181,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
     try {
       for (let index = 0; index < ids.length; index += 1) {
         const fideId = ids[index]
+        setSearchProgress({ index: index + 1, total: ids.length, fideId, done: index })
         try {
           const found = await fetchChessResultsTournamentsByFideId(fideId)
           let missing = 0
@@ -146,6 +213,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
           })
         }
         setSummaries([...nextSummaries])
+        setSearchProgress({ index: index + 1, total: ids.length, fideId, done: index + 1 })
         if (index < ids.length - 1) await pause(300)
       }
       setCandidates(
@@ -153,6 +221,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
       )
       setSearched(true)
     } finally {
+      setSearchProgress(null)
       setSearching(false)
     }
   }
@@ -188,17 +257,38 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
     setReport(null)
     let imported = 0
     let failed = 0
+    const startedAt = Date.now()
     try {
+      setCandidates((current) =>
+        current.map((item) =>
+          queue.some((queued) => queued.tnr === item.tnr) ? { ...item, status: 'queued' } : item
+        )
+      )
       const { parseSpreadsheetBuffer } = await import('../lib/spreadsheet')
       for (let index = 0; index < queue.length; index += 1) {
         const candidate = queue[index]
-        setProgress({ index: index + 1, total: queue.length, name: candidate.name })
+        setCandidates((current) =>
+          current.map((item) =>
+            item.tnr === candidate.tnr ? { ...item, status: 'importing' } : item
+          )
+        )
+        setProgress({
+          index: index + 1,
+          total: queue.length,
+          name: candidate.name,
+          stage: 'downloading',
+          imported,
+          failed,
+          startedAt
+        })
         try {
           const buffer = await fetchChessResultsTournamentExport(candidate.tnr)
+          setProgress((current) => (current ? { ...current, stage: 'processing' } : current))
           const parsed = parseSpreadsheetBuffer(buffer, {
             name: candidate.name,
             dateText: candidate.date ?? undefined
           })
+          setProgress((current) => (current ? { ...current, stage: 'saving' } : current))
           await db.importTournament(parsed, {
             name: parsed.detectedName?.trim() || candidate.name,
             sourceUrl: parsed.sourceUrl ?? chessResultsTournamentSourceUrl(candidate.tnr),
@@ -233,6 +323,9 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
             )
           )
         }
+        setProgress((current) =>
+          current ? { ...current, stage: 'waiting', imported, failed } : current
+        )
         if (index < queue.length - 1) {
           // The public proxy allows 120 requests/minute; one export every 600 ms
           // keeps a large import below that limit.
@@ -271,7 +364,9 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
           {importing ? (
             <>
               <LoaderCircle size={16} className="spin" />
-              {isEs ? 'Importando…' : 'Importing…'}
+              {isEs
+                ? `Importando ${progress?.index ?? 1}/${progress?.total ?? selected.length}…`
+                : `Importing ${progress?.index ?? 1}/${progress?.total ?? selected.length}…`}
             </>
           ) : (
             <>
@@ -340,6 +435,64 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
           ? 'Se consulta el historial de torneos de Chess-Results para cada FIDE ID. Los torneos que ya están en tu biblioteca se marcan y no se vuelven a importar. Al importar se descarga la clasificación final en Excel y se guarda localmente.'
           : 'Chess-Results tournament history is queried for each FIDE ID. Tournaments already in your library are marked and skipped. Importing downloads the final-ranking Excel and stores it locally.'}
       </p>
+
+      {searchProgress ? (
+        <div className="fide-progress fide-progress--search" role="status" aria-live="polite">
+          <div className="fide-progress__head">
+            <span className="kicker">
+              <Search size={13} className="spin" /> {isEs ? 'Buscando torneos' : 'Searching tournaments'}
+            </span>
+            <strong>
+              {searchProgress.done}/{searchProgress.total}
+            </strong>
+          </div>
+          <div className="progress-track progress-track--thick">
+            <span style={{ width: `${searchPercent}%` }} />
+          </div>
+          <div className="fide-progress__meta">
+            <span>FIDE {searchProgress.fideId}</span>
+            <span>
+              {isEs
+                ? `${searchProgress.done} de ${searchProgress.total} completados`
+                : `${searchProgress.done} of ${searchProgress.total} completed`}
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {progress ? (
+        <div className="fide-progress fide-progress--import" role="status" aria-live="polite">
+          <div className="fide-progress__head">
+            <span className="kicker">
+              <LoaderCircle size={13} className="spin" /> {isEs ? 'Importando torneos' : 'Importing tournaments'}
+            </span>
+            <strong>{importPercent}%</strong>
+          </div>
+          <div className="progress-track progress-track--thick">
+            <span style={{ width: `${importPercent}%` }} />
+          </div>
+          <div className="fide-progress__meta">
+            <strong>
+              {progress.index}/{progress.total} · {progress.name}
+            </strong>
+            <span>{importStageLabel}</span>
+          </div>
+          <div className="fide-progress__counts">
+            <span className="is-ok">
+              {progress.imported} {isEs ? 'importados' : 'imported'}
+            </span>
+            <span className={progress.failed ? 'is-error' : undefined}>
+              {progress.failed} {isEs ? 'fallidos' : 'failed'}
+            </span>
+            <span>{formatDuration(importElapsed)}</span>
+            {importEta !== null ? (
+              <span>
+                ~{formatDuration(importEta)} {isEs ? 'restantes' : 'left'}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       {summaries.length ? (
         <div className="fide-summary">
@@ -429,6 +582,10 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
                 </label>
                 {candidate.existing ? (
                   <span className="soft-badge">{isEs ? 'Ya existe' : 'Already saved'}</span>
+                ) : candidate.status === 'importing' ? (
+                  <LoaderCircle size={16} className="spin" />
+                ) : candidate.status === 'queued' ? (
+                  <span className="soft-badge">{isEs ? 'En cola' : 'Queued'}</span>
                 ) : candidate.status === 'failed' ? (
                   <AlertCircle size={16} className="is-error" />
                 ) : null}
@@ -436,23 +593,6 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
             ))}
           </ul>
         </>
-      ) : null}
-
-      {progress ? (
-        <div className="fide-progress">
-          <div className="progress-track">
-            <span
-              style={{
-                width: `${Math.max(4, ((progress.index - 1) / Math.max(1, progress.total)) * 100)}%`
-              }}
-            />
-          </div>
-          <small>
-            {isEs
-              ? `Importando ${progress.index} de ${progress.total} · ${progress.name}`
-              : `Importing ${progress.index} of ${progress.total} · ${progress.name}`}
-          </small>
-        </div>
       ) : null}
 
       {report ? (

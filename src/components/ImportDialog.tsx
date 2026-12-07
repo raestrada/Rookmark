@@ -14,7 +14,7 @@ import { useIntl } from 'react-intl'
 import { useNavigate } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useToast } from '../contexts/ToastContext'
-import { normalizeName, safeExternalUrl } from '../lib/utils'
+import { normalizeName, formatDuration, safeExternalUrl } from '../lib/utils'
 import { Modal } from './Modal'
 
 interface ImportDialogProps {
@@ -49,6 +49,13 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
   const [sourceUrl, setSourceUrl] = useState('')
   const [dragging, setDragging] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<{
+    phase: 'parsing' | 'importing'
+    index: number
+    total: number
+    name: string
+    startedAt: number
+  } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const previewing = previews.some((preview) => preview.status === 'loading')
   const totalPlayers = previews.reduce((total, preview) => total + preview.players, 0)
@@ -85,6 +92,7 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
     setSourceUrl('')
     setError(null)
     setBusy(false)
+    setProgress(null)
   }
 
   const close = () => {
@@ -187,11 +195,20 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
     }
     setBusy(true)
     setError(null)
+    const startedAt = Date.now()
     try {
       const stem = files[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
       const { parseSpreadsheetFile } = await import('../lib/spreadsheet')
       const parsedFiles = []
-      for (const file of files) {
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index]
+        setProgress({
+          phase: 'parsing',
+          index: index + 1,
+          total: files.length,
+          name: file.name,
+          startedAt
+        })
         parsedFiles.push(await parseSpreadsheetFile(file, { name: '', dateText }))
       }
       const detectedNames = new Set(
@@ -234,7 +251,15 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
       }
 
       let tournamentId: string | null = null
-      for (const entry of playerFiles) {
+      for (let index = 0; index < playerFiles.length; index += 1) {
+        const entry = playerFiles[index]
+        setProgress({
+          phase: 'importing',
+          index: index + 1,
+          total: playerFiles.length,
+          name: entry.file.name,
+          startedAt
+        })
         tournamentId = await db.importTournament(
           { ...entry.parsed, federation: entry.parsed.federation ?? federation },
           {
@@ -274,8 +299,18 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
       )
     } finally {
       setBusy(false)
+      setProgress(null)
     }
   }
+
+  const progressPercent = progress
+    ? Math.round(
+        (progress.phase === 'parsing' ? 0 : 40) +
+          (progress.index / Math.max(1, progress.total)) *
+            (progress.phase === 'parsing' ? 40 : 60)
+      )
+    : 0
+  const progressElapsed = progress ? Math.max(0, (Date.now() - progress.startedAt) / 1000) : 0
 
   return (
     <Modal
@@ -289,12 +324,44 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
             {intl.formatMessage({ id: 'common.cancel' })}
           </button>
           <button className="button button--primary" onClick={submit} disabled={busy || previewing || mixedTournaments}>
-            {busy ? intl.formatMessage({ id: 'import.importing' }) : intl.formatMessage({ id: 'import.importAction' })}
+            {busy
+              ? `${intl.formatMessage({ id: 'import.importing' })}${
+                  progress ? ` ${progress.index}/${progress.total}` : ''
+                }`
+              : intl.formatMessage({ id: 'import.importAction' })}
           </button>
         </>
       }
     >
       <p className="modal-intro">{intl.formatMessage({ id: 'import.subtitle' })}</p>
+
+      {progress ? (
+        <div className="fide-progress fide-progress--import" role="status" aria-live="polite">
+          <div className="fide-progress__head">
+            <span className="kicker">
+              <LoaderCircle size={13} className="spin" />{' '}
+              {progress.phase === 'parsing'
+                ? intl.formatMessage({ id: 'common.loading' })
+                : intl.formatMessage({ id: 'import.importing' })}
+            </span>
+            <strong>{progressPercent}%</strong>
+          </div>
+          <div className="progress-track progress-track--thick">
+            <span style={{ width: `${progressPercent}%` }} />
+          </div>
+          <div className="fide-progress__meta">
+            <strong>
+              {progress.index}/{progress.total} · {progress.name}
+            </strong>
+            <span>
+              {progress.phase === 'parsing'
+                ? intl.formatMessage({ id: 'import.fileLabel' })
+                : intl.formatMessage({ id: 'import.finalRanking' })}{' '}
+              · {formatDuration(progressElapsed)}
+            </span>
+          </div>
+        </div>
+      ) : null}
 
       <div
         className={`drop-zone ${dragging ? 'is-dragging' : ''} ${files.length ? 'has-file' : ''}`}

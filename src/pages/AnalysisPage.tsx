@@ -36,7 +36,7 @@ import { fetchLichessGame } from '../lib/lichess'
 import { fetchFideProfile } from '../lib/fide'
 import { fetchChessResultsGamesByFideId, parseFideIds, politeChessResultsPause } from '../lib/chessResultsPgns'
 import { isUsableGame } from '../lib/onlineGames'
-import { formatDate, normalizeName } from '../lib/utils'
+import { formatDate, formatDuration, normalizeName } from '../lib/utils'
 import { Modal } from '../components/Modal'
 import { AnalysisWorkspace } from '../components/AnalysisWorkspace'
 import { GameListControls } from '../components/GameListControls'
@@ -45,6 +45,21 @@ import { DeleteGameButton } from '../components/DeleteGameButton'
 import { Pagination, usePagination } from '../components/Pagination'
 
 type ModalKind = 'paste' | 'upload' | 'lichess' | 'fide' | null
+
+type FideImportPhase = 'fetching' | 'saving' | 'pausing'
+
+interface FideImportProgress {
+  index: number
+  total: number
+  fideId: string
+  phase: FideImportPhase
+  gamesDone: number
+  gamesTotal: number
+  added: number
+  duplicates: number
+  failed: number
+  startedAt: number
+}
 
 const BATCH_DEPTHS = { quick: 8, standard: 12, deep: 16 } as const
 
@@ -76,7 +91,7 @@ export function AnalysisPage() {
   const [lichessUrl, setLichessUrl] = useState('')
   const [lichessUser, setLichessUser] = useState('')
   const [fideInput, setFideInput] = useState('')
-  const [fideProgress, setFideProgress] = useState<{ index: number; total: number; fideId: string } | null>(null)
+  const [fideProgress, setFideProgress] = useState<FideImportProgress | null>(null)
   const [fideReport, setFideReport] = useState<
     Array<{
       fideId: string
@@ -466,10 +481,23 @@ export function AnalysisPage() {
     let totalAdded = 0
     let totalDuplicates = 0
     let totalRepeated = 0
+    let totalFailed = 0
+    const startedAt = Date.now()
     try {
       for (let index = 0; index < ids.length; index += 1) {
         const fideId = ids[index]
-        setFideProgress({ index: index + 1, total: ids.length, fideId })
+        setFideProgress({
+          index: index + 1,
+          total: ids.length,
+          fideId,
+          phase: 'fetching',
+          gamesDone: 0,
+          gamesTotal: 0,
+          added: totalAdded,
+          duplicates: totalDuplicates,
+          failed: totalFailed,
+          startedAt
+        })
         try {
           // The FIDE profile names the player; Chess-Results provides the PGNs.
           // Both are independent, so start them together and keep going when only
@@ -488,6 +516,11 @@ export function AnalysisPage() {
               : null
           const name = profile?.name?.trim() || `FIDE ${fideId}`
           const { games, errors } = gamesResult.value
+          setFideProgress((current) =>
+            current
+              ? { ...current, phase: 'saving', gamesTotal: games.length, gamesDone: 0 }
+              : current
+          )
           let added = 0
           let duplicates = 0
           let repeated = 0
@@ -503,27 +536,53 @@ export function AnalysisPage() {
               birthYear: profile?.birthYear
             })
             const seenInBatch = new Set<string>()
+            let processed = 0
             for (const parsed of games) {
+              processed += 1
               if (!isUsableGame(parsed)) {
                 discarded += 1
-                continue
-              }
-              const saved = await db.saveGame(parsed)
-              await db.linkGameToPlayer(saved.id, playerRowId)
-              if (saved.duplicate) {
-                // Chess-Results sometimes publishes the same game twice. Only count
-                // it as "already saved" when it was not part of this same download.
-                if (seenInBatch.has(saved.id)) repeated += 1
-                else duplicates += 1
               } else {
-                added += 1
+                const saved = await db.saveGame(parsed)
+                await db.linkGameToPlayer(saved.id, playerRowId)
+                if (saved.duplicate) {
+                  // Chess-Results sometimes publishes the same game twice. Only count
+                  // it as "already saved" when it was not part of this same download.
+                  if (seenInBatch.has(saved.id)) repeated += 1
+                  else duplicates += 1
+                } else {
+                  added += 1
+                }
+                seenInBatch.add(saved.id)
               }
-              seenInBatch.add(saved.id)
+              if (processed % 4 === 0 || processed === games.length) {
+                setFideProgress((current) =>
+                  current
+                    ? {
+                        ...current,
+                        gamesDone: processed,
+                        added: totalAdded + added,
+                        duplicates: totalDuplicates + duplicates
+                      }
+                    : current
+                )
+              }
             }
           }
           totalAdded += added
           totalDuplicates += duplicates
           totalRepeated += repeated
+          setFideProgress((current) =>
+            current
+              ? {
+                  ...current,
+                  phase: 'pausing',
+                  gamesDone: games.length,
+                  added: totalAdded,
+                  duplicates: totalDuplicates,
+                  failed: totalFailed
+                }
+              : current
+          )
           report.push({
             fideId,
             name,
@@ -542,6 +601,18 @@ export function AnalysisPage() {
           })
         } catch (reason) {
           const message = reason instanceof Error ? reason.message : 'error'
+          totalFailed += 1
+          setFideProgress((current) =>
+            current
+              ? {
+                  ...current,
+                  phase: 'pausing',
+                  failed: totalFailed,
+                  added: totalAdded,
+                  duplicates: totalDuplicates
+                }
+              : current
+          )
           report.push({
             fideId,
             name: `FIDE ${fideId}`,
@@ -605,6 +676,48 @@ export function AnalysisPage() {
     setGame(null)
     setParams({})
   }
+
+  const fidePhaseFraction = fideProgress
+    ? fideProgress.phase === 'fetching'
+      ? 0.1
+      : fideProgress.phase === 'saving'
+        ? 0.15 +
+          (fideProgress.gamesTotal > 0
+            ? 0.8 * (fideProgress.gamesDone / fideProgress.gamesTotal)
+            : 0.3)
+        : 1
+    : 0
+  const fidePercent = fideProgress
+    ? Math.min(
+        100,
+        Math.round(
+          ((fideProgress.index - 1 + fidePhaseFraction) / Math.max(1, fideProgress.total)) * 100
+        )
+      )
+    : 0
+  const fideElapsed = fideProgress ? Math.max(0, (Date.now() - fideProgress.startedAt) / 1000) : 0
+  const fideCompletedIds = fideProgress ? fideProgress.index - 1 : 0
+  const fideEta =
+    fideProgress && fideCompletedIds > 0
+      ? (fideElapsed / fideCompletedIds) * Math.max(0, fideProgress.total - fideCompletedIds)
+      : null
+  const fideStageLabel = fideProgress
+    ? fideProgress.phase === 'fetching'
+      ? isEs
+        ? 'Buscando perfil FIDE y PGNs en Chess-Results…'
+        : 'Fetching FIDE profile and Chess-Results PGNs…'
+      : fideProgress.phase === 'saving'
+        ? fideProgress.gamesTotal > 0
+          ? isEs
+            ? `Guardando partida ${fideProgress.gamesDone} de ${fideProgress.gamesTotal}…`
+            : `Saving game ${fideProgress.gamesDone} of ${fideProgress.gamesTotal}…`
+          : isEs
+            ? 'Sin PGN publicados para este ID…'
+            : 'No published PGNs for this ID…'
+        : isEs
+          ? 'Cerrando jugador…'
+          : 'Finishing player…'
+    : ''
 
   return (
     <div className="page">
@@ -981,7 +1094,8 @@ export function AnalysisPage() {
               {busy ? (
                 <>
                   <LoaderCircle size={16} className="spin" />
-                  {isEs ? 'Buscando…' : 'Searching…'}
+                  {isEs ? 'Importando' : 'Importing'}
+                  {fideProgress ? ` ${fideProgress.index}/${fideProgress.total}` : ''}…
                 </>
               ) : (
                 <>
@@ -1012,22 +1126,41 @@ export function AnalysisPage() {
         </p>
 
         {fideProgress ? (
-          <div className="fide-progress">
-            <div className="progress-track">
-              <span
-                style={{
-                  width: `${Math.max(
-                    4,
-                    ((fideProgress.index - 1) / Math.max(1, fideProgress.total)) * 100
-                  )}%`
-                }}
-              />
+          <div className="fide-progress fide-progress--import" role="status" aria-live="polite">
+            <div className="fide-progress__head">
+              <span className="kicker">
+                <LoaderCircle size={13} className="spin" />{' '}
+                {isEs ? 'Importando PGNs desde Chess-Results' : 'Importing PGNs from Chess-Results'}
+              </span>
+              <strong>{fidePercent}%</strong>
             </div>
-            <small>
-              {isEs
-                ? `Procesando ${fideProgress.index} de ${fideProgress.total} · FIDE ${fideProgress.fideId}`
-                : `Processing ${fideProgress.index} of ${fideProgress.total} · FIDE ${fideProgress.fideId}`}
-            </small>
+            <div className="progress-track progress-track--thick">
+              <span style={{ width: `${fidePercent}%` }} />
+            </div>
+            <div className="fide-progress__meta">
+              <strong>
+                FIDE {fideProgress.index} {isEs ? 'de' : 'of'} {fideProgress.total} ·{' '}
+                {fideProgress.fideId}
+              </strong>
+              <span>{fideStageLabel}</span>
+            </div>
+            <div className="fide-progress__counts">
+              <span className="is-ok">
+                +{fideProgress.added} {isEs ? 'nuevas' : 'new'}
+              </span>
+              <span>
+                {fideProgress.duplicates} {isEs ? 'ya existían' : 'already saved'}
+              </span>
+              <span className={fideProgress.failed ? 'is-error' : undefined}>
+                {fideProgress.failed} {isEs ? 'fallidos' : 'failed'}
+              </span>
+              <span>{formatDuration(fideElapsed)}</span>
+              {fideEta !== null ? (
+                <span>
+                  ~{formatDuration(fideEta)} {isEs ? 'restantes' : 'left'}
+                </span>
+              ) : null}
+            </div>
           </div>
         ) : null}
 
