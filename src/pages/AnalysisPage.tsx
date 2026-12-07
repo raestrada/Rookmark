@@ -21,7 +21,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import type { FollowedPlayer, Game, ParsedGame } from '../types'
+import type { FollowedPlayer, Game, GameTimeControlFilter, ParsedGame } from '../types'
 import { analyzeFullGame, type FullGameAnalysis } from '../engine/analysis'
 import {
   computeGameQualityScore,
@@ -37,12 +37,14 @@ import { fetchFideProfile } from '../lib/fide'
 import { fetchChessResultsGamesByFideId, parseFideIds, politeChessResultsPause } from '../lib/chessResultsPgns'
 import { isUsableGame } from '../lib/onlineGames'
 import { formatDate, formatDuration, normalizeName } from '../lib/utils'
+import { filterGamesByTimeControl } from '../lib/timeControl'
 import { Modal } from '../components/Modal'
 import { AnalysisWorkspace } from '../components/AnalysisWorkspace'
 import { GameListControls } from '../components/GameListControls'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { Pagination, usePagination } from '../components/Pagination'
+import { TimeControlBadge } from '../components/TimeControlBadge'
 
 type ModalKind = 'paste' | 'upload' | 'lichess' | 'fide' | null
 
@@ -77,6 +79,7 @@ export function AnalysisPage() {
   const [favFilter, setFavFilter] = useState<FavoriteFilterValue>('all')
   const [colorFilter, setColorFilter] = useState<GameColorFilter>('all')
   const [sortOrder, setSortOrder] = useState<GameSortOrder>('recent')
+  const [timeControlFilter, setTimeControlFilter] = useState<GameTimeControlFilter>('standard')
   const [onlyPendingFilter, setOnlyPendingFilter] = useState(false)
   const [analyzedIds, setAnalyzedIds] = useState<Set<string>>(() => new Set())
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
@@ -140,7 +143,7 @@ export function AnalysisPage() {
     return db.gameIdsForPlayer(favFilter)
   }, [db, favFilter, revision])
 
-  const baseFilteredGames = useMemo(() => {
+  const scopeGames = useMemo(() => {
     const tokens = normalizeName(deferredQuery).split(/\s+/).filter(Boolean)
     return games.filter((item) => {
       if (allowedGameIds && !allowedGameIds.has(item.id)) return false
@@ -149,6 +152,21 @@ export function AnalysisPage() {
       return tokens.every((t) => haystack.includes(t))
     })
   }, [games, deferredQuery, allowedGameIds])
+
+  const baseFilteredGames = useMemo(
+    () => filterGamesByTimeControl(scopeGames, timeControlFilter),
+    [scopeGames, timeControlFilter]
+  )
+
+  const timeControlCounts = useMemo(
+    () => ({
+      standard: scopeGames.filter((game) => game.timeControl === 'standard').length,
+      rapid: scopeGames.filter((game) => game.timeControl === 'rapid').length,
+      blitz: scopeGames.filter((game) => game.timeControl === 'blitz').length,
+      all: scopeGames.length
+    }),
+    [scopeGames]
+  )
 
   const selectedFollowedPlayer = useMemo(() => {
     if (favFilter === 'all' || favFilter === 'followed') return null
@@ -160,7 +178,7 @@ export function AnalysisPage() {
     [baseFilteredGames, analyzedIds]
   )
 
-  const isFiltered = favFilter !== 'all' || query.trim().length > 0
+  const isFiltered = favFilter !== 'all' || query.trim().length > 0 || timeControlFilter !== 'all'
 
   const preSortGames = useMemo(() => {
     const list = onlyPendingFilter ? pendingInScope : baseFilteredGames
@@ -881,6 +899,9 @@ export function AnalysisPage() {
                 onSortChange={setSortOrder}
                 showColorFilter={Boolean(selectedFollowedPlayer)}
                 counts={colorCounts}
+                timeControlFilter={timeControlFilter}
+                onTimeControlChange={setTimeControlFilter}
+                timeControlCounts={timeControlCounts}
               />
             ) : null}
 
@@ -923,6 +944,7 @@ export function AnalysisPage() {
                           </span>
                         )}
                         {totalBrilliant > 0 ? <span className="move-glyph move-glyph--best">!! {totalBrilliant}</span> : null}
+                        <TimeControlBadge value={savedGame.timeControl} isEs={isEs} />
                         <span className="soft-badge">{savedGame.result}</span>
                         {savedGame.lichessId ? <span className="soft-badge">Lichess</span> : null}
                       </div>

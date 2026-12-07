@@ -41,7 +41,7 @@ describe('RookmarkDatabase.executeReadOnlySql + analytics views', () => {
       CREATE TABLE players (id TEXT PRIMARY KEY, fide_id TEXT, name TEXT NOT NULL, normalized_name TEXT NOT NULL, federation TEXT, title TEXT, sex TEXT, birth_year INTEGER, club TEXT);
       CREATE TABLE tournament_players (tournament_id TEXT NOT NULL, player_id TEXT NOT NULL, rank INTEGER, rating_used INTEGER, fide_rating INTEGER, national_rating INTEGER, points REAL, performance INTEGER, board INTEGER, age INTEGER, raw_json TEXT, snapshot_round INTEGER, PRIMARY KEY (tournament_id, player_id));
       CREATE TABLE tournament_snapshots (id TEXT PRIMARY KEY, tournament_id TEXT NOT NULL, round INTEGER, is_final INTEGER NOT NULL DEFAULT 0, snapshot_type TEXT, last_source_update TEXT, filename TEXT, players_count INTEGER NOT NULL DEFAULT 0, imported_at TEXT NOT NULL);
-      CREATE TABLE games (id TEXT PRIMARY KEY, tournament_id TEXT, white TEXT NOT NULL, black TEXT NOT NULL, event TEXT, site TEXT, date TEXT, result TEXT NOT NULL, round TEXT, pgn TEXT NOT NULL, source TEXT NOT NULL, lichess_id TEXT, lichess_url TEXT, identity_key TEXT, imported_at TEXT NOT NULL);
+      CREATE TABLE games (id TEXT PRIMARY KEY, tournament_id TEXT, white TEXT NOT NULL, black TEXT NOT NULL, event TEXT, site TEXT, date TEXT, result TEXT NOT NULL, round TEXT, pgn TEXT NOT NULL, source TEXT NOT NULL, lichess_id TEXT, lichess_url TEXT, identity_key TEXT, time_control TEXT NOT NULL DEFAULT 'standard', imported_at TEXT NOT NULL);
       CREATE TABLE game_analyses (game_id TEXT PRIMARY KEY, depth INTEGER NOT NULL, analysis_json TEXT NOT NULL, analyzed_at TEXT NOT NULL);
       CREATE TABLE game_player_links (game_id TEXT NOT NULL, player_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (game_id, player_id));
       CREATE TABLE follows (player_id TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL);
@@ -54,7 +54,7 @@ describe('RookmarkDatabase.executeReadOnlySql + analytics views', () => {
     raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"3490440","standard":1450,"rapid":1430,"blitz":1428}')`)
     raw.run(`INSERT INTO tournaments VALUES ('t1', 'Sudamericano U10F', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`)
     raw.run(`INSERT INTO tournament_players VALUES ('t1', 'p1', 4, 1450, 1450, NULL, 6.5, 1520, NULL, 10, NULL, NULL)`)
-    raw.run(`INSERT INTO games VALUES ('g1', 't1', 'Estrada, Victoria', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 1-0', 'pgn', NULL, NULL, 'k1', '2026-11-01')`)
+    raw.run(`INSERT INTO games VALUES ('g1', 't1', 'Estrada, Victoria', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 1-0', 'pgn', NULL, NULL, 'k1', 'standard', '2026-11-01')`)
     raw.run(
       `INSERT INTO game_analyses VALUES ('g1', 12, '{"whiteAccuracy":82.4,"blackAccuracy":71.2,"whiteAcpl":65,"blackAcpl":140,"whiteBlunders":1,"blackBlunders":3,"opening":{"eco":"C50","name":"Italian Game"},"reachedPhase":"endgame","style":{"white":{"brilliantMoves":1},"black":{"brilliantMoves":0}},"moves":[1,2,3,4,5,6,7,8,9,10]}', '2026-11-01')`
     )
@@ -172,7 +172,7 @@ async function buildSampleDb(): Promise<RookmarkDatabase> {
     CREATE TABLE players (id TEXT PRIMARY KEY, fide_id TEXT, name TEXT NOT NULL, normalized_name TEXT NOT NULL, federation TEXT, title TEXT, sex TEXT, birth_year INTEGER, club TEXT);
     CREATE TABLE tournament_players (tournament_id TEXT NOT NULL, player_id TEXT NOT NULL, rank INTEGER, rating_used INTEGER, fide_rating INTEGER, national_rating INTEGER, points REAL, performance INTEGER, board INTEGER, age INTEGER, raw_json TEXT, snapshot_round INTEGER, PRIMARY KEY (tournament_id, player_id));
     CREATE TABLE tournament_snapshots (id TEXT PRIMARY KEY, tournament_id TEXT NOT NULL, round INTEGER, is_final INTEGER NOT NULL DEFAULT 0, snapshot_type TEXT, last_source_update TEXT, filename TEXT, players_count INTEGER NOT NULL DEFAULT 0, imported_at TEXT NOT NULL);
-    CREATE TABLE games (id TEXT PRIMARY KEY, tournament_id TEXT, white TEXT NOT NULL, black TEXT NOT NULL, event TEXT, site TEXT, date TEXT, result TEXT NOT NULL, round TEXT, pgn TEXT NOT NULL, source TEXT NOT NULL, lichess_id TEXT, lichess_url TEXT, identity_key TEXT, imported_at TEXT NOT NULL);
+    CREATE TABLE games (id TEXT PRIMARY KEY, tournament_id TEXT, white TEXT NOT NULL, black TEXT NOT NULL, event TEXT, site TEXT, date TEXT, result TEXT NOT NULL, round TEXT, pgn TEXT NOT NULL, source TEXT NOT NULL, lichess_id TEXT, lichess_url TEXT, identity_key TEXT, time_control TEXT NOT NULL DEFAULT 'standard', imported_at TEXT NOT NULL);
     CREATE TABLE game_analyses (game_id TEXT PRIMARY KEY, depth INTEGER NOT NULL, analysis_json TEXT NOT NULL, analyzed_at TEXT NOT NULL);
     CREATE TABLE game_player_links (game_id TEXT NOT NULL, player_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (game_id, player_id));
     CREATE TABLE follows (player_id TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL);
@@ -185,7 +185,7 @@ async function buildSampleDb(): Promise<RookmarkDatabase> {
   raw.run(`INSERT INTO tournaments VALUES ('t1', 'Sudamericano U10F', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`)
   raw.run(`INSERT INTO tournament_players VALUES ('t1', 'p1', 4, 1450, 1450, NULL, 6.5, 1520, NULL, 10, NULL, NULL)`)
   raw.run(
-    `INSERT INTO games VALUES ('g1', 't1', 'Estrada, Victoria', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O 1-0', 'pgn', NULL, NULL, 'k1', '2026-11-01')`
+    `INSERT INTO games VALUES ('g1', 't1', 'Estrada, Victoria', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O 1-0', 'pgn', NULL, NULL, 'k1', 'standard', '2026-11-01')`
   )
   raw.run(`INSERT INTO game_player_links VALUES ('g1', 'p1', '2026-11-01')`)
   return RookmarkDatabase.fromSqlJsDatabase(raw)

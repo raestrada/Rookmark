@@ -6,14 +6,14 @@
 export const ASSISTANT_SCHEMA_DOC = `ESQUEMA SQLITE DISPONIBLE EN ROOKMARK (solo lectura vía \`run_sql\`):
 1) VISTAS ANALÍTICAS RECOMENDADAS:
 - v_followed_players(player_id, name, federation, title, sex, birth_year, club, fide_id, fide_std, fide_rpd, fide_blz, tournaments_count, games_count)
-- v_game_metrics(game_id, white, black, result, date, event, source, depth, white_acc, black_acc, white_acpl, black_acpl, white_blunders, black_blunders, white_brilliant, black_brilliant, opening_eco, opening_name, reached_phase, plies)
+- v_game_metrics(game_id, white, black, result, date, event, source, time_control, depth, white_acc, black_acc, white_acpl, black_acpl, white_blunders, black_blunders, white_brilliant, black_brilliant, opening_eco, opening_name, reached_phase, plies)
 - v_tournament_results(tournament_id, tournament_name, date_text, year, is_final, total_rounds, player_id, player_name, federation, title, birth_year, age, is_followed, rank, rating_used, fide_rating, points, performance)
 
 2) TABLAS BASE:
 - tournaments(id, name, source_url, federation, date_text, year, imported_at, players_count, is_demo, current_round, total_rounds, is_final)
 - players(id, fide_id, name, normalized_name, federation, title, sex, birth_year, club)
 - tournament_players(tournament_id, player_id, rank, rating_used, fide_rating, national_rating, points, performance, board, age)
-- games(id, tournament_id, white, black, event, site, date, result, round, source, lichess_url, imported_at)
+- games(id, tournament_id, white, black, event, site, date, result, round, source, time_control, lichess_url, imported_at)
 - game_analyses(game_id, depth, analysis_json, analyzed_at)
 - game_player_links(game_id, player_id, created_at)
 - follows(player_id, note, created_at)

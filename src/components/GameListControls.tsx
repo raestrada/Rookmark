@@ -1,6 +1,8 @@
 import { ArrowUpDown, Sparkles } from 'lucide-react'
 import { useLocale } from '../contexts/LocaleContext'
 import type { GameColorFilter, GameSortOrder } from '../engine/playerProfile'
+import type { GameTimeControlFilter } from '../types'
+import { TimeControlFilter } from './TimeControlFilter'
 
 interface GameListControlsProps {
   colorFilter: GameColorFilter
@@ -9,6 +11,9 @@ interface GameListControlsProps {
   onSortChange: (next: GameSortOrder) => void
   showColorFilter?: boolean
   counts?: { all: number; white: number; black: number }
+  timeControlFilter?: GameTimeControlFilter
+  onTimeControlChange?: (next: GameTimeControlFilter) => void
+  timeControlCounts?: { standard: number; rapid: number; blitz: number; all: number }
 }
 
 export function GameListControls({
@@ -17,13 +22,24 @@ export function GameListControls({
   sortOrder,
   onSortChange,
   showColorFilter = true,
-  counts
+  counts,
+  timeControlFilter,
+  onTimeControlChange,
+  timeControlCounts
 }: GameListControlsProps) {
   const { locale } = useLocale()
   const isEs = locale.startsWith('es')
 
   return (
     <div className="game-list-controls">
+      {timeControlFilter && onTimeControlChange ? (
+        <TimeControlFilter
+          value={timeControlFilter}
+          onChange={onTimeControlChange}
+          counts={timeControlCounts}
+        />
+      ) : null}
+
       {showColorFilter ? (
         <div className="player-filter-bar" role="group" aria-label={isEs ? 'Filtrar por color' : 'Filter by color'}>
           <button

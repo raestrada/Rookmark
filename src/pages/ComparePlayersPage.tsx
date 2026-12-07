@@ -20,7 +20,7 @@ import { PlayerPicker } from '../components/PlayerPicker'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import type { FollowedPlayer } from '../types'
+import type { FollowedPlayer, GameTimeControlFilter } from '../types'
 import { buildPlayerCoachingProfile, toTemporalGames } from '../engine/playerProfile'
 import { formatStrengthTrend } from '../engine/strengthModel'
 import { buildTournamentProfile, isTournamentUnstarted } from '../engine/tournamentProfile'
@@ -41,6 +41,8 @@ import {
 } from '../lib/aiCoach'
 import { buildAssistantToolPolicy, runAiAgentTurn } from '../lib/aiAgent'
 import { formatDate, formatNumber } from '../lib/utils'
+import { filterGamesByTimeControl } from '../lib/timeControl'
+import { TimeControlFilter } from '../components/TimeControlFilter'
 
 const KEY_STORAGE = 'rookmark.openrouter.key'
 const MODEL_STORAGE = 'rookmark.openrouter.model'
@@ -98,6 +100,7 @@ export function ComparePlayersPage() {
   const [streamingText, setStreamingText] = useState('')
   const [toolStatus, setToolStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [timeControlFilter, setTimeControlFilter] = useState<GameTimeControlFilter>('standard')
   const [question, setQuestion] = useState('')
   const abortRef = useRef<AbortController | null>(null)
   const appliedCloneRef = useRef<string | null>(null)
@@ -201,7 +204,7 @@ export function ComparePlayersPage() {
     if (!player) return null
     const fide = db.getPlayerFideProfile(player.id)
     const birthYear = fide?.birthYear ?? player.birthYear ?? null
-    const games = db.gamesForPlayer(player.id)
+    const games = filterGamesByTimeControl(db.gamesForPlayer(player.id), timeControlFilter)
     const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
     const playerTournaments = db.tournamentsForPlayer(player.id)
     const tournamentDates = new Map(playerTournaments.map((t) => [t.id, t.dateText]))
@@ -246,8 +249,8 @@ export function ComparePlayersPage() {
     }
   }
 
-  const dataA = useMemo(() => buildCompareData(playerA), [db, playerA, revision])
-  const dataB = useMemo(() => buildCompareData(playerB), [db, playerB, revision])
+  const dataA = useMemo(() => buildCompareData(playerA), [db, playerA, revision, timeControlFilter])
+  const dataB = useMemo(() => buildCompareData(playerB), [db, playerB, revision, timeControlFilter])
   const h2h = useMemo(
     () => (playerA && playerB && playerA.id !== playerB.id ? findHeadToHeadMatchups(db, playerA, playerB) : null),
     [db, playerA, playerB, revision]
@@ -322,7 +325,7 @@ export function ComparePlayersPage() {
     abortRef.current = controller
 
     try {
-      const contextJson = buildAiCompareContext(db, playerA, playerB)
+      const contextJson = buildAiCompareContext(db, playerA, playerB, timeControlFilter)
       const systemPrompt = `${buildAiCompareSystemPrompt(isEs)}\n\n${buildAssistantToolPolicy(isEs)}`
       const question = isEs
         ? `Compara a Jugador A: ${playerA.name} (${playerA.id}) y Jugador B: ${playerB.name} (${playerB.id}). Datos locales comparados (punto de partida; verifica y amplía con herramientas):\n\n${contextJson}\n\nUsa get_player_profile y run_sql para confirmar fuerzas, repertorios y H2H. Genera la comparativa completa en HTML y 4 preguntas sugeridas en <suggestions>.`
@@ -539,6 +542,15 @@ export function ComparePlayersPage() {
 
       {playerA && playerB && dataA && dataB && playerA.id !== playerB.id ? (
         <>
+          <div className="time-control-toolbar">
+            <span className="filter-label">{isEs ? 'Modalidad' : 'Time control'}</span>
+            <TimeControlFilter value={timeControlFilter} onChange={setTimeControlFilter} />
+            <span className="time-control-toolbar__hint">
+              {isEs
+                ? 'La comparativa y los perfiles usan solo esta modalidad.'
+                : 'Comparison and profiles use only this time control.'}
+            </span>
+          </div>
           <div className="compare-mode-tabs" role="tablist">
             <button
               type="button"

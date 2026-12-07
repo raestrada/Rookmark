@@ -34,9 +34,10 @@ import { Link, useParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import type { FollowedPlayer, Game, GamePhase, PlayerClub } from '../types'
+import type { FollowedPlayer, Game, GamePhase, GameTimeControlFilter, PlayerClub } from '../types'
 import { buildReplay } from '../lib/pgn'
 import { cx, formatDate, formatDuration, formatNumber } from '../lib/utils'
+import { filterGamesByTimeControl } from '../lib/timeControl'
 import { StockfishEngine } from '../engine/stockfish'
 import { analyzeFullGame, type FullGameAnalysis } from '../engine/analysis'
 import {
@@ -59,6 +60,8 @@ import { OpeningTreeCard } from '../components/OpeningTreeCard'
 import { MatchPrepTab } from '../components/MatchPrepTab'
 import { MistakeTrainerTab } from '../components/MistakeTrainerTab'
 import { PlayerExportDialog } from '../components/PlayerExportDialog'
+import { TimeControlFilter } from '../components/TimeControlFilter'
+import { TimeControlBadge } from '../components/TimeControlBadge'
 import { ArchetypeIcon } from '../components/ArchetypeIcon'
 import { FederationFlag } from '../components/FederationFlag'
 import { LoadingState } from '../components/LoadingState'
@@ -110,6 +113,7 @@ export function PlayerDashboardPage() {
   const [tournamentHistory, setTournamentHistory] = useState<TournamentHistoryPoint[]>([])
   const [clubs, setClubs] = useState<PlayerClub[]>([])
   const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'openings' | 'evolution' | 'trainer' | 'prep' | 'ai' | 'games'>('overview')
+  const [timeControlFilter, setTimeControlFilter] = useState<GameTimeControlFilter>('standard')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
   )
@@ -225,14 +229,29 @@ export function PlayerDashboardPage() {
     [tournamentHistory]
   )
 
+  const timeFilteredGames = useMemo(
+    () => filterGamesByTimeControl(games, timeControlFilter),
+    [games, timeControlFilter]
+  )
+
+  const timeControlCounts = useMemo(
+    () => ({
+      standard: games.filter((game) => game.timeControl === 'standard').length,
+      rapid: games.filter((game) => game.timeControl === 'rapid').length,
+      blitz: games.filter((game) => game.timeControl === 'blitz').length,
+      all: games.length
+    }),
+    [games]
+  )
+
   const profile = useMemo(() => {
     if (!player) return null
-    return buildPlayerCoachingProfile(player, games, analyses, {
+    return buildPlayerCoachingProfile(player, timeFilteredGames, analyses, {
       tournamentDates,
       birthYear: fideProfile?.birthYear ?? player.birthYear,
       window: 'weighted'
     })
-  }, [player, games, analyses, tournamentDates, fideProfile?.birthYear])
+  }, [player, timeFilteredGames, analyses, tournamentDates, fideProfile?.birthYear])
 
   const engineProfile = useMemo(() => {
     if (!player || !profile) return null
@@ -323,13 +342,13 @@ export function PlayerDashboardPage() {
   const depth = DEPTHS[depthKey]
 
   const targetGames = useMemo(() => {
-    if (!onlyPending) return games
-    return games.filter((g) => {
+    if (!onlyPending) return timeFilteredGames
+    return timeFilteredGames.filter((g) => {
       const cached = analyses.get(g.id)
       // Re-analyze if missing OR if cached without the new style/phase metrics
       return !cached || !cached.analysis.style || !cached.analysis.phaseStats
     })
-  }, [games, analyses, onlyPending])
+  }, [timeFilteredGames, analyses, onlyPending])
 
   const runBatchAnalysis = async () => {
     if (!targetGames.length || batchRunning) return
@@ -1046,6 +1065,24 @@ export function PlayerDashboardPage() {
           </div>
         </div>
       </header>
+
+      <div className="time-control-toolbar">
+        <span className="filter-label">{isEs ? 'Modalidad' : 'Time control'}</span>
+        <TimeControlFilter
+          value={timeControlFilter}
+          onChange={setTimeControlFilter}
+          counts={timeControlCounts}
+        />
+        <span className="time-control-toolbar__hint">
+          {timeControlFilter !== 'all' && timeFilteredGames.length === 0
+            ? isEs
+              ? 'Sin partidas en esta modalidad. Cambia a Total para ver todas.'
+              : 'No games in this time control. Switch to Total to see all.'
+            : isEs
+              ? 'Métricas y análisis calculados con la modalidad seleccionada.'
+              : 'Metrics and analysis computed for the selected time control.'}
+        </span>
+      </div>
 
       {pgnSyncProgress ? (
         <div className="fide-progress fide-progress--inline" role="status" aria-live="polite">
@@ -1798,6 +1835,7 @@ export function PlayerDashboardPage() {
                     <span className="move-glyph move-glyph--blunder">?? {item.blunders}</span>
                   ) : null}
                   <span>{item.game.date ? formatDate(item.game.date, locale) : ''}</span>
+                  <TimeControlBadge value={item.game.timeControl} isEs={isEs} />
                   <span className="soft-badge">{item.game.result}</span>
                   <ArrowRight size={14} />
                 </div>

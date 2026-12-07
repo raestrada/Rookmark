@@ -1,5 +1,5 @@
 import type { RookmarkDatabase } from '../db/database'
-import type { EngineLine, FollowedPlayer, Game, Tournament } from '../types'
+import type { EngineLine, FollowedPlayer, Game, GameTimeControlFilter, Tournament } from '../types'
 import { buildPlayerCoachingProfile, toTemporalGames } from '../engine/playerProfile'
 import type { TournamentPredictionResult } from '../engine/tournamentPrediction'
 import { buildReplay, type GameReplay } from './pgn'
@@ -17,6 +17,7 @@ import { buildTournamentProfile, isTournamentUnstarted } from '../engine/tournam
 import { findHeadToHeadMatchups } from '../engine/headToHead'
 import type { MatchPrepReport, PrepColor } from '../engine/matchPrep'
 import { normalizeName } from './utils'
+import { filterGamesByTimeControl } from './timeControl'
 
 function formatTemporalTimeline(timeline: CombinedEloEstimate['timeline']) {
   return (timeline ?? []).slice(-8).map((pt) => ({
@@ -443,12 +444,13 @@ At the VERY END of EVERY response, ALWAYS include:
 export function buildAiCompareContext(
   db: RookmarkDatabase,
   playerA: FollowedPlayer,
-  playerB: FollowedPlayer
+  playerB: FollowedPlayer,
+  timeControl: GameTimeControlFilter = 'all'
 ): string {
   const summarize = (player: FollowedPlayer) => {
     const fide = db.getPlayerFideProfile(player.id)
     const birthYear = fide?.birthYear ?? player.birthYear ?? null
-    const games = db.gamesForPlayer(player.id)
+    const games = filterGamesByTimeControl(db.gamesForPlayer(player.id), timeControl)
     const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
     const playerTournaments = db.tournamentsForPlayer(player.id)
     const tournamentDates = new Map(playerTournaments.map((t) => [t.id, t.dateText]))
@@ -588,6 +590,7 @@ export function buildAiCompareContext(
   const h2h = findHeadToHeadMatchups(db, playerA, playerB)
 
   return JSON.stringify({
+    modalidad: timeControl,
     jugadorA: summarize(playerA),
     jugadorB: summarize(playerB),
     enfrentamientosDirectos: {
