@@ -203,6 +203,175 @@ export async function streamOpenRouterChat(opts: StreamChatOptions): Promise<str
   return content
 }
 
+export interface StreamToolTurnOptions {
+  key: string
+  model: string
+  messages: OpenRouterAgentMessage[]
+  tools?: OpenRouterToolDefinition[]
+  toolChoice?: 'auto' | 'none' | 'required'
+  temperature?: number
+  maxTokens?: number
+  onDelta?: (chunk: string) => void
+  signal?: AbortSignal
+}
+
+/**
+ * Streams a chat turn that may also request tool calls. Content deltas are
+ * forwarded to `onDelta`, while tool call fragments are accumulated by index
+ * so the agent loop can execute them afterwards.
+ */
+export async function streamOpenRouterToolTurn(opts: StreamToolTurnOptions): Promise<{
+  content: string
+  toolCalls: OpenRouterToolCall[]
+  finishReason?: string
+}> {
+  const cleanKey = sanitizeApiKey(opts.key)
+  if (!cleanKey) {
+    throw new Error('Falta configurar el token de OpenRouter.')
+  }
+  const referer = toByteString(
+    typeof location !== 'undefined' && location.origin ? location.origin : 'http://localhost'
+  )
+
+  const body: Record<string, unknown> = {
+    model: opts.model || DEFAULT_OPENROUTER_MODEL,
+    messages: opts.messages,
+    stream: true,
+    temperature: opts.temperature ?? 0.55,
+    max_tokens: opts.maxTokens ?? 12000
+  }
+  if (opts.tools && opts.tools.length > 0) {
+    body.tools = opts.tools
+    body.tool_choice = opts.toolChoice ?? 'auto'
+  }
+
+  const res = await fetch(`${BASE}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cleanKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': referer,
+      'X-Title': 'Rookmark'
+    },
+    body: JSON.stringify(body),
+    signal: opts.signal
+  })
+
+  if (!res.ok || !res.body) {
+    if (res.status === 401) {
+      throw new Error('OpenRouter rechazó el token (401: inválido o revocado).')
+    }
+    const text = await res.text().catch(() => '')
+    let msg = `OpenRouter ${res.status}`
+    try {
+      msg += ': ' + (JSON.parse(text).error?.message || text.slice(0, 200))
+    } catch {
+      msg += ': ' + text.slice(0, 200)
+    }
+    throw new Error(msg)
+  }
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let content = ''
+  let reasoning = ''
+  let finishReason: string | undefined
+  const toolCallsByIndex = new Map<number, OpenRouterToolCall>()
+
+  const processLine = (rawLine: string) => {
+    const line = rawLine.trim()
+    if (!line.startsWith('data:')) return
+    const data = line.slice(5).trim()
+    if (!data || data === '[DONE]') return
+    let parsed: {
+      error?: { message?: string }
+      choices?: Array<{
+        finish_reason?: string
+        delta?: {
+          content?: string
+          reasoning?: string
+          reasoning_content?: string
+          tool_calls?: Array<{
+            index?: number
+            id?: string
+            type?: string
+            function?: { name?: string; arguments?: string }
+          }>
+        }
+      }>
+    }
+    try {
+      parsed = JSON.parse(data)
+    } catch {
+      return
+    }
+    if (parsed.error?.message) {
+      throw new Error(`OpenRouter: ${parsed.error.message}`)
+    }
+    const choice = parsed.choices?.[0]
+    if (choice?.finish_reason) finishReason = choice.finish_reason
+    const delta = choice?.delta
+    if (delta?.content) {
+      content += delta.content
+      opts.onDelta?.(delta.content)
+    }
+    if (delta?.reasoning) reasoning += delta.reasoning
+    if (delta?.reasoning_content) reasoning += delta.reasoning_content
+
+    if (Array.isArray(delta?.tool_calls)) {
+      for (const fragment of delta.tool_calls) {
+        const index = typeof fragment.index === 'number' ? fragment.index : 0
+        const current =
+          toolCallsByIndex.get(index) ??
+          ({
+            id: fragment.id || `call_${index}`,
+            type: 'function',
+            function: { name: '', arguments: '' }
+          } satisfies OpenRouterToolCall)
+        if (fragment.id) current.id = fragment.id
+        if (fragment.function?.name) {
+          const incoming = fragment.function.name
+          if (!current.function.name) current.function.name = incoming
+          else if (!current.function.name.endsWith(incoming)) current.function.name += incoming
+        }
+        if (fragment.function?.arguments) current.function.arguments += fragment.function.arguments
+        toolCallsByIndex.set(index, current)
+      }
+    }
+  }
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) {
+        buffer += decoder.decode()
+        break
+      }
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const rawLine of lines) processLine(rawLine)
+    }
+    if (buffer.trim()) {
+      for (const rawLine of buffer.split('\n')) processLine(rawLine)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+
+  const toolCalls = [...toolCallsByIndex.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([, call]) => call)
+    .filter((call) => call.function.name.trim().length > 0)
+
+  if (!content.trim() && toolCalls.length === 0 && reasoning.trim()) {
+    content = reasoning
+  }
+
+  return { content, toolCalls, finishReason }
+}
+
 export async function runOpenRouterToolTurn(opts: {
   key: string
   model: string

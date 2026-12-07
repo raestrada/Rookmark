@@ -6927,6 +6927,16 @@ h3 {
   border-top: 1px solid var(--line-soft);
 }
 
+.ai-tool-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 2px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
 .ai-user-bubble {
   align-self: flex-end;
   max-width: 85%;
