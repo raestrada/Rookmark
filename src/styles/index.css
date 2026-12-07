@@ -2867,9 +2867,88 @@ h3 {
 }
 
 .fide-progress {
+  position: sticky;
+  top: 0;
+  z-index: 4;
   display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.fide-progress--search {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+
+.fide-progress__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fide-progress__head .kicker {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  margin-top: 12px;
+}
+
+.fide-progress__head strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+}
+
+.fide-progress__meta {
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.fide-progress__meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.82rem;
+}
+
+.fide-progress__meta > span {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.fide-progress__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fide-progress__counts > span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.fide-progress__counts .is-ok {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+}
+
+.fide-progress__counts .is-error {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+}
+
+.progress-track--thick {
+  height: 8px;
 }
 
 .fide-progress small {
