@@ -1137,39 +1137,6 @@ export function PlayerDashboardPage() {
             </span>
           </div>
 
-          {clubs.length ? (
-            <article className="coach-card club-history-card">
-              <div className="coach-card__head">
-                <h3>
-                  <MapPin size={17} /> {isEs ? 'Clubes' : 'Clubs'}
-                </h3>
-                <span className="soft-badge">{clubs.length}</span>
-              </div>
-              <div className="club-history">
-                {clubs.map((club, index) => (
-                  <div
-                    className={`club-history__row ${index === 0 ? 'is-current' : ''}`}
-                    key={`${club.playerId}-${club.normalizedClub}`}
-                  >
-                    <span className="club-history__dot" />
-                    <div>
-                      <strong>{club.club}</strong>
-                      <small>
-                        {club.lastTournamentDate ? formatDate(club.lastTournamentDate, locale) : ''}
-                        {club.observations
-                          ? ` · ${club.observations} ${isEs ? 'torneos' : 'events'}`
-                          : ''}
-                      </small>
-                    </div>
-                    {index === 0 ? (
-                      <span className="soft-badge">{isEs ? 'Actual' : 'Current'}</span>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            </article>
-          ) : null}
-
           {profile.analyzedGames > 0 ? (
             <>
           <section className="stat-strip">
@@ -1386,6 +1353,40 @@ export function PlayerDashboardPage() {
               </div>
             </article>
           )}
+
+          {clubs.length ? (
+            <details className="club-history-card">
+              <summary className="club-history-card__summary">
+                <h3>
+                  <MapPin size={15} /> {isEs ? 'Clubes' : 'Clubs'}
+                </h3>
+                <span className="club-history-card__current">{clubs[0].club}</span>
+                <span className="soft-badge">{clubs.length}</span>
+              </summary>
+              <div className="club-history">
+                {clubs.map((club, index) => (
+                  <div
+                    className={`club-history__row ${index === 0 ? 'is-current' : ''}`}
+                    key={`${club.playerId}-${club.normalizedClub}`}
+                  >
+                    <span className="club-history__dot" />
+                    <div>
+                      <strong>{club.club}</strong>
+                      <small>
+                        {club.lastTournamentDate ? formatDate(club.lastTournamentDate, locale) : ''}
+                        {club.observations
+                          ? ` · ${club.observations} ${isEs ? 'torneos' : 'events'}`
+                          : ''}
+                      </small>
+                    </div>
+                    {index === 0 ? (
+                      <span className="soft-badge">{isEs ? 'Actual' : 'Current'}</span>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </details>
+          ) : null}
         </>
       ) : null}
 
