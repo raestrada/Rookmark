@@ -21,7 +21,8 @@ import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { FollowedPlayer } from '../types'
-import { buildPlayerCoachingProfile } from '../engine/playerProfile'
+import { buildPlayerCoachingProfile, toTemporalGames } from '../engine/playerProfile'
+import { formatStrengthTrend } from '../engine/strengthModel'
 import { buildTournamentProfile, isTournamentUnstarted } from '../engine/tournamentProfile'
 import { findHeadToHeadMatchups } from '../engine/headToHead'
 import { ageFromBirthYear, estimateCombinedElo, syncPlayerFideProfileIfNeeded } from '../lib/fide'
@@ -199,10 +200,13 @@ export function ComparePlayersPage() {
   const buildCompareData = (player: FollowedPlayer | null) => {
     if (!player) return null
     const fide = db.getPlayerFideProfile(player.id)
+    const birthYear = fide?.birthYear ?? player.birthYear ?? null
     const games = db.gamesForPlayer(player.id)
     const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
-    const profile = buildPlayerCoachingProfile(player, games, analyses)
-    const tournRows = db.tournamentsForPlayer(player.id).map((t) => {
+    const playerTournaments = db.tournamentsForPlayer(player.id)
+    const tournamentDates = new Map(playerTournaments.map((t) => [t.id, t.dateText]))
+    const profile = buildPlayerCoachingProfile(player, games, analyses, { tournamentDates, birthYear })
+    const tournRows = playerTournaments.map((t) => {
       const entry = db.getTournamentPlayers(t.id).find((p) => p.id === player.id)
       const pts = entry?.points ?? null
       const rounds = t.totalRounds ?? null
@@ -215,6 +219,8 @@ export function ComparePlayersPage() {
         points: pts,
         totalRounds: rounds,
         performance: entry?.performance ?? null,
+        fideRating: entry?.fideRating ?? null,
+        ratingUsed: entry?.ratingUsed ?? null,
         scorePercent: pts !== null && rounds && rounds > 0 ? Math.round((pts / rounds) * 1000) / 10 : null,
         isFinal: t.isFinal,
         currentRound: t.currentRound,
@@ -225,12 +231,15 @@ export function ComparePlayersPage() {
     const combinedElo = estimateCombinedElo({
       stockfishElo: profile.estimatedElo,
       fideProfile: fide,
-      averagePerformance: tournamentProfile.averagePerformance
+      averagePerformance: tournamentProfile.averagePerformance,
+      games: toTemporalGames(profile.games),
+      tournaments: tournRows,
+      birthYear
     })
     return {
       player,
       fide,
-      age: ageFromBirthYear(fide?.birthYear ?? player.birthYear),
+      age: ageFromBirthYear(birthYear),
       profile,
       tournamentProfile,
       combinedElo
@@ -396,8 +405,22 @@ export function ComparePlayersPage() {
           },
           {
             label: isEs ? 'Elo estimado (FIDE + Perf + Stockfish)' : 'Estimated Elo (FIDE + Perf + Stockfish)',
-            a: dataA.combinedElo.elo !== null ? `~${dataA.combinedElo.elo}` : '—',
-            b: dataB.combinedElo.elo !== null ? `~${dataB.combinedElo.elo}` : '—'
+            a:
+              dataA.combinedElo.elo !== null
+                ? `~${dataA.combinedElo.elo}${dataA.combinedElo.sigma != null ? ` ±${dataA.combinedElo.sigma}` : ''}${
+                    formatStrengthTrend(dataA.combinedElo.trendEloPerYear, dataA.combinedElo.trendDirection, isEs)
+                      ? ` (${formatStrengthTrend(dataA.combinedElo.trendEloPerYear, dataA.combinedElo.trendDirection, isEs)})`
+                      : ''
+                  }`
+                : '—',
+            b:
+              dataB.combinedElo.elo !== null
+                ? `~${dataB.combinedElo.elo}${dataB.combinedElo.sigma != null ? ` ±${dataB.combinedElo.sigma}` : ''}${
+                    formatStrengthTrend(dataB.combinedElo.trendEloPerYear, dataB.combinedElo.trendDirection, isEs)
+                      ? ` (${formatStrengthTrend(dataB.combinedElo.trendEloPerYear, dataB.combinedElo.trendDirection, isEs)})`
+                      : ''
+                  }`
+                : '—'
           },
           {
             label: isEs ? 'Performance media / Podios' : 'Avg performance / Podiums',

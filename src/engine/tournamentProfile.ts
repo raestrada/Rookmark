@@ -7,6 +7,8 @@ export interface TournamentHistoryPoint {
   points: number | null
   totalRounds: number | null
   performance: number | null
+  fideRating?: number | null
+  ratingUsed?: number | null
   scorePercent: number | null
   isFinal?: boolean
   currentRound?: number | null

@@ -1,5 +1,6 @@
 import type { FollowedPlayer, Game, PlayerClub } from '../types'
 import type { PlayerCoachingProfile } from '../engine/playerProfile'
+import { formatStrengthTrend } from '../engine/strengthModel'
 import { isTournamentUnstarted, type TournamentHistoryPoint } from '../engine/tournamentProfile'
 import { formatDate, formatNumber } from './utils'
 import type { CombinedEloEstimate, PlayerFideProfile } from './fide'
@@ -92,6 +93,7 @@ export function buildPlayerProfileHtml(input: PlayerProfileExportInput): string 
   const age = birthYear ? generatedAt.getFullYear() - birthYear : null
   const currentClub = clubs[0]?.club ?? player.club ?? null
   const sideRecord = profile.overall
+  const trendLabel = formatStrengthTrend(combinedElo.trendEloPerYear, combinedElo.trendDirection, isEs)
 
   const fideRows = [
     [isEs ? 'Clásico' : 'Standard', fide?.standard ?? null],
@@ -168,7 +170,7 @@ export function buildPlayerProfileHtml(input: PlayerProfileExportInput): string 
 
   <section class="stat-grid">
     <div class="stat"><span>${isEs ? 'FIDE Clásico' : 'FIDE Standard'}</span><strong>${fide?.standard ?? '—'}</strong><small>RPD ${fide?.rapid ?? '—'} · BLZ ${fide?.blitz ?? '—'}</small></div>
-    <div class="stat"><span>${isEs ? 'Fuerza estimada' : 'Estimated strength'}</span><strong>${combinedElo.elo ?? profile.estimatedElo ?? '—'}</strong><small>${combinedElo.source ? esc(combinedElo.source) : '—'}</small></div>
+    <div class="stat"><span>${isEs ? 'Fuerza estimada' : 'Estimated strength'}</span><strong>${combinedElo.elo ?? profile.estimatedElo ?? '—'}${combinedElo.sigma != null ? ` <small>±${combinedElo.sigma}</small>` : ''}</strong><small>${trendLabel ? `${esc(trendLabel)} · ` : ''}${combinedElo.source ? esc(combinedElo.source) : '—'}</small></div>
     <div class="stat"><span>${isEs ? 'Torneos' : 'Tournaments'}</span><strong>${tournaments.length}</strong><small>${isEs ? 'en la base local' : 'in the local database'}</small></div>
     <div class="stat"><span>${isEs ? 'Partidas PGN' : 'PGN games'}</span><strong>${profile.totalGames}</strong><small>${profile.analyzedGames} ${isEs ? 'analizadas' : 'analyzed'}</small></div>
     <div class="stat"><span>${isEs ? 'Score' : 'Score'}</span><strong>${pct(sideRecord.scorePercent)}</strong><small>${sideRecord.wins}-${sideRecord.draws}-${sideRecord.losses}</small></div>

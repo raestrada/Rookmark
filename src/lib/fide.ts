@@ -1,3 +1,11 @@
+import {
+  estimateTemporalStrength,
+  type StrengthSource,
+  type StrengthTrendDirection,
+  type TemporalStrengthInput,
+  type TemporalStrengthPoint
+} from '../engine/strengthModel'
+
 export interface PlayerFideProfile {
   fideId: string
   name?: string | null
@@ -83,7 +91,12 @@ export interface FideProfileStore {
 
 export interface CombinedEloEstimate {
   elo: number | null
-  source: 'blended' | 'stockfish' | 'fide_perf' | 'fide' | 'perf' | null
+  source: StrengthSource
+  sigma?: number | null
+  trendEloPerYear?: number | null
+  trendDirection?: StrengthTrendDirection | null
+  timeline?: TemporalStrengthPoint[]
+  effectiveSamples?: number
 }
 
 export function cleanFideId(raw: string): string | null {
@@ -235,12 +248,38 @@ export async function syncPlayerFideProfileIfNeeded(
 /**
  * Estimates current playing strength by combining Stockfish ACPL-based Elo,
  * official FIDE rating (Standard -> Rapid -> Blitz), and Chess-Results tournament performance.
+ * When temporal games or tournaments are provided, uses a 1D Temporal Kalman Filter + RTS smoother.
  */
 export function estimateCombinedElo(input: {
   stockfishElo: number | null
   fideProfile: PlayerFideProfile | null
   averagePerformance: number | null
+  games?: TemporalStrengthInput['games']
+  tournaments?: TemporalStrengthInput['tournaments']
+  birthYear?: number | null
+  referenceDateMs?: number
 }): CombinedEloEstimate {
+  if (input.games !== undefined || input.tournaments !== undefined) {
+    const temporal = estimateTemporalStrength({
+      games: input.games,
+      tournaments: input.tournaments,
+      fideProfile: input.fideProfile,
+      birthYear: input.birthYear,
+      referenceDateMs: input.referenceDateMs
+    })
+    if (temporal.elo !== null) {
+      return {
+        elo: temporal.elo,
+        source: temporal.source,
+        sigma: temporal.sigma,
+        trendEloPerYear: temporal.trendEloPerYear,
+        trendDirection: temporal.trendDirection,
+        timeline: temporal.timeline,
+        effectiveSamples: temporal.effectiveSamples
+      }
+    }
+  }
+
   const sf = input.stockfishElo
   const fide = input.fideProfile?.standard ?? input.fideProfile?.rapid ?? input.fideProfile?.blitz ?? null
   const perf = input.averagePerformance ? Math.round(input.averagePerformance) : null

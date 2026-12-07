@@ -9162,6 +9162,29 @@ button.player-id-chip:hover {
   color: var(--muted);
 }
 
+.elo-sigma {
+  margin-left: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.elo-trend {
+  font-weight: 700;
+}
+
+.elo-trend--rising {
+  color: #10b981;
+}
+
+.elo-trend--falling {
+  color: #ef4444;
+}
+
+.elo-trend--stable {
+  color: var(--muted);
+}
+
 .player-inline-link {
   color: inherit;
   text-decoration: none;
