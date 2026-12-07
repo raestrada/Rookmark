@@ -20,7 +20,7 @@ import { ArchetypeIcon } from '../components/ArchetypeIcon'
 import { FederationFlag } from '../components/FederationFlag'
 import { GameListControls } from '../components/GameListControls'
 import { cx, formatDate, formatNumber, normalizeName } from '../lib/utils'
-import { syncPlayerOnlineGames } from '../lib/onlineGames'
+import { syncPlayerOnlineGames, type OnlineSyncProgress } from '../lib/onlineGames'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { LoadingState } from '../components/LoadingState'
@@ -37,6 +37,13 @@ function bestFideElo(fide: PlayerFideProfile | null | undefined): number | null 
   return fide.standard ?? fide.rapid ?? fide.blitz ?? null
 }
 
+function pgnPhaseLabel(phase: OnlineSyncProgress['phase'], isEs: boolean): string {
+  if (phase === 'broadcasts') return isEs ? 'Lichess Broadcasts' : 'Lichess Broadcasts'
+  if (phase === 'lichess') return 'Lichess'
+  if (phase === 'chesscom') return 'Chess.com'
+  return isEs ? 'Guardando PGNs' : 'Saving PGNs'
+}
+
 export function FollowingPage() {
   const intl = useIntl()
   const { locale } = useLocale()
@@ -49,6 +56,7 @@ export function FollowingPage() {
     total: number
     playerName: string
     added: number
+    phase: OnlineSyncProgress['phase']
   } | null>(null)
   const bulkAbortRef = useRef<AbortController | null>(null)
   const [fideSyncProgress, setFideSyncProgress] = useState<{
@@ -379,8 +387,24 @@ export function FollowingPage() {
   const syncOnePlayerPgns = async (target: FollowedPlayer) => {
     if (syncingPlayerId || bulkSyncProgress || fideSyncProgress) return
     setSyncingPlayerId(target.id)
+    setBulkSyncProgress({
+      index: 1,
+      total: 1,
+      playerName: target.name,
+      added: 0,
+      phase: 'broadcasts'
+    })
     try {
-      const summary = await syncPlayerOnlineGames(db, target)
+      const summary = await syncPlayerOnlineGames(db, target, {
+        onProgress: (progress) =>
+          setBulkSyncProgress({
+            index: 1,
+            total: 1,
+            playerName: target.name,
+            added: progress.added,
+            phase: progress.phase
+          })
+      })
       refresh()
       if (summary.added > 0) {
         showToast(
@@ -402,6 +426,7 @@ export function FollowingPage() {
       showToast(isEs ? 'Error al buscar PGNs en Lichess/Chess.com.' : 'Failed to fetch PGNs.', 'error')
     } finally {
       setSyncingPlayerId(null)
+      setBulkSyncProgress(null)
     }
   }
 
@@ -420,10 +445,21 @@ export function FollowingPage() {
           index: i + 1,
           total: queue.length,
           playerName: target.name,
-          added: totalAdded
+          added: totalAdded,
+          phase: 'broadcasts'
         })
         try {
-          const summary = await syncPlayerOnlineGames(db, target, { signal: controller.signal })
+          const summary = await syncPlayerOnlineGames(db, target, {
+            signal: controller.signal,
+            onProgress: (progress) =>
+              setBulkSyncProgress({
+                index: i + 1,
+                total: queue.length,
+                playerName: target.name,
+                added: totalAdded + progress.added,
+                phase: progress.phase
+              })
+          })
           totalAdded += summary.added
         } catch {
           // Continue with next player
@@ -612,8 +648,8 @@ export function FollowingPage() {
             </span>
             <strong>
               {isEs
-                ? `Buscando ${bulkSyncProgress.index} de ${bulkSyncProgress.total}: ${bulkSyncProgress.playerName} · +${bulkSyncProgress.added} nuevas`
-                : `Searching ${bulkSyncProgress.index} of ${bulkSyncProgress.total}: ${bulkSyncProgress.playerName} · +${bulkSyncProgress.added} new`}
+                ? `Buscando ${bulkSyncProgress.index} de ${bulkSyncProgress.total}: ${bulkSyncProgress.playerName} · ${pgnPhaseLabel(bulkSyncProgress.phase, isEs)} · +${bulkSyncProgress.added} nuevas`
+                : `Searching ${bulkSyncProgress.index} of ${bulkSyncProgress.total}: ${bulkSyncProgress.playerName} · ${pgnPhaseLabel(bulkSyncProgress.phase, isEs)} · +${bulkSyncProgress.added} new`}
             </strong>
             <div className="progress-track">
               <span
