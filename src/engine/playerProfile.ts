@@ -4,6 +4,26 @@ import { normalizeName } from '../lib/utils'
 import { enrichGameAnalysis, isAnalysisEnriched, type FullGameAnalysis } from './analysis'
 import { classifyPlayerArchetype, type PlayerArchetype } from './playerArchetype'
 import type { OpeningFamily } from './openings'
+import {
+  computeRecencyWeightedStockfishElo,
+  estimateEloFromAcpl,
+  parseStrengthDateMs
+} from './strengthModel'
+
+export { estimateEloFromAcpl }
+
+export function toTemporalGames(games: PlayerGameSummary[]) {
+  return games.map((g) => ({
+    acpl: g.acpl,
+    accuracy: g.accuracy,
+    plies: g.plies,
+    date: g.game.date,
+    dateMs: g.dateMs,
+    source: g.game.source,
+    anomaly: g.anomaly,
+    analyzed: g.analyzed
+  }))
+}
 
 export type PlayerSide = 'w' | 'b'
 
@@ -114,6 +134,7 @@ export interface PlayerGameSummary {
   reachedPhase: GamePhase | null
   plies: number | null
   anomaly: GameAnomalyReason | null
+  dateMs?: number | null
 }
 
 export interface PlayerCoachingProfile {
@@ -190,12 +211,6 @@ function gameOutcome(result: string, side: PlayerSide | null): 'win' | 'draw' | 
   return 'unknown'
 }
 
-export function estimateEloFromAcpl(acpl: number): number {
-  // Empirical FIDE OTB-to-ACPL curve calibrated for Stockfish 19 NNUE depth 12 (±1000 cp clamp)
-  const raw = 2480 - 565 * Math.log(Math.max(6, acpl) / 10)
-  return Math.max(700, Math.min(2800, Math.round(raw / 5) * 5))
-}
-
 function avg(values: number[]): number | null {
   if (!values.length) return null
   return Math.round((values.reduce((s, v) => s + v, 0) / values.length) * 10) / 10
@@ -221,10 +236,17 @@ function buildSideRecord(items: PlayerGameSummary[]): SideRecord {
   }
 }
 
+export interface PlayerCoachingProfileOptions {
+  tournamentDates?: Map<string, string | null>
+  birthYear?: number | null
+  referenceDateMs?: number
+}
+
 export function buildPlayerCoachingProfile(
   player: FollowedPlayer,
   games: Game[],
-  analyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>
+  analyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>,
+  options?: PlayerCoachingProfileOptions
 ): PlayerCoachingProfile {
   const summaries: PlayerGameSummary[] = []
 
@@ -265,6 +287,8 @@ export function buildPlayerCoachingProfile(
     const side = detectPlayerSide(player, game)
     const outcome = gameOutcome(game.result, side)
     const cached = analyses.get(game.id)
+    const fallbackDateText = game.tournamentId ? options?.tournamentDates?.get(game.tournamentId) ?? null : null
+    const dateMs = parseStrengthDateMs(game.date) ?? parseStrengthDateMs(fallbackDateText)
 
     let enriched: FullGameAnalysis | null = null
     if (cached) {
@@ -297,7 +321,8 @@ export function buildPlayerCoachingProfile(
         openingName: enriched?.opening?.name ?? null,
         reachedPhase: enriched?.reachedPhase ?? null,
         plies: enriched ? enriched.moves.length : null,
-        anomaly: enriched ? detectGameAnomaly(enriched.moves.length) : null
+        anomaly: enriched ? detectGameAnomaly(enriched.moves.length) : null,
+        dateMs
       })
       continue
     }
@@ -385,7 +410,8 @@ export function buildPlayerCoachingProfile(
       openingName: enriched.opening?.name ?? null,
       reachedPhase: enriched.reachedPhase ?? null,
       plies,
-      anomaly
+      anomaly,
+      dateMs
     })
   }
 
@@ -419,8 +445,21 @@ export function buildPlayerCoachingProfile(
   const analyzedGames = summaries.filter((s) => s.analyzed && !s.anomaly).length
   const excludedAnomalousGames = summaries.filter((s) => s.analyzed && s.anomaly !== null).length
   const overall = buildSideRecord(summaries)
+  const sfSamples = summaries
+    .filter((s) => s.analyzed && !s.anomaly && s.acpl !== null)
+    .map((s) => ({
+      acpl: s.acpl!,
+      plies: s.plies,
+      source: s.game.source,
+      dateMs: s.dateMs
+    }))
   const estimatedElo =
-    analyzedGames > 0 && overall.avgAcpl !== null ? estimateEloFromAcpl(overall.avgAcpl) : null
+    analyzedGames > 0
+      ? computeRecencyWeightedStockfishElo(sfSamples, {
+          birthYear: options?.birthYear ?? player.birthYear,
+          referenceDateMs: options?.referenceDateMs
+        }).elo
+      : null
 
   const pgnOpponentElos: number[] = []
   for (const s of summaries) {

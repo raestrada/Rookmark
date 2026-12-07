@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  estimateCombinedElo,
   fetchFideProfile,
   refreshPlayerFideProfile,
   syncPlayerFideProfileIfNeeded,
@@ -199,5 +200,58 @@ describe('fetchFideProfile', () => {
     }) as typeof fetch
 
     await expect(fetchFideProfile('3488837')).rejects.toThrow('No se pudo consultar FIDE')
+  })
+})
+
+describe('estimateCombinedElo', () => {
+  it('preserves legacy scalar blend when temporal arrays are omitted', () => {
+    const res = estimateCombinedElo({
+      stockfishElo: 1800,
+      fideProfile: {
+        fideId: '1',
+        birthYear: 2000,
+        standard: 1700,
+        rapid: null,
+        blitz: null,
+        updatedAt: '2026-06-01T00:00:00Z'
+      },
+      averagePerformance: 1750
+    })
+    expect(res.elo).toBe(1755)
+    expect(res.source).toBe('blended')
+    expect(res.sigma).toBeUndefined()
+  })
+
+  it('uses the temporal Kalman model with sigma, trend, and timeline when games/tournaments are passed', () => {
+    const res = estimateCombinedElo({
+      stockfishElo: 1650,
+      fideProfile: {
+        fideId: '2',
+        birthYear: 2013,
+        standard: 1720,
+        rapid: null,
+        blitz: null,
+        updatedAt: '2026-06-20T00:00:00Z'
+      },
+      averagePerformance: 1600,
+      birthYear: 2013,
+      referenceDateMs: Date.UTC(2026, 6, 1),
+      tournaments: [
+        { dateText: '2024.08.01', performance: 1420, fideRating: 1400, totalRounds: 9, isFinal: true },
+        { dateText: '2025.08.01', performance: 1580, fideRating: 1560, totalRounds: 9, isFinal: true },
+        { dateText: '2026.06.01', performance: 1760, fideRating: 1720, totalRounds: 9, isFinal: true }
+      ],
+      games: [
+        { date: '2024.08.02', acpl: 66, plies: 60, analyzed: true },
+        { date: '2026.06.02', acpl: 35, plies: 66, analyzed: true }
+      ]
+    })
+
+    expect(res.elo).not.toBeNull()
+    expect(res.elo!).toBeGreaterThanOrEqual(1690)
+    expect(res.sigma).not.toBeNull()
+    expect(res.trendDirection).toBe('rising')
+    expect(res.timeline?.length).toBeGreaterThanOrEqual(3)
+    expect(res.source).toBe('blended')
   })
 })

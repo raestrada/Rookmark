@@ -1,6 +1,6 @@
 import type { RookmarkDatabase } from '../db/database'
 import type { EngineLine, FollowedPlayer, Game, Tournament } from '../types'
-import { buildPlayerCoachingProfile } from '../engine/playerProfile'
+import { buildPlayerCoachingProfile, toTemporalGames } from '../engine/playerProfile'
 import type { TournamentPredictionResult } from '../engine/tournamentPrediction'
 import { buildReplay, type GameReplay } from './pgn'
 import {
@@ -190,9 +190,12 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
     }
   })
 
+  const fideProfile = db.getPlayerFideProfile(player.id)
+  const birthYear = fideProfile?.birthYear ?? player.birthYear ?? null
+  const tournamentDates = new Map(tournaments.map((t) => [t.id, t.dateText]))
   const games = db.gamesForPlayer(player.id)
   const analysesMap = db.getGameAnalysesMap(games.map((g) => g.id))
-  const profile = buildPlayerCoachingProfile(player, games, analysesMap)
+  const profile = buildPlayerCoachingProfile(player, games, analysesMap, { tournamentDates, birthYear })
 
   const gameDetails = profile.games.slice(0, 20).map((g) => {
     const cached = analysesMap.get(g.game.id)
@@ -268,32 +271,34 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
     }
   })
 
-  const fideProfile = db.getPlayerFideProfile(player.id)
-  const birthYear = fideProfile?.birthYear ?? player.birthYear ?? null
   const currentAge = ageFromBirthYear(birthYear)
-  const tournamentProfile = buildTournamentProfile(
-    tournaments.map((t, i) => ({
-      id: t.id,
-      name: t.name,
-      dateText: t.dateText,
-      rank: tournamentRows[i].posFinal,
-      playersCount: t.playersCount,
-      points: tournamentRows[i].puntos,
-      totalRounds: t.totalRounds,
-      performance: tournamentRows[i].performance,
-      scorePercent:
-        tournamentRows[i].puntos !== null && t.totalRounds && t.totalRounds > 0
-          ? Math.round((tournamentRows[i].puntos! / t.totalRounds) * 1000) / 10
-          : null,
-      isFinal: t.isFinal,
-      currentRound: t.currentRound,
-      federation: t.federation
-    }))
-  )
+  const temporalTournaments = tournaments.map((t, i) => ({
+    id: t.id,
+    name: t.name,
+    dateText: t.dateText,
+    rank: tournamentRows[i].posFinal,
+    playersCount: t.playersCount,
+    points: tournamentRows[i].puntos,
+    totalRounds: t.totalRounds,
+    performance: tournamentRows[i].performance,
+    fideRating: tournamentRows[i].eloFide,
+    ratingUsed: tournamentRows[i].eloUsado,
+    scorePercent:
+      tournamentRows[i].puntos !== null && t.totalRounds && t.totalRounds > 0
+        ? Math.round((tournamentRows[i].puntos! / t.totalRounds) * 1000) / 10
+        : null,
+    isFinal: t.isFinal,
+    currentRound: t.currentRound,
+    federation: t.federation
+  }))
+  const tournamentProfile = buildTournamentProfile(temporalTournaments)
   const combinedElo = estimateCombinedElo({
     stockfishElo: profile.estimatedElo,
     fideProfile,
-    averagePerformance: tournamentProfile.averagePerformance
+    averagePerformance: tournamentProfile.averagePerformance,
+    games: toTemporalGames(profile.games),
+    tournaments: temporalTournaments,
+    birthYear
   })
 
   return JSON.stringify({
@@ -309,6 +314,9 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
       eloFideRapido: fideProfile?.rapid ?? null,
       eloFideBlitz: fideProfile?.blitz ?? null,
       eloEstimadoCombinado: combinedElo.elo,
+      incertidumbreEloSigma: combinedElo.sigma ?? null,
+      tendenciaEloPorAno: combinedElo.trendEloPerYear ?? null,
+      direccionTendencia: combinedElo.trendDirection ?? null,
       performanceMediaTorneos: tournamentProfile.averagePerformance ? Math.round(tournamentProfile.averagePerformance) : null,
       eloPromedioRivales: tournamentProfile.averageOpponentElo ?? profile.avgOpponentElo,
       anosJugando: tournamentProfile.yearsPlaying,
@@ -409,8 +417,9 @@ export function buildAiCompareContext(
     const birthYear = fide?.birthYear ?? player.birthYear ?? null
     const games = db.gamesForPlayer(player.id)
     const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
-    const profile = buildPlayerCoachingProfile(player, games, analyses)
     const playerTournaments = db.tournamentsForPlayer(player.id)
+    const tournamentDates = new Map(playerTournaments.map((t) => [t.id, t.dateText]))
+    const profile = buildPlayerCoachingProfile(player, games, analyses, { tournamentDates, birthYear })
     const tournamentHistory = playerTournaments.map((t) => {
       const entry = db.getTournamentPlayers(t.id).find((p) => p.id === player.id)
       const unstarted = isTournamentUnstarted(t)
@@ -432,6 +441,7 @@ export function buildAiCompareContext(
         points: pts,
         totalRounds: rounds,
         performance: unstarted ? null : (entry?.performance ?? null),
+        fideRating: entry?.fideRating ?? null,
         eloFide: entry?.fideRating ?? null,
         scorePercent: pts !== null && rounds && rounds > 0 ? Math.round((pts / rounds) * 1000) / 10 : null,
         isFinal: t.isFinal,
@@ -443,7 +453,10 @@ export function buildAiCompareContext(
     const combinedElo = estimateCombinedElo({
       stockfishElo: profile.estimatedElo,
       fideProfile: fide,
-      averagePerformance: tournamentProfile.averagePerformance
+      averagePerformance: tournamentProfile.averagePerformance,
+      games: toTemporalGames(profile.games),
+      tournaments: tournamentHistory,
+      birthYear
     })
 
     const podiosReales = tournamentHistory
@@ -470,6 +483,9 @@ export function buildAiCompareContext(
       eloRapido: fide?.rapid ?? null,
       eloBlitz: fide?.blitz ?? null,
       eloEstimadoCombinado: combinedElo.elo,
+      incertidumbreEloSigma: combinedElo.sigma ?? null,
+      tendenciaEloPorAno: combinedElo.trendEloPerYear ?? null,
+      direccionTendencia: combinedElo.trendDirection ?? null,
       performanceMediaTorneos: tournamentProfile.averagePerformance ? Math.round(tournamentProfile.averagePerformance) : null,
       eloPromedioRivales: tournamentProfile.averageOpponentElo ?? profile.avgOpponentElo,
       anosJugando: tournamentProfile.yearsPlaying,

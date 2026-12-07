@@ -1723,6 +1723,8 @@ export class RookmarkDatabase {
     points: number | null
     totalRounds: number | null
     performance: number | null
+    fideRating: number | null
+    ratingUsed: number | null
     scorePercent: number | null
     isFinal: boolean
     currentRound: number | null
@@ -1738,11 +1740,13 @@ export class RookmarkDatabase {
       total_rounds: number | null
       current_round: number | null
       performance: number | null
+      fide_rating: number | null
+      rating_used: number | null
       is_final: number
       federation: string | null
     }>(
       `SELECT t.id, t.name, t.date_text, tp.rank, t.players_count, tp.points,
-              t.total_rounds, t.current_round, tp.performance, t.is_final, t.federation
+              t.total_rounds, t.current_round, tp.performance, tp.fide_rating, tp.rating_used, t.is_final, t.federation
        FROM tournament_players tp
        JOIN tournaments t ON t.id = tp.tournament_id
        WHERE tp.player_id = ?
@@ -1763,6 +1767,8 @@ export class RookmarkDatabase {
         points: pts,
         totalRounds: rounds,
         performance: row.performance ?? null,
+        fideRating: row.fide_rating ?? null,
+        ratingUsed: row.rating_used ?? null,
         scorePercent,
         isFinal: Boolean(row.is_final),
         currentRound: row.current_round ?? null,

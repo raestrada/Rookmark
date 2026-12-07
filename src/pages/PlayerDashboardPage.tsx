@@ -42,10 +42,12 @@ import { analyzeFullGame, type FullGameAnalysis } from '../engine/analysis'
 import {
   buildPlayerCoachingProfile,
   computeGameQualityScore,
+  toTemporalGames,
   type GameColorFilter,
   type GameSortOrder,
   type OpeningRepertoireRow
 } from '../engine/playerProfile'
+import { formatStrengthTrend } from '../engine/strengthModel'
 import { buildTournamentProfile } from '../engine/tournamentProfile'
 import { AiCoachPanel } from '../components/AiCoachPanel'
 import { GameListControls } from '../components/GameListControls'
@@ -200,10 +202,18 @@ export function PlayerDashboardPage() {
     }
   }, [])
 
+  const tournamentDates = useMemo(
+    () => new Map(tournamentHistory.map((t) => [t.id, t.dateText])),
+    [tournamentHistory]
+  )
+
   const profile = useMemo(() => {
     if (!player) return null
-    return buildPlayerCoachingProfile(player, games, analyses)
-  }, [player, games, analyses])
+    return buildPlayerCoachingProfile(player, games, analyses, {
+      tournamentDates,
+      birthYear: fideProfile?.birthYear ?? player.birthYear
+    })
+  }, [player, games, analyses, tournamentDates, fideProfile?.birthYear])
 
   const tournamentProfile = useMemo(
     () => buildTournamentProfile(tournamentHistory),
@@ -265,9 +275,12 @@ export function PlayerDashboardPage() {
       estimateCombinedElo({
         stockfishElo: profile?.estimatedElo ?? null,
         fideProfile,
-        averagePerformance: tournamentProfile.averagePerformance
+        averagePerformance: tournamentProfile.averagePerformance,
+        games: profile ? toTemporalGames(profile.games) : undefined,
+        tournaments: tournamentHistory,
+        birthYear: fideProfile?.birthYear ?? player?.birthYear ?? null
       }),
-    [profile?.estimatedElo, fideProfile, tournamentProfile.averagePerformance]
+    [profile, fideProfile, tournamentProfile.averagePerformance, tournamentHistory, player?.birthYear]
   )
 
   const defaultTabSetRef = useRef(false)
@@ -524,10 +537,13 @@ export function PlayerDashboardPage() {
     }
 
     if (combinedElo.elo !== null) {
+      const sigmaPart = combinedElo.sigma != null ? ` ±${combinedElo.sigma}` : ''
+      const trendLabel = formatStrengthTrend(combinedElo.trendEloPerYear, combinedElo.trendDirection, isEs)
+      const trendPart = trendLabel ? ` · ${trendLabel}` : ''
       items.push(
         isEs
-          ? `Fuerza de juego estimada: ~${combinedElo.elo} Elo (combinando ${profile.analyzedGames > 0 ? 'Stockfish, ' : ''}FIDE y performances de torneo).`
-          : `Estimated playing strength: ~${combinedElo.elo} Elo (combining ${profile.analyzedGames > 0 ? 'Stockfish, ' : ''}FIDE & tournament performances).`
+          ? `Fuerza de juego estimada: ~${combinedElo.elo}${sigmaPart} Elo${trendPart} (filtro temporal con ${profile.analyzedGames > 0 ? 'Stockfish, ' : ''}FIDE y performances de torneo).`
+          : `Estimated playing strength: ~${combinedElo.elo}${sigmaPart} Elo${trendPart} (temporal model over ${profile.analyzedGames > 0 ? 'Stockfish, ' : ''}FIDE & tournament performances).`
       )
     }
 
@@ -588,7 +604,7 @@ export function PlayerDashboardPage() {
     )
 
     return items
-  }, [profile, fideProfile, tournamentProfile, combinedElo.elo, isEs])
+  }, [profile, fideProfile, tournamentProfile, combinedElo.elo, combinedElo.sigma, combinedElo.trendEloPerYear, combinedElo.trendDirection, isEs])
 
   if (loadingPlayer) {
     return (
@@ -902,10 +918,28 @@ export function PlayerDashboardPage() {
               RPD {fideProfile?.rapid ?? '—'} · BLZ {fideProfile?.blitz ?? '—'}
             </span>
           </div>
-          <div className="player-hero__stat">
+          <div
+            className="player-hero__stat"
+            title={
+              isEs
+                ? 'Estimación temporal con filtro de Kalman que pondera partidas recientes, torneos e historial FIDE.'
+                : 'Temporal Kalman filter estimate weighting recent games, tournaments, and FIDE history.'
+            }
+          >
             <span className="player-hero__stat-label">{isEs ? 'Fuerza estimada' : 'Estimated Elo'}</span>
-            <strong className="player-hero__stat-value">{combinedElo.elo ?? '—'}</strong>
+            <strong className="player-hero__stat-value">
+              {combinedElo.elo ?? '—'}
+              {combinedElo.sigma != null ? <span className="elo-sigma">±{combinedElo.sigma}</span> : null}
+            </strong>
             <span className="player-hero__stat-sub">
+              {combinedElo.trendDirection ? (
+                <>
+                  <span className={`elo-trend elo-trend--${combinedElo.trendDirection}`}>
+                    {formatStrengthTrend(combinedElo.trendEloPerYear, combinedElo.trendDirection, isEs)}
+                  </span>
+                  {' · '}
+                </>
+              ) : null}
               {profile.overall.avgAcpl !== null ? `ACPL ${profile.overall.avgAcpl}` : isEs ? 'FIDE + Torneos' : 'FIDE + Events'}
             </span>
           </div>
