@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   fetchFideProfile,
+  refreshPlayerFideProfile,
   syncPlayerFideProfileIfNeeded,
   ROOKMARK_PROXY_BASE,
   type PlayerFideProfile
@@ -140,6 +141,54 @@ describe('fetchFideProfile', () => {
 
     expect(result.profile?.blitz).toBe(1428)
     expect(saved[0].blitz).toBe(1428)
+  })
+
+  it('forces a refresh even when the cached profile is fresh', async () => {
+    const existing: PlayerFideProfile = {
+      fideId: '3490440',
+      name: 'Estrada Cortes, Victoria Sofia',
+      federation: 'CHI',
+      title: null,
+      birthYear: 2017,
+      standard: 2000,
+      rapid: 1900,
+      blitz: 1800,
+      updatedAt: new Date().toISOString()
+    }
+    const saved: PlayerFideProfile[] = []
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith(ROOKMARK_PROXY_BASE)) {
+        return jsonResponse({
+          fideId: '3490440',
+          name: 'Estrada Cortes, Victoria Sofia',
+          federation: 'CHI',
+          title: 'WFM',
+          birthYear: 2017,
+          standard: 2100,
+          rapid: 2000,
+          blitz: 1900
+        })
+      }
+      throw new Error(`unexpected fetch ${url}`)
+    }) as typeof fetch
+
+    const result = await refreshPlayerFideProfile(
+      {
+        getPlayerFideProfile: () => existing,
+        savePlayerFideProfile: async (_playerId, profile) => {
+          saved.push(profile)
+        }
+      },
+      'fide-3490440',
+      '3490440'
+    )
+
+    expect(result.updated).toBe(true)
+    expect(saved[0].standard).toBe(2100)
+    expect(saved[0].rapid).toBe(2000)
+    expect(saved[0].blitz).toBe(1900)
+    expect(saved[0].title).toBe('WFM')
   })
 
   it('reports a clear error when both sources fail', async () => {

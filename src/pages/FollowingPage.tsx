@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Globe, Heart, Link2, LoaderCircle, Play, Search, Square, Star, Swords, Users } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Globe, Heart, Link2, LoaderCircle, Play, RefreshCw, Search, Square, Star, Swords, Users } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -26,6 +26,7 @@ import { DeleteGameButton } from '../components/DeleteGameButton'
 import { LoadingState } from '../components/LoadingState'
 import { Pagination, usePagination } from '../components/Pagination'
 import type { PlayerFideProfile } from '../lib/fide'
+import { cleanFideId, refreshPlayerFideProfile } from '../lib/fide'
 
 type LinkedGame = Game & { linkedPlayerName: string; linkedPlayerId: string }
 type FollowSortKey = 'elo' | 'name' | 'tournaments' | 'games' | 'score' | 'recent'
@@ -50,6 +51,14 @@ export function FollowingPage() {
     added: number
   } | null>(null)
   const bulkAbortRef = useRef<AbortController | null>(null)
+  const [fideSyncProgress, setFideSyncProgress] = useState<{
+    index: number
+    total: number
+    playerName: string
+    updated: number
+    failed: number
+  } | null>(null)
+  const fideAbortRef = useRef<AbortController | null>(null)
   const [fideMap, setFideMap] = useState<Map<string, PlayerFideProfile | null>>(() => new Map())
   const [gamesCountMap, setGamesCountMap] = useState<Map<string, number>>(() => new Map())
   const [archetypeMap, setArchetypeMap] = useState<Map<string, PlayerArchetype | null>>(() => new Map())
@@ -174,6 +183,11 @@ export function FollowingPage() {
   }, [players, fideMap])
 
   const primaryId = db.getPrimaryFavoriteId()
+
+  const fideSyncTargets = useMemo(
+    () => players.filter((player) => Boolean(player.fideId && cleanFideId(player.fideId))),
+    [players]
+  )
 
   const filteredPlayers = useMemo(() => {
     const tokens = normalizeName(deferredSearch).split(/\s+/).filter(Boolean)
@@ -363,7 +377,7 @@ export function FollowingPage() {
   }
 
   const syncOnePlayerPgns = async (target: FollowedPlayer) => {
-    if (syncingPlayerId || bulkSyncProgress) return
+    if (syncingPlayerId || bulkSyncProgress || fideSyncProgress) return
     setSyncingPlayerId(target.id)
     try {
       const summary = await syncPlayerOnlineGames(db, target)
@@ -392,7 +406,7 @@ export function FollowingPage() {
   }
 
   const syncAllPlayersPgns = async () => {
-    if (!filteredPlayers.length || bulkSyncProgress || syncingPlayerId) return
+    if (!filteredPlayers.length || bulkSyncProgress || syncingPlayerId || fideSyncProgress) return
     const controller = new AbortController()
     bulkAbortRef.current = controller
     const queue = [...filteredPlayers]
@@ -432,9 +446,65 @@ export function FollowingPage() {
     }
   }
 
+  const syncAllFideRatings = async () => {
+    if (!fideSyncTargets.length || fideSyncProgress || bulkSyncProgress || syncingPlayerId) return
+    const controller = new AbortController()
+    fideAbortRef.current = controller
+    let updated = 0
+    let failed = 0
+    const total = fideSyncTargets.length
+
+    try {
+      for (let i = 0; i < total; i += 1) {
+        if (controller.signal.aborted) break
+        const target = fideSyncTargets[i]
+        setFideSyncProgress({
+          index: i + 1,
+          total,
+          playerName: target.name,
+          updated,
+          failed
+        })
+        try {
+          const result = await refreshPlayerFideProfile(db, target.id, target.fideId, controller.signal)
+          if (result.updated && result.profile) {
+            updated += 1
+            setFideMap((prev) => {
+              const next = new Map(prev)
+              next.set(target.id, result.profile)
+              return next
+            })
+          } else {
+            failed += 1
+          }
+        } catch {
+          if (!controller.signal.aborted) failed += 1
+        }
+        if (controller.signal.aborted) break
+        if (i < total - 1) {
+          // FIDE throttles bursty requests; space the queue out a little.
+          await new Promise((resolve) => window.setTimeout(resolve, 300))
+        }
+      }
+      refresh()
+      const cancelled = controller.signal.aborted
+      const summaryEs = cancelled
+        ? `Actualización FIDE cancelada: ${updated} actualizados, ${failed} fallos.`
+        : `FIDE actualizado: ${updated} ${updated === 1 ? 'jugador' : 'jugadores'}${failed ? `, ${failed} con error` : ''}.`
+      const summaryEn = cancelled
+        ? `FIDE update cancelled: ${updated} updated, ${failed} failed.`
+        : `FIDE updated: ${updated} ${updated === 1 ? 'player' : 'players'}${failed ? `, ${failed} failed` : ''}.`
+      showToast(isEs ? summaryEs : summaryEn, failed === 0 && updated > 0 ? 'success' : 'info')
+    } finally {
+      fideAbortRef.current = null
+      setFideSyncProgress(null)
+    }
+  }
+
   useEffect(() => {
     return () => {
       bulkAbortRef.current?.abort()
+      fideAbortRef.current?.abort()
     }
   }, [])
 
@@ -454,33 +524,70 @@ export function FollowingPage() {
             {isEs ? 'Directorio' : 'Directory'}
           </Link>
           {players.length > 0 ? (
-            bulkSyncProgress ? (
-              <button
-                type="button"
-                className="button button--outline"
-                onClick={() => bulkAbortRef.current?.abort()}
-              >
-                <Square size={15} />
-                {isEs ? 'Detener búsqueda' : 'Stop sync'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="button button--outline"
-                onClick={syncAllPlayersPgns}
-                disabled={Boolean(syncingPlayerId) || filteredPlayers.length === 0}
-                title={
-                  isEs
-                    ? 'Buscar automáticamente partidas PGN en Lichess Broadcasts (OTB), Lichess y Chess.com para todos los jugadores visibles'
-                    : 'Automatically search Lichess Broadcasts (OTB), Lichess, and Chess.com for all visible players'
-                }
-              >
-                <Globe size={16} />
-                {isEs
-                  ? `Buscar PGNs (${filteredPlayers.length})`
-                  : `Find PGNs (${filteredPlayers.length})`}
-              </button>
-            )
+            <>
+              {fideSyncProgress ? (
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={() => fideAbortRef.current?.abort()}
+                >
+                  <Square size={15} />
+                  {isEs ? 'Detener FIDE' : 'Stop FIDE'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={syncAllFideRatings}
+                  disabled={
+                    Boolean(syncingPlayerId) ||
+                    Boolean(bulkSyncProgress) ||
+                    fideSyncTargets.length === 0
+                  }
+                  title={
+                    isEs
+                      ? 'Descargar y guardar el Elo FIDE (clásico, rápido y blitz), título, federación y año de nacimiento de todos los jugadores seguidos con FIDE ID'
+                      : 'Download and save FIDE ratings (standard, rapid, blitz), title, federation and birth year for every followed player with a FIDE ID'
+                  }
+                >
+                  <RefreshCw size={16} />
+                  {isEs
+                    ? `Actualizar FIDE (${fideSyncTargets.length})`
+                    : `Update FIDE (${fideSyncTargets.length})`}
+                </button>
+              )}
+              {bulkSyncProgress ? (
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={() => bulkAbortRef.current?.abort()}
+                >
+                  <Square size={15} />
+                  {isEs ? 'Detener búsqueda' : 'Stop sync'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button button--outline"
+                  onClick={syncAllPlayersPgns}
+                  disabled={
+                    Boolean(syncingPlayerId) ||
+                    Boolean(fideSyncProgress) ||
+                    filteredPlayers.length === 0
+                  }
+                  title={
+                    isEs
+                      ? 'Buscar automáticamente partidas PGN en Lichess Broadcasts (OTB), Lichess y Chess.com para todos los jugadores visibles'
+                      : 'Automatically search Lichess Broadcasts (OTB), Lichess, and Chess.com for all visible players'
+                  }
+                >
+                  <Globe size={16} />
+                  {isEs
+                    ? `Buscar PGNs (${filteredPlayers.length})`
+                    : `Find PGNs (${filteredPlayers.length})`}
+                </button>
+              )}
+            </>
           ) : null}
           {players.length >= 2 ? (
             <>
@@ -518,6 +625,36 @@ export function FollowingPage() {
           </div>
           <div className="batch-bar__controls">
             <button type="button" className="button button--outline" onClick={() => bulkAbortRef.current?.abort()}>
+              <Square size={15} /> {isEs ? 'Detener' : 'Stop'}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {fideSyncProgress ? (
+        <section className="batch-bar" style={{ marginBottom: '1rem' }}>
+          <div className="batch-bar__info">
+            <span className="kicker">
+              <RefreshCw size={13} /> FIDE
+            </span>
+            <strong>
+              {isEs
+                ? `Actualizando ${fideSyncProgress.index} de ${fideSyncProgress.total}: ${fideSyncProgress.playerName} · ${fideSyncProgress.updated} ok · ${fideSyncProgress.failed} fallos`
+                : `Updating ${fideSyncProgress.index} of ${fideSyncProgress.total}: ${fideSyncProgress.playerName} · ${fideSyncProgress.updated} ok · ${fideSyncProgress.failed} failed`}
+            </strong>
+            <div className="progress-track">
+              <span
+                style={{
+                  width: `${Math.max(
+                    3,
+                    (fideSyncProgress.index / Math.max(1, fideSyncProgress.total)) * 100
+                  )}%`
+                }}
+              />
+            </div>
+          </div>
+          <div className="batch-bar__controls">
+            <button type="button" className="button button--outline" onClick={() => fideAbortRef.current?.abort()}>
               <Square size={15} /> {isEs ? 'Detener' : 'Stop'}
             </button>
           </div>
@@ -806,7 +943,11 @@ export function FollowingPage() {
                             type="button"
                             className="icon-button"
                             onClick={() => syncOnePlayerPgns(player)}
-                            disabled={Boolean(syncingPlayerId) || Boolean(bulkSyncProgress)}
+                            disabled={
+                              Boolean(syncingPlayerId) ||
+                              Boolean(bulkSyncProgress) ||
+                              Boolean(fideSyncProgress)
+                            }
                             title={
                               isEs
                                 ? 'Buscar más PGNs (Lichess Broadcasts, Lichess y Chess.com)'
