@@ -55,6 +55,7 @@ import { DeleteGameButton } from '../components/DeleteGameButton'
 import { OpeningTreeCard } from '../components/OpeningTreeCard'
 import { MatchPrepTab } from '../components/MatchPrepTab'
 import { MistakeTrainerTab } from '../components/MistakeTrainerTab'
+import { PlayerExportDialog } from '../components/PlayerExportDialog'
 import { ArchetypeIcon } from '../components/ArchetypeIcon'
 import { FederationFlag } from '../components/FederationFlag'
 import { LoadingState } from '../components/LoadingState'
@@ -107,6 +108,7 @@ export function PlayerDashboardPage() {
   const [chessComUserInput, setChessComUserInput] = useState('')
   const [fideBusy, setFideBusy] = useState(false)
   const [pgnSyncBusy, setPgnSyncBusy] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const [batchRunning, setBatchRunning] = useState(false)
   const [batchProgress, setBatchProgress] = useState<{
     gameIndex: number
@@ -802,6 +804,19 @@ export function PlayerDashboardPage() {
             <button className="button button--outline button--sm" onClick={() => setFideEditorOpen((v) => !v)}>
               <Pencil size={14} />
               {isEs ? 'Editar perfil' : 'Edit profile'}
+            </button>
+            <button
+              type="button"
+              className="button button--outline button--sm"
+              onClick={() => setExportOpen(true)}
+              title={
+                isEs
+                  ? 'Descargar el perfil en HTML o las partidas en PGN (todas o por torneo)'
+                  : 'Download the profile as HTML or the games as PGN (all or by tournament)'
+              }
+            >
+              <Download size={14} />
+              {isEs ? 'Descargar' : 'Download'}
             </button>
             {db.listFollowing().length >= 2 ? (
               <Link
@@ -1519,6 +1534,19 @@ export function PlayerDashboardPage() {
         )}
       </section>
       ) : null}
+
+      <PlayerExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        player={player}
+        fide={fideProfile}
+        clubs={clubs}
+        tournaments={tournamentHistory}
+        profile={profile}
+        combinedElo={combinedElo}
+        locale={locale}
+        isEs={isEs}
+      />
     </div>
   )
 }

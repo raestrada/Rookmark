@@ -1554,6 +1554,84 @@ h3 {
   margin-bottom: 18px;
 }
 
+.export-dialog {
+  display: grid;
+  gap: 14px;
+}
+
+.export-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+.export-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--accent-strong);
+}
+
+.export-card__head > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.export-card__head h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14.5px;
+}
+
+.export-card__head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.export-card > .button {
+  justify-self: start;
+}
+
+.export-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.export-field {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 170px;
+}
+
+.export-field > span {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.export-summary {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.export-summary strong {
+  color: var(--text-primary);
+}
+
 .field {
   display: flex;
   flex-direction: column;
