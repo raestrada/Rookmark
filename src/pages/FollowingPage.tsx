@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import type { FollowedPlayer, Game } from '../types'
+import type { FollowedPlayer, Game, GameTimeControlFilter } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
 import {
   buildPlayerCoachingProfile,
@@ -19,7 +19,9 @@ import { ARCHETYPE_LABELS, type ArchetypeId, type PlayerArchetype } from '../eng
 import { ArchetypeIcon } from '../components/ArchetypeIcon'
 import { FederationFlag } from '../components/FederationFlag'
 import { GameListControls } from '../components/GameListControls'
+import { TimeControlBadge } from '../components/TimeControlBadge'
 import { cx, formatDate, formatNumber, normalizeName } from '../lib/utils'
+import { filterGamesByTimeControl } from '../lib/timeControl'
 import { syncPlayerOnlineGames, type OnlineSyncProgress } from '../lib/onlineGames'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
@@ -87,6 +89,7 @@ export function FollowingPage() {
   const [favFilter, setFavFilter] = useState<FavoriteFilterValue>('all')
   const [gamesColorFilter, setGamesColorFilter] = useState<GameColorFilter>('all')
   const [gamesSortOrder, setGamesSortOrder] = useState<GameSortOrder>('recent')
+  const [timeControlFilter, setTimeControlFilter] = useState<GameTimeControlFilter>('standard')
   const [activeTab, setActiveTab] = useState<'players' | 'games'>('players')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
@@ -274,15 +277,30 @@ export function FollowingPage() {
     return linkedGames.filter((g) => g.linkedPlayerId === favFilter)
   }, [linkedGames, favFilter])
 
+  const linkedGamesByTime = useMemo(
+    () => filterGamesByTimeControl(linkedGamesByPlayer, timeControlFilter),
+    [linkedGamesByPlayer, timeControlFilter]
+  )
+
+  const timeControlCounts = useMemo(
+    () => ({
+      standard: linkedGamesByPlayer.filter((game) => game.timeControl === 'standard').length,
+      rapid: linkedGamesByPlayer.filter((game) => game.timeControl === 'rapid').length,
+      blitz: linkedGamesByPlayer.filter((game) => game.timeControl === 'blitz').length,
+      all: linkedGamesByPlayer.length
+    }),
+    [linkedGamesByPlayer]
+  )
+
   const linkedGamesWithSide = useMemo(() => {
-    return linkedGamesByPlayer.map((g) => {
+    return linkedGamesByTime.map((g) => {
       const side = detectPlayerSide(
         { name: g.linkedPlayerName, normalizedName: g.linkedPlayerName.toLowerCase() },
         g
       )
       return { game: g, side }
     })
-  }, [linkedGamesByPlayer])
+  }, [linkedGamesByTime])
 
   const linkedColorCounts = useMemo(
     () => ({
@@ -1065,6 +1083,9 @@ export function FollowingPage() {
               sortOrder={gamesSortOrder}
               onSortChange={setGamesSortOrder}
               counts={linkedColorCounts}
+              timeControlFilter={timeControlFilter}
+              onTimeControlChange={setTimeControlFilter}
+              timeControlCounts={timeControlCounts}
             />
           ) : null}
           {gamesLoading ? (
@@ -1123,6 +1144,7 @@ export function FollowingPage() {
                     {brilliant > 0 ? <span className="move-glyph move-glyph--best">!! {brilliant}</span> : null}
                     <span>{savedGame.event ?? 'PGN'}</span>
                     <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
+                    <TimeControlBadge value={savedGame.timeControl} isEs={isEs} />
                     <span className="soft-badge">{savedGame.result}</span>
                     <ArrowRight size={14} />
                   </div>

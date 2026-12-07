@@ -2,6 +2,7 @@ import type { Database, SqlValue } from 'sql.js'
 import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import type {
   Game,
+  GameTimeControl,
   FollowedPlayer,
   ParsedGame,
   ParsedPairing,
@@ -19,6 +20,7 @@ import type {
 import type { FullGameAnalysis } from '../engine/analysis'
 import { hashString, normalizeClubName, normalizeName, playerId } from '../lib/utils'
 import { gameIdentityKey } from '../lib/pgn'
+import { classifyGameTimeControl } from '../lib/timeControl'
 import type { PlayerFideProfile } from '../lib/fide'
 import type { PersistedRound1Pairing } from '../engine/swissPairing'
 
@@ -178,6 +180,7 @@ interface GameRow {
   lichess_id: string | null
   lichess_url: string | null
   identity_key: string | null
+  time_control: string | null
   imported_at: string
 }
 
@@ -338,6 +341,7 @@ CREATE TABLE IF NOT EXISTS games (
   lichess_id TEXT,
   lichess_url TEXT,
   identity_key TEXT,
+  time_control TEXT NOT NULL DEFAULT 'standard',
   imported_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_games_tournament ON games(tournament_id);
@@ -516,6 +520,8 @@ function asTournamentPlayer(row: PlayerRow): TournamentPlayer {
 }
 
 function asGame(row: GameRow): Game {
+  const timeControl: GameTimeControl =
+    row.time_control === 'blitz' || row.time_control === 'rapid' ? row.time_control : 'standard'
   return {
     id: row.id,
     tournamentId: row.tournament_id,
@@ -530,7 +536,8 @@ function asGame(row: GameRow): Game {
     source: row.source,
     lichessId: row.lichess_id,
     lichessUrl: row.lichess_url,
-    importedAt: row.imported_at
+    importedAt: row.imported_at,
+    timeControl
   }
 }
 
@@ -646,8 +653,10 @@ export class RookmarkDatabase {
       ensureColumn(service.db, 'tournament_players', 'snapshot_round', 'INTEGER')
       ensureColumn(service.db, 'games', 'lichess_url', 'TEXT')
       ensureColumn(service.db, 'games', 'identity_key', 'TEXT')
+      ensureColumn(service.db, 'games', 'time_control', "TEXT NOT NULL DEFAULT 'standard'")
       service.db.run('CREATE INDEX IF NOT EXISTS idx_tournaments_source_key ON tournaments(source_key)')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_games_identity ON games(identity_key)')
+      service.db.run('CREATE INDEX IF NOT EXISTS idx_games_time_control ON games(time_control)')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_games_imported ON games(imported_at DESC)')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_tp_player ON tournament_players(player_id)')
       service.db.run('CREATE INDEX IF NOT EXISTS idx_game_links_game ON game_player_links(game_id)')
@@ -664,6 +673,26 @@ export class RookmarkDatabase {
         service.one<{ count: number }>(`SELECT COUNT(*) AS count FROM games WHERE identity_key IS NULL`)?.count ?? 0
       if (missingIdentities > 0) {
         service.dedupeRemoved = await service.dedupeExistingGames()
+      }
+      const timeControlVersion = service.one<{ value: string }>(
+        `SELECT value FROM meta WHERE key = ?`,
+        ['time_control_version']
+      )?.value
+      if (timeControlVersion !== '1') {
+        const rows = service.query<Pick<GameRow, 'id' | 'pgn' | 'event' | 'site'>>(
+          `SELECT id, pgn, event, site FROM games`
+        )
+        for (const row of rows) {
+          const timeControl = classifyGameTimeControl({
+            pgn: row.pgn,
+            event: row.event,
+            site: row.site
+          })
+          service.db.run(`UPDATE games SET time_control = ? WHERE id = ?`, [timeControl, row.id])
+        }
+        service.db.run(
+          `INSERT OR REPLACE INTO meta(key, value) VALUES ('time_control_version', '1')`
+        )
       }
       await service.dedupeTournamentPlayers()
       // Remove rows left behind by older deletions. Orphan analyses can be
@@ -1511,6 +1540,11 @@ export class RookmarkDatabase {
     } catch {
       identityKey = hashString(game.pgn.replace(/\s+/g, ' '))
     }
+    const timeControl = classifyGameTimeControl({
+      pgn: game.pgn,
+      event: game.event,
+      site: game.site
+    })
     const existing = this.one<GameRow>(
       `SELECT * FROM games WHERE identity_key = ? ORDER BY imported_at LIMIT 1`,
       [identityKey]
@@ -1520,9 +1554,10 @@ export class RookmarkDatabase {
         `UPDATE games SET
            lichess_id = COALESCE(?, lichess_id),
            lichess_url = COALESCE(?, lichess_url),
-           source = CASE WHEN ? = 'lichess' THEN 'lichess' ELSE source END
+           source = CASE WHEN ? = 'lichess' THEN 'lichess' ELSE source END,
+           time_control = CASE WHEN ? != 'standard' THEN ? ELSE time_control END
          WHERE id = ?`,
-        [game.lichessId, game.lichessUrl, game.source, existing.id]
+        [game.lichessId, game.lichessUrl, game.source, timeControl, timeControl, existing.id]
       )
       await this.persist()
       return { id: existing.id, duplicate: true }
@@ -1532,13 +1567,14 @@ export class RookmarkDatabase {
     this.db.run(
       `INSERT INTO games(
          id, tournament_id, white, black, event, site, date, result, round, pgn, source,
-         lichess_id, lichess_url, identity_key, imported_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         lichess_id, lichess_url, identity_key, time_control, imported_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          tournament_id = excluded.tournament_id,
          lichess_id = COALESCE(excluded.lichess_id, games.lichess_id),
          lichess_url = COALESCE(excluded.lichess_url, games.lichess_url),
-         identity_key = excluded.identity_key`,
+         identity_key = excluded.identity_key,
+         time_control = CASE WHEN excluded.time_control != 'standard' THEN excluded.time_control ELSE games.time_control END`,
       [
         id,
         tournamentId,
@@ -1554,6 +1590,7 @@ export class RookmarkDatabase {
         game.lichessId,
         game.lichessUrl,
         identityKey,
+        timeControl,
         new Date().toISOString()
       ]
     )
@@ -2387,6 +2424,7 @@ export class RookmarkDatabase {
         g.date,
         g.event,
         g.source,
+        g.time_control,
         ga.depth,
         ROUND(CAST(json_extract(ga.analysis_json, '$.whiteAccuracy') AS REAL), 1) AS white_acc,
         ROUND(CAST(json_extract(ga.analysis_json, '$.blackAccuracy') AS REAL), 1) AS black_acc,

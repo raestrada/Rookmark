@@ -9038,6 +9038,10 @@ h3 {
   margin-bottom: 12px;
 }
 
+.game-list-controls .time-control-filter {
+  flex-basis: 100%;
+}
+
 /* ---------- Player Dashboard Redesigned Header ---------- */
 .player-hero {
   display: flex;
@@ -10291,6 +10295,36 @@ button.player-id-chip:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 7px;
+}
+
+.time-control-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 12px;
+}
+
+.time-control-toolbar__hint {
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.time-control-filter {
+  flex: none;
+}
+
+.time-control-badge--rapid {
+  color: #2563eb;
+  border-color: color-mix(in srgb, #2563eb 35%, var(--line));
+  background: color-mix(in srgb, #2563eb 8%, var(--surface));
+}
+
+.time-control-badge--blitz {
+  color: #d97706;
+  border-color: color-mix(in srgb, #d97706 40%, var(--line));
+  background: color-mix(in srgb, #d97706 9%, var(--surface));
 }
 
 .filter-pill {

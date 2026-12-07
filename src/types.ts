@@ -70,7 +70,12 @@ export interface Game {
   lichessId: string | null
   lichessUrl: string | null
   importedAt: string
+  /** Classical/standard, rapid or blitz. Unknown PGNs default to standard. */
+  timeControl?: GameTimeControl
 }
+
+export type GameTimeControl = 'standard' | 'rapid' | 'blitz'
+export type GameTimeControlFilter = GameTimeControl | 'all'
 
 export interface FollowedPlayer extends Player {
   note: string | null
