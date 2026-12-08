@@ -218,7 +218,7 @@
   "analysis.liveReviewEmpty": "Annotations will appear on the board as Stockfish reviews each move.",
   "analysis.liveLoss": "Centipawn loss",
   "following.title": "Following",
-  "following.subtitle": "Students, rivals, and players you track closely.",
+  "following.subtitle": "Your full player directory. Follow, star favorites, and filter by tournaments, PGNs, or both.",
   "following.empty": "You are not following any players yet.",
   "following.emptyCta": "Browse a tournament",
   "following.tournaments": "Tournaments",

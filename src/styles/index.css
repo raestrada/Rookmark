@@ -7183,7 +7183,57 @@ html[data-force-tablet='true'] .tournament-layout  {
 .follow-table  {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
   font-size: 13.5px;
+}
+
+.follow-table__col-elo  {
+  width: 84px;
+}
+
+.follow-table__col-info  {
+  width: 96px;
+}
+
+.follow-table__col-score  {
+  width: 76px;
+}
+
+.follow-table__col-actions  {
+  width: 152px;
+}
+
+.follow-table__actions .icon-button  {
+  width: 32px;
+  height: 32px;
+}
+
+.follow-table__actions .star-button,
+.follow-table__actions .follow-button  {
+  width: 28px;
+  height: 28px;
+}
+
+.follow-table__fed  {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.follow-table__info-stack  {
+  justify-items: center;
+  font-size: 12.5px;
+}
+
+.follow-table__info-stack strong small  {
+  font-size: 9px;
+  font-weight: 700;
+  opacity: 0.66;
+}
+
+.follow-table__name strong  {
+  overflow-wrap: anywhere;
 }
 
 .follow-table th  {
@@ -7379,6 +7429,15 @@ body  {
   }
   .follow-table__hide-mobile  {
     display: none;
+  }
+  .follow-table__col-info  {
+    width: 78px;
+  }
+  .follow-table__col-actions  {
+    width: 76px;
+  }
+  .follow-table__actions  {
+    gap: 3px;
   }
   .follow-table__actions .icon-button  {
     display: none;

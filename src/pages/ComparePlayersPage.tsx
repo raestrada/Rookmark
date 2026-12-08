@@ -391,9 +391,9 @@ export function ComparePlayersPage() {
   if (!playerA && !playerB && !following.length && db.searchPlayers('', { limit: 2 }).length < 2) {
     return (
       <div className="page">
-        <Link to="/players" className="back-link">
+        <Link to="/following" className="back-link">
           <ArrowLeft size={16} />
-          {intl.formatMessage({ id: 'nav.players' })}
+          {intl.formatMessage({ id: 'nav.following' })}
         </Link>
         <div className="empty-state">
           <Swords size={28} />

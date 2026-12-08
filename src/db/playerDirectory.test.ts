@@ -97,6 +97,58 @@ describe('player directory search', () => {
     expect(db.searchPlayersPage('', { followed: 'unfollowed' }).total).toBe(2)
   })
 
+  it('filters players with and without tournament/PGN information', async () => {
+    const { db, raw } = await seed()
+    raw.run(`
+      INSERT INTO players(id, fide_id, name, normalized_name, federation) VALUES
+        ('p4', NULL, 'Tournament Only', 'tournament only', 'ESP'),
+        ('p5', NULL, 'Pgns Only', 'pgns only', 'ESP');
+      INSERT INTO tournament_players(tournament_id, player_id, points) VALUES ('t1', 'p4', 3);
+      INSERT INTO game_player_links(game_id, player_id, created_at) VALUES ('g4', 'p5', '2026-03-01T00:00:00.000Z');
+    `)
+
+    expect(db.searchPlayersPage('', { info: 'with' }).entries.map((p) => p.id).sort()).toEqual([
+      'p1',
+      'p2',
+      'p4',
+      'p5'
+    ])
+    expect(db.searchPlayersPage('', { info: 'without' }).entries.map((p) => p.id)).toEqual(['p3'])
+    expect(db.searchPlayersPage('', { info: 'tournaments' }).entries.map((p) => p.id).sort()).toEqual([
+      'p1',
+      'p2',
+      'p4'
+    ])
+    expect(db.searchPlayersPage('', { info: 'pgns' }).entries.map((p) => p.id).sort()).toEqual([
+      'p1',
+      'p2',
+      'p5'
+    ])
+    expect(db.searchPlayersPage('', { info: 'both' }).entries.map((p) => p.id).sort()).toEqual(['p1', 'p2'])
+  })
+
+  it('returns score, latest event and follow metadata for the merged directory', async () => {
+    const { db } = await seed()
+    const carlsen = db.searchPlayersPage('carlsen', { sort: 'name', direction: 'asc' }).entries[0]
+
+    expect(carlsen).toMatchObject({
+      averageScorePercent: 77.8,
+      latestTournament: 'Rookmark Open',
+      followedAt: '2026-01-01T00:00:00.000Z'
+    })
+  })
+
+  it('sorts by score and recent follow while pinning the primary favorite', async () => {
+    const { db } = await seed()
+
+    const byScore = db.searchPlayersPage('', { sort: 'score', direction: 'desc' })
+    expect(byScore.entries[0].id).toBe('p1')
+    expect(byScore.entries.map((p) => p.id).indexOf('p3')).toBeGreaterThan(0)
+
+    const byRecent = db.searchPlayersPage('', { sort: 'recent', direction: 'desc' })
+    expect(byRecent.entries[0].id).toBe('p1')
+  })
+
   it('lists federations present in the directory', async () => {
     const { db } = await seed()
     expect(db.listPlayerFederations().map((row) => row.federation).sort()).toEqual(['NOR', 'PER', 'USA'])

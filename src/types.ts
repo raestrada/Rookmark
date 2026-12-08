@@ -86,6 +86,21 @@ export interface FollowedPlayer extends Player {
   latestTournament: string | null
 }
 
+export type PlayerDirectorySort =
+  | 'relevance'
+  | 'name'
+  | 'rating'
+  | 'tournaments'
+  | 'games'
+  | 'score'
+  | 'recent'
+
+/**
+ * "Info" means the player has material attached in the local workspace:
+ * tournament participation, linked PGN games, or both.
+ */
+export type PlayerInfoFilter = 'all' | 'with' | 'without' | 'tournaments' | 'pgns' | 'both'
+
 export interface PlayerDirectoryEntry extends Player {
   /** Estimated rating derived from tournament data. */
   rating: number | null
@@ -93,8 +108,13 @@ export interface PlayerDirectoryEntry extends Player {
   fideRating: number | null
   tournamentsCount: number
   gamesCount: number
+  /** Follow state doubles as a highlight/filter, not as a separate page. */
   isFollowed: boolean
+  /** Primary favorite is pinned first in directory listings. */
   isPrimary: boolean
+  averageScorePercent: number | null
+  latestTournament: string | null
+  followedAt: string | null
 }
 
 export interface PlayerClub {
