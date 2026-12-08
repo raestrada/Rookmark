@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPlayerOpeningTree, getOpeningTreePath } from './openingTree'
+import { buildPlayerOpeningTree, buildPlayerOpeningTreeAsync, getOpeningTreePath } from './openingTree'
 import type { Game } from '../types'
 
 function makeGame(id: string, white: string, black: string, result: string, moves: string): Game {
@@ -47,5 +47,22 @@ describe('buildPlayerOpeningTree', () => {
     expect(blackTree.games).toBe(1)
     expect(blackTree.children[0].san).toBe('d4')
     expect(blackTree.children[0].wins).toBe(1)
+  })
+
+  it('builds asynchronously with exact parity and AbortSignal cancellation', async () => {
+    const syncTree = buildPlayerOpeningTree(player, games, 'w')
+    const progress: Array<[number, number]> = []
+    const asyncTree = await buildPlayerOpeningTreeAsync(player, games, 'w', 16, {
+      onProgress: (done, total) => progress.push([done, total])
+    })
+
+    expect(asyncTree).toEqual(syncTree)
+    expect(progress[progress.length - 1]).toEqual([games.length, games.length])
+
+    const controller = new AbortController()
+    controller.abort()
+    await expect(
+      buildPlayerOpeningTreeAsync(player, games, 'all', 16, { signal: controller.signal })
+    ).rejects.toThrow()
   })
 })

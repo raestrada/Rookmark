@@ -13,8 +13,10 @@ async function openTestDb() {
     CREATE TABLE player_clubs (player_id TEXT NOT NULL, club TEXT NOT NULL, normalized_club TEXT NOT NULL, first_seen TEXT, last_seen TEXT, last_tournament_id TEXT, last_tournament_date TEXT, observations INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (player_id, normalized_club));
     CREATE TABLE follows (player_id TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL);
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE tournaments (id TEXT PRIMARY KEY, name TEXT NOT NULL, imported_at TEXT NOT NULL, total_rounds INTEGER);
+    CREATE TABLE tournaments (id TEXT PRIMARY KEY, name TEXT NOT NULL, imported_at TEXT NOT NULL, total_rounds INTEGER, is_demo INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE tournament_players (tournament_id TEXT NOT NULL, player_id TEXT NOT NULL, rank INTEGER, rating_used INTEGER, fide_rating INTEGER, national_rating INTEGER, points REAL, performance INTEGER, board INTEGER, age INTEGER, raw_json TEXT, snapshot_round INTEGER, PRIMARY KEY (tournament_id, player_id));
+    CREATE TABLE games (id TEXT PRIMARY KEY, tournament_id TEXT, white TEXT NOT NULL, black TEXT NOT NULL, event TEXT, site TEXT, date TEXT, result TEXT NOT NULL, round TEXT, pgn TEXT NOT NULL, source TEXT NOT NULL, lichess_id TEXT, lichess_url TEXT, identity_key TEXT, time_control TEXT NOT NULL DEFAULT 'standard', imported_at TEXT NOT NULL);
+    CREATE TABLE game_analyses (game_id TEXT PRIMARY KEY, depth INTEGER NOT NULL, analysis_json TEXT NOT NULL, analyzed_at TEXT NOT NULL);
     CREATE TABLE game_player_links (game_id TEXT NOT NULL, player_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (game_id, player_id));
   `)
   const db = RookmarkDatabase.fromSqlJsDatabase(raw)
@@ -136,5 +138,81 @@ describe('player directory search', () => {
     expect(record?.averageScore).toBeCloseTo(5.5)
     expect(record?.averageScorePercent).toBeCloseTo(78.6, 1)
     expect(record?.latestTournament).toBe('Lima Rapid')
+  })
+
+  it('detects demo workspaces via indexed EXISTS queries', async () => {
+    const { db, raw } = await seed()
+    // Mixed/real tournaments -> not demo workspace
+    expect(db.isDemoWorkspace()).toBe(false)
+
+    // When all existing tournaments are flagged is_demo = 1 -> demo workspace
+    raw.run(`UPDATE tournaments SET is_demo = 1`)
+    expect(db.isDemoWorkspace()).toBe(true)
+
+    // Empty tournaments table -> not demo workspace
+    raw.run(`DELETE FROM tournaments`)
+    expect(db.isDemoWorkspace()).toBe(false)
+  })
+
+  it('coalesces nested writes inside db.batch() and returns the callback value', async () => {
+    const { db } = await seed()
+    const result = await db.batch(async () => {
+      await db.recordPlayerClub('p3', 'Club A', { tournamentDate: '2026-01-01' })
+      await db.batch(async () => {
+        await db.recordPlayerClub('p3', 'Club B', { tournamentDate: '2026-03-01' })
+      })
+      return 'done'
+    })
+
+    expect(result).toBe('done')
+    expect(db.getPlayerClubs('p3').map((c) => c.club)).toEqual(['Club B', 'Club A'])
+  })
+
+  it('extracts lightweight Stockfish summaries via json_extract and caches them', async () => {
+    const { db, raw } = await seed()
+    raw.run(
+      `INSERT INTO games(id, white, black, result, pgn, source, imported_at) VALUES ('g1', 'Carlsen', 'Opponent', '1-0', '1. e4 e5 1-0', 'pgn', '2026-01-01T00:00:00Z')`
+    )
+    raw.run(
+      `INSERT INTO game_analyses(game_id, depth, analysis_json, analyzed_at) VALUES (?, ?, ?, ?)`,
+      [
+        'g1',
+        12,
+        JSON.stringify({
+          whiteAccuracy: 94.2,
+          blackAccuracy: 86.5,
+          whiteAcpl: 11,
+          blackAcpl: 28,
+          whiteBlunders: 0,
+          blackBlunders: 2,
+          whiteMistakes: 1,
+          blackMistakes: 3,
+          style: { white: { brilliantMoves: 1 }, black: { brilliantMoves: 0 } },
+          opening: { eco: 'C50', name: 'Italian Game' },
+          moves: [{}, {}, {}, {}]
+        }),
+        '2026-01-02T00:00:00Z'
+      ]
+    )
+
+    const summaries = db.getGameAnalysisSummaries(['g1'])
+    const g1 = summaries.get('g1')
+    expect(g1).toMatchObject({
+      gameId: 'g1',
+      depth: 12,
+      whiteAccuracy: 94.2,
+      blackAccuracy: 86.5,
+      whiteBlunders: 0,
+      blackBlunders: 2,
+      whiteBrilliant: 1,
+      blackBrilliant: 0,
+      openingEco: 'C50',
+      openingName: 'Italian Game',
+      plies: 4
+    })
+
+    // Cached read avoids SQLite errors/changes even if DB row is removed
+    raw.run(`DELETE FROM game_analyses WHERE game_id = 'g1'`)
+    expect(db.getGameAnalysisSummaries(['g1']).get('g1')?.openingEco).toBe('C50')
   })
 })

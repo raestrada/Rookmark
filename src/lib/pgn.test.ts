@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildReplay, gameIdentityKey, parsePgnGames, splitPgnText } from './pgn'
+import { buildReplay, clearReplayCache, gameIdentityKey, parsePgnGames, parsePgnGamesAsync, splitPgnText } from './pgn'
 
 const GAME_ONE = `[Event "Demo One"]
 [Site "Local"]
@@ -99,5 +99,31 @@ describe('PGN parsing', () => {
     expect(games[0].result).toBe('0-1')
     expect(games[0].pgn).toContain('[Result "0-1"]')
     expect(games[0].plies).toBe(4)
+  })
+
+  it('caches parsed replays in LRU cache and invalidates via clearReplayCache()', () => {
+    clearReplayCache()
+    const first = buildReplay(GAME_ONE)
+    const second = buildReplay(GAME_ONE)
+    expect(second).toBe(first)
+
+    clearReplayCache()
+    const third = buildReplay(GAME_ONE)
+    expect(third).not.toBe(first)
+    expect(third.positions).toEqual(first.positions)
+  })
+
+  it('parses multi-game PGN asynchronously matching sync output and reporting progress', async () => {
+    const syncParsed = parsePgnGames(`${GAME_ONE}\n\n${GAME_TWO}`, 'pgn')
+    const progressCalls: Array<[number, number]> = []
+    const asyncParsed = await parsePgnGamesAsync(`${GAME_ONE}\n\n${GAME_TWO}`, 'pgn', null, {
+      onProgress: (done, total) => progressCalls.push([done, total])
+    })
+
+    expect(asyncParsed.errors).toEqual(syncParsed.errors)
+    expect(asyncParsed.games).toHaveLength(syncParsed.games.length)
+    expect(asyncParsed.games[0].identityKey).toBe(gameIdentityKey(GAME_ONE))
+    expect(progressCalls.length).toBeGreaterThan(0)
+    expect(progressCalls[progressCalls.length - 1]).toEqual([2, 2])
   })
 })

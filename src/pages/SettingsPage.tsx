@@ -7,11 +7,13 @@ import {
   HardDrive,
   Info,
   Languages,
+  LoaderCircle,
   LockKeyhole,
   Monitor,
   Moon,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Sun,
   Tablet,
   Upload
@@ -22,8 +24,10 @@ import { useTheme, type ThemeChoice } from '../contexts/ThemeContext'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useToast } from '../contexts/ToastContext'
 import { RookmarkDatabase } from '../db/database'
+import { paintFrame } from '../lib/asyncYield'
 import { cx } from '../lib/utils'
 import { readForceTablet, saveForceTablet } from '../lib/viewMode'
+import { AiStatusStrip, useOpenRouterConfig } from '../components/AiStatusStrip'
 
 function formatBytes(value: number): string {
   if (!value) return '0 MB'
@@ -42,6 +46,9 @@ export function SettingsPage() {
   const [estimate, setEstimate] = useState<{ usage: number; quota: number } | null>(null)
   const [persistent, setPersistent] = useState<boolean | null>(null)
   const [forceTablet, setForceTabletState] = useState(readForceTablet)
+  const [busyAction, setBusyAction] = useState<'export' | 'restore' | 'reset' | null>(null)
+  const { apiKey, setApiKey, model, setModel } = useOpenRouterConfig()
+  const isEs = locale.startsWith('es')
 
   useEffect(() => {
     RookmarkDatabase.storageEstimate().then(setEstimate)
@@ -57,34 +64,52 @@ export function SettingsPage() {
     )
   }
 
-  const downloadBackup = () => {
-    const bytes = db.backup()
-    const blob = new Blob([bytes as BlobPart], { type: 'application/vnd.sqlite3' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    const date = new Date().toISOString().slice(0, 10)
-    anchor.href = url
-    anchor.download = `rookmark-${date}.sqlite`
-    anchor.click()
-    URL.revokeObjectURL(url)
+  const downloadBackup = async () => {
+    if (busyAction) return
+    setBusyAction('export')
+    try {
+      await paintFrame()
+      const bytes = db.backup()
+      const blob = new Blob([bytes as BlobPart], { type: 'application/vnd.sqlite3' })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      const date = new Date().toISOString().slice(0, 10)
+      anchor.href = url
+      anchor.download = `rookmark-${date}.sqlite`
+      anchor.click()
+      URL.revokeObjectURL(url)
+    } finally {
+      setBusyAction(null)
+    }
   }
 
   const restore = async (file: File | undefined) => {
-    if (!file) return
+    if (!file || busyAction) return
+    setBusyAction('restore')
     try {
+      await paintFrame()
       const bytes = new Uint8Array(await file.arrayBuffer())
       await db.restore(bytes)
       showToast(intl.formatMessage({ id: 'settings.restoreDone' }), 'success')
       refresh()
     } catch {
       showToast(intl.formatMessage({ id: 'errors.backupFailed' }), 'error')
+    } finally {
+      setBusyAction(null)
     }
   }
 
   const reset = async () => {
+    if (busyAction) return
     if (!window.confirm(intl.formatMessage({ id: 'settings.resetConfirmation' }))) return
-    await db.clearAllData()
-    refresh()
+    setBusyAction('reset')
+    try {
+      await paintFrame()
+      await db.clearAllData()
+      refresh()
+    } finally {
+      setBusyAction(null)
+    }
   }
 
   const themes: Array<{ value: ThemeChoice; label: string; icon: typeof Sun }> = [
@@ -197,30 +222,52 @@ export function SettingsPage() {
           </button>
         </div>
         <div className="settings-actions">
-          <button className="button button--outline" onClick={downloadBackup}>
-            <Download size={17} />
-            {intl.formatMessage({ id: 'settings.export' })}
+          <button className="button button--outline" onClick={downloadBackup} disabled={busyAction !== null}>
+            {busyAction === 'export' ? <LoaderCircle size={17} className="spin" /> : <Download size={17} />}
+            {busyAction === 'export' ? intl.formatMessage({ id: 'common.loading' }) : intl.formatMessage({ id: 'settings.export' })}
           </button>
-          <button className="button button--outline" onClick={() => restoreRef.current?.click()}>
-            <Upload size={17} />
-            {intl.formatMessage({ id: 'settings.import' })}
+          <button className="button button--outline" onClick={() => restoreRef.current?.click()} disabled={busyAction !== null}>
+            {busyAction === 'restore' ? <LoaderCircle size={17} className="spin" /> : <Upload size={17} />}
+            {busyAction === 'restore' ? intl.formatMessage({ id: 'common.loading' }) : intl.formatMessage({ id: 'settings.import' })}
           </button>
           <input
             ref={restoreRef}
             type="file"
             accept=".sqlite,.db,application/vnd.sqlite3"
             hidden
+            disabled={busyAction !== null}
             onChange={(event) => {
               const file = event.target.files?.[0]
               event.target.value = ''
               void restore(file)
             }}
           />
-          <button className="button button--danger-ghost" onClick={reset}>
-            <RotateCcw size={17} />
-            {intl.formatMessage({ id: 'settings.reset' })}
+          <button className="button button--danger-ghost" onClick={reset} disabled={busyAction !== null}>
+            {busyAction === 'reset' ? <LoaderCircle size={17} className="spin" /> : <RotateCcw size={17} />}
+            {busyAction === 'reset' ? intl.formatMessage({ id: 'common.loading' }) : intl.formatMessage({ id: 'settings.reset' })}
           </button>
         </div>
+      </section>
+
+      <section className="settings-card">
+        <div className="settings-card__title">
+          <Sparkles size={20} />
+          <div>
+            <h2>{isEs ? 'Asistente IA (OpenRouter BYOK)' : 'AI Assistant (OpenRouter BYOK)'}</h2>
+            <p>
+              {isEs
+                ? 'Tu token y modelo preferido se guardan solo en este navegador y se comparten con todos los módulos IA.'
+                : 'Your key and preferred model are stored locally in this browser and shared across all AI panels.'}
+            </p>
+          </div>
+        </div>
+        <AiStatusStrip
+          apiKey={apiKey}
+          onApiKeyChange={setApiKey}
+          model={model}
+          onModelChange={setModel}
+          alwaysExpanded
+        />
       </section>
 
       <section className="settings-card settings-card--about">

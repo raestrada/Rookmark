@@ -1,5 +1,6 @@
 import type { RookmarkDatabase } from '../db/database'
 import type { Tournament, TournamentPlayer } from '../types'
+import { createFrameBudget, paintFrame } from '../lib/asyncYield'
 import { detectTournamentTimeControl } from './swissPairing'
 
 export type TimeControl = ReturnType<typeof detectTournamentTimeControl>
@@ -362,6 +363,40 @@ function createAccumulators(n: number): SimAccumulators {
   }
 }
 
+interface SimScratch {
+  formElo: Float64Array
+  pts: Float64Array
+  colorDiff: Int8Array
+  wins: Int16Array
+  draws: Int16Array
+  losses: Int16Array
+  paired: Uint8Array
+  buchholzCut1: Float64Array
+  buchholzFull: Float64Array
+  sb: Float64Array
+  oppIds: Array<Set<number>>
+  gameResults: Array<Array<{ opp: number; score: number }>>
+  order: number[]
+}
+
+function createSimScratch(n: number): SimScratch {
+  return {
+    formElo: new Float64Array(n),
+    pts: new Float64Array(n),
+    colorDiff: new Int8Array(n),
+    wins: new Int16Array(n),
+    draws: new Int16Array(n),
+    losses: new Int16Array(n),
+    paired: new Uint8Array(n),
+    buchholzCut1: new Float64Array(n),
+    buchholzFull: new Float64Array(n),
+    sb: new Float64Array(n),
+    oppIds: Array.from({ length: n }, () => new Set<number>()),
+    gameResults: Array.from({ length: n }, () => []),
+    order: Array.from({ length: n }, (_, i) => i)
+  }
+}
+
 function simulateSingleIteration(
   players: SimulationInputPlayer[],
   acc: SimAccumulators | null,
@@ -370,25 +405,29 @@ function simulateSingleIteration(
   h2hEdges: Map<string, number>,
   rand: () => number,
   round1Locked?: Round1LockedPairing | null,
-  captureScenarioSeed?: number
+  captureScenarioSeed?: number,
+  scratch?: SimScratch
 ): SimulatedTournamentScenario | null {
   const n = players.length
-  const formElo = new Float64Array(n)
-  const pts = new Float64Array(n)
-  const colorDiff = new Int8Array(n) // whites - blacks
-  const wins = new Int16Array(n)
-  const draws = new Int16Array(n)
-  const losses = new Int16Array(n)
-  const oppIds: Array<Set<number>> = Array.from({ length: n }, () => new Set<number>())
-  const gameResults: Array<Array<{ opp: number; score: number }>> = Array.from({ length: n }, () => [])
+  const s = scratch ?? createSimScratch(n)
+  const { formElo, pts, colorDiff, wins, draws, losses, paired, buchholzCut1, buchholzFull, sb, oppIds, gameResults, order } = s
+  if (scratch) {
+    colorDiff.fill(0)
+    wins.fill(0)
+    draws.fill(0)
+    losses.fill(0)
+    for (let i = 0; i < n; i += 1) {
+      oppIds[i].clear()
+      gameResults[i].length = 0
+      order[i] = i
+    }
+  }
   const upsets: SimulatedScenarioUpset[] = []
 
   for (let i = 0; i < n; i += 1) {
     formElo[i] = Math.max(800, Math.min(2950, players[i].effectiveElo + gaussianRandom(rand) * players[i].sigma))
     pts[i] = mode === 'live' ? (players[i].currentPoints ?? 0) : 0
   }
-
-  const order = Array.from({ length: n }, (_, i) => i)
 
   for (let r = 0; r < remainingRounds; r += 1) {
     const pairs: Array<[number, number]> = []
@@ -410,7 +449,7 @@ function simulateSingleIteration(
       })
 
       // Dutch Swiss score-group pairing: split each score bracket into Top Half vs Bottom Half
-      const paired = new Uint8Array(n)
+      paired.fill(0)
       let idxStart = 0
       while (idxStart < n) {
         const score = pts[order[idxStart]]
@@ -544,9 +583,6 @@ function simulateSingleIteration(
   }
 
   // FIDE tiebreaks: Buchholz Cut-1 -> Full Buchholz -> Sonneborn-Berger
-  const buchholzCut1 = new Float64Array(n)
-  const buchholzFull = new Float64Array(n)
-  const sb = new Float64Array(n)
   for (let i = 0; i < n; i += 1) {
     let sum = 0
     let minOpp = Infinity
@@ -768,12 +804,15 @@ export async function runSwissMonteCarloAsync(params: {
   const n = players.length
   const rand = mulberry32(seed)
   const acc = createAccumulators(n)
-  const chunkSize = n > 70 ? 120 : 200
+  const scratch = createSimScratch(n)
+  const budget = createFrameBudget(10)
+  const subBatch = n > 70 ? 25 : 50
   let sampleScenario: SimulatedTournamentScenario | null = null
 
   if (n > 0) {
+    let lastProgressAt = 0
     for (let done = 0; done < iterations; ) {
-      const end = Math.min(iterations, done + chunkSize)
+      const end = Math.min(iterations, done + subBatch)
       for (let iter = done; iter < end; iter += 1) {
         const captured = simulateSingleIteration(
           players,
@@ -783,12 +822,15 @@ export async function runSwissMonteCarloAsync(params: {
           h2hEdges,
           rand,
           round1Locked,
-          iter === iterations - 1 ? seed : undefined
+          iter === iterations - 1 ? seed : undefined,
+          scratch
         )
         if (captured) sampleScenario = captured
       }
       done = end
-      if (onProgress) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+      if (onProgress && (done === iterations || now - lastProgressAt >= 40)) {
+        lastProgressAt = now
         let bestIdx = 0
         for (let i = 1; i < n; i += 1) {
           if (acc.sumPoints[i] > acc.sumPoints[bestIdx]) bestIdx = i
@@ -801,7 +843,7 @@ export async function runSwissMonteCarloAsync(params: {
         })
       }
       if (done < iterations) {
-        await new Promise((resolve) => setTimeout(resolve, 0))
+        await budget.maybeYield()
       }
     }
   }
@@ -852,11 +894,12 @@ function preparePredictionInputs(
   const followedList = db.listFollowing()
   const followedMap = new Map(followedList.map((f) => [f.id, f]))
   const primaryFavId = db.getPrimaryFavoriteId()
+  const fideMap = db.getPlayerFideProfilesMap(players.map((p) => p.id))
 
   // Compute field median rating for unrated player anchor
   const knownRatings: number[] = []
   for (const p of players) {
-    const fide = db.getPlayerFideProfile(p.id)
+    const fide = fideMap.get(p.id) ?? null
     const r =
       (timeControl === 'rapid'
         ? fide?.rapid ?? fide?.standard
@@ -873,7 +916,7 @@ function preparePredictionInputs(
   // Pre-collect followed players' Stockfish, recency-weighted performance, and style micro-factors
   const precomputed = players.map((p) => {
     const followed = followedMap.get(p.id) ?? null
-    const fide = db.getPlayerFideProfile(p.id)
+    const fide = fideMap.get(p.id) ?? null
     const fideElo = fide
       ? timeControl === 'rapid'
         ? fide.rapid ?? fide.standard ?? fide.blitz ?? null
@@ -1108,6 +1151,252 @@ export function simulateOneRealisticScenario(
   )
 }
 
+async function preparePredictionInputsAsync(
+  db: RookmarkDatabase,
+  tournament: Tournament,
+  players: TournamentPlayer[],
+  options?: { fideRefreshedCount?: number; iterations?: number }
+) {
+  const timeControl = detectTournamentTimeControl(tournament.name)
+  const unstarted = isTournamentUnstarted(tournament)
+  const inferredRounds =
+    tournament.totalRounds && tournament.totalRounds > 0
+      ? tournament.totalRounds
+      : players.length <= 10
+        ? Math.max(5, players.length - 1)
+        : players.length <= 32
+          ? 7
+          : 9
+  const completedRounds = unstarted
+    ? 0
+    : tournament.isFinal
+      ? inferredRounds
+      : Math.max(0, Math.min(inferredRounds, tournament.currentRound ?? 0))
+  const mode: PredictionMode = tournament.isFinal
+    ? 'retrospective'
+    : completedRounds > 0 && completedRounds < inferredRounds
+      ? 'live'
+      : 'pre-tournament'
+
+  const followedList = db.listFollowing()
+  const followedMap = new Map(followedList.map((f) => [f.id, f]))
+  const primaryFavId = db.getPrimaryFavoriteId()
+  const fideMap = db.getPlayerFideProfilesMap(players.map((p) => p.id))
+  const budget = createFrameBudget(10)
+
+  const knownRatings: number[] = []
+  for (const p of players) {
+    const fide = fideMap.get(p.id) ?? null
+    const r =
+      (timeControl === 'rapid'
+        ? fide?.rapid ?? fide?.standard
+        : timeControl === 'blitz'
+          ? fide?.blitz ?? fide?.standard
+          : fide?.standard ?? fide?.rapid) ??
+      p.fideRating ??
+      p.ratingUsed ??
+      p.nationalRating
+    if (r && r > 0) knownRatings.push(r)
+  }
+  const unratedAnchor = Math.max(1000, Math.min(1450, Math.round(median(knownRatings) - 160)))
+
+  const precomputed: Array<{
+    p: TournamentPlayer
+    followed: (typeof followedList)[number] | null
+    fide: ReturnType<typeof db.getPlayerFideProfile>
+    fideElo: number | null
+    seedElo: number | null
+    primaryAnchor: number | null
+    rawStockfishElo: number | null
+    analyzedGames: number
+    avgPerformance: number | null
+    playedTournaments: number
+    colorBiasElo: number
+    drawFactor: number
+    blunderSigmaBonus: number
+  }> = []
+
+  for (const p of players) {
+    const followed = followedMap.get(p.id) ?? null
+    const fide = fideMap.get(p.id) ?? null
+    const fideElo = fide
+      ? timeControl === 'rapid'
+        ? fide.rapid ?? fide.standard ?? fide.blitz ?? null
+        : timeControl === 'blitz'
+          ? fide.blitz ?? fide.rapid ?? fide.standard ?? null
+          : fide.standard ?? fide.rapid ?? fide.blitz ?? null
+      : p.fideRating && p.fideRating > 0
+        ? p.fideRating
+        : null
+    const seedElo = p.ratingUsed && p.ratingUsed > 0 ? p.ratingUsed : p.fideRating ?? p.nationalRating ?? null
+    const primaryAnchor = fideElo ?? seedElo
+
+    let rawStockfishElo: number | null = null
+    let analyzedGames = 0
+    let avgPerformance: number | null = null
+    let playedTournaments = 0
+    let colorBiasElo = 0
+    let drawFactor = 1
+    let blunderSigmaBonus = 0
+
+    if (followed) {
+      const games = db.gamesForPlayer(followed.id)
+      const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
+      const coachProfile = buildPlayerCoachingProfile(followed, games, analyses)
+      analyzedGames = coachProfile.analyzedGames
+      if (coachProfile.estimatedElo) {
+        rawStockfishElo = Math.round(coachProfile.estimatedElo)
+      }
+      if (
+        coachProfile.asWhite.games >= 4 &&
+        coachProfile.asBlack.games >= 4 &&
+        coachProfile.asWhite.avgAccuracy !== null &&
+        coachProfile.asBlack.avgAccuracy !== null
+      ) {
+        const accGap = coachProfile.asWhite.avgAccuracy - coachProfile.asBlack.avgAccuracy
+        colorBiasElo = Math.max(-20, Math.min(20, Math.round(accGap * 1.4)))
+      }
+      if (coachProfile.analyzedGames >= 4) {
+        const agg = coachProfile.style.aggressiveness ?? 45
+        const pro = coachProfile.style.prophylaxis ?? 65
+        const rawMult = 1 + (pro - 65) * 0.006 - (agg - 45) * 0.007
+        drawFactor = Math.max(0.76, Math.min(1.26, Math.round(rawMult * 100) / 100))
+        const blundersPerGame =
+          coachProfile.games.reduce((s, g) => s + g.blunders, 0) / Math.max(1, coachProfile.analyzedGames)
+        if (blundersPerGame > 1.8) {
+          blunderSigmaBonus = Math.min(18, Math.round((blundersPerGame - 1.8) * 7))
+        }
+      }
+      const history = db.getPlayerTournamentHistory(followed.id).filter((h) => h.id !== tournament.id)
+      const recencyPerf = computeRecencyWeightedPerformance(history)
+      const tProfile = buildTournamentProfile(history)
+      playedTournaments = Math.max(recencyPerf.count, tProfile.totalTournaments)
+      if (recencyPerf.performance) avgPerformance = recencyPerf.performance
+      else if (tProfile.averagePerformance) avgPerformance = Math.round(tProfile.averagePerformance)
+      await budget.maybeYield()
+    }
+
+    precomputed.push({
+      p,
+      followed,
+      fide,
+      fideElo,
+      seedElo,
+      primaryAnchor,
+      rawStockfishElo,
+      analyzedGames,
+      avgPerformance,
+      playedTournaments,
+      colorBiasElo,
+      drawFactor,
+      blunderSigmaBonus
+    })
+  }
+
+  const calibrationPairs = precomputed
+    .filter((item) => item.primaryAnchor !== null && item.rawStockfishElo !== null && item.analyzedGames >= 3)
+    .map((item) => ({ fide: item.primaryAnchor!, sf: item.rawStockfishElo! }))
+  const calibrateSf = buildStockfishCalibrator(calibrationPairs)
+
+  const simPlayers: SimulationInputPlayer[] = precomputed.map((item) => {
+    const stockfishElo = item.rawStockfishElo !== null ? calibrateSf(item.rawStockfishElo) : null
+    const signals: string[] = []
+    if (item.fideElo) signals.push('FIDE')
+    else if (item.seedElo) signals.push('Seed')
+    if (item.followed) signals.push('Seguida')
+
+    const bayesian = estimateBayesianEffectiveElo({
+      primaryAnchor: item.primaryAnchor,
+      unratedAnchor,
+      stockfishElo,
+      analyzedGames: item.analyzedGames,
+      avgPerformance: item.avgPerformance,
+      playedTournaments: item.playedTournaments
+    })
+    if (bayesian.usedStockfish) signals.push(`Stockfish (${item.analyzedGames})`)
+    if (bayesian.usedPerformance) signals.push('Historial')
+
+    return {
+      playerId: item.p.id,
+      name: item.p.name,
+      federation: item.p.federation,
+      title: item.p.title,
+      fideId: item.fide?.fideId ?? item.p.fideId,
+      seedRank: unstarted ? item.p.rank : null,
+      actualRank: !unstarted ? item.p.rank : null,
+      currentPoints: !unstarted ? item.p.points : null,
+      seedElo: item.seedElo,
+      fideElo: item.fideElo,
+      stockfishElo,
+      avgPerformance: item.avgPerformance,
+      effectiveElo: bayesian.effectiveElo,
+      sigma: bayesian.sigma + item.blunderSigmaBonus,
+      colorBiasElo: item.colorBiasElo,
+      drawFactor: item.drawFactor,
+      isFollowed: Boolean(item.followed),
+      isPrimaryFavorite: primaryFavId === item.p.id,
+      signals
+    }
+  })
+
+  const h2hEdges = new Map<string, number>()
+  const followedInTournament = players
+    .map((p) => followedMap.get(p.id))
+    .filter((f): f is NonNullable<typeof f> => Boolean(f))
+  for (let i = 0; i < followedInTournament.length; i += 1) {
+    for (let j = i + 1; j < followedInTournament.length; j += 1) {
+      const a = followedInTournament[i]
+      const b = followedInTournament[j]
+      const h2h = findHeadToHeadMatchups(db, a, b)
+      if (h2h.total >= 1) {
+        const diff = h2h.winsA - h2h.winsB
+        const bonus = Math.max(-35, Math.min(35, diff * 18))
+        if (bonus !== 0) {
+          h2hEdges.set(`${a.id}|${b.id}`, bonus)
+          h2hEdges.set(`${b.id}|${a.id}`, -bonus)
+        }
+      }
+      await budget.maybeYield()
+    }
+  }
+
+  let round1Locked: Round1LockedPairing | null = null
+  if (mode === 'pre-tournament') {
+    const savedR1 = db.getRound1Pairing(tournament.id)
+    if (savedR1 && savedR1.boards.length > 0) {
+      const idxById = new Map(simPlayers.map((p, idx) => [p.playerId, idx]))
+      const boards: Array<[number, number]> = []
+      const used = new Set<number>()
+      for (const b of savedR1.boards) {
+        const w = idxById.get(b.white.id)
+        const bl = idxById.get(b.black.id)
+        if (w !== undefined && bl !== undefined && !used.has(w) && !used.has(bl)) {
+          boards.push([w, bl])
+          used.add(w)
+          used.add(bl)
+        }
+      }
+      if (boards.length * 2 >= simPlayers.length - 1) {
+        const byeIdx = savedR1.byePlayer ? (idxById.get(savedR1.byePlayer.id) ?? null) : null
+        round1Locked = { boards, byeIdx }
+      }
+    }
+  }
+
+  return {
+    tournamentId: tournament.id,
+    timeControl,
+    mode,
+    totalRounds: inferredRounds,
+    completedRounds,
+    players: simPlayers,
+    h2hEdges,
+    round1Locked,
+    iterations: options?.iterations ?? defaultIterationsForField(players.length),
+    fideRefreshedCount: options?.fideRefreshedCount ?? 0
+  }
+}
+
 export async function simulateOneRealisticScenarioAsync(
   db: RookmarkDatabase,
   tournament: Tournament,
@@ -1115,8 +1404,23 @@ export async function simulateOneRealisticScenarioAsync(
   seed = Date.now()
 ): Promise<SimulatedTournamentScenario | null> {
   if (players.length < 2) return null
-  await new Promise((resolve) => setTimeout(resolve, 16))
-  return simulateOneRealisticScenario(db, tournament, players, seed)
+  await paintFrame()
+  const prepared = await preparePredictionInputsAsync(db, tournament, players)
+  const remainingRounds =
+    prepared.mode === 'live'
+      ? Math.max(1, prepared.totalRounds - prepared.completedRounds)
+      : Math.max(1, prepared.totalRounds)
+  const rand = mulberry32(seed)
+  return simulateSingleIteration(
+    prepared.players,
+    null,
+    prepared.mode,
+    remainingRounds,
+    prepared.h2hEdges,
+    rand,
+    prepared.round1Locked,
+    seed
+  )
 }
 
 export function buildTournamentPrediction(
@@ -1138,8 +1442,8 @@ export async function buildTournamentPredictionAsync(
     onProgress?: (progress: SimulationProgress) => void
   }
 ): Promise<TournamentPredictionResult> {
-  await new Promise((resolve) => setTimeout(resolve, 16))
-  const prepared = preparePredictionInputs(db, tournament, players, options)
+  await paintFrame()
+  const prepared = await preparePredictionInputsAsync(db, tournament, players, options)
   return runSwissMonteCarloAsync({
     ...prepared,
     onProgress: options?.onProgress

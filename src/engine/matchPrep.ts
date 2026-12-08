@@ -2,7 +2,8 @@ import type { FollowedPlayer, Game, GamePhase } from '../types'
 import type { FullGameAnalysis } from './analysis'
 import { enrichGameAnalysis, isAnalysisEnriched } from './analysis'
 import { buildPlayerCoachingProfile, detectPlayerSide, type PlayerCoachingProfile } from './playerProfile'
-import { buildPlayerOpeningTree, type OpeningTreeNode } from './openingTree'
+import { buildPlayerOpeningTree, buildPlayerOpeningTreeAsync, type OpeningTreeNode } from './openingTree'
+import { createFrameBudget } from '../lib/asyncYield'
 import { buildReplay } from '../lib/pgn'
 
 export type PrepColor = 'w' | 'b'
@@ -81,21 +82,28 @@ function phaseLabel(phase: GamePhase, isEs: boolean): string {
   return isEs ? 'Final' : 'Endgame'
 }
 
-export function buildMatchPrepReport(params: {
+function assembleMatchPrepReport(params: {
   player: FollowedPlayer
   opponent: FollowedPlayer
   ourColor: PrepColor
-  playerGames: Game[]
+  oppColor: PrepColor
+  ourProfile: PlayerCoachingProfile
+  oppProfile: PlayerCoachingProfile
+  opponentTree: OpeningTreeNode
   opponentGames: Game[]
-  playerAnalyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>
   opponentAnalyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>
+  repSampleMap: Map<string, { sans: string[]; gameId: string }>
+  vulnerabilities: OpponentVulnerability[]
 }): MatchPrepReport {
-  const { player, opponent, ourColor, playerGames, opponentGames, playerAnalyses, opponentAnalyses } = params
-  const oppColor: PrepColor = ourColor === 'w' ? 'b' : 'w'
-
-  const ourProfile = buildPlayerCoachingProfile(player, playerGames, playerAnalyses)
-  const oppProfile = buildPlayerCoachingProfile(opponent, opponentGames, opponentAnalyses)
-  const opponentTree = buildPlayerOpeningTree(opponent, opponentGames, oppColor, 18)
+  const {
+    ourColor,
+    oppColor,
+    ourProfile,
+    oppProfile,
+    opponentTree,
+    repSampleMap,
+    vulnerabilities
+  } = params
 
   // 1. Asymmetric strategic & style edges
   const edges: AsymmetricEdge[] = []
@@ -238,23 +246,6 @@ export function buildMatchPrepReport(params: {
 
   // 2. Opponent repertoire lines for oppColor + sample SAN lines
   const rawOppRep = oppColor === 'w' ? oppProfile.repertoireWhite : oppProfile.repertoireBlack
-  const repSampleMap = new Map<string, { sans: string[]; gameId: string }>()
-  for (const summary of oppProfile.games) {
-    if (summary.side !== oppColor || !summary.openingEco || !summary.openingName) continue
-    const key = `${summary.openingEco}|${summary.openingName}`
-    if (repSampleMap.has(key)) continue
-    try {
-      const replay = buildReplay(summary.game.pgn)
-      if (replay.moves.length >= 2) {
-        repSampleMap.set(key, {
-          sans: replay.moves.slice(0, 12).map((m) => m.san),
-          gameId: summary.game.id
-        })
-      }
-    } catch {
-      // Ignore malformed PGN
-    }
-  }
 
   const repertoireTargets: OpponentRepertoireTarget[] = rawOppRep.map((row) => {
     const key = `${row.eco}|${row.name}`
@@ -289,75 +280,6 @@ export function buildMatchPrepReport(params: {
     avgAccuracy: row.avgAccuracy
   }))
 
-  // 3. Opponent Achilles Heel: concrete early/middlegame blunders & mistakes in disputed positions
-  const vulnerabilities: OpponentVulnerability[] = []
-  for (const game of opponentGames) {
-    const side = detectPlayerSide(opponent, game)
-    if (side !== oppColor) continue
-    const cached = opponentAnalyses.get(game.id)
-    if (!cached) continue
-
-    let replay: ReturnType<typeof buildReplay> | null = null
-    let enriched: FullGameAnalysis
-    try {
-      if (isAnalysisEnriched(cached.analysis)) {
-        enriched = cached.analysis
-      } else {
-        replay = buildReplay(game.pgn)
-        enriched = enrichGameAnalysis(replay, cached.analysis)
-      }
-    } catch {
-      continue
-    }
-
-    const oppMoveErrors = enriched.moves
-      .filter(
-        (m) =>
-          m.color === oppColor &&
-          m.ply <= 36 &&
-          Math.abs(m.scoreBeforeWhite ?? 0) < 450 &&
-          (m.classification === 'blunder' || m.classification === 'mistake') &&
-          (m.centipawnLoss ?? 0) >= 120
-      )
-      .sort((a, b) => (b.centipawnLoss ?? 0) - (a.centipawnLoss ?? 0))
-      .slice(0, 2)
-
-    if (!oppMoveErrors.length) continue
-    if (!replay) {
-      try {
-        replay = buildReplay(game.pgn)
-      } catch {
-        continue
-      }
-    }
-
-    for (const err of oppMoveErrors) {
-      vulnerabilities.push({
-        id: `${game.id}:${err.ply}`,
-        gameId: game.id,
-        event: game.event,
-        date: game.date,
-        opponentName: oppColor === 'w' ? game.black : game.white,
-        openingEco: enriched.opening?.eco ?? null,
-        openingName: enriched.opening?.name ?? null,
-        phase: err.phase ?? (err.ply <= 18 ? 'opening' : 'middlegame'),
-        ply: err.ply,
-        moveNumber: err.moveNumber,
-        playedSan: err.san,
-        playedUci: err.uci,
-        bestMoveSan: err.bestMoveSan,
-        bestMoveUci: err.bestMoveUci,
-        centipawnLoss: err.centipawnLoss ?? 0,
-        winPercentDrop: Math.round((err.winPercentDrop ?? 0) * 10) / 10,
-        scoreBeforeWhite: err.scoreBeforeWhite,
-        scoreAfterWhite: err.scoreAfterWhite,
-        fenBefore: err.fenBefore,
-        fenAfter: err.fenAfter,
-        lineSans: replay.moves.slice(0, err.ply).map((m) => m.san)
-      })
-    }
-  }
-
   // Prioritize opening & early transition mistakes (most reproducible in prep), then severity
   vulnerabilities.sort((a, b) => {
     const aEarly = a.ply <= 22 ? 1 : 0
@@ -377,4 +299,194 @@ export function buildMatchPrepReport(params: {
     ourRepertoire,
     vulnerabilities: vulnerabilities.slice(0, 14)
   }
+}
+
+function collectRepSamples(
+  oppProfile: PlayerCoachingProfile,
+  oppColor: PrepColor
+): Map<string, { sans: string[]; gameId: string }> {
+  const repSampleMap = new Map<string, { sans: string[]; gameId: string }>()
+  for (const summary of oppProfile.games) {
+    if (summary.side !== oppColor || !summary.openingEco || !summary.openingName) continue
+    const key = `${summary.openingEco}|${summary.openingName}`
+    if (repSampleMap.has(key)) continue
+    try {
+      const replay = buildReplay(summary.game.pgn)
+      if (replay.moves.length >= 2) {
+        repSampleMap.set(key, {
+          sans: replay.moves.slice(0, 12).map((m) => m.san),
+          gameId: summary.game.id
+        })
+      }
+    } catch {
+      // Ignore malformed PGN
+    }
+  }
+  return repSampleMap
+}
+
+function collectVulnerabilitiesFromGame(
+  opponent: FollowedPlayer,
+  oppColor: PrepColor,
+  game: Game,
+  opponentAnalyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>
+): OpponentVulnerability[] {
+  const side = detectPlayerSide(opponent, game)
+  if (side !== oppColor) return []
+  const cached = opponentAnalyses.get(game.id)
+  if (!cached) return []
+
+  let replay: ReturnType<typeof buildReplay> | null = null
+  let enriched: FullGameAnalysis
+  try {
+    if (isAnalysisEnriched(cached.analysis)) {
+      enriched = cached.analysis
+    } else {
+      replay = buildReplay(game.pgn)
+      enriched = enrichGameAnalysis(replay, cached.analysis)
+    }
+  } catch {
+    return []
+  }
+
+  const oppMoveErrors = enriched.moves
+    .filter(
+      (m) =>
+        m.color === oppColor &&
+        m.ply <= 36 &&
+        Math.abs(m.scoreBeforeWhite ?? 0) < 450 &&
+        (m.classification === 'blunder' || m.classification === 'mistake') &&
+        (m.centipawnLoss ?? 0) >= 120
+    )
+    .sort((a, b) => (b.centipawnLoss ?? 0) - (a.centipawnLoss ?? 0))
+    .slice(0, 2)
+
+  if (!oppMoveErrors.length) return []
+  if (!replay) {
+    try {
+      replay = buildReplay(game.pgn)
+    } catch {
+      return []
+    }
+  }
+
+  return oppMoveErrors.map((err) => ({
+    id: `${game.id}:${err.ply}`,
+    gameId: game.id,
+    event: game.event,
+    date: game.date,
+    opponentName: oppColor === 'w' ? game.black : game.white,
+    openingEco: enriched.opening?.eco ?? null,
+    openingName: enriched.opening?.name ?? null,
+    phase: err.phase ?? (err.ply <= 18 ? 'opening' : 'middlegame'),
+    ply: err.ply,
+    moveNumber: err.moveNumber,
+    playedSan: err.san,
+    playedUci: err.uci,
+    bestMoveSan: err.bestMoveSan,
+    bestMoveUci: err.bestMoveUci,
+    centipawnLoss: err.centipawnLoss ?? 0,
+    winPercentDrop: Math.round((err.winPercentDrop ?? 0) * 10) / 10,
+    scoreBeforeWhite: err.scoreBeforeWhite,
+    scoreAfterWhite: err.scoreAfterWhite,
+    fenBefore: err.fenBefore,
+    fenAfter: err.fenAfter,
+    lineSans: replay!.moves.slice(0, err.ply).map((m) => m.san)
+  }))
+}
+
+export function buildMatchPrepReport(params: {
+  player: FollowedPlayer
+  opponent: FollowedPlayer
+  ourColor: PrepColor
+  playerGames: Game[]
+  opponentGames: Game[]
+  playerAnalyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>
+  opponentAnalyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>
+}): MatchPrepReport {
+  const { player, opponent, ourColor, playerGames, opponentGames, playerAnalyses, opponentAnalyses } = params
+  const oppColor: PrepColor = ourColor === 'w' ? 'b' : 'w'
+  const ourProfile = buildPlayerCoachingProfile(player, playerGames, playerAnalyses)
+  const oppProfile = buildPlayerCoachingProfile(opponent, opponentGames, opponentAnalyses)
+  const opponentTree = buildPlayerOpeningTree(opponent, opponentGames, oppColor, 18)
+  const repSampleMap = collectRepSamples(oppProfile, oppColor)
+  const vulnerabilities: OpponentVulnerability[] = []
+  for (const game of opponentGames) {
+    vulnerabilities.push(...collectVulnerabilitiesFromGame(opponent, oppColor, game, opponentAnalyses))
+  }
+  return assembleMatchPrepReport({
+    player,
+    opponent,
+    ourColor,
+    oppColor,
+    ourProfile,
+    oppProfile,
+    opponentTree,
+    opponentGames,
+    opponentAnalyses,
+    repSampleMap,
+    vulnerabilities
+  })
+}
+
+export async function buildMatchPrepReportAsync(params: {
+  player: FollowedPlayer
+  opponent: FollowedPlayer
+  ourColor: PrepColor
+  playerGames: Game[]
+  opponentGames: Game[]
+  playerAnalyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>
+  opponentAnalyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>
+  signal?: AbortSignal
+  onProgress?: (done: number, total: number) => void
+}): Promise<MatchPrepReport> {
+  const { player, opponent, ourColor, playerGames, opponentGames, playerAnalyses, opponentAnalyses, signal, onProgress } = params
+  const oppColor: PrepColor = ourColor === 'w' ? 'b' : 'w'
+  const budget = createFrameBudget(10)
+  const totalSteps = Math.max(1, opponentGames.length * 2 + 2)
+
+  signal?.throwIfAborted()
+  const ourProfile = buildPlayerCoachingProfile(player, playerGames, playerAnalyses)
+  onProgress?.(1, totalSteps)
+  await budget.maybeYield(signal)
+
+  const oppProfile = buildPlayerCoachingProfile(opponent, opponentGames, opponentAnalyses)
+  onProgress?.(2, totalSteps)
+  await budget.maybeYield(signal)
+
+  const opponentTree = await buildPlayerOpeningTreeAsync(opponent, opponentGames, oppColor, 18, {
+    signal,
+    onProgress: (done) => onProgress?.(2 + done, totalSteps)
+  })
+
+  const repSampleMap = collectRepSamples(oppProfile, oppColor)
+  await budget.maybeYield(signal)
+
+  const vulnerabilities: OpponentVulnerability[] = []
+  for (let i = 0; i < opponentGames.length; i += 1) {
+    signal?.throwIfAborted()
+    vulnerabilities.push(
+      ...collectVulnerabilitiesFromGame(opponent, oppColor, opponentGames[i], opponentAnalyses)
+    )
+    if ((i + 1) % 6 === 0 || i === opponentGames.length - 1) {
+      onProgress?.(2 + opponentGames.length + i + 1, totalSteps)
+    }
+    if (i < opponentGames.length - 1) {
+      await budget.maybeYield(signal)
+    }
+  }
+
+  return assembleMatchPrepReport({
+    player,
+    opponent,
+    ourColor,
+    oppColor,
+    ourProfile,
+    oppProfile,
+    opponentTree,
+    opponentGames,
+    opponentAnalyses,
+    repSampleMap,
+    vulnerabilities
+  })
 }

@@ -18,9 +18,9 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import { seedDemoData } from '../db/demo'
+import { useActivity } from '../contexts/ActivityContext'
 import type { FollowedPlayer, Tournament } from '../types'
-import { formatDate, normalizeName } from '../lib/utils'
+import { cx, formatDate, normalizeName } from '../lib/utils'
 import { ImportDialog } from '../components/ImportDialog'
 import { FideTournamentImportDialog } from '../components/FideTournamentImportDialog'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
@@ -48,6 +48,7 @@ export function TournamentsPage() {
   const isEs = locale.startsWith('es')
   const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
+  const { beginActivity, updateActivity, endActivity } = useActivity()
   const [params, setParams] = useSearchParams()
   const [tournaments, setTournaments] = useState<Tournament[]>([])
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
@@ -60,6 +61,7 @@ export function TournamentsPage() {
   const [seeding, setSeeding] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [updating, setUpdating] = useState(false)
+  const [updatingScope, setUpdatingScope] = useState<'selected' | 'all' | 'auto' | null>(null)
   const [updateProgress, setUpdateProgress] = useState<{
     index: number
     total: number
@@ -200,6 +202,14 @@ export function TournamentsPage() {
     const controller = new AbortController()
     updateAbortRef.current = controller
     setUpdating(true)
+    setUpdatingScope(scope)
+    const actId = 'tournaments-sync'
+    beginActivity(actId, {
+      label: isEs ? 'Actualizando Chess-Results' : 'Updating Chess-Results',
+      detail: `1 / ${targets.length} · ${targets[0].name}`,
+      percent: 0,
+      onCancel: () => controller.abort()
+    })
     setUpdateProgress({
       index: 1,
       total: targets.length,
@@ -243,6 +253,10 @@ export function TournamentsPage() {
                 pairings: pairings + progress.pairings,
                 failures
               })
+              updateActivity(actId, {
+                detail: `${index + 1}/${targets.length} · ${target.name} (R${progress.round})`,
+                percent: Math.round(((index + (progress.totalRounds ? progress.round / progress.totalRounds : 0.5)) / Math.max(1, targets.length)) * 100)
+              })
             }
           })
           snapshots += result.snapshots
@@ -277,8 +291,10 @@ export function TournamentsPage() {
       }
       if (scope !== 'auto') setSelectedIds(new Set())
     } finally {
+      endActivity(actId)
       updateAbortRef.current = null
       setUpdating(false)
+      setUpdatingScope(null)
       setUpdateProgress(null)
     }
   }
@@ -327,6 +343,7 @@ export function TournamentsPage() {
   const seed = async () => {
     setSeeding(true)
     try {
+      const { seedDemoData } = await import('../db/demo')
       await seedDemoData(db)
       refresh()
       showToast(intl.formatMessage({ id: 'import.demoLoaded' }), 'success')
@@ -364,24 +381,6 @@ export function TournamentsPage() {
             placeholder={intl.formatMessage({ id: 'tournaments.searchPlaceholder' })}
           />
         </label>
-        <label className="sort-select">
-          <span className="sr-only">{isEs ? 'Ordenar por' : 'Sort by'}</span>
-          <select
-            value={`${sortKey}:${sortAsc ? 'asc' : 'desc'}`}
-            onChange={(e) => {
-              const [k, d] = e.target.value.split(':') as [TournamentSortKey, 'asc' | 'desc']
-              setSortKey(k)
-              setSortAsc(d === 'asc')
-            }}
-            aria-label={isEs ? 'Ordenar torneos' : 'Sort tournaments'}
-          >
-            <option value="date:desc">{isEs ? 'Fecha (más reciente)' : 'Date (newest)'}</option>
-            <option value="date:asc">{isEs ? 'Fecha (más antiguo)' : 'Date (oldest)'}</option>
-            <option value="name:asc">{isEs ? 'Nombre (A–Z)' : 'Name (A–Z)'}</option>
-            <option value="players:desc">{isEs ? 'Jugadores (mayor)' : 'Players (most)'}</option>
-            <option value="status:desc">{isEs ? 'Estado (Final primero)' : 'Status (Final first)'}</option>
-          </select>
-        </label>
         <span className="result-count">
           {intl.formatMessage({ id: 'common.tournamentsCount' }, { count: filtered.length })}
         </span>
@@ -391,7 +390,7 @@ export function TournamentsPage() {
 
       {filtered.length ? (
         <section className="section-block tournament-index">
-          <div className="tournament-update-bar">
+          <div className={cx('tournament-update-bar', selectedIds.size > 0 || updating ? 'is-expanded' : 'is-compact')}>
             <div className="tournament-update-bar__select">
               <label className="tournament-select-all">
                 <input
@@ -402,34 +401,27 @@ export function TournamentsPage() {
                 />
                 <span>{isEs ? 'Seleccionar página' : 'Select page'}</span>
               </label>
-              <span className="tournament-update-count">
-                {selectedIds.size
-                  ? isEs
-                    ? `${selectedIds.size} seleccionados`
-                    : `${selectedIds.size} selected`
-                  : isEs
-                    ? 'Ninguno seleccionado'
-                    : 'None selected'}
-              </span>
-              {missingTnrCount > 0 ? (
+              {selectedIds.size > 0 ? (
                 <span className="tournament-update-count">
-                  {missingTnrCount}{' '}
-                  {isEs ? 'se buscarán por nombre' : 'will be looked up by name'}
+                  {isEs ? `${selectedIds.size} seleccionados` : `${selectedIds.size} selected`}
+                  {missingTnrCount > 0 ? ` · ${missingTnrCount} ${isEs ? 'por nombre' : 'by name'}` : ''}
                 </span>
               ) : null}
             </div>
             <div className="row-actions">
-              <button
-                type="button"
-                className="button button--primary button--sm"
-                onClick={() => runUpdate(selectedTournaments, 'selected')}
-                disabled={updating || selectedIds.size === 0}
-              >
-                {updating ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />}
-                {isEs
-                  ? `Actualizar seleccionados (${selectedIds.size})`
-                  : `Update selected (${selectedIds.size})`}
-              </button>
+              {selectedIds.size > 0 ? (
+                <button
+                  type="button"
+                  className="button button--primary button--sm"
+                  onClick={() => runUpdate(selectedTournaments, 'selected')}
+                  disabled={updating || selectedIds.size === 0}
+                >
+                  {updating ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />}
+                  {isEs
+                    ? `Actualizar seleccionados (${selectedIds.size})`
+                    : `Update selected (${selectedIds.size})`}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="button button--outline button--sm"
@@ -443,8 +435,8 @@ export function TournamentsPage() {
               >
                 <RefreshCw size={15} />
                 {isEs
-                  ? `Actualizar todos los filtrados (${filtered.length})`
-                  : `Update all filtered (${filtered.length})`}
+                  ? `Actualizar todos (${filtered.length})`
+                  : `Update all (${filtered.length})`}
               </button>
               {selectedIds.size > 0 && !updating ? (
                 <button
@@ -452,7 +444,7 @@ export function TournamentsPage() {
                   className="button button--ghost button--sm"
                   onClick={() => setSelectedIds(new Set())}
                 >
-                  {isEs ? 'Limpiar selección' : 'Clear selection'}
+                  {isEs ? 'Limpiar' : 'Clear'}
                 </button>
               ) : null}
               {updating ? (
@@ -549,7 +541,7 @@ export function TournamentsPage() {
                     className="tournament-select-checkbox"
                     checked={selectedIds.has(tournament.id)}
                     onChange={() => toggleSelected(tournament.id)}
-                    disabled={updating}
+                    disabled={updating && updatingScope !== 'auto'}
                     aria-label={
                       isEs
                         ? `Seleccionar ${tournament.name}`
@@ -659,7 +651,8 @@ export function TournamentsPage() {
               {intl.formatMessage({ id: 'common.import' })}
             </button>
             <button className="button button--ghost" onClick={seed} disabled={seeding}>
-              {intl.formatMessage({ id: 'home.loadDemo' })}
+              {seeding ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}
+              {seeding ? intl.formatMessage({ id: 'common.loading' }) : intl.formatMessage({ id: 'home.loadDemo' })}
             </button>
           </div>
         </div>

@@ -14,6 +14,7 @@ import { useIntl } from 'react-intl'
 import { useNavigate } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useToast } from '../contexts/ToastContext'
+import { paintFrame } from '../lib/asyncYield'
 import { normalizeName, formatDuration, safeExternalUrl } from '../lib/utils'
 import { Modal } from './Modal'
 
@@ -139,6 +140,7 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
         const results: FilePreview[] = []
         for (const file of combined) {
           try {
+            await paintFrame()
             const parsed = await parseSpreadsheetFile(file, { name: '' })
             results.push({
               status: parsed.players.length ? 'players' : parsed.isChessResults ? 'details' : 'empty',
@@ -209,6 +211,7 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
           name: file.name,
           startedAt
         })
+        await paintFrame()
         parsedFiles.push(await parseSpreadsheetFile(file, { name: '', dateText }))
       }
       const detectedNames = new Set(

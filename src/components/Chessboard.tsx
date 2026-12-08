@@ -68,6 +68,7 @@ export function Chessboard({
   const flipped = onOrientationChange ? orientation === 'black' : internalFlipped
 
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null)
+  const [pendingPromotion, setPendingPromotion] = useState<{ from: string; to: string; color: 'w' | 'b' } | null>(null)
   const [userArrows, setUserArrows] = useState<BoardArrow[]>([])
   const [userSquares, setUserSquares] = useState<Record<string, string>>({})
   const drawStartRef = useRef<string | null>(null)
@@ -76,10 +77,20 @@ export function Chessboard({
 
   useEffect(() => {
     setSelectedSquare(null)
+    setPendingPromotion(null)
     setUserArrows([])
     setUserSquares({})
     drawStartRef.current = null
   }, [fen])
+
+  useEffect(() => {
+    if (!pendingPromotion) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPendingPromotion(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [pendingPromotion])
 
   const flipBoard = () => {
     const next = flipped ? 'white' : 'black'
@@ -127,7 +138,16 @@ export function Chessboard({
 
     if (selectedSquare && legalTargets.has(square)) {
       const targetInfo = legalTargets.get(square)!
-      onMove?.(selectedSquare, square, targetInfo.promotion ? 'q' : undefined)
+      if (targetInfo.promotion) {
+        setPendingPromotion({
+          from: selectedSquare,
+          to: square,
+          color: chessInstance?.turn() === 'b' ? 'b' : 'w'
+        })
+        setSelectedSquare(null)
+        return
+      }
+      onMove?.(selectedSquare, square, undefined)
       setSelectedSquare(null)
       return
     }
@@ -315,6 +335,36 @@ export function Chessboard({
               )
             })}
           </svg>
+        ) : null}
+        {pendingPromotion ? (
+          <div className="promo-picker" role="dialog" aria-modal="true" aria-label={intl.formatMessage({ id: 'analysis.title' })}>
+            <button
+              type="button"
+              className="promo-picker__backdrop"
+              onClick={() => setPendingPromotion(null)}
+              aria-label={intl.formatMessage({ id: 'common.cancel' })}
+            />
+            <div className="promo-picker__card">
+              {(['q', 'r', 'b', 'n'] as const).map((promoPiece) => (
+                <button
+                  key={promoPiece}
+                  type="button"
+                  className="promo-picker__btn"
+                  onClick={() => {
+                    const pending = pendingPromotion
+                    setPendingPromotion(null)
+                    onMove?.(pending.from, pending.to, promoPiece)
+                  }}
+                >
+                  <img
+                    src={asset(`pieces/${pendingPromotion.color}${promoPiece.toUpperCase()}.svg`)}
+                    alt={promoPiece.toUpperCase()}
+                    draggable={false}
+                  />
+                </button>
+              ))}
+            </div>
+          </div>
         ) : null}
       </div>
       {showFlipButton ? (

@@ -5,6 +5,7 @@ import { LocaleProvider } from './contexts/LocaleContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { DatabaseProvider } from './contexts/DatabaseContext'
 import { ToastProvider } from './contexts/ToastContext'
+import { ActivityProvider } from './contexts/ActivityContext'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Layout } from './components/Layout'
 import { DashboardPage } from './pages/DashboardPage'
@@ -76,7 +77,8 @@ export function App() {
       <LocaleProvider>
         <ThemeProvider>
           <ToastProvider>
-            <DatabaseProvider>
+            <ActivityProvider>
+              <DatabaseProvider>
               <HashRouter>
                 <ScrollToTop />
                 <Suspense fallback={<RouteFallback />}>
@@ -98,6 +100,7 @@ export function App() {
                 </Suspense>
               </HashRouter>
             </DatabaseProvider>
+            </ActivityProvider>
           </ToastProvider>
         </ThemeProvider>
       </LocaleProvider>

@@ -241,14 +241,11 @@ export function LandingShowcaseCarousel({
   const current = slides[safeIndex] ?? slides[0]
 
   useEffect(() => {
-    if (paused || lightboxOpen) return
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      return
-    }
-    const timer = window.setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % slideCount)
-    }, 6500)
-    return () => window.clearInterval(timer)
+    // Auto-rotation disabled by default so the landing view stays calm;
+    // slides advance strictly on explicit user interaction (buttons, dots, or arrows).
+    void paused
+    void lightboxOpen
+    void slideCount
   }, [paused, lightboxOpen, slideCount])
 
   useEffect(() => {

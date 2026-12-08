@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   BookOpen,
   Brain,
+  ChevronDown,
   Cpu,
   Dices,
   Download,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   Save,
   SkipForward,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   TriangleAlert,
@@ -28,7 +30,7 @@ import type { RookmarkDatabase } from '../db/database'
 import { formatEvaluation, evaluationWhite, lineToWhite, uciToSan } from '../engine/analysis'
 import {
   TIME_CONTROL_PRESETS,
-  buildPlayerSimModel,
+  buildPlayerSimModelPairAsync,
   buildSimulatedPgn,
   computeSeriesScore,
   cpToWinPercent,
@@ -46,11 +48,13 @@ import { detectOpening } from '../engine/openings'
 import { StockfishEngine } from '../engine/stockfish'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
+import { paintFrame } from '../lib/asyncYield'
 import { parsePgnGames } from '../lib/pgn'
 import { START_FEN, cx } from '../lib/utils'
 import type { FollowedPlayer, EngineEvaluation } from '../types'
 import { Chessboard, EvaluationBar, type BoardArrow } from './Chessboard'
 import { FocusModeButton } from './FocusModeButton'
+import { LoadingState } from './LoadingState'
 import { useFocusMode } from '../hooks/useFocusMode'
 
 export type LiveSimMode = 'watch' | 'play' | 'series'
@@ -182,30 +186,79 @@ export function LiveMatchSimulator({
 
   const timeControl = TIME_CONTROL_PRESETS[timeControlId]
 
-  // Precompute both White & Black models for Player A (`whitePlayer`) and Player B (`blackPlayer`)
-  const modelPairA = useMemo(() => {
-    const games = db.gamesForPlayer(whitePlayer.id)
-    const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
-    const fide = db.getPlayerFideProfile(whitePlayer.id)
-    return {
-      w: buildPlayerSimModel(whitePlayer, games, analyses, fide, 'w', isEs),
-      b: buildPlayerSimModel(whitePlayer, games, analyses, fide, 'b', isEs)
-    }
-  }, [db, whitePlayer, isEs])
+  const [modelPairA, setModelPairA] = useState<{ w: PlayerSimModel; b: PlayerSimModel } | null>(null)
+  const [modelPairB, setModelPairB] = useState<{ w: PlayerSimModel; b: PlayerSimModel } | null>(null)
+  const [modelPrepProgress, setModelPrepProgress] = useState<{ done: number; total: number; label: string } | null>(null)
 
-  const modelPairB = useMemo(() => {
-    const games = db.gamesForPlayer(blackPlayer.id)
-    const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
-    const fide = db.getPlayerFideProfile(blackPlayer.id)
-    return {
-      w: buildPlayerSimModel(blackPlayer, games, analyses, fide, 'w', isEs),
-      b: buildPlayerSimModel(blackPlayer, games, analyses, fide, 'b', isEs)
+  // Asynchronously prepare White & Black cognitive models for Player A & B without freezing UI
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+    setModelPairA(null)
+    setModelPairB(null)
+    setModelPrepProgress({ done: 0, total: 1, label: whitePlayer.name })
+    void (async () => {
+      try {
+        await paintFrame()
+        if (!active || controller.signal.aborted) return
+        const gamesA = db.gamesForPlayer(whitePlayer.id)
+        const analysesA = db.getGameAnalysesMap(gamesA.map((g) => g.id))
+        const fideA = db.getPlayerFideProfile(whitePlayer.id)
+        const gamesB = db.gamesForPlayer(blackPlayer.id)
+        const analysesB = db.getGameAnalysesMap(gamesB.map((g) => g.id))
+        const fideB = db.getPlayerFideProfile(blackPlayer.id)
+        const totalWork = Math.max(1, gamesA.length * 2 + gamesB.length * 2)
+
+        const pairA = await buildPlayerSimModelPairAsync(whitePlayer, gamesA, analysesA, fideA, isEs, {
+          signal: controller.signal,
+          onProgress: (done) => {
+            if (active) setModelPrepProgress({ done, total: totalWork, label: whitePlayer.name })
+          }
+        })
+        if (!active || controller.signal.aborted) return
+
+        const pairB = await buildPlayerSimModelPairAsync(blackPlayer, gamesB, analysesB, fideB, isEs, {
+          signal: controller.signal,
+          onProgress: (done) => {
+            if (active) setModelPrepProgress({ done: gamesA.length * 2 + done, total: totalWork, label: blackPlayer.name })
+          }
+        })
+        if (!active || controller.signal.aborted) return
+
+        setModelPairA(pairA)
+        setModelPairB(pairB)
+        setModelPrepProgress(null)
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return
+        console.error(err)
+      }
+    })()
+    return () => {
+      active = false
+      controller.abort()
     }
-  }, [db, blackPlayer, isEs])
+  }, [db, whitePlayer, blackPlayer, isEs])
+
+  const fallbackPairA = useMemo(
+    () => ({
+      w: createHumanDummyModel(1500, 'w', whitePlayer.name),
+      b: createHumanDummyModel(1500, 'b', whitePlayer.name)
+    }),
+    [whitePlayer.name]
+  )
+  const fallbackPairB = useMemo(
+    () => ({
+      w: createHumanDummyModel(1500, 'w', blackPlayer.name),
+      b: createHumanDummyModel(1500, 'b', blackPlayer.name)
+    }),
+    [blackPlayer.name]
+  )
+  const resolvedPairA = modelPairA ?? fallbackPairA
+  const resolvedPairB = modelPairB ?? fallbackPairB
 
   const cloneIsPlayerA = cloneTargetId === whitePlayer.id
   const clonePlayer = cloneIsPlayerA ? whitePlayer : blackPlayer
-  const cloneModelPair = cloneIsPlayerA ? modelPairA : modelPairB
+  const cloneModelPair = cloneIsPlayerA ? resolvedPairA : resolvedPairB
 
   // Active White & Black models depend on simMode (watch, play, or alternating series game #)
   const { activeWhitePlayer, activeBlackPlayer, whiteModel, blackModel } = useMemo(() => {
@@ -226,11 +279,11 @@ export function LiveMatchSimulator({
     if (simMode === 'series') {
       const aIsWhite = seriesActiveGameNum % 2 === 1
       return aIsWhite
-        ? { activeWhitePlayer: whitePlayer, activeBlackPlayer: blackPlayer, whiteModel: modelPairA.w, blackModel: modelPairB.b }
-        : { activeWhitePlayer: blackPlayer, activeBlackPlayer: whitePlayer, whiteModel: modelPairB.w, blackModel: modelPairA.b }
+        ? { activeWhitePlayer: whitePlayer, activeBlackPlayer: blackPlayer, whiteModel: resolvedPairA.w, blackModel: resolvedPairB.b }
+        : { activeWhitePlayer: blackPlayer, activeBlackPlayer: whitePlayer, whiteModel: resolvedPairB.w, blackModel: resolvedPairA.b }
     }
-    return { activeWhitePlayer: whitePlayer, activeBlackPlayer: blackPlayer, whiteModel: modelPairA.w, blackModel: modelPairB.b }
-  }, [simMode, humanColor, cloneModelPair, clonePlayer, isEs, seriesActiveGameNum, whitePlayer, blackPlayer, modelPairA, modelPairB])
+    return { activeWhitePlayer: whitePlayer, activeBlackPlayer: blackPlayer, whiteModel: resolvedPairA.w, blackModel: resolvedPairB.b }
+  }, [simMode, humanColor, cloneModelPair, clonePlayer, isEs, seriesActiveGameNum, whitePlayer, blackPlayer, resolvedPairA, resolvedPairB])
 
   const initialMc = useMemo(
     () =>
@@ -291,7 +344,14 @@ export function LiveMatchSimulator({
   }
 
   useEffect(() => {
-    if (policyMode !== 'maia') return
+    if (policyMode !== 'maia') {
+      if (maiaRef.current) {
+        maiaRef.current.destroy()
+        maiaRef.current = null
+        setMaiaSnap({ status: 'idle', progress: 0, error: null })
+      }
+      return
+    }
     const m = getOrCreateMaia()
     m.init()
   }, [policyMode])
@@ -563,8 +623,8 @@ export function LiveMatchSimulator({
       const aIsWhite = gameNum % 2 === 1
       const wP = aIsWhite ? whitePlayer : blackPlayer
       const bP = aIsWhite ? blackPlayer : whitePlayer
-      const wM = aIsWhite ? modelPairA.w : modelPairB.w
-      const bM = aIsWhite ? modelPairB.b : modelPairA.b
+      const wM = aIsWhite ? resolvedPairA.w : resolvedPairB.w
+      const bM = aIsWhite ? resolvedPairB.b : resolvedPairA.b
 
       let ended: SimTerminalState | null = null
       while (runningRef.current && runTokenRef.current === token && !ended) {
@@ -1003,6 +1063,22 @@ export function LiveMatchSimulator({
   const bottomClock = orientation === 'white' ? displayWhiteClock : displayBlackClock
   const bottomIsTurn = orientation === 'white' ? activeTurn === 'w' : activeTurn === 'b'
 
+  if (!modelPairA || !modelPairB) {
+    return (
+      <section className="live-sim">
+        <LoadingState
+          title={isEs ? 'Preparando clones cognitivos…' : 'Preparing cognitive clones…'}
+          subtitle={modelPrepProgress?.label}
+          progress={
+            modelPrepProgress
+              ? { current: modelPrepProgress.done, total: modelPrepProgress.total }
+              : undefined
+          }
+        />
+      </section>
+    )
+  }
+
   return (
     <section className="live-sim">
       <div className="live-sim-modes" role="tablist" aria-label={isEs ? 'Modos del simulador' : 'Simulator modes'}>
@@ -1212,52 +1288,65 @@ export function LiveMatchSimulator({
         </div>
 
         <div className="live-sim-toolbar__group">
-          <label className="follow-select-field">
-            <span>{isEs ? 'Ritmo' : 'Clock'}</span>
-            <select
-              value={timeControlId}
-              disabled={running || plies.length > 0 || seriesGames.length > 0}
-              onChange={(e) => setTimeControlId(e.target.value as TimeControlPresetId)}
-            >
-              {Object.values(TIME_CONTROL_PRESETS).map((tc) => (
-                <option key={tc.id} value={tc.id}>
-                  {isEs ? tc.labelEs : tc.labelEn}
-                </option>
-              ))}
-            </select>
-          </label>
+          <details className="action-menu action-menu--form">
+            <summary className="button button--outline button--sm">
+              <SlidersHorizontal size={14} />
+              <span>{isEs ? 'Motor y reloj' : 'Engine & clock'}</span>
+              <span className="soft-badge">
+                {isEs ? TIME_CONTROL_PRESETS[timeControlId].labelEs : TIME_CONTROL_PRESETS[timeControlId].labelEn} · D{engineDepth} ·{' '}
+                {policyMode === 'maia' ? 'Maia' : isEs ? 'Híbrido' : 'Hybrid'}
+              </span>
+              <ChevronDown size={14} />
+            </summary>
+            <div className="action-menu__list action-menu__list--form">
+              <label className="follow-select-field">
+                <span>{isEs ? 'Ritmo' : 'Clock'}</span>
+                <select
+                  value={timeControlId}
+                  disabled={running || plies.length > 0 || seriesGames.length > 0}
+                  onChange={(e) => setTimeControlId(e.target.value as TimeControlPresetId)}
+                >
+                  {Object.values(TIME_CONTROL_PRESETS).map((tc) => (
+                    <option key={tc.id} value={tc.id}>
+                      {isEs ? tc.labelEs : tc.labelEn}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-          {simMode === 'watch' ? (
-            <label className="follow-select-field">
-              <span>{isEs ? 'Velocidad' : 'Speed'}</span>
-              <select value={speed} onChange={(e) => setSpeed(e.target.value as SpeedPreset)}>
-                <option value="0.5x">0.5×</option>
-                <option value="1x">1×</option>
-                <option value="2x">2×</option>
-                <option value="max">Max</option>
-              </select>
-            </label>
-          ) : null}
+              {simMode === 'watch' ? (
+                <label className="follow-select-field">
+                  <span>{isEs ? 'Velocidad' : 'Speed'}</span>
+                  <select value={speed} onChange={(e) => setSpeed(e.target.value as SpeedPreset)}>
+                    <option value="0.5x">0.5×</option>
+                    <option value="1x">1×</option>
+                    <option value="2x">2×</option>
+                    <option value="max">Max</option>
+                  </select>
+                </label>
+              ) : null}
 
-          <label className="follow-select-field">
-            <span>Stockfish</span>
-            <select value={engineDepth} onChange={(e) => setEngineDepth(Number(e.target.value) as 7 | 9)}>
-              <option value={7}>{isEs ? 'Prof. 7' : 'Depth 7'}</option>
-              <option value={9}>{isEs ? 'Prof. 9' : 'Depth 9'}</option>
-            </select>
-          </label>
+              <label className="follow-select-field">
+                <span>Stockfish</span>
+                <select value={engineDepth} onChange={(e) => setEngineDepth(Number(e.target.value) as 7 | 9)}>
+                  <option value={7}>{isEs ? 'Prof. 7' : 'Depth 7'}</option>
+                  <option value={9}>{isEs ? 'Prof. 9' : 'Depth 9'}</option>
+                </select>
+              </label>
 
-          <label className="follow-select-field">
-            <Brain size={13} />
-            <span>{isEs ? 'Motor' : 'Policy'}</span>
-            <select
-              value={policyMode}
-              onChange={(e) => setPolicyMode(e.target.value as 'boltzmann' | 'maia')}
-            >
-              <option value="boltzmann">{isEs ? 'Híbrido 0 MB' : 'Hybrid 0 MB'}</option>
-              <option value="maia">{isEs ? 'Maia ONNX (45 MB)' : 'Maia ONNX (45 MB)'}</option>
-            </select>
-          </label>
+              <label className="follow-select-field">
+                <Brain size={13} />
+                <span>{isEs ? 'Motor' : 'Policy'}</span>
+                <select
+                  value={policyMode}
+                  onChange={(e) => setPolicyMode(e.target.value as 'boltzmann' | 'maia')}
+                >
+                  <option value="boltzmann">{isEs ? 'Híbrido 0 MB' : 'Hybrid 0 MB'}</option>
+                  <option value="maia">{isEs ? 'Maia ONNX (45 MB)' : 'Maia ONNX (45 MB)'}</option>
+                </select>
+              </label>
+            </div>
+          </details>
 
           {plies.length > 0 && simMode !== 'series' ? (
             savedGameId ? (

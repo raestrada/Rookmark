@@ -1,8 +1,8 @@
 import { Chess, type Move } from 'chess.js'
 import type { EngineEvaluation, EngineLine, FollowedPlayer, Game, GamePhase } from '../types'
 import { formatEvaluation, lineToCentipawns, lineToWhite, type FullGameAnalysis } from './analysis'
-import { buildPlayerOpeningTree, type OpeningTreeNode } from './openingTree'
-import { buildPlayerCoachingProfile, detectGameAnomaly } from './playerProfile'
+import { buildPlayerOpeningTree, buildPlayerOpeningTreeAsync, type OpeningTreeNode } from './openingTree'
+import { buildPlayerCoachingProfile, detectGameAnomaly, type PlayerCoachingProfile } from './playerProfile'
 import { normalizeFenKey } from './positionSearch'
 import type { MaiaEvaluation } from './maiaEngine'
 import { estimateCombinedElo, type PlayerFideProfile } from '../lib/fide'
@@ -178,15 +178,14 @@ function indexBookTree(root: OpeningTreeNode): Map<string, BookMoveOption[]> {
   return out
 }
 
-export function buildPlayerSimModel(
+function assembleSimModelFromProfile(
   player: FollowedPlayer,
-  games: Game[],
-  analyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>,
+  profile: PlayerCoachingProfile,
+  tree: OpeningTreeNode,
   fide: PlayerFideProfile | null,
   side: 'w' | 'b',
   isEs: boolean
 ): PlayerSimModel {
-  const profile = buildPlayerCoachingProfile(player, games, analyses)
   const combined = estimateCombinedElo({
     stockfishElo: profile.estimatedElo,
     fideProfile: fide,
@@ -218,7 +217,6 @@ export function buildPlayerSimModel(
       ? clamp(profile.totalBlunders / validAnalyzedMoves, 0.008, 0.14)
       : eloFallbackBlunderRate
 
-  const tree = buildPlayerOpeningTree(player, games, side, 16)
   const bookIndex = indexBookTree(tree)
 
   const archetypeLabel = profile.archetype
@@ -245,6 +243,46 @@ export function buildPlayerSimModel(
     analyzedGames: profile.analyzedGames,
     bookPositions: bookIndex.size,
     bookIndex
+  }
+}
+
+export function buildPlayerSimModel(
+  player: FollowedPlayer,
+  games: Game[],
+  analyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>,
+  fide: PlayerFideProfile | null,
+  side: 'w' | 'b',
+  isEs: boolean
+): PlayerSimModel {
+  const profile = buildPlayerCoachingProfile(player, games, analyses)
+  const tree = buildPlayerOpeningTree(player, games, side, 16)
+  return assembleSimModelFromProfile(player, profile, tree, fide, side, isEs)
+}
+
+export async function buildPlayerSimModelPairAsync(
+  player: FollowedPlayer,
+  games: Game[],
+  analyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>,
+  fide: PlayerFideProfile | null,
+  isEs: boolean,
+  options?: {
+    signal?: AbortSignal
+    onProgress?: (done: number, total: number) => void
+  }
+): Promise<{ w: PlayerSimModel; b: PlayerSimModel }> {
+  const profile = buildPlayerCoachingProfile(player, games, analyses)
+  const totalSteps = Math.max(1, games.length * 2)
+  const treeW = await buildPlayerOpeningTreeAsync(player, games, 'w', 16, {
+    signal: options?.signal,
+    onProgress: (done) => options?.onProgress?.(done, totalSteps)
+  })
+  const treeB = await buildPlayerOpeningTreeAsync(player, games, 'b', 16, {
+    signal: options?.signal,
+    onProgress: (done) => options?.onProgress?.(games.length + done, totalSteps)
+  })
+  return {
+    w: assembleSimModelFromProfile(player, profile, treeW, fide, 'w', isEs),
+    b: assembleSimModelFromProfile(player, profile, treeB, fide, 'b', isEs)
   }
 }
 

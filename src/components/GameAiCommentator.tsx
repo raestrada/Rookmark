@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  CheckCircle2,
   Download,
   GraduationCap,
-  KeyRound,
   LoaderCircle,
   MessageSquareText,
   Send,
@@ -17,19 +15,14 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { EngineLine, FollowedPlayer, Game, MoveAnalysis } from '../types'
 import type { GameReplay } from '../lib/pgn'
+import { AiStatusStrip, useOpenRouterConfig } from './AiStatusStrip'
 import {
   DISPLAY_MOVE_GLYPH,
   getDisplayMoveCategory,
   type DisplayMoveCategory,
   type FullGameAnalysis
 } from '../engine/analysis'
-import {
-  DEFAULT_OPENROUTER_MODEL,
-  listOpenRouterModels,
-  sanitizeApiKey,
-  testOpenRouterKey,
-  type OpenRouterModel
-} from '../lib/openrouter'
+import { sanitizeApiKey } from '../lib/openrouter'
 import {
   buildCurrentMoveCommentaryPrompt,
   buildGameCommentaryContext,
@@ -40,22 +33,6 @@ import {
 } from '../lib/aiCoach'
 import { buildAssistantToolPolicy, runAiAgentTurn } from '../lib/aiAgent'
 import { cx } from '../lib/utils'
-
-const KEY_STORAGE = 'rookmark.openrouter.key'
-const MODEL_STORAGE = 'rookmark.openrouter.model'
-
-const SUGGESTED_MODELS: OpenRouterModel[] = [
-  { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek v4.1 Flash (Recomendado)', context: 128000 },
-  { id: 'deepseek/deepseek-v4.1-pro', name: 'DeepSeek v4.1 Pro', context: 128000 },
-  { id: 'moonshotai/kimi-k2.5', name: 'Kimi K2.5 (Moonshot)', context: 256000 },
-  { id: 'moonshotai/kimi-k2', name: 'Kimi K2 (Moonshot)', context: 128000 },
-  { id: 'z-ai/glm-5', name: 'GLM-5 (Z.ai)', context: 128000 },
-  { id: 'z-ai/glm-4.7', name: 'GLM-4.7 (Z.ai)', context: 128000 },
-  { id: 'google/gemini-2.5-flash', name: 'Gemini 2.5 Flash', context: 1000000 },
-  { id: 'google/gemini-2.5-pro', name: 'Gemini 2.5 Pro', context: 1000000 },
-  { id: 'anthropic/claude-sonnet-4', name: 'Claude Sonnet 4', context: 200000 },
-  { id: 'openai/gpt-4.1-mini', name: 'GPT-4.1 Mini', context: 1000000 }
-]
 
 interface ChatTurn {
   id: string
@@ -112,12 +89,8 @@ export function GameAiCommentator({
   }, [following, linkedIds, game])
 
   const [focusPlayerId, setFocusPlayerId] = useState<string>(defaultFocusId)
-  const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem(KEY_STORAGE) ?? '')
-  const [model, setModel] = useState<string>(() => localStorage.getItem(MODEL_STORAGE) ?? DEFAULT_OPENROUTER_MODEL)
-  const [models, setModels] = useState<OpenRouterModel[]>(SUGGESTED_MODELS)
-  const [showKeyConfig, setShowKeyConfig] = useState<boolean>(() => !(localStorage.getItem(KEY_STORAGE) ?? '').trim())
-  const [testingKey, setTestingKey] = useState(false)
-  const [keyStatus, setKeyStatus] = useState<{ ok: boolean; text: string } | null>(null)
+  const { apiKey, setApiKey, model, setModel, modelLabel } = useOpenRouterConfig()
+  const [showKeyConfig, setShowKeyConfig] = useState(false)
 
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [streamingText, setStreamingText] = useState('')
@@ -166,56 +139,6 @@ export function GameAiCommentator({
   const persistTurns = (nextTurns: ChatTurn[]) => {
     setTurns(nextTurns)
     void db.setSetting(storageKey, JSON.stringify(nextTurns))
-  }
-
-  useEffect(() => {
-    let active = true
-    listOpenRouterModels()
-      .then((live) => {
-        if (!active || !live.length) return
-        const favoriteIds = new Set(SUGGESTED_MODELS.map((m) => m.id))
-        const pinned = SUGGESTED_MODELS.map((fav) => {
-          const found = live.find((m) => m.id === fav.id)
-          return found ? { ...found, name: `★ ${found.name}` } : { ...fav, name: `★ ${fav.name}` }
-        })
-        const rest = live.filter((m) => !favoriteIds.has(m.id))
-        setModels([...pinned, ...rest])
-      })
-      .catch(() => undefined)
-    return () => {
-      active = false
-    }
-  }, [])
-
-  const saveKey = (value: string) => {
-    setApiKey(value)
-    const clean = sanitizeApiKey(value)
-    if (clean) localStorage.setItem(KEY_STORAGE, clean)
-    else localStorage.removeItem(KEY_STORAGE)
-  }
-
-  const saveModel = (value: string) => {
-    setModel(value)
-    localStorage.setItem(MODEL_STORAGE, value)
-  }
-
-  const handleTestKey = async () => {
-    setTestingKey(true)
-    setKeyStatus(null)
-    try {
-      const clean = sanitizeApiKey(apiKey)
-      saveKey(clean)
-      const res = await testOpenRouterKey(clean)
-      if (res.ok) {
-        const bal = res.balance !== undefined ? ` · $${res.balance.toFixed(2)}` : ''
-        setKeyStatus({ ok: true, text: (isEs ? 'Token válido' : 'Valid token') + bal })
-        setShowKeyConfig(false)
-      } else {
-        setKeyStatus({ ok: false, text: res.error ?? 'Error' })
-      }
-    } finally {
-      setTestingKey(false)
-    }
   }
 
   const sendPrompt = async (promptText: string, isInitial = false, displayLabel?: string) => {
@@ -269,7 +192,6 @@ export function GameAiCommentator({
 
       if (controller.signal.aborted) return
       if (!result.rawContent.trim()) return
-      const modelLabel = models.find((m) => m.id === model)?.name ?? model
       const assistantTurn: ChatTurn = {
         id: `a-${Date.now()}`,
         role: 'assistant',
@@ -405,15 +327,6 @@ export function GameAiCommentator({
         </div>
 
         <div className="gm-commentator__toolbar-icons">
-          <button
-            type="button"
-            className="button button--outline button--sm"
-            onClick={() => setShowKeyConfig((v) => !v)}
-            title={isEs ? 'Configurar OpenRouter y modelo' : 'Configure OpenRouter & model'}
-          >
-            <KeyRound size={13} />
-            {apiKey.trim() ? (isEs ? 'Modelo / API' : 'Model / API') : isEs ? 'Configurar IA' : 'Set up AI'}
-          </button>
           {combinedReportHtml ? (
             <button
               type="button"
@@ -444,44 +357,15 @@ export function GameAiCommentator({
         </div>
       </div>
 
-      {showKeyConfig ? (
-        <div className="ai-key-box">
-          <div className="ai-key-box__row">
-            <label className="field">
-              <span>{isEs ? 'Token OpenRouter (solo local)' : 'OpenRouter token (local only)'}</span>
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(e) => saveKey(e.target.value)}
-                placeholder="sk-or-v1-..."
-                autoComplete="off"
-              />
-            </label>
-            <label className="field">
-              <span>{isEs ? 'Modelo' : 'Model'}</span>
-              <select value={model} onChange={(e) => saveModel(e.target.value)}>
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              className="button button--outline button--sm"
-              onClick={handleTestKey}
-              disabled={testingKey || !apiKey.trim()}
-            >
-              {testingKey ? <LoaderCircle size={14} className="spin" /> : <CheckCircle2 size={14} />}
-              {isEs ? 'Probar y guardar' : 'Test & save'}
-            </button>
-          </div>
-          {keyStatus ? (
-            <p className={keyStatus.ok ? 'ai-key-status is-ok' : 'ai-key-status is-err'}>{keyStatus.text}</p>
-          ) : null}
-        </div>
-      ) : null}
+      <AiStatusStrip
+        apiKey={apiKey}
+        onApiKeyChange={setApiKey}
+        model={model}
+        onModelChange={setModel}
+        disabled={busy}
+        forceOpen={showKeyConfig}
+        onForceOpenChange={setShowKeyConfig}
+      />
 
       <div className="gm-commentator__actions">
         <button

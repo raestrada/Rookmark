@@ -28,13 +28,15 @@ import { useToast } from '../contexts/ToastContext'
 import { ArchetypeIcon } from './ArchetypeIcon'
 import type { EngineEvaluation, FollowedPlayer } from '../types'
 import {
-  buildMatchPrepReport,
+  buildMatchPrepReportAsync,
   type MatchPrepReport,
   type OpponentRepertoireTarget,
   type OpponentVulnerability,
   type PrepColor
 } from '../engine/matchPrep'
+import { paintFrame } from '../lib/asyncYield'
 import { LoadingState } from './LoadingState'
+import { AiStatusStrip, useOpenRouterConfig } from './AiStatusStrip'
 import { PlayerPicker } from './PlayerPicker'
 import { FocusModeButton } from './FocusModeButton'
 import { useFocusMode } from '../hooks/useFocusMode'
@@ -48,13 +50,9 @@ import {
   exportStandaloneHtmlReport,
   parseAiCoachOutput
 } from '../lib/aiCoach'
-import { DEFAULT_OPENROUTER_MODEL } from '../lib/openrouter'
 import { buildAssistantToolPolicy, runAiAgentTurn } from '../lib/aiAgent'
 import { START_FEN, cx } from '../lib/utils'
 import { Chessboard, EvaluationBar } from './Chessboard'
-
-const KEY_STORAGE = 'rookmark.openrouter.key'
-const MODEL_STORAGE = 'rookmark.openrouter.model'
 
 interface ChatTurn {
   id: string
@@ -165,37 +163,56 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
 
   const [report, setReport] = useState<MatchPrepReport | null>(null)
   const [reportLoading, setReportLoading] = useState(false)
+  const [reportProgress, setReportProgress] = useState<{ done: number; total: number } | null>(null)
 
   useEffect(() => {
     if (!opponent) {
       setReport(null)
       setReportLoading(false)
+      setReportProgress(null)
       return
     }
+    const controller = new AbortController()
     let active = true
     setReportLoading(true)
-    const timer = window.setTimeout(() => {
-      if (!active) return
-      const playerGames = db.gamesForPlayer(player.id)
-      const opponentGames = db.gamesForPlayer(opponent.id)
-      const playerAnalyses = db.getGameAnalysesMap(playerGames.map((g) => g.id))
-      const opponentAnalyses = db.getGameAnalysesMap(opponentGames.map((g) => g.id))
-      setReport(
-        buildMatchPrepReport({
+    setReportProgress(null)
+    void (async () => {
+      try {
+        await paintFrame()
+        if (!active || controller.signal.aborted) return
+        const playerGames = db.gamesForPlayer(player.id)
+        const opponentGames = db.gamesForPlayer(opponent.id)
+        const playerAnalyses = db.getGameAnalysesMap(playerGames.map((g) => g.id))
+        const opponentAnalyses = db.getGameAnalysesMap(opponentGames.map((g) => g.id))
+        const nextReport = await buildMatchPrepReportAsync({
           player,
           opponent,
           ourColor,
           playerGames,
           opponentGames,
           playerAnalyses,
-          opponentAnalyses
+          opponentAnalyses,
+          signal: controller.signal,
+          onProgress: (done, total) => {
+            if (active) setReportProgress({ done, total })
+          }
         })
-      )
-      setReportLoading(false)
-    }, 0)
+        if (!active || controller.signal.aborted) return
+        setReport(nextReport)
+        setReportLoading(false)
+        setReportProgress(null)
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return
+        console.error(err)
+        if (active) {
+          setReportLoading(false)
+          setReportProgress(null)
+        }
+      }
+    })()
     return () => {
       active = false
-      window.clearTimeout(timer)
+      controller.abort()
     }
   }, [db, player, opponent, ourColor, revision])
 
@@ -371,15 +388,17 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
     }
   }
 
+  const { apiKey, cleanKey, setApiKey, model, setModel } = useOpenRouterConfig()
+  const [showKeyConfig, setShowKeyConfig] = useState(false)
+
   const runAiPrep = async (followUpPrompt?: string) => {
     if (!opponent || !report) return
-    const apiKey = (localStorage.getItem(KEY_STORAGE) ?? '').trim()
-    const model = localStorage.getItem(MODEL_STORAGE) ?? DEFAULT_OPENROUTER_MODEL
-    if (!apiKey) {
+    if (!cleanKey) {
+      setShowKeyConfig(true)
       showToast(
         isEs
-          ? 'Configura tu clave de OpenRouter en la pestaña Entrenador IA primero.'
-          : 'Configure your OpenRouter API key in the AI Coach tab first.'
+          ? 'Ingresa tu token de OpenRouter arriba para generar el plan.'
+          : 'Enter your OpenRouter API key above to generate the plan.'
       )
       return
     }
@@ -414,7 +433,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
 
     try {
       const result = await runAiAgentTurn({
-        apiKey,
+        apiKey: cleanKey,
         model,
         db,
         isEs,
@@ -567,6 +586,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
               ? 'Analizando árbol de aperturas, perfiles Stockfish y errores explotables.'
               : 'Analyzing opening tree, Stockfish profiles, and exploitable mistakes.'
           }
+          progress={reportProgress ? { current: reportProgress.done, total: reportProgress.total } : undefined}
         />
       ) : null}
 
@@ -1106,6 +1126,16 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
               )}
             </div>
           </div>
+
+          <AiStatusStrip
+            apiKey={apiKey}
+            onApiKeyChange={setApiKey}
+            model={model}
+            onModelChange={setModel}
+            disabled={aiBusy}
+            forceOpen={showKeyConfig}
+            onForceOpenChange={setShowKeyConfig}
+          />
 
           {toolStatus ? (
             <p className="ai-tool-status" role="status">

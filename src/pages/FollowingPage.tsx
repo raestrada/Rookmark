@@ -5,8 +5,7 @@ import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import type { FollowedPlayer, Game, GameTimeControlFilter } from '../types'
-import type { FullGameAnalysis } from '../engine/analysis'
+import type { FollowedPlayer, Game, GameAnalysisSummary, GameTimeControlFilter } from '../types'
 import {
   buildPlayerCoachingProfile,
   computeGameQualityScore,
@@ -27,6 +26,7 @@ import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerF
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { LoadingState } from '../components/LoadingState'
 import { Pagination, usePagination } from '../components/Pagination'
+import { PlayersHubNav } from '../components/PlayersHubNav'
 import type { PlayerFideProfile } from '../lib/fide'
 import { cleanFideId, refreshPlayerFideProfile } from '../lib/fide'
 
@@ -91,9 +91,7 @@ export function FollowingPage() {
   const [gamesSortOrder, setGamesSortOrder] = useState<GameSortOrder>('recent')
   const [timeControlFilter, setTimeControlFilter] = useState<GameTimeControlFilter>('standard')
   const [activeTab, setActiveTab] = useState<'players' | 'games'>('players')
-  const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
-    () => new Map()
-  )
+  const [analyses, setAnalyses] = useState<Map<string, GameAnalysisSummary>>(() => new Map())
 
   useEffect(() => {
     let active = true
@@ -165,7 +163,7 @@ export function FollowingPage() {
       if (!active) return
       const linked = db.gamesForFollowedPlayers(5000)
       setLinkedGames(linked)
-      setAnalyses(linked.length ? db.getGameAnalysesMap(linked.map((g) => g.id)) : new Map())
+      setAnalyses(linked.length ? db.getGameAnalysisSummaries(linked.map((g) => g.id)) : new Map())
       setGamesLoadedKey(revKey)
       setGamesLoading(false)
     }, 0)
@@ -320,7 +318,7 @@ export function FollowingPage() {
     if (gamesSortOrder === 'recent') return byColor.map((item) => item.game)
 
     const metricsOf = (item: (typeof byColor)[number]) => {
-      const cached = analyses.get(item.game.id)?.analysis
+      const cached = analyses.get(item.game.id)
       if (!cached || !item.side) {
         return { analyzed: false, acc: null, acpl: null, blunders: 0, mistakes: 0, brilliant: 0, plies: null, anomaly: null, outcome: 'unknown' as const }
       }
@@ -329,8 +327,8 @@ export function FollowingPage() {
       const acpl = isWhite ? cached.whiteAcpl : cached.blackAcpl
       const blunders = isWhite ? cached.whiteBlunders : cached.blackBlunders
       const mistakes = isWhite ? cached.whiteMistakes : cached.blackMistakes
-      const brilliant = isWhite ? cached.style?.white.brilliantMoves ?? 0 : cached.style?.black.brilliantMoves ?? 0
-      const plies = cached.moves.length
+      const brilliant = isWhite ? cached.whiteBrilliant : cached.blackBrilliant
+      const plies = cached.plies
       const anomaly = detectGameAnomaly(plies)
       const cleanRes = item.game.result.trim()
       const outcome: 'win' | 'draw' | 'loss' | 'unknown' =
@@ -573,10 +571,7 @@ export function FollowingPage() {
           <p>{intl.formatMessage({ id: 'following.subtitle' })}</p>
         </div>
         <div className="row-actions">
-          <Link to="/players" className="button button--outline">
-            <Users size={16} />
-            {isEs ? 'Directorio' : 'Directory'}
-          </Link>
+          <PlayersHubNav />
           {players.length > 0 ? (
             <>
               {fideSyncProgress ? (
@@ -1105,15 +1100,15 @@ export function FollowingPage() {
                 )
                 const playerAcc =
                   cached && side
-                    ? Math.round(side === 'w' ? cached.analysis.whiteAccuracy : cached.analysis.blackAccuracy)
+                    ? Math.round(side === 'w' ? cached.whiteAccuracy : cached.blackAccuracy)
                     : null
-                const eco = cached?.analysis.opening?.eco ?? null
-                const openingTitle = cached?.analysis.opening?.name ?? undefined
+                const eco = cached?.openingEco ?? null
+                const openingTitle = cached?.openingName ?? undefined
                 const brilliant =
                   cached && side
                     ? side === 'w'
-                      ? cached.analysis.style?.white.brilliantMoves ?? 0
-                      : cached.analysis.style?.black.brilliantMoves ?? 0
+                      ? cached.whiteBrilliant
+                      : cached.blackBrilliant
                     : 0
                 return (
                 <div className="linked-game-row" key={`${savedGame.id}-${savedGame.linkedPlayerId}`}>

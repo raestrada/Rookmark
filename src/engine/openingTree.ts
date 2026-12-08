@@ -1,4 +1,5 @@
 import type { FollowedPlayer, Game } from '../types'
+import { createFrameBudget } from '../lib/asyncYield'
 import { buildReplay } from '../lib/pgn'
 import { START_FEN } from '../lib/utils'
 import { detectPlayerSide } from './playerProfile'
@@ -73,13 +74,8 @@ function finalizeNode(node: MutableNode): OpeningTreeNode {
   }
 }
 
-export function buildPlayerOpeningTree(
-  player: Pick<FollowedPlayer, 'name' | 'normalizedName'>,
-  games: Game[],
-  colorFilter: OpeningColorFilter = 'all',
-  maxPlies = 16
-): OpeningTreeNode {
-  const root: MutableNode = {
+function createRootNode(): MutableNode {
+  return {
     san: 'root',
     from: null,
     to: null,
@@ -92,65 +88,107 @@ export function buildPlayerOpeningTree(
     sampleGames: [],
     children: new Map()
   }
+}
 
-  for (const game of games) {
-    const side = detectPlayerSide(player, game)
-    if (!side) continue
-    if (colorFilter !== 'all' && side !== colorFilter) continue
+function addGameToOpeningTree(
+  root: MutableNode,
+  player: Pick<FollowedPlayer, 'name' | 'normalizedName'>,
+  game: Game,
+  colorFilter: OpeningColorFilter,
+  maxPlies: number
+): void {
+  const side = detectPlayerSide(player, game)
+  if (!side) return
+  if (colorFilter !== 'all' && side !== colorFilter) return
 
-    let replay
-    try {
-      replay = buildReplay(game.pgn)
-    } catch {
-      continue
-    }
-    if (!replay.moves.length) continue
+  let replay
+  try {
+    replay = buildReplay(game.pgn)
+  } catch {
+    return
+  }
+  if (!replay.moves.length) return
 
-    const outcome = outcomeForSide(game.result, side)
-    const sample: OpeningTreeSampleGame = {
-      id: game.id,
-      white: game.white,
-      black: game.black,
-      result: game.result,
-      event: game.event,
-      date: game.date
-    }
-
-    const recordOutcome = (node: MutableNode) => {
-      node.games += 1
-      if (outcome === 'win') node.wins += 1
-      else if (outcome === 'draw') node.draws += 1
-      else if (outcome === 'loss') node.losses += 1
-      if (node.sampleGames.length < 6) node.sampleGames.push(sample)
-    }
-
-    recordOutcome(root)
-    let cursor = root
-    const limit = Math.min(maxPlies, replay.moves.length)
-    for (let i = 0; i < limit; i += 1) {
-      const m = replay.moves[i]
-      let child = cursor.children.get(m.san)
-      if (!child) {
-        child = {
-          san: m.san,
-          from: m.from,
-          to: m.to,
-          fen: m.after,
-          ply: i + 1,
-          games: 0,
-          wins: 0,
-          draws: 0,
-          losses: 0,
-          sampleGames: [],
-          children: new Map()
-        }
-        cursor.children.set(m.san, child)
-      }
-      recordOutcome(child)
-      cursor = child
-    }
+  const outcome = outcomeForSide(game.result, side)
+  const sample: OpeningTreeSampleGame = {
+    id: game.id,
+    white: game.white,
+    black: game.black,
+    result: game.result,
+    event: game.event,
+    date: game.date
   }
 
+  const recordOutcome = (node: MutableNode) => {
+    node.games += 1
+    if (outcome === 'win') node.wins += 1
+    else if (outcome === 'draw') node.draws += 1
+    else if (outcome === 'loss') node.losses += 1
+    if (node.sampleGames.length < 6) node.sampleGames.push(sample)
+  }
+
+  recordOutcome(root)
+  let cursor = root
+  const limit = Math.min(maxPlies, replay.moves.length)
+  for (let i = 0; i < limit; i += 1) {
+    const m = replay.moves[i]
+    let child = cursor.children.get(m.san)
+    if (!child) {
+      child = {
+        san: m.san,
+        from: m.from,
+        to: m.to,
+        fen: m.after,
+        ply: i + 1,
+        games: 0,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        sampleGames: [],
+        children: new Map()
+      }
+      cursor.children.set(m.san, child)
+    }
+    recordOutcome(child)
+    cursor = child
+  }
+}
+
+export function buildPlayerOpeningTree(
+  player: Pick<FollowedPlayer, 'name' | 'normalizedName'>,
+  games: Game[],
+  colorFilter: OpeningColorFilter = 'all',
+  maxPlies = 16
+): OpeningTreeNode {
+  const root = createRootNode()
+  for (const game of games) {
+    addGameToOpeningTree(root, player, game, colorFilter, maxPlies)
+  }
+  return finalizeNode(root)
+}
+
+export async function buildPlayerOpeningTreeAsync(
+  player: Pick<FollowedPlayer, 'name' | 'normalizedName'>,
+  games: Game[],
+  colorFilter: OpeningColorFilter = 'all',
+  maxPlies = 16,
+  options?: {
+    signal?: AbortSignal
+    onProgress?: (done: number, total: number) => void
+  }
+): Promise<OpeningTreeNode> {
+  const root = createRootNode()
+  const budget = createFrameBudget(10)
+  for (let i = 0; i < games.length; i += 1) {
+    options?.signal?.throwIfAborted()
+    addGameToOpeningTree(root, player, games[i], colorFilter, maxPlies)
+    if ((i + 1) % 8 === 0 || i === games.length - 1) {
+      options?.onProgress?.(i + 1, games.length)
+    }
+    if (i < games.length - 1) {
+      await budget.maybeYield(options?.signal)
+    }
+  }
   return finalizeNode(root)
 }
 

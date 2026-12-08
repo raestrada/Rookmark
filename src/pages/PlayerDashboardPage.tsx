@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -7,6 +7,7 @@ import {
   BarChart3,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   Clock3,
   Crosshair,
   Download,
@@ -30,16 +31,18 @@ import {
   Zap
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
+import { useActivity } from '../contexts/ActivityContext'
 import type { FollowedPlayer, Game, GamePhase, GameTimeControlFilter, PlayerClub } from '../types'
+import { createFrameBudget, paintFrame } from '../lib/asyncYield'
 import { buildReplay } from '../lib/pgn'
 import { cx, formatDate, formatDuration, formatNumber } from '../lib/utils'
 import { filterGamesByTimeControl } from '../lib/timeControl'
 import { StockfishEngine } from '../engine/stockfish'
-import { analyzeFullGame, type FullGameAnalysis } from '../engine/analysis'
+import { analyzeFullGame, enrichGameAnalysis, isAnalysisEnriched, type FullGameAnalysis } from '../engine/analysis'
 import {
   buildPlayerCoachingProfile,
   computeGameQualityScore,
@@ -51,14 +54,10 @@ import {
 } from '../engine/playerProfile'
 import { formatStrengthTrend } from '../engine/strengthModel'
 import { buildTournamentProfile } from '../engine/tournamentProfile'
-import { AiCoachPanel } from '../components/AiCoachPanel'
 import { GameListControls } from '../components/GameListControls'
-import { PlayerEvolutionCharts, type TournamentHistoryPoint } from '../components/PlayerEvolutionCharts'
+import type { TournamentHistoryPoint } from '../components/PlayerEvolutionCharts'
 import { TournamentRecord } from '../components/TournamentRecord'
 import { DeleteGameButton } from '../components/DeleteGameButton'
-import { OpeningTreeCard } from '../components/OpeningTreeCard'
-import { MatchPrepTab } from '../components/MatchPrepTab'
-import { MistakeTrainerTab } from '../components/MistakeTrainerTab'
 import { PlayerExportDialog } from '../components/PlayerExportDialog'
 import { TimeControlFilter } from '../components/TimeControlFilter'
 import { TimeControlBadge } from '../components/TimeControlBadge'
@@ -66,6 +65,22 @@ import { ArchetypeIcon } from '../components/ArchetypeIcon'
 import { FederationFlag } from '../components/FederationFlag'
 import { LoadingState } from '../components/LoadingState'
 import { Pagination, usePagination } from '../components/Pagination'
+
+const AiCoachPanel = lazy(() =>
+  import('../components/AiCoachPanel').then((module) => ({ default: module.AiCoachPanel }))
+)
+const PlayerEvolutionCharts = lazy(() =>
+  import('../components/PlayerEvolutionCharts').then((module) => ({ default: module.PlayerEvolutionCharts }))
+)
+const OpeningTreeCard = lazy(() =>
+  import('../components/OpeningTreeCard').then((module) => ({ default: module.OpeningTreeCard }))
+)
+const MatchPrepTab = lazy(() =>
+  import('../components/MatchPrepTab').then((module) => ({ default: module.MatchPrepTab }))
+)
+const MistakeTrainerTab = lazy(() =>
+  import('../components/MistakeTrainerTab').then((module) => ({ default: module.MistakeTrainerTab }))
+)
 import {
   ageFromBirthYear,
   cleanFideId,
@@ -104,15 +119,18 @@ export function PlayerDashboardPage() {
   const { locale } = useLocale()
   const isEs = locale.startsWith('es')
   const { playerId } = useParams()
+  const [searchParams] = useSearchParams()
   const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
+  const { beginActivity, updateActivity, endActivity } = useActivity()
 
   const [player, setPlayer] = useState<FollowedPlayer | null>(null)
   const [loadingPlayer, setLoadingPlayer] = useState(true)
   const [games, setGames] = useState<Game[]>([])
   const [tournamentHistory, setTournamentHistory] = useState<TournamentHistoryPoint[]>([])
   const [clubs, setClubs] = useState<PlayerClub[]>([])
-  const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'openings' | 'evolution' | 'trainer' | 'prep' | 'ai' | 'games'>('overview')
+  const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'games' | 'openings' | 'trainer' | 'prep'>('overview')
+  const [prepSubMode, setPrepSubMode] = useState<'match' | 'ai'>('match')
   const [timeControlFilter, setTimeControlFilter] = useState<GameTimeControlFilter>('standard')
   const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
     () => new Map()
@@ -150,6 +168,7 @@ export function PlayerDashboardPage() {
 
   useEffect(() => {
     if (!playerId) return
+    const controller = new AbortController()
     let active = true
     const isNewPlayer = loadedPlayerIdRef.current !== playerId
     if (isNewPlayer) {
@@ -162,39 +181,73 @@ export function PlayerDashboardPage() {
       setBatchRunning(false)
       setBatchProgress(null)
     }
-    const timer = window.setTimeout(() => {
-      if (!active) return
-      loadedPlayerIdRef.current = playerId
-      const found = db.getPlayerRecord(playerId)
-      setPlayer(found)
-      if (found) {
-        const playerGames = db.gamesForPlayer(found.id)
-        setGames(playerGames)
-        setAnalyses(db.getGameAnalysesMap(playerGames.map((g) => g.id)))
-        setTournamentHistory(db.getPlayerTournamentHistory(found.id))
-        setClubs(db.getPlayerClubs(found.id))
-        const savedFide = db.getPlayerFideProfile(found.id)
-        setFideProfile(savedFide)
-        setFideIdInput(savedFide?.fideId ?? found.fideId ?? '')
-        setBirthYearInput(String(savedFide?.birthYear ?? found.birthYear ?? ''))
-        setStdInput(savedFide?.standard ? String(savedFide.standard) : '')
-        setRpdInput(savedFide?.rapid ? String(savedFide.rapid) : '')
-        setBlzInput(savedFide?.blitz ? String(savedFide.blitz) : '')
-        const handles = db.getPlayerOnlineHandles(found.id)
-        setLichessUserInput(handles.lichessUser ?? '')
-        setChessComUserInput(handles.chessComUser ?? '')
-      } else {
-        setGames([])
-        setTournamentHistory([])
-        setClubs([])
-        setAnalyses(new Map())
-        setFideProfile(null)
+    void (async () => {
+      try {
+        await paintFrame()
+        if (!active || controller.signal.aborted) return
+        loadedPlayerIdRef.current = playerId
+        const found = db.getPlayerRecord(playerId)
+        setPlayer(found)
+        if (found) {
+          const playerGames = db.gamesForPlayer(found.id)
+          const analysesMap = db.getGameAnalysesMap(playerGames.map((g) => g.id))
+
+          // Upgrade legacy analyses once in chunks and persist back to SQLite so
+          // buildPlayerCoachingProfile never repeats chess.js enrichment on render.
+          const legacyUpgrades: Array<{ gameId: string; depth: number; analysis: FullGameAnalysis }> = []
+          const budget = createFrameBudget(10)
+          for (const g of playerGames) {
+            const cached = analysesMap.get(g.id)
+            if (!cached || isAnalysisEnriched(cached.analysis)) continue
+            try {
+              const upgraded = enrichGameAnalysis(buildReplay(g.pgn), cached.analysis)
+              analysesMap.set(g.id, { ...cached, analysis: upgraded })
+              legacyUpgrades.push({ gameId: g.id, depth: cached.depth, analysis: upgraded })
+            } catch {
+              // Ignore malformed legacy game
+            }
+            await budget.maybeYield(controller.signal)
+          }
+          if (legacyUpgrades.length > 0 && active) {
+            await db.batch(async () => {
+              for (const item of legacyUpgrades) {
+                await db.saveGameAnalysis(item.gameId, item.depth, item.analysis)
+              }
+            })
+          }
+          if (!active || controller.signal.aborted) return
+
+          setGames(playerGames)
+          setAnalyses(analysesMap)
+          setTournamentHistory(db.getPlayerTournamentHistory(found.id))
+          setClubs(db.getPlayerClubs(found.id))
+          const savedFide = db.getPlayerFideProfile(found.id)
+          setFideProfile(savedFide)
+          setFideIdInput(savedFide?.fideId ?? found.fideId ?? '')
+          setBirthYearInput(String(savedFide?.birthYear ?? found.birthYear ?? ''))
+          setStdInput(savedFide?.standard ? String(savedFide.standard) : '')
+          setRpdInput(savedFide?.rapid ? String(savedFide.rapid) : '')
+          setBlzInput(savedFide?.blitz ? String(savedFide.blitz) : '')
+          const handles = db.getPlayerOnlineHandles(found.id)
+          setLichessUserInput(handles.lichessUser ?? '')
+          setChessComUserInput(handles.chessComUser ?? '')
+        } else {
+          setGames([])
+          setTournamentHistory([])
+          setClubs([])
+          setAnalyses(new Map())
+          setFideProfile(null)
+        }
+        if (active) setLoadingPlayer(false)
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return
+        console.error(err)
+        if (active) setLoadingPlayer(false)
       }
-      setLoadingPlayer(false)
-    }, 0)
+    })()
     return () => {
       active = false
-      window.clearTimeout(timer)
+      controller.abort()
     }
   }, [db, playerId, revision])
 
@@ -333,6 +386,32 @@ export function PlayerDashboardPage() {
 
   const defaultTabSetRef = useRef(false)
   useEffect(() => {
+    const requestedTab = searchParams.get('tab')
+    if (!requestedTab) return
+    if (requestedTab === 'evolution') {
+      defaultTabSetRef.current = true
+      setActiveTab('tournaments')
+    } else if (requestedTab === 'ai' || requestedTab === 'coach') {
+      defaultTabSetRef.current = true
+      setActiveTab('prep')
+      setPrepSubMode('ai')
+    } else if (requestedTab === 'prep') {
+      defaultTabSetRef.current = true
+      setActiveTab('prep')
+      setPrepSubMode('match')
+    } else if (
+      requestedTab === 'overview' ||
+      requestedTab === 'tournaments' ||
+      requestedTab === 'games' ||
+      requestedTab === 'openings' ||
+      requestedTab === 'trainer'
+    ) {
+      defaultTabSetRef.current = true
+      setActiveTab(requestedTab)
+    }
+  }, [searchParams])
+
+  useEffect(() => {
     if (!player || !profile || defaultTabSetRef.current) return
     defaultTabSetRef.current = true
     if (profile.analyzedGames > 0) setActiveTab('overview')
@@ -358,46 +437,58 @@ export function PlayerDashboardPage() {
     const engine = new StockfishEngine()
     engineRef.current = engine
     let completed = 0
+    const actId = `batch-player-${playerId ?? 'current'}`
+    beginActivity(actId, {
+      label: isEs ? `Stockfish: ${player?.name ?? ''}` : `Stockfish: ${player?.name ?? ''}`,
+      detail: `0 / ${targetGames.length}`,
+      percent: 0,
+      onCancel: stopBatch
+    })
 
     try {
       await engine.init()
-      for (let i = 0; i < targetGames.length; i += 1) {
-        if (stopRef.current) break
-        const game = targetGames[i]
-        let replay
-        try {
-          replay = buildReplay(game.pgn)
-        } catch {
-          continue
-        }
-        const gameTitle = `${game.white} vs ${game.black}`
-        setBatchProgress({
-          gameIndex: i + 1,
-          totalGames: targetGames.length,
-          gameTitle,
-          ply: 0,
-          totalPlies: replay.positions.length
-        })
+      await db.batch(async () => {
+        for (let i = 0; i < targetGames.length; i += 1) {
+          if (stopRef.current) break
+          const game = targetGames[i]
+          let replay
+          try {
+            replay = buildReplay(game.pgn)
+          } catch {
+            continue
+          }
+          const gameTitle = `${game.white} vs ${game.black}`
+          setBatchProgress({
+            gameIndex: i + 1,
+            totalGames: targetGames.length,
+            gameTitle,
+            ply: 0,
+            totalPlies: replay.positions.length
+          })
+          updateActivity(actId, {
+            detail: `${i + 1}/${targetGames.length} · ${gameTitle}`,
+            percent: Math.round((i / Math.max(1, targetGames.length)) * 100)
+          })
 
-        const result = await analyzeFullGame(
-          engine,
-          replay,
-          depth,
-          (current, total) => {
-            setBatchProgress({
-              gameIndex: i + 1,
-              totalGames: targetGames.length,
-              gameTitle,
-              ply: current,
-              totalPlies: total
-            })
-          },
-          () => stopRef.current
-        )
-        await db.saveGameAnalysis(game.id, depth, result)
-        completed += 1
-        refresh()
-      }
+          const result = await analyzeFullGame(
+            engine,
+            replay,
+            depth,
+            (current, total) => {
+              setBatchProgress({
+                gameIndex: i + 1,
+                totalGames: targetGames.length,
+                gameTitle,
+                ply: current,
+                totalPlies: total
+              })
+            },
+            () => stopRef.current
+          )
+          await db.saveGameAnalysis(game.id, depth, result)
+          completed += 1
+        }
+      })
       if (!stopRef.current) {
         showToast(
           isEs
@@ -412,10 +503,12 @@ export function PlayerDashboardPage() {
         showToast(intl.formatMessage({ id: 'errors.engineFailed' }), 'error')
       }
     } finally {
+      endActivity(actId)
       engine.destroy()
       engineRef.current = null
       setBatchRunning(false)
       setBatchProgress(null)
+      if (completed > 0) refresh()
     }
   }
 
@@ -913,25 +1006,6 @@ export function PlayerDashboardPage() {
                   ? 'Seguir'
                   : 'Follow'}
             </button>
-            {isFollowingPlayer ? (
-              <button
-                type="button"
-                className={`button button--sm ${isPrimaryFavorite ? 'button--primary' : 'button--outline'}`}
-                onClick={async () => {
-                  await db.setPrimaryFavoriteId(isPrimaryFavorite ? null : player.id)
-                  refresh()
-                }}
-              >
-                <Star size={14} fill={isPrimaryFavorite ? 'currentColor' : 'none'} />{' '}
-                {isPrimaryFavorite
-                  ? isEs
-                    ? 'Principal'
-                    : 'Primary'
-                  : isEs
-                    ? 'Hacer principal'
-                    : 'Set primary'}
-              </button>
-            ) : null}
             <button
               type="button"
               className="button button--outline button--sm"
@@ -952,8 +1026,17 @@ export function PlayerDashboardPage() {
                   ? 'Buscar PGNs'
                   : 'Find PGNs'}
             </button>
+            <Link
+              to={`/following/compare?mode=sim&simMode=play&clone=${encodeURIComponent(player.id)}`}
+              className="button button--outline button--sm"
+              title={isEs ? 'Jugar una partida de entrenamiento contra el clon calibrado de este jugador' : 'Play a training game against this player’s calibrated clone'}
+            >
+              <Swords size={14} />
+              {isEs ? 'Jugar vs Clon' : 'Play vs Clone'}
+            </Link>
             {safeFideId ? (
               <button
+                type="button"
                 className="button button--outline button--sm"
                 onClick={() => handleFetchFide(safeFideId)}
                 disabled={fideBusy}
@@ -963,33 +1046,60 @@ export function PlayerDashboardPage() {
                 {isEs ? 'Actualizar FIDE' : 'Refresh FIDE'}
               </button>
             ) : null}
-            <button className="button button--outline button--sm" onClick={() => setFideEditorOpen((v) => !v)}>
-              <Pencil size={14} />
-              {isEs ? 'Editar perfil' : 'Edit profile'}
-            </button>
-            <button
-              type="button"
-              className="button button--outline button--sm"
-              onClick={() => setExportOpen(true)}
-              title={
-                isEs
-                  ? 'Descargar el perfil en HTML o las partidas en PGN (todas o por torneo)'
-                  : 'Download the profile as HTML or the games as PGN (all or by tournament)'
-              }
-            >
-              <Download size={14} />
-              {isEs ? 'Descargar' : 'Download'}
-            </button>
-            {db.listFollowing().length >= 2 ? (
-              <Link
-                to={`/following/compare?mode=sim&simMode=play&clone=${encodeURIComponent(player.id)}`}
-                className="button button--outline button--sm"
-                title={isEs ? 'Jugar una partida de entrenamiento contra el clon calibrado de este jugador' : 'Play a training game against this player’s calibrated clone'}
-              >
-                <Swords size={14} />
-                {isEs ? 'Jugar vs Clon' : 'Play vs Clone'}
-              </Link>
-            ) : null}
+            <details className="action-menu">
+              <summary className="button button--outline button--sm">
+                {isEs ? 'Más' : 'More'} <ChevronDown size={14} />
+              </summary>
+              <div className="action-menu__list">
+                {isFollowingPlayer ? (
+                  <button
+                    type="button"
+                    className="action-menu__item"
+                    onClick={async (e) => {
+                      e.currentTarget.closest('details')?.removeAttribute('open')
+                      await db.setPrimaryFavoriteId(isPrimaryFavorite ? null : player.id)
+                      refresh()
+                    }}
+                  >
+                    <Star size={14} fill={isPrimaryFavorite ? 'currentColor' : 'none'} />
+                    {isPrimaryFavorite
+                      ? isEs
+                        ? 'Quitar principal'
+                        : 'Unset primary'
+                      : isEs
+                        ? 'Hacer principal'
+                        : 'Set primary'}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="action-menu__item"
+                  onClick={(e) => {
+                    e.currentTarget.closest('details')?.removeAttribute('open')
+                    setFideEditorOpen((v) => !v)
+                  }}
+                >
+                  <Pencil size={14} />
+                  {isEs ? 'Editar perfil' : 'Edit profile'}
+                </button>
+                <button
+                  type="button"
+                  className="action-menu__item"
+                  onClick={(e) => {
+                    e.currentTarget.closest('details')?.removeAttribute('open')
+                    setExportOpen(true)
+                  }}
+                  title={
+                    isEs
+                      ? 'Descargar el perfil en HTML o las partidas en PGN (todas o por torneo)'
+                      : 'Download the profile as HTML or the games as PGN (all or by tournament)'
+                  }
+                >
+                  <Download size={14} />
+                  {isEs ? 'Descargar' : 'Download'}
+                </button>
+              </div>
+            </details>
           </div>
         </div>
 
@@ -1197,7 +1307,16 @@ export function PlayerDashboardPage() {
           className={cx('dash-tab', activeTab === 'tournaments' && 'is-active')}
           onClick={() => setActiveTab('tournaments')}
         >
-          <Trophy size={15} /> {isEs ? 'Torneos' : 'Tournaments'}
+          <Trophy size={15} /> {isEs ? 'Torneos y Evolución' : 'Tournaments & Evolution'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'games'}
+          className={cx('dash-tab', activeTab === 'games' && 'is-active')}
+          onClick={() => setActiveTab('games')}
+        >
+          <BookOpen size={15} /> {isEs ? 'Partidas' : 'Games'} ({profile.totalGames})
         </button>
         <button
           type="button"
@@ -1206,16 +1325,7 @@ export function PlayerDashboardPage() {
           className={cx('dash-tab', activeTab === 'openings' && 'is-active')}
           onClick={() => setActiveTab('openings')}
         >
-          <GitBranch size={15} /> {isEs ? 'Árbol aperturas' : 'Opening tree'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'evolution'}
-          className={cx('dash-tab', activeTab === 'evolution' && 'is-active')}
-          onClick={() => setActiveTab('evolution')}
-        >
-          <TrendingUp size={15} /> {isEs ? 'Evolución' : 'Evolution'}
+          <GitBranch size={15} /> {isEs ? 'Aperturas' : 'Openings'}
         </button>
         <button
           type="button"
@@ -1233,30 +1343,12 @@ export function PlayerDashboardPage() {
           className={cx('dash-tab', activeTab === 'prep' && 'is-active')}
           onClick={() => setActiveTab('prep')}
         >
-          <Crosshair size={15} /> {isEs ? 'Preparar' : 'Prep'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'ai'}
-          className={cx('dash-tab', activeTab === 'ai' && 'is-active')}
-          onClick={() => setActiveTab('ai')}
-        >
-          <Sparkles size={15} /> {isEs ? 'Entrenador IA' : 'AI Coach'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'games'}
-          className={cx('dash-tab', activeTab === 'games' && 'is-active')}
-          onClick={() => setActiveTab('games')}
-        >
-          <BookOpen size={15} /> {isEs ? 'Partidas' : 'Games'} ({profile.totalGames})
+          <Crosshair size={15} /> {isEs ? 'Preparación e IA' : 'Prep & AI'}
         </button>
       </nav>
 
-      {/* Batch Stockfish Analysis Bar (shown on overview, games, or whenever batch is actively running) */}
-      {batchRunning || ((activeTab === 'overview' || activeTab === 'games') && profile.totalGames > 0) ? (
+      {/* Batch Stockfish Analysis Bar (shown inside Games or while batch is actively running) */}
+      {batchRunning || (activeTab === 'games' && profile.totalGames > 0) ? (
       <section className="batch-bar">
         <div className="batch-bar__info">
           <span className="kicker">
@@ -1330,7 +1422,7 @@ export function PlayerDashboardPage() {
       </section>
       ) : null}
 
-      {profile.excludedAnomalousGames > 0 && (activeTab === 'overview' || activeTab === 'games') ? (
+      {profile.excludedAnomalousGames > 0 && activeTab === 'games' ? (
         <div
           className="anomaly-notice"
           role="status"
@@ -1576,70 +1668,83 @@ export function PlayerDashboardPage() {
                   <p className="archetype-box__desc">
                     {isEs ? engineProfile.archetype.summaryEs : engineProfile.archetype.summaryEn}
                   </p>
-                  <div className="dorfman-axes">
-                    <div className="dorfman-axis">
-                      <div className="dorfman-axis__labels">
-                        <span>{isEs ? 'Estático' : 'Static'}</span>
-                        <strong>{isEs ? 'Eje Dorfman' : 'Dorfman Axis'}</strong>
-                        <span>{isEs ? 'Dinámico' : 'Dynamic'}</span>
-                      </div>
-                      <div className="dorfman-track">
-                        <span className="dorfman-mid" />
-                        <span className="dorfman-dot" style={{ left: `${engineProfile.archetype.dynamicAxis}%` }} />
-                      </div>
-                    </div>
-                    <div className="dorfman-axis">
-                      <div className="dorfman-axis__labels">
-                        <span>{isEs ? 'Profiláctico' : 'Prophylactic'}</span>
-                        <strong>{isEs ? 'Iniciativa' : 'Initiative'}</strong>
-                        <span>{isEs ? 'Agresivo' : 'Aggressive'}</span>
-                      </div>
-                      <div className="dorfman-track">
-                        <span className="dorfman-mid" />
-                        <span className="dorfman-dot" style={{ left: `${engineProfile.archetype.initiativeAxis}%` }} />
-                      </div>
-                    </div>
-                  </div>
                 </div>
               ) : null}
 
-              <div className="meter-list">
-                {[
-                  { icon: Swords, label: isEs ? 'Táctica' : 'Tactics', val: engineProfile.style.tactical, delta: engineProfile.evolution?.style.tactical },
-                  { icon: BookOpen, label: isEs ? 'Estrategia / Posicional' : 'Strategy / Positional', val: engineProfile.style.positional, delta: engineProfile.evolution?.style.positional },
-                  { icon: Flame, label: isEs ? 'Agresividad' : 'Aggressiveness', val: engineProfile.style.aggressiveness, delta: engineProfile.evolution?.style.aggressiveness },
-                  { icon: Shield, label: isEs ? 'Profilaxis / Defensa' : 'Prophylaxis / Defense', val: engineProfile.style.prophylaxis, delta: engineProfile.evolution?.style.prophylaxis },
-                  { icon: Trophy, label: isEs ? 'Finales' : 'Endgames', val: engineProfile.style.endgame, delta: engineProfile.evolution?.style.endgame }
-                ].map(({ icon: Icon, label, val, delta }) => {
-                  const styleDelta = formatMetricDelta(delta, { unit: '', threshold: 3 })
-                  return (
-                    <div className="meter-row" key={label}>
-                      <div className="meter-row__top">
-                        <strong>
-                          <Icon size={14} /> {label}
-                          {styleDelta ? (
-                            <span className={`metric-delta metric-delta--${styleDelta.tone}`}>
-                              {styleDelta.text}
-                            </span>
-                          ) : null}
-                        </strong>
-                        <span>{val !== null ? `${val}/100` : '—'}</span>
+              <details className="coach-disclosure">
+                <summary className="coach-disclosure__summary">
+                  <span>
+                    {isEs ? 'Desglose de estilo, ejes Dorfman e insights' : 'Style breakdown, Dorfman axes & insights'}
+                  </span>
+                  <ChevronDown size={15} />
+                </summary>
+                <div className="coach-disclosure__body">
+                  {engineProfile.archetype ? (
+                    <div className="dorfman-axes">
+                      <div className="dorfman-axis">
+                        <div className="dorfman-axis__labels">
+                          <span>{isEs ? 'Estático' : 'Static'}</span>
+                          <strong>{isEs ? 'Eje Dorfman' : 'Dorfman Axis'}</strong>
+                          <span>{isEs ? 'Dinámico' : 'Dynamic'}</span>
+                        </div>
+                        <div className="dorfman-track">
+                          <span className="dorfman-mid" />
+                          <span className="dorfman-dot" style={{ left: `${engineProfile.archetype.dynamicAxis}%` }} />
+                        </div>
                       </div>
-                      <div className="meter-track meter-track--accent">
-                        <span style={{ width: `${val ?? 0}%` }} />
+                      <div className="dorfman-axis">
+                        <div className="dorfman-axis__labels">
+                          <span>{isEs ? 'Profiláctico' : 'Prophylactic'}</span>
+                          <strong>{isEs ? 'Iniciativa' : 'Initiative'}</strong>
+                          <span>{isEs ? 'Agresivo' : 'Aggressive'}</span>
+                        </div>
+                        <div className="dorfman-track">
+                          <span className="dorfman-mid" />
+                          <span className="dorfman-dot" style={{ left: `${engineProfile.archetype.initiativeAxis}%` }} />
+                        </div>
                       </div>
                     </div>
-                  )
-                })}
-              </div>
+                  ) : null}
 
-              {insights.length ? (
-                <ul className="coach-insights">
-                  {insights.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              ) : null}
+                  <div className="meter-list">
+                    {[
+                      { icon: Swords, label: isEs ? 'Táctica' : 'Tactics', val: engineProfile.style.tactical, delta: engineProfile.evolution?.style.tactical },
+                      { icon: BookOpen, label: isEs ? 'Estrategia / Posicional' : 'Strategy / Positional', val: engineProfile.style.positional, delta: engineProfile.evolution?.style.positional },
+                      { icon: Flame, label: isEs ? 'Agresividad' : 'Aggressiveness', val: engineProfile.style.aggressiveness, delta: engineProfile.evolution?.style.aggressiveness },
+                      { icon: Shield, label: isEs ? 'Profilaxis / Defensa' : 'Prophylaxis / Defense', val: engineProfile.style.prophylaxis, delta: engineProfile.evolution?.style.prophylaxis },
+                      { icon: Trophy, label: isEs ? 'Finales' : 'Endgames', val: engineProfile.style.endgame, delta: engineProfile.evolution?.style.endgame }
+                    ].map(({ icon: Icon, label, val, delta }) => {
+                      const styleDelta = formatMetricDelta(delta, { unit: '', threshold: 3 })
+                      return (
+                        <div className="meter-row" key={label}>
+                          <div className="meter-row__top">
+                            <strong>
+                              <Icon size={14} /> {label}
+                              {styleDelta ? (
+                                <span className={`metric-delta metric-delta--${styleDelta.tone}`}>
+                                  {styleDelta.text}
+                                </span>
+                              ) : null}
+                            </strong>
+                            <span>{val !== null ? `${val}/100` : '—'}</span>
+                          </div>
+                          <div className="meter-track meter-track--accent">
+                            <span style={{ width: `${val ?? 0}%` }} />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  {insights.length ? (
+                    <ul className="coach-insights">
+                      {insights.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              </details>
             </article>
           </div>
 
@@ -1733,29 +1838,74 @@ export function PlayerDashboardPage() {
         </>
       ) : null}
 
-      {/* Tournament-only score and results */}
+      {/* Tournament score, results & evolution charts */}
       {activeTab === 'tournaments' ? (
-        <TournamentRecord profile={tournamentProfile} pgnAvgOpponentElo={profile.avgOpponentElo} />
+        <div className="player-tournaments-stack">
+          <TournamentRecord profile={tournamentProfile} pgnAvgOpponentElo={profile.avgOpponentElo} />
+          <section className="evolution-subpanel">
+            <div className="section-heading">
+              <div>
+                <span className="kicker">
+                  <TrendingUp size={13} /> {isEs ? 'Tendencia histórica' : 'Historical trend'}
+                </span>
+                <h2>{isEs ? 'Evolución temporal' : 'Rating & performance evolution'}</h2>
+              </div>
+            </div>
+            <Suspense fallback={<LoadingState compact />}>
+              <PlayerEvolutionCharts tournaments={tournamentHistory} games={profile.games} />
+            </Suspense>
+          </section>
+        </div>
       ) : null}
 
       {/* Interactive Opening Tree */}
-      {activeTab === 'openings' ? <OpeningTreeCard player={player} games={games} /> : null}
-
-      {/* Evolution Charts tab */}
-      {activeTab === 'evolution' ? (
-        <PlayerEvolutionCharts tournaments={tournamentHistory} games={profile.games} />
+      {activeTab === 'openings' ? (
+        <Suspense fallback={<LoadingState compact />}>
+          <OpeningTreeCard player={player} games={timeFilteredGames} />
+        </Suspense>
       ) : null}
 
       {/* Interactive Mistake Trainer (SRS) tab */}
       {activeTab === 'trainer' ? (
-        <MistakeTrainerTab player={player} games={games} analyses={analyses} />
+        <Suspense fallback={<LoadingState compact />}>
+          <MistakeTrainerTab player={player} games={timeFilteredGames} analyses={analyses} />
+        </Suspense>
       ) : null}
 
-      {/* Pre-game Opponent Preparation Room */}
-      {activeTab === 'prep' ? <MatchPrepTab player={player} /> : null}
-
-      {/* AI Coach (OpenRouter) tab */}
-      {activeTab === 'ai' ? <AiCoachPanel fixedPlayerId={player.id} /> : null}
+      {/* Pre-game Opponent Preparation & AI Coach */}
+      {activeTab === 'prep' ? (
+        <section className="prep-hub-stack">
+          <div className="submode-toolbar">
+            <div className="mode-switch" role="tablist" aria-label={isEs ? 'Modo de preparación' : 'Preparation mode'}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={prepSubMode === 'match'}
+                className={cx('mode-switch__btn', prepSubMode === 'match' && 'is-active')}
+                onClick={() => setPrepSubMode('match')}
+              >
+                <Crosshair size={14} /> {isEs ? 'Preparar Rival' : 'Match Prep'}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={prepSubMode === 'ai'}
+                className={cx('mode-switch__btn', prepSubMode === 'ai' && 'is-active')}
+                onClick={() => setPrepSubMode('ai')}
+              >
+                <Sparkles size={14} /> {isEs ? 'Entrenador IA' : 'AI Coach'}
+              </button>
+            </div>
+          </div>
+          <Suspense fallback={<LoadingState compact />}>
+            {prepSubMode === 'match' ? (
+              <MatchPrepTab player={player} />
+            ) : (
+              <AiCoachPanel fixedPlayerId={player.id} />
+            )}
+          </Suspense>
+        </section>
+      ) : null}
 
       {/* Complete list of all linked PGNs (Games tab) */}
       {activeTab === 'games' ? (
