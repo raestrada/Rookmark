@@ -4,11 +4,12 @@ import { Link } from 'react-router-dom'
 import { useLocale } from '../contexts/LocaleContext'
 import type { FollowedPlayer, Game } from '../types'
 import {
-  buildPlayerOpeningTree,
+  buildPlayerOpeningTreeAsync,
   getOpeningTreePath,
   type OpeningColorFilter,
   type OpeningTreeNode
 } from '../engine/openingTree'
+import { paintFrame } from '../lib/asyncYield'
 import { Chessboard } from './Chessboard'
 import { LoadingState } from './LoadingState'
 import { formatDate } from '../lib/utils'
@@ -25,18 +26,34 @@ export function OpeningTreeCard({ player, games }: OpeningTreeCardProps) {
   const [pathSans, setPathSans] = useState<string[]>([])
   const [tree, setTree] = useState<OpeningTreeNode | null>(null)
   const [loading, setLoading] = useState(true)
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
 
   useEffect(() => {
+    const controller = new AbortController()
     let active = true
     setLoading(true)
-    const timer = window.setTimeout(() => {
-      if (!active) return
-      setTree(buildPlayerOpeningTree(player, games, colorFilter))
-      setLoading(false)
-    }, 0)
+    setProgress(games.length ? { done: 0, total: games.length } : null)
+    void (async () => {
+      try {
+        await paintFrame()
+        if (!active || controller.signal.aborted) return
+        const next = await buildPlayerOpeningTreeAsync(player, games, colorFilter, 16, {
+          signal: controller.signal,
+          onProgress: (done, total) => {
+            if (active) setProgress({ done, total })
+          }
+        })
+        if (!active) return
+        setTree(next)
+        setLoading(false)
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return
+        if (active) setLoading(false)
+      }
+    })()
     return () => {
       active = false
-      window.clearTimeout(timer)
+      controller.abort()
     }
   }, [player, games, colorFilter])
 
@@ -110,6 +127,7 @@ export function OpeningTreeCard({ player, games }: OpeningTreeCardProps) {
           compact
           title={isEs ? 'Construyendo árbol de aperturas...' : 'Building opening tree...'}
           subtitle={isEs ? `Procesando ${games.length} partidas PGN.` : `Processing ${games.length} PGN games.`}
+          progress={progress ? { current: progress.done, total: progress.total } : undefined}
         />
       ) : tree.games === 0 ? (
         <p className="empty-copy">

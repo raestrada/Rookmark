@@ -159,17 +159,22 @@ self.onmessage = async (event) => {
           const contentLen = res.headers.get('Content-Encoding')
             ? Number(msg.expectedBytes || 0)
             : Number(res.headers.get('Content-Length') || msg.expectedBytes || 0)
-          const chunks = []
           let received = 0
           let lastPct = 0
           let lastAt = 0
 
-          while (true) {
-            const { done, value } = await reader.read()
-            if (done) break
-            chunks.push(value)
-            received += value.length
-            if (contentLen > 0) {
+          if (contentLen > 0) {
+            let buffer = new Uint8Array(contentLen)
+            while (true) {
+              const { done, value } = await reader.read()
+              if (done) break
+              if (received + value.length > buffer.length) {
+                const grown = new Uint8Array(Math.max(buffer.length * 2, received + value.length))
+                grown.set(buffer.subarray(0, received))
+                buffer = grown
+              }
+              buffer.set(value, received)
+              received += value.length
               const pct = Math.min(99, Math.floor((received / contentLen) * 100))
               const now = Date.now()
               if (pct > lastPct && now - lastAt >= 200) {
@@ -178,12 +183,22 @@ self.onmessage = async (event) => {
                 lastAt = now
               }
             }
-          }
-          bytes = new Uint8Array(received)
-          let offset = 0
-          for (const chunk of chunks) {
-            bytes.set(chunk, offset)
-            offset += chunk.length
+            bytes = received === buffer.length ? buffer : buffer.slice(0, received)
+          } else {
+            const chunks = []
+            while (true) {
+              const { done, value } = await reader.read()
+              if (done) break
+              chunks.push(value)
+              received += value.length
+            }
+            bytes = new Uint8Array(received)
+            let offset = 0
+            for (const chunk of chunks) {
+              bytes.set(chunk, offset)
+              offset += chunk.length
+            }
+            chunks.length = 0
           }
         } else {
           bytes = new Uint8Array(await res.arrayBuffer())
@@ -225,6 +240,11 @@ self.onmessage = async (event) => {
         const out = await session.run(feeds)
         const logitsMove = new Float32Array(out.logits_move.data)
         const logitsValue = new Float32Array(out.logits_value.data)
+        feeds.tokens?.dispose?.()
+        feeds.elo_self?.dispose?.()
+        feeds.elo_oppo?.dispose?.()
+        out.logits_move?.dispose?.()
+        out.logits_value?.dispose?.()
         postMessage(
           {
             type: 'inference-result',

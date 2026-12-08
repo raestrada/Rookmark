@@ -5,13 +5,10 @@ import {
   BookOpen,
   Brain,
   Cpu,
-  Crosshair,
   Database,
   Heart,
   Images,
-  LockKeyhole,
   Sparkles,
-  Trophy,
   Upload,
   Users
 } from 'lucide-react'
@@ -20,7 +17,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import { seedDemoData } from '../db/demo'
 import { FederationFlag } from '../components/FederationFlag'
 import type { DatabaseStats } from '../db/database'
 import type { FollowedPlayer, Tournament } from '../types'
@@ -71,6 +67,7 @@ export function DashboardPage() {
   const seed = async () => {
     setSeeding(true)
     try {
+      const { seedDemoData } = await import('../db/demo')
       await seedDemoData(db)
       refresh()
       showToast(intl.formatMessage({ id: 'import.demoLoaded' }), 'success')
@@ -149,22 +146,44 @@ export function DashboardPage() {
           </div>
         </header>
       ) : (
-        <LandingShowcaseCarousel
-          isEs={isEs}
-          includeHeroSlide
-          heroEyebrow={intl.formatMessage({ id: 'home.eyebrow' })}
-          heroTitle={intl.formatMessage({ id: 'home.title' })}
-          heroSubtitle={intl.formatMessage({ id: 'home.subtitle' })}
-          importLabel={intl.formatMessage({ id: 'home.importTournament' })}
-          analyzeLabel={intl.formatMessage({ id: 'home.analyzeGame' })}
-          demoLabel={intl.formatMessage({ id: 'home.loadDemo' })}
-          seeding={seeding}
-          onImport={() => setImportOpen(true)}
-          onLoadDemo={seed}
-        />
+        <header className="workspace-banner workspace-banner--welcome">
+          <div className="workspace-banner__content">
+            <span className="kicker">
+              <span className="privacy-dot" />
+              {intl.formatMessage({ id: 'home.eyebrow' })}
+            </span>
+            <h1>{intl.formatMessage({ id: 'home.title' })}</h1>
+            <p className="muted">{intl.formatMessage({ id: 'home.subtitle' })}</p>
+            <div className="row-actions">
+              <button type="button" className="button button--primary" onClick={() => setImportOpen(true)}>
+                <Upload size={17} />
+                {intl.formatMessage({ id: 'home.importTournament' })}
+              </button>
+              <button type="button" className="button button--outline" onClick={() => navigate('/analysis')}>
+                <BarChart3 size={17} />
+                {intl.formatMessage({ id: 'home.analyzeGame' })}
+              </button>
+              <button type="button" className="button button--ghost" onClick={seed} disabled={seeding}>
+                <Sparkles size={17} />
+                {seeding ? intl.formatMessage({ id: 'common.loading' }) : intl.formatMessage({ id: 'home.loadDemo' })}
+              </button>
+              <button
+                type="button"
+                className={`button ${showShowcase ? 'button--primary' : 'button--ghost'}`}
+                onClick={() => setShowShowcase((v) => !v)}
+              >
+                <Images size={17} />
+                {isEs ? (showShowcase ? 'Ocultar galería' : 'Explorar galería') : (showShowcase ? 'Hide tour' : 'Feature tour')}
+              </button>
+            </div>
+          </div>
+          <div className="workspace-banner__art" aria-hidden="true">
+            <img src={asset('art/rookmark-hero.webp')} alt="" />
+          </div>
+        </header>
       )}
 
-      {hasData && showShowcase ? <LandingShowcaseCarousel isEs={isEs} /> : null}
+      {showShowcase ? <LandingShowcaseCarousel isEs={isEs} /> : null}
 
       {hasData ? (
         <section className="stat-strip" aria-label="Rookmark">
@@ -184,114 +203,46 @@ export function DashboardPage() {
       ) : null}
 
       {!hasData ? (
-        <>
-          <section className="landing-highlights" aria-label={isEs ? 'Ventajas clave' : 'Key highlights'}>
-            <span className="landing-highlight-pill">
-              <LockKeyhole size={13} />
-              {isEs ? 'SQLite 100% local · Sin servidor' : '100% local SQLite · Zero servers'}
-            </span>
-            <span className="landing-highlight-pill">
-              <Brain size={13} />
-              {isEs ? 'Maia Neural ONNX + Jugar vs Clon' : 'Maia Neural ONNX + Play vs Clone'}
-            </span>
-            <span className="landing-highlight-pill">
-              <Cpu size={13} />
-              {isEs ? 'Stockfish WASM + Mistake Trainer' : 'Stockfish WASM + Mistake Trainer'}
-            </span>
-            <span className="landing-highlight-pill">
-              <Trophy size={13} />
-              {isEs ? 'Simulador Suizo Davidson + Monte Carlo' : 'Davidson + Monte Carlo Swiss Simulator'}
-            </span>
-            <span className="landing-highlight-pill">
-              <Database size={13} />
-              {isEs ? 'Asistente IA SQL + Stockfish' : 'SQL + Stockfish AI Assistant'}
-            </span>
-            <span className="landing-highlight-pill">
-              <Crosshair size={13} />
-              {isEs ? 'FIDE + Lichess / Chess.com Auto-Sync' : 'FIDE + Lichess / Chess.com Auto-Sync'}
-            </span>
-          </section>
+        <section className="landing-pillars landing-pillars--compact" aria-label={isEs ? 'Capacidades de Rookmark' : 'Rookmark features'}>
+          <article className="pillar-card pillar-card--accent">
+            <div className="pillar-card__icon">
+              <Brain size={20} />
+            </div>
+            <span className="kicker">{isEs ? 'Clones Maia ONNX · Preparación' : 'Maia ONNX Clones · Match Prep'}</span>
+            <h2>{isEs ? 'Perfiles, clones y simulador Suizo' : 'Player clones, prep & Swiss forecasting'}</h2>
+            <p>
+              {isEs
+                ? 'Sincroniza FIDE, Lichess y Chess.com, juega contra clones de tu rival con Maia ONNX y proyecta torneos suizos.'
+                : 'Sync FIDE, Lichess & Chess.com, spar against opponent clones with Maia ONNX, and forecast Swiss tournaments.'}
+            </p>
+          </article>
 
-          <section className="landing-pillars" aria-label={isEs ? 'Capacidades de Rookmark' : 'Rookmark features'}>
-            <article className="pillar-card pillar-card--accent">
-              <div className="pillar-card__icon">
-                <Brain size={20} />
-              </div>
-              <span className="kicker">{isEs ? 'Maia ONNX · Jugar vs Clon' : 'Maia ONNX · Play vs Clone'}</span>
-              <h2>{isEs ? 'Simulador en vivo, clones y Match N partidas' : 'Live Match Simulator, clones & N-Game series'}</h2>
-              <p>
-                {isEs
-                  ? 'Enfrenta clones cognitivos jugada a jugada con libro real, política Boltzmann MultiPV o red neuronal Maia ONNX, proyección Monte Carlo en vivo, Jugar vs Clon y Match de N partidas.'
-                  : 'Simulate move-by-move duels between player clones using opening books, Boltzmann MultiPV or Maia Neural ONNX, live Monte Carlo odds, interactive Play vs Clone, and N-Game series.'}
-              </p>
-            </article>
+          <article className="pillar-card">
+            <div className="pillar-card__icon">
+              <Cpu size={20} />
+            </div>
+            <span className="kicker">Stockfish WASM · SRS + FEN</span>
+            <h2>{isEs ? 'Análisis PGN en lote y Mistake Trainer' : 'Batch PGN analysis & Mistake Trainer'}</h2>
+            <p>
+              {isEs
+                ? 'Evalúa partidas localmente en tu navegador con libro ECO, precisión por fase, buscador FEN y repaso SRS.'
+                : 'Analyze PGNs locally in your browser with ECO detection, phase accuracy, FEN position search, and SRS review.'}
+            </p>
+          </article>
 
-            <article className="pillar-card">
-              <div className="pillar-card__icon">
-                <Trophy size={20} />
-              </div>
-              <span className="kicker">{isEs ? 'Simulador Suizo · Davidson + IA' : 'Swiss Simulator · Davidson + AI'}</span>
-              <h2>{isEs ? 'Pronóstico probabilístico y escenario real' : 'Probabilistic forecast & realistic scenario'}</h2>
-              <p>
-                {isEs
-                  ? 'Simula torneos suizos con calibración Stockfish→FIDE, modelo Davidson, Escenario Real ronda por ronda con batacazos y Pronóstico GM IA exportable a HTML.'
-                  : 'Simulate Swiss events with Stockfish-to-FIDE calibration, Davidson ternary odds, round-by-round Realistic Scenario with upsets, and exportable GM AI forecasts.'}
-              </p>
-            </article>
-
-            <article className="pillar-card">
-              <div className="pillar-card__icon">
-                <Cpu size={20} />
-              </div>
-              <span className="kicker">Stockfish WASM · SRS + FEN</span>
-              <h2>{isEs ? 'Análisis en lote, Mistake Trainer y buscador FEN' : 'Batch PGN, Mistake Trainer & FEN search'}</h2>
-              <p>
-                {isEs
-                  ? 'Analiza bibliotecas PGN en tu CPU con libro ECO, precisión por fase, 8 arquetipos, filtro DGT, comentarista didáctico GM, búsqueda por posición FEN y repaso SRS de errores.'
-                  : 'Batch-analyze full PGN libraries on your CPU with ECO detection, phase accuracy, 8 archetypes, DGT anomaly filtering, GM commentator, FEN search, and SRS Mistake Trainer.'}
-              </p>
-            </article>
-
-            <article className="pillar-card">
-              <div className="pillar-card__icon">
-                <Crosshair size={20} />
-              </div>
-              <span className="kicker">{isEs ? 'FIDE · Lichess · Chess.com' : 'FIDE · Lichess · Chess.com'}</span>
-              <h2>{isEs ? 'Perfiles, auto-sync online y árbol de aperturas' : 'Player profiles, online auto-sync & opening tree'}</h2>
-              <p>
-                {isEs
-                  ? 'Sincroniza Elo y edad FIDE, descarga partidas de Lichess y Chess.com automáticamente, explora árboles de aperturas y prepara duelos H2H.'
-                  : 'Sync official FIDE ratings and age, auto-import Lichess and Chess.com games, explore White/Black opening trees, and build H2H pre-game Match Prep reports.'}
-              </p>
-            </article>
-
-            <article className="pillar-card">
-              <div className="pillar-card__icon">
-                <Database size={20} />
-              </div>
-              <span className="kicker">{isEs ? 'OpenRouter · SQL + Stockfish' : 'OpenRouter · SQL + Stockfish'}</span>
-              <h2>{isEs ? 'Asistente IA con consultas SQL y gráficos SVG' : 'SQL + Stockfish WASM AI Data Assistant'}</h2>
-              <p>
-                {isEs
-                  ? 'Pregunta en lenguaje natural sobre tu base local: el agente ejecuta SQL de solo lectura, evalúa variantes con Stockfish WASM, dibuja gráficos SVG y guarda tu historial.'
-                  : 'Ask anything in natural language: the browser agent executes read-only SQL, runs Stockfish WASM position checks, renders inline SVG charts, and saves chat history.'}
-              </p>
-            </article>
-
-            <article className="pillar-card">
-              <div className="pillar-card__icon">
-                <BookOpen size={20} />
-              </div>
-              <span className="kicker">Chess-Results · Offline PWA</span>
-              <h2>{isEs ? 'Torneos filtrables, 11 idiomas y respaldo SQLite' : 'Filterable standings, 11 locales & .sqlite backup'}</h2>
-              <p>
-                {isEs
-                  ? 'Importa Excel/CSV de torneos con filtros Sub-8 a Sub-18, federación o Elo, funciona offline como PWA instalable en 11 idiomas y exporta toda tu base en un .sqlite.'
-                  : 'Import Excel/CSV standings with U8–U18, federation, and Elo filters, work offline as an installable 11-language PWA, and carry everything in a portable .sqlite file.'}
-              </p>
-            </article>
-          </section>
-        </>
+          <article className="pillar-card">
+            <div className="pillar-card__icon">
+              <Database size={20} />
+            </div>
+            <span className="kicker">{isEs ? 'SQLite local · Asistente IA' : 'Local SQLite · AI Assistant'}</span>
+            <h2>{isEs ? 'Torneos filtrables y consultas SQL con IA' : 'Filterable standings & AI SQL queries'}</h2>
+            <p>
+              {isEs
+                ? 'Todo vive offline en tu dispositivo: importa Excel/CSV de Chess-Results, consulta SQL con IA y exporta en .sqlite.'
+                : 'Everything stays offline on your device: import Chess-Results sheets, query SQL with AI, and export .sqlite backups.'}
+            </p>
+          </article>
+        </section>
       ) : null}
 
       {hasData && tournaments.length === 0 ? (

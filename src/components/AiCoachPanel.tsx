@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  CheckCircle2,
   Download,
-  KeyRound,
   LoaderCircle,
   Send,
   Sparkles,
@@ -13,36 +11,15 @@ import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { FollowedPlayer } from '../types'
+import { AiStatusStrip, useOpenRouterConfig } from './AiStatusStrip'
 import { PlayerPicker } from './PlayerPicker'
-import {
-  DEFAULT_OPENROUTER_MODEL,
-  listOpenRouterModels,
-  sanitizeApiKey,
-  testOpenRouterKey,
-  type OpenRouterModel
-} from '../lib/openrouter'
+import { sanitizeApiKey } from '../lib/openrouter'
 import {
   buildAiCoachSystemPrompt,
   exportStandaloneHtmlReport,
   parseAiCoachOutput
 } from '../lib/aiCoach'
 import { buildAssistantToolPolicy, runAiAgentTurn } from '../lib/aiAgent'
-
-const KEY_STORAGE = 'rookmark.openrouter.key'
-const MODEL_STORAGE = 'rookmark.openrouter.model'
-
-const SUGGESTED_MODELS: OpenRouterModel[] = [
-  { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek v4.1 Flash (Recomendado)', context: 128000 },
-  { id: 'deepseek/deepseek-v4.1-pro', name: 'DeepSeek v4.1 Pro', context: 128000 },
-  { id: 'moonshotai/kimi-k2.5', name: 'Kimi K2.5 (Moonshot)', context: 256000 },
-  { id: 'moonshotai/kimi-k2', name: 'Kimi K2 (Moonshot)', context: 128000 },
-  { id: 'z-ai/glm-5', name: 'GLM-5 (Z.ai)', context: 128000 },
-  { id: 'z-ai/glm-4.7', name: 'GLM-4.7 (Z.ai)', context: 128000 },
-  { id: 'google/gemini-2.5-flash', name: 'Gemini 2.5 Flash', context: 1000000 },
-  { id: 'google/gemini-2.5-pro', name: 'Gemini 2.5 Pro', context: 1000000 },
-  { id: 'anthropic/claude-sonnet-4', name: 'Claude Sonnet 4', context: 200000 },
-  { id: 'openai/gpt-4.1-mini', name: 'GPT-4.1 Mini', context: 1000000 }
-]
 
 interface ChatTurn {
   id: string
@@ -66,12 +43,8 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
 
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>(fixedPlayerId ?? '')
-  const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem(KEY_STORAGE) ?? '')
-  const [model, setModel] = useState<string>(() => localStorage.getItem(MODEL_STORAGE) ?? DEFAULT_OPENROUTER_MODEL)
-  const [models, setModels] = useState<OpenRouterModel[]>(SUGGESTED_MODELS)
-  const [showKeyConfig, setShowKeyConfig] = useState<boolean>(() => !(localStorage.getItem(KEY_STORAGE) ?? '').trim())
-  const [testingKey, setTestingKey] = useState(false)
-  const [keyStatus, setKeyStatus] = useState<{ ok: boolean; text: string } | null>(null)
+  const { apiKey, setApiKey, model, setModel, modelLabel } = useOpenRouterConfig()
+  const [showKeyConfig, setShowKeyConfig] = useState(false)
 
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [streamingText, setStreamingText] = useState('')
@@ -121,66 +94,10 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
     void db.setSetting(`ai_coach_thread:${playerId}`, JSON.stringify(nextTurns))
   }
 
-  useEffect(() => {
-    let active = true
-    listOpenRouterModels()
-      .then((live) => {
-        if (!active || !live.length) return
-        const favoriteIds = new Set(SUGGESTED_MODELS.map((m) => m.id))
-        const pinned = SUGGESTED_MODELS.map((fav) => {
-          const found = live.find((m) => m.id === fav.id)
-          return found ? { ...found, name: `★ ${found.name}` } : { ...fav, name: `★ ${fav.name}` }
-        })
-        const rest = live.filter((m) => !favoriteIds.has(m.id))
-        setModels([...pinned, ...rest])
-      })
-      .catch(() => undefined)
-    return () => {
-      active = false
-    }
-  }, [])
-
   const selectedPlayer = useMemo(
     () => (selectedPlayerId ? db.getPlayerRecord(selectedPlayerId) : null),
     [db, revision, selectedPlayerId]
   )
-
-  const saveKey = (value: string) => {
-    setApiKey(value)
-    const clean = sanitizeApiKey(value)
-    if (clean) localStorage.setItem(KEY_STORAGE, clean)
-    else localStorage.removeItem(KEY_STORAGE)
-  }
-
-  const saveModel = (value: string) => {
-    setModel(value)
-    localStorage.setItem(MODEL_STORAGE, value)
-  }
-
-  const handleTestKey = async () => {
-    setTestingKey(true)
-    setKeyStatus(null)
-    try {
-      const clean = sanitizeApiKey(apiKey)
-      saveKey(clean)
-      const res = await testOpenRouterKey(clean)
-      if (res.ok) {
-        const bal = res.balance !== undefined ? ` · $${res.balance.toFixed(2)}` : ''
-        setKeyStatus({ ok: true, text: (isEs ? 'Token válido' : 'Valid token') + bal })
-        setShowKeyConfig(false)
-        // Load full model catalog in background
-        listOpenRouterModels()
-          .then((list) => {
-            if (list.length) setModels(list)
-          })
-          .catch(() => undefined)
-      } else {
-        setKeyStatus({ ok: false, text: res.error ?? 'Error' })
-      }
-    } finally {
-      setTestingKey(false)
-    }
-  }
 
   const sendPrompt = async (promptText: string, isInitial = false) => {
     if (!selectedPlayer || busy) return
@@ -244,7 +161,6 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
         return
       }
 
-      const modelLabel = models.find((m) => m.id === model)?.name ?? model
       const assistantTurn: ChatTurn = {
         id: `a-${Date.now()}`,
         role: 'assistant',
@@ -304,20 +220,6 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
           </p>
         </div>
         <div className="ai-coach-head__actions">
-          <button
-            type="button"
-            className="button button--outline button--sm"
-            onClick={() => setShowKeyConfig((v) => !v)}
-          >
-            <KeyRound size={14} />
-            {apiKey.trim()
-              ? isEs
-                ? 'Token OpenRouter'
-                : 'OpenRouter token'
-              : isEs
-                ? 'Configurar token'
-                : 'Set token'}
-          </button>
           {combinedReportHtml && selectedPlayer ? (
             <button
               type="button"
@@ -341,44 +243,15 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
         </div>
       </div>
 
-      {showKeyConfig ? (
-        <div className="ai-key-box">
-          <div className="ai-key-box__row">
-            <label className="field">
-              <span>Token OpenRouter (solo guardado en este navegador)</span>
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(e) => saveKey(e.target.value)}
-                placeholder="sk-or-v1-..."
-                autoComplete="off"
-              />
-            </label>
-            <label className="field">
-              <span>{isEs ? 'Modelo' : 'Model'}</span>
-              <select value={model} onChange={(e) => saveModel(e.target.value)}>
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              className="button button--outline button--sm"
-              onClick={handleTestKey}
-              disabled={testingKey || !apiKey.trim()}
-            >
-              {testingKey ? <LoaderCircle size={14} className="spin" /> : <CheckCircle2 size={14} />}
-              {isEs ? 'Probar y guardar' : 'Test & save'}
-            </button>
-          </div>
-          {keyStatus ? (
-            <p className={keyStatus.ok ? 'ai-key-status is-ok' : 'ai-key-status is-err'}>{keyStatus.text}</p>
-          ) : null}
-        </div>
-      ) : null}
+      <AiStatusStrip
+        apiKey={apiKey}
+        onApiKeyChange={setApiKey}
+        model={model}
+        onModelChange={setModel}
+        disabled={busy}
+        forceOpen={showKeyConfig}
+        onForceOpenChange={setShowKeyConfig}
+      />
 
       <div className="ai-coach-launch">
         {!fixedPlayerId ? (

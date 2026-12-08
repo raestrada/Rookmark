@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 /**
  * In-app focus mode for board-centric screens. It hides the app chrome and
  * lets the current board view fill 100dvh without page scrolling. Escape (or
- * the F shortcut) exits, and the flag is removed when the view unmounts.
+ * the Z shortcut) exits, and the flag is removed when the view unmounts.
  *
  * Focus mode never starts automatically: a fullscreen-like layout is an
  * explicit choice, so the board views open with the normal chrome and offer
@@ -34,7 +34,7 @@ export function useFocusMode() {
         return
       }
       if (
-        event.key.toLowerCase() === 'f' &&
+        event.key.toLowerCase() === 'z' &&
         !event.metaKey &&
         !event.ctrlKey &&
         !event.altKey &&

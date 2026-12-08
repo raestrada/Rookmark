@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
-  CheckCircle2,
   Download,
-  KeyRound,
   LoaderCircle,
   Play,
   Send,
@@ -15,7 +13,11 @@ import {
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link, useSearchParams } from 'react-router-dom'
-import { LiveMatchSimulator } from '../components/LiveMatchSimulator'
+import { LoadingState } from '../components/LoadingState'
+
+const LiveMatchSimulator = lazy(() =>
+  import('../components/LiveMatchSimulator').then((module) => ({ default: module.LiveMatchSimulator }))
+)
 import { PlayerPicker } from '../components/PlayerPicker'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
@@ -26,13 +28,8 @@ import { formatStrengthTrend } from '../engine/strengthModel'
 import { buildTournamentProfile, isTournamentUnstarted } from '../engine/tournamentProfile'
 import { findHeadToHeadMatchups } from '../engine/headToHead'
 import { ageFromBirthYear, estimateCombinedElo, syncPlayerFideProfileIfNeeded } from '../lib/fide'
-import {
-  DEFAULT_OPENROUTER_MODEL,
-  listOpenRouterModels,
-  sanitizeApiKey,
-  testOpenRouterKey,
-  type OpenRouterModel
-} from '../lib/openrouter'
+import { sanitizeApiKey } from '../lib/openrouter'
+import { AiStatusStrip, useOpenRouterConfig } from '../components/AiStatusStrip'
 import {
   buildAiCompareContext,
   buildAiCompareSystemPrompt,
@@ -42,18 +39,8 @@ import {
 import { buildAssistantToolPolicy, runAiAgentTurn } from '../lib/aiAgent'
 import { formatDate, formatNumber } from '../lib/utils'
 import { filterGamesByTimeControl } from '../lib/timeControl'
+import { createFrameBudget, paintFrame } from '../lib/asyncYield'
 import { TimeControlFilter } from '../components/TimeControlFilter'
-
-const KEY_STORAGE = 'rookmark.openrouter.key'
-const MODEL_STORAGE = 'rookmark.openrouter.model'
-
-const SUGGESTED_MODELS: OpenRouterModel[] = [
-  { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek v4.1 Flash (Recomendado)', context: 128000 },
-  { id: 'deepseek/deepseek-v4.1-pro', name: 'DeepSeek v4.1 Pro', context: 128000 },
-  { id: 'moonshotai/kimi-k2.5', name: 'Kimi K2.5 (Moonshot)', context: 256000 },
-  { id: 'z-ai/glm-5', name: 'GLM-5 (Z.ai)', context: 128000 },
-  { id: 'google/gemini-2.5-flash', name: 'Gemini 2.5 Flash', context: 1000000 }
-]
 
 interface ChatTurn {
   id: string
@@ -78,6 +65,7 @@ export function ComparePlayersPage() {
     rawSimMode === 'play' || rawSimMode === 'series' ? rawSimMode : 'watch'
   const requestedCloneId = searchParams.get('clone') ?? undefined
   const [mode, setMode] = useState<'compare' | 'sim'>(initialSim ? 'sim' : 'compare')
+  const [simPickerOpen, setSimPickerOpen] = useState(false)
 
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
   const [idA, setIdA] = useState('')
@@ -89,12 +77,8 @@ export function ComparePlayersPage() {
     }
   }, [searchParams])
 
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem(KEY_STORAGE) ?? '')
-  const [model, setModel] = useState(() => localStorage.getItem(MODEL_STORAGE) ?? DEFAULT_OPENROUTER_MODEL)
-  const [models, setModels] = useState<OpenRouterModel[]>(SUGGESTED_MODELS)
-  const [showKeyConfig, setShowKeyConfig] = useState(() => !(localStorage.getItem(KEY_STORAGE) ?? '').trim())
-  const [testingKey, setTestingKey] = useState(false)
-  const [keyStatus, setKeyStatus] = useState<{ ok: boolean; text: string } | null>(null)
+  const { apiKey, setApiKey, model, setModel, modelLabel } = useOpenRouterConfig()
+  const [showKeyConfig, setShowKeyConfig] = useState(false)
 
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [streamingText, setStreamingText] = useState('')
@@ -108,12 +92,24 @@ export function ComparePlayersPage() {
   useEffect(() => {
     const list = db.listFollowing()
     setFollowing(list)
+    const fallbackPool =
+      list.length >= 2
+        ? list
+        : [
+            ...list,
+            ...db
+              .searchPlayers('', { limit: 6 })
+              .filter((entry) => !list.some((f) => f.id === entry.id))
+              .map((entry) => db.getPlayerRecord(entry.id))
+              .filter((p): p is FollowedPlayer => Boolean(p))
+          ]
+
     if (
       requestedCloneId &&
       appliedCloneRef.current !== requestedCloneId &&
       db.getPlayerRecord(requestedCloneId)
     ) {
-      const other = list.find((p) => p.id !== requestedCloneId)
+      const other = fallbackPool.find((p) => p.id !== requestedCloneId)
       if (other) {
         appliedCloneRef.current = requestedCloneId
         setIdA(other.id)
@@ -121,33 +117,15 @@ export function ComparePlayersPage() {
         return
       }
     }
-    const resolvedA = idA && db.getPlayerRecord(idA) ? idA : (list[0]?.id ?? '')
+    const resolvedA = idA && db.getPlayerRecord(idA) ? idA : (fallbackPool[0]?.id ?? '')
     if (resolvedA !== idA) setIdA(resolvedA)
     const currentBValid = Boolean(idB && idB !== resolvedA && db.getPlayerRecord(idB))
     if (!currentBValid) {
-      const fallback = list.find((p) => p.id !== resolvedA)
+      const fallback = fallbackPool.find((p) => p.id !== resolvedA)
       const nextB = fallback?.id ?? ''
       if (nextB !== idB) setIdB(nextB)
     }
   }, [db, revision, idA, idB, requestedCloneId])
-
-  useEffect(() => {
-    let active = true
-    listOpenRouterModels()
-      .then((live) => {
-        if (!active || !live.length) return
-        const favIds = new Set(SUGGESTED_MODELS.map((m) => m.id))
-        const pinned = SUGGESTED_MODELS.map((fav) => live.find((m) => m.id === fav.id) ?? fav).map((m) => ({
-          ...m,
-          name: `★ ${m.name}`
-        }))
-        setModels([...pinned, ...live.filter((m) => !favIds.has(m.id))])
-      })
-      .catch(() => undefined)
-    return () => {
-      active = false
-    }
-  }, [])
 
   const playerA = useMemo(() => (idA ? db.getPlayerRecord(idA) : null), [db, revision, idA])
   const playerB = useMemo(() => (idB ? db.getPlayerRecord(idB) : null), [db, revision, idB])
@@ -200,109 +178,145 @@ export function ComparePlayersPage() {
     if (pairKey) void db.setSetting(pairKey, JSON.stringify(nextTurns))
   }
 
-  const buildCompareData = (player: FollowedPlayer | null) => {
-    if (!player) return null
-    const fide = db.getPlayerFideProfile(player.id)
-    const birthYear = fide?.birthYear ?? player.birthYear ?? null
-    const games = filterGamesByTimeControl(db.gamesForPlayer(player.id), timeControlFilter)
-    const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
-    const playerTournaments = db.tournamentsForPlayer(player.id)
-    const tournamentDates = new Map(playerTournaments.map((t) => [t.id, t.dateText]))
-    const profile = buildPlayerCoachingProfile(player, games, analyses, { tournamentDates, birthYear })
-    const tournRows = playerTournaments.map((t) => {
-      const entry = db.getTournamentPlayers(t.id).find((p) => p.id === player.id)
-      const pts = entry?.points ?? null
-      const rounds = t.totalRounds ?? null
-      return {
-        id: t.id,
-        name: t.name,
-        dateText: t.dateText,
-        rank: entry?.rank ?? null,
-        playersCount: t.playersCount,
-        points: pts,
-        totalRounds: rounds,
-        performance: entry?.performance ?? null,
-        fideRating: entry?.fideRating ?? null,
-        ratingUsed: entry?.ratingUsed ?? null,
-        scorePercent: pts !== null && rounds && rounds > 0 ? Math.round((pts / rounds) * 1000) / 10 : null,
-        isFinal: t.isFinal,
-        currentRound: t.currentRound,
-        federation: t.federation
-      }
-    })
-    const tournamentProfile = buildTournamentProfile(tournRows)
-    const combinedElo = estimateCombinedElo({
-      stockfishElo: profile.estimatedElo,
-      fideProfile: fide,
-      averagePerformance: tournamentProfile.averagePerformance,
-      games: toTemporalGames(profile.games),
-      tournaments: tournRows,
-      birthYear
-    })
-    return {
-      player,
-      fide,
-      age: ageFromBirthYear(birthYear),
-      profile,
-      tournamentProfile,
-      combinedElo
-    }
+  type ComparePlayerBundle = {
+    player: FollowedPlayer
+    fide: ReturnType<typeof db.getPlayerFideProfile>
+    age: number | null
+    profile: ReturnType<typeof buildPlayerCoachingProfile>
+    tournamentProfile: ReturnType<typeof buildTournamentProfile>
+    combinedElo: ReturnType<typeof estimateCombinedElo>
+  }
+  type SharedTournamentRow = {
+    tournament: ReturnType<typeof db.tournamentsForPlayer>[number]
+    rankA: number | null
+    ptsA: number | null
+    rankB: number | null
+    ptsB: number | null
   }
 
-  const dataA = useMemo(() => buildCompareData(playerA), [db, playerA, revision, timeControlFilter])
-  const dataB = useMemo(() => buildCompareData(playerB), [db, playerB, revision, timeControlFilter])
-  const h2h = useMemo(
-    () => (playerA && playerB && playerA.id !== playerB.id ? findHeadToHeadMatchups(db, playerA, playerB) : null),
-    [db, playerA, playerB, revision]
-  )
+  const [compareBundle, setCompareBundle] = useState<{
+    dataA: ComparePlayerBundle | null
+    dataB: ComparePlayerBundle | null
+    h2h: ReturnType<typeof findHeadToHeadMatchups> | null
+    sharedTournaments: SharedTournamentRow[]
+  }>({ dataA: null, dataB: null, h2h: null, sharedTournaments: [] })
+  const [compareLoading, setCompareLoading] = useState(false)
 
-  const sharedTournaments = useMemo(() => {
-    if (!playerA || !playerB) return []
-    const tA = db.tournamentsForPlayer(playerA.id)
-    const mapB = new Map(db.tournamentsForPlayer(playerB.id).map((t) => [t.id, t]))
-    return tA
-      .filter((t) => mapB.has(t.id))
-      .map((t) => {
-        const players = db.getTournamentPlayers(t.id)
-        const eA = players.find((p) => p.id === playerA.id)
-        const eB = players.find((p) => p.id === playerB.id)
-        return {
-          tournament: t,
-          rankA: eA?.rank ?? null,
-          ptsA: eA?.points ?? null,
-          rankB: eB?.rank ?? null,
-          ptsB: eB?.points ?? null
+  useEffect(() => {
+    if (!playerA || !playerB || playerA.id === playerB.id) {
+      setCompareBundle({ dataA: null, dataB: null, h2h: null, sharedTournaments: [] })
+      setCompareLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    let active = true
+    setCompareLoading(true)
+    void (async () => {
+      try {
+        await paintFrame()
+        if (!active || controller.signal.aborted) return
+        const budget = createFrameBudget(10)
+        const rosterCache = new Map<string, ReturnType<typeof db.getTournamentPlayers>>()
+        const getRoster = (tid: string) => {
+          let cached = rosterCache.get(tid)
+          if (!cached) {
+            cached = db.getTournamentPlayers(tid)
+            rosterCache.set(tid, cached)
+          }
+          return cached
         }
-      })
-  }, [db, playerA, playerB, revision])
 
-  const saveKey = (value: string) => {
-    setApiKey(value)
-    const clean = sanitizeApiKey(value)
-    if (clean) localStorage.setItem(KEY_STORAGE, clean)
-    else localStorage.removeItem(KEY_STORAGE)
-  }
+        const buildCompareDataAsync = async (player: FollowedPlayer): Promise<ComparePlayerBundle> => {
+          const fide = db.getPlayerFideProfile(player.id)
+          const birthYear = fide?.birthYear ?? player.birthYear ?? null
+          const games = filterGamesByTimeControl(db.gamesForPlayer(player.id), timeControlFilter)
+          const analyses = db.getGameAnalysesMap(games.map((g) => g.id))
+          const playerTournaments = db.tournamentsForPlayer(player.id)
+          const tournamentDates = new Map(playerTournaments.map((t) => [t.id, t.dateText]))
+          const profile = buildPlayerCoachingProfile(player, games, analyses, { tournamentDates, birthYear })
+          await budget.maybeYield(controller.signal)
+          const tournRows = []
+          for (const t of playerTournaments) {
+            const entry = getRoster(t.id).find((p) => p.id === player.id)
+            const pts = entry?.points ?? null
+            const rounds = t.totalRounds ?? null
+            tournRows.push({
+              id: t.id,
+              name: t.name,
+              dateText: t.dateText,
+              rank: entry?.rank ?? null,
+              playersCount: t.playersCount,
+              points: pts,
+              totalRounds: rounds,
+              performance: entry?.performance ?? null,
+              fideRating: entry?.fideRating ?? null,
+              ratingUsed: entry?.ratingUsed ?? null,
+              scorePercent: pts !== null && rounds && rounds > 0 ? Math.round((pts / rounds) * 1000) / 10 : null,
+              isFinal: t.isFinal,
+              currentRound: t.currentRound,
+              federation: t.federation
+            })
+            await budget.maybeYield(controller.signal)
+          }
+          const tournamentProfile = buildTournamentProfile(tournRows)
+          const combinedElo = estimateCombinedElo({
+            stockfishElo: profile.estimatedElo,
+            fideProfile: fide,
+            averagePerformance: tournamentProfile.averagePerformance,
+            games: toTemporalGames(profile.games),
+            tournaments: tournRows,
+            birthYear
+          })
+          return {
+            player,
+            fide,
+            age: ageFromBirthYear(birthYear),
+            profile,
+            tournamentProfile,
+            combinedElo
+          }
+        }
 
-  const handleTestKey = async () => {
-    setTestingKey(true)
-    setKeyStatus(null)
-    try {
-      const clean = sanitizeApiKey(apiKey)
-      saveKey(clean)
-      const res = await testOpenRouterKey(clean)
-      if (res.ok) {
-        setKeyStatus({
-          ok: true,
-          text: (isEs ? 'Token válido' : 'Valid token') + (res.balance !== undefined ? ` · $${res.balance.toFixed(2)}` : '')
-        })
-        setShowKeyConfig(false)
-      } else {
-        setKeyStatus({ ok: false, text: res.error ?? 'Error' })
+        const dataA = await buildCompareDataAsync(playerA)
+        if (!active || controller.signal.aborted) return
+        const dataB = await buildCompareDataAsync(playerB)
+        if (!active || controller.signal.aborted) return
+        const h2h = findHeadToHeadMatchups(db, playerA, playerB)
+        await budget.maybeYield(controller.signal)
+
+        const tA = db.tournamentsForPlayer(playerA.id)
+        const mapB = new Map(db.tournamentsForPlayer(playerB.id).map((t) => [t.id, t]))
+        const sharedTournaments: SharedTournamentRow[] = tA
+          .filter((t) => mapB.has(t.id))
+          .map((t) => {
+            const players = getRoster(t.id)
+            const eA = players.find((p) => p.id === playerA.id)
+            const eB = players.find((p) => p.id === playerB.id)
+            return {
+              tournament: t,
+              rankA: eA?.rank ?? null,
+              ptsA: eA?.points ?? null,
+              rankB: eB?.rank ?? null,
+              ptsB: eB?.points ?? null
+            }
+          })
+
+        if (!active || controller.signal.aborted) return
+        setCompareBundle({ dataA, dataB, h2h, sharedTournaments })
+        setCompareLoading(false)
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return
+        console.error(err)
+        if (active) setCompareLoading(false)
       }
-    } finally {
-      setTestingKey(false)
+    })()
+    return () => {
+      active = false
+      controller.abort()
     }
-  }
+  }, [db, playerA, playerB, revision, timeControlFilter])
+
+  const { dataA, dataB, h2h, sharedTournaments } = compareBundle
 
   const sendCompare = async (promptText: string, isInitial = false) => {
     if (!playerA || !playerB || busy) return
@@ -348,7 +362,6 @@ export function ComparePlayersPage() {
 
       if (controller.signal.aborted) return
       if (!result.rawContent.trim()) return
-      const modelLabel = models.find((m) => m.id === model)?.name ?? model
       persistTurns([
         ...baseTurns,
         { id: `a-${Date.now()}`, role: 'assistant', rawContent: result.rawContent, html: result.html, suggestions: result.suggestions, model: modelLabel }
@@ -375,16 +388,16 @@ export function ComparePlayersPage() {
     [turns]
   )
 
-  if (following.length < 2) {
+  if (!playerA && !playerB && !following.length && db.searchPlayers('', { limit: 2 }).length < 2) {
     return (
       <div className="page">
-        <Link to="/following" className="back-link">
+        <Link to="/players" className="back-link">
           <ArrowLeft size={16} />
-          {intl.formatMessage({ id: 'nav.following' })}
+          {intl.formatMessage({ id: 'nav.players' })}
         </Link>
         <div className="empty-state">
           <Swords size={28} />
-          <h2>{isEs ? 'Necesitas al menos 2 jugadores seguidos' : 'Follow at least 2 players to compare'}</h2>
+          <h2>{isEs ? 'Necesitas al menos 2 jugadores en tu base' : 'Import at least 2 players to compare'}</h2>
           <Link to="/tournaments" className="button button--primary">
             {intl.formatMessage({ id: 'following.emptyCta' })}
           </Link>
@@ -502,62 +515,34 @@ export function ComparePlayersPage() {
         {intl.formatMessage({ id: 'nav.following' })}
       </Link>
 
-      <header className="page-header">
-        <div>
-          <span className="kicker">
-            <Swords size={13} /> Head-to-Head · SQLite + IA
-          </span>
-          <h1>{isEs ? 'Comparar jugadores' : 'Compare players'}</h1>
-          <p>{isEs ? 'Contrasta métricas de Chess-Results, FIDE, Stockfish y análisis IA lado a lado.' : 'Compare Chess-Results, FIDE, Stockfish, and AI coaching side by side.'}</p>
-        </div>
-      </header>
-
-      <section className="compare-picker">
-        <div className="field">
-          <span>{mode === 'sim' ? (isEs ? 'Jugador A (Blancas ♔)' : 'Player A (White ♔)') : isEs ? 'Jugador A' : 'Player A'}</span>
-          <PlayerPicker
-            value={idA}
-            onChange={setIdA}
-            followed={following}
-            selected={playerA}
-            excludeId={idB !== idA ? idB : undefined}
-            disabled={busy}
-            placeholder={isEs ? 'Buscar jugador A…' : 'Search player A…'}
-          />
-        </div>
-        <span className="compare-vs">VS</span>
-        <div className="field">
-          <span>{mode === 'sim' ? (isEs ? 'Jugador B (Negras ♚)' : 'Player B (Black ♚)') : isEs ? 'Jugador B' : 'Player B'}</span>
-          <PlayerPicker
-            value={idB}
-            onChange={setIdB}
-            followed={following}
-            selected={playerB}
-            excludeId={idA !== idB ? idA : undefined}
-            disabled={busy}
-            placeholder={isEs ? 'Buscar jugador B…' : 'Search player B…'}
-          />
-        </div>
-      </section>
-
-      {playerA && playerB && dataA && dataB && playerA.id !== playerB.id ? (
-        <>
-          <div className="time-control-toolbar">
-            <span className="filter-label">{isEs ? 'Modalidad' : 'Time control'}</span>
-            <TimeControlFilter value={timeControlFilter} onChange={setTimeControlFilter} />
-            <span className="time-control-toolbar__hint">
-              {isEs
-                ? 'La comparativa y los perfiles usan solo esta modalidad.'
-                : 'Comparison and profiles use only this time control.'}
-            </span>
+      {mode === 'sim' && playerA && playerB && playerA.id !== playerB.id ? (
+        <div className="sim-compact-bar">
+          <div className="sim-compact-bar__matchup">
+            <strong>♔ {playerA.name}</strong>
+            <span className="compare-vs">vs</span>
+            <strong>♚ {playerB.name}</strong>
+            <button
+              type="button"
+              className="button button--ghost button--sm"
+              onClick={() => setSimPickerOpen((v) => !v)}
+            >
+              {simPickerOpen
+                ? isEs
+                  ? 'Ocultar selector'
+                  : 'Hide picker'
+                : isEs
+                  ? 'Cambiar jugadores'
+                  : 'Change players'}
+            </button>
           </div>
           <div className="compare-mode-tabs" role="tablist">
             <button
               type="button"
               role="tab"
-              aria-selected={mode === 'compare'}
-              className={`button button--sm ${mode === 'compare' ? 'button--primary' : 'button--outline'}`}
+              aria-selected={false}
+              className="button button--sm button--outline"
               onClick={() => {
+                setSimPickerOpen(false)
                 setMode('compare')
                 setSearchParams({}, { replace: true })
               }}
@@ -567,8 +552,8 @@ export function ComparePlayersPage() {
             <button
               type="button"
               role="tab"
-              aria-selected={mode === 'sim'}
-              className={`button button--sm ${mode === 'sim' ? 'button--primary' : 'button--outline'}`}
+              aria-selected={true}
+              className="button button--sm button--primary"
               onClick={() => {
                 setMode('sim')
                 setSearchParams({ mode: 'sim' }, { replace: true })
@@ -577,21 +562,114 @@ export function ComparePlayersPage() {
               <Play size={14} /> {isEs ? 'Simulador de Partida en Vivo' : 'Live Match Simulator'}
             </button>
           </div>
+        </div>
+      ) : (
+        <header className="page-header">
+          <div>
+            <span className="kicker">
+              <Swords size={13} /> Head-to-Head · SQLite + IA
+            </span>
+            <h1>{isEs ? 'Comparar jugadores' : 'Compare players'}</h1>
+            <p>{isEs ? 'Contrasta métricas de Chess-Results, FIDE, Stockfish y análisis IA lado a lado.' : 'Compare Chess-Results, FIDE, Stockfish, and AI coaching side by side.'}</p>
+          </div>
+        </header>
+      )}
+
+      {mode !== 'sim' || simPickerOpen || !playerA || !playerB || playerA.id === playerB.id ? (
+        <section className="compare-picker">
+          <div className="field">
+            <span>{mode === 'sim' ? (isEs ? 'Jugador A (Blancas ♔)' : 'Player A (White ♔)') : isEs ? 'Jugador A' : 'Player A'}</span>
+            <PlayerPicker
+              value={idA}
+              onChange={setIdA}
+              followed={following}
+              selected={playerA}
+              excludeId={idB !== idA ? idB : undefined}
+              disabled={busy}
+              placeholder={isEs ? 'Buscar jugador A…' : 'Search player A…'}
+            />
+          </div>
+          <span className="compare-vs">VS</span>
+          <div className="field">
+            <span>{mode === 'sim' ? (isEs ? 'Jugador B (Negras ♚)' : 'Player B (Black ♚)') : isEs ? 'Jugador B' : 'Player B'}</span>
+            <PlayerPicker
+              value={idB}
+              onChange={setIdB}
+              followed={following}
+              selected={playerB}
+              excludeId={idA !== idB ? idA : undefined}
+              disabled={busy}
+              placeholder={isEs ? 'Buscar jugador B…' : 'Search player B…'}
+            />
+          </div>
+        </section>
+      ) : null}
+
+      {compareLoading ? (
+        <LoadingState
+          compact
+          title={isEs ? 'Calculando comparativa…' : 'Computing player comparison…'}
+          subtitle={isEs ? 'Cruzando torneos, H2H y métricas Stockfish.' : 'Cross-referencing tournaments, H2H, and Stockfish metrics.'}
+        />
+      ) : playerA && playerB && dataA && dataB && playerA.id !== playerB.id ? (
+        <>
+          {mode !== 'sim' || simPickerOpen ? (
+            <div className="time-control-toolbar">
+              <span className="filter-label">{isEs ? 'Modalidad' : 'Time control'}</span>
+              <TimeControlFilter value={timeControlFilter} onChange={setTimeControlFilter} />
+              <span className="time-control-toolbar__hint">
+                {isEs
+                  ? 'La comparativa y los perfiles usan solo esta modalidad.'
+                  : 'Comparison and profiles use only this time control.'}
+              </span>
+            </div>
+          ) : null}
+          {mode !== 'sim' ? (
+            <div className="compare-mode-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'compare'}
+                className="button button--sm button--primary"
+                onClick={() => {
+                  setMode('compare')
+                  setSearchParams({}, { replace: true })
+                }}
+              >
+                <Swords size={14} /> {isEs ? 'Comparativa y Duelo IA' : 'Comparison & AI Duel'}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={false}
+                className="button button--sm button--outline"
+                onClick={() => {
+                  setSimPickerOpen(false)
+                  setMode('sim')
+                  setSearchParams({ mode: 'sim' }, { replace: true })
+                }}
+              >
+                <Play size={14} /> {isEs ? 'Simulador de Partida en Vivo' : 'Live Match Simulator'}
+              </button>
+            </div>
+          ) : null}
 
           {mode === 'sim' ? (
-            <LiveMatchSimulator
-              db={db}
-              whitePlayer={playerA}
-              blackPlayer={playerB}
-              initialSimMode={initialSimMode}
-              initialCloneId={requestedCloneId}
-              onSwapColors={() => {
-                const prevA = idA
-                setIdA(idB)
-                setIdB(prevA)
-              }}
-              onSavedToDb={refresh}
-            />
+            <Suspense fallback={<LoadingState compact />}>
+              <LiveMatchSimulator
+                db={db}
+                whitePlayer={playerA}
+                blackPlayer={playerB}
+                initialSimMode={initialSimMode}
+                initialCloneId={requestedCloneId}
+                onSwapColors={() => {
+                  const prevA = idA
+                  setIdA(idB)
+                  setIdB(prevA)
+                }}
+                onSavedToDb={refresh}
+              />
+            </Suspense>
           ) : (
             <>
           <section className="coach-card">
@@ -747,9 +825,6 @@ export function ComparePlayersPage() {
                 <h2>{isEs ? 'Análisis comparativo del Entrenador IA' : 'AI Coach Comparison'}</h2>
               </div>
               <div className="ai-coach-head__actions">
-                <button type="button" className="button button--outline button--sm" onClick={() => setShowKeyConfig((v) => !v)}>
-                  <KeyRound size={14} /> {isEs ? 'Token OpenRouter' : 'OpenRouter token'}
-                </button>
                 {combinedHtml ? (
                   <button
                     type="button"
@@ -767,37 +842,15 @@ export function ComparePlayersPage() {
               </div>
             </div>
 
-            {showKeyConfig ? (
-              <div className="ai-key-box">
-                <div className="ai-key-box__row">
-                  <label className="field">
-                    <span>Token OpenRouter</span>
-                    <input type="password" value={apiKey} onChange={(e) => saveKey(e.target.value)} placeholder="sk-or-v1-..." />
-                  </label>
-                  <label className="field">
-                    <span>{isEs ? 'Modelo' : 'Model'}</span>
-                    <select
-                      value={model}
-                      onChange={(e) => {
-                        setModel(e.target.value)
-                        localStorage.setItem(MODEL_STORAGE, e.target.value)
-                      }}
-                    >
-                      {models.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button type="button" className="button button--outline button--sm" onClick={handleTestKey} disabled={testingKey || !apiKey.trim()}>
-                    {testingKey ? <LoaderCircle size={14} className="spin" /> : <CheckCircle2 size={14} />}
-                    {isEs ? 'Probar y guardar' : 'Test & save'}
-                  </button>
-                </div>
-                {keyStatus ? <p className={keyStatus.ok ? 'ai-key-status is-ok' : 'ai-key-status is-err'}>{keyStatus.text}</p> : null}
-              </div>
-            ) : null}
+            <AiStatusStrip
+              apiKey={apiKey}
+              onApiKeyChange={setApiKey}
+              model={model}
+              onModelChange={setModel}
+              disabled={busy}
+              forceOpen={showKeyConfig}
+              onForceOpenChange={setShowKeyConfig}
+            />
 
             <div className="ai-coach-launch">
               <button type="button" className="button button--primary" disabled={busy} onClick={() => sendCompare('', true)}>

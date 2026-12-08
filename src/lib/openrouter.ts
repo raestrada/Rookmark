@@ -2,6 +2,17 @@
 // Adapted from Rumbo Libre's local-first OpenRouter integration.
 
 export const DEFAULT_OPENROUTER_MODEL = 'deepseek/deepseek-v4.1-flash'
+export const OPENROUTER_KEY_STORAGE = 'rookmark.openrouter.key'
+export const OPENROUTER_MODEL_STORAGE = 'rookmark.openrouter.model'
+
+export const SUGGESTED_OPENROUTER_MODELS: Array<{ id: string; name: string; context: number }> = [
+  { id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek v4.1 Flash (Recomendado)', context: 128000 },
+  { id: 'deepseek/deepseek-v4.1-pro', name: 'DeepSeek v4.1 Pro', context: 128000 },
+  { id: 'moonshotai/kimi-k2.5', name: 'Kimi K2.5 (Moonshot)', context: 256000 },
+  { id: 'z-ai/glm-5', name: 'GLM-5 (Z.ai)', context: 128000 },
+  { id: 'google/gemini-2.5-flash', name: 'Gemini 2.5 Flash', context: 1000000 }
+]
+
 const BASE = 'https://openrouter.ai/api/v1'
 
 export interface OpenRouterMessage {

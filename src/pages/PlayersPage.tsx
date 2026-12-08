@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Heart, Search, Users } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Heart, LoaderCircle, Search, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
@@ -7,6 +7,7 @@ import { useToast } from '../contexts/ToastContext'
 import type { PlayerDirectoryEntry } from '../types'
 import { FederationFlag } from '../components/FederationFlag'
 import { Pagination } from '../components/Pagination'
+import { PlayersHubNav } from '../components/PlayersHubNav'
 import { cx, formatNumber } from '../lib/utils'
 
 type DirectorySort = 'relevance' | 'name' | 'rating' | 'tournaments' | 'games'
@@ -93,10 +94,7 @@ export function PlayersPage() {
           </p>
         </div>
         <div className="row-actions">
-          <Link to="/following" className="button button--outline">
-            <Heart size={16} />
-            {isEs ? 'Siguiendo' : 'Following'}
-          </Link>
+          <PlayersHubNav />
         </div>
       </header>
 
@@ -184,6 +182,7 @@ export function PlayersPage() {
 
           <div className="toolbar" style={{ padding: 0, border: 0, background: 'transparent' }}>
             <span className="result-count">
+              {query !== deferredQuery ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : null}
               {isEs
                 ? `${formatNumber(result.total, locale)} ${result.total === 1 ? 'jugador' : 'jugadores'}`
                 : `${formatNumber(result.total, locale)} ${result.total === 1 ? 'player' : 'players'}`}

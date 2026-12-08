@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
   ArrowUpDown,
   CheckCircle2,
+  ChevronDown,
   Clock3,
   ExternalLink,
   FileUp,
@@ -25,6 +26,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
+import { useActivity } from '../contexts/ActivityContext'
 import type {
   ParsedPlayer,
   Tournament,
@@ -51,8 +53,12 @@ import { cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fi
 import { updateTournamentFromChessResults } from '../lib/tournamentUpdates'
 import { ImportDialog } from '../components/ImportDialog'
 import { Modal } from '../components/Modal'
-import { TournamentPredictionTab } from '../components/TournamentPredictionTab'
+import { LoadingState } from '../components/LoadingState'
 import { FederationFlag } from '../components/FederationFlag'
+
+const TournamentPredictionTab = lazy(() =>
+  import('../components/TournamentPredictionTab').then((module) => ({ default: module.TournamentPredictionTab }))
+)
 
 type SortKey = 'rank' | 'name' | 'rating' | 'fide' | 'national' | 'age' | 'points'
 
@@ -63,7 +69,10 @@ export function TournamentPage() {
   const navigate = useNavigate()
   const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
+  const { beginActivity, updateActivity, endActivity } = useActivity()
   const [tournament, setTournament] = useState<Tournament | null>(null)
+  const [initialLoading, setInitialLoading] = useState(true)
+  const [removing, setRemoving] = useState(false)
   const [players, setPlayers] = useState<TournamentPlayer[]>([])
   const [snapshots, setSnapshots] = useState<TournamentSnapshot[]>([])
   const [pairings, setPairings] = useState<TournamentPairing[]>([])
@@ -72,12 +81,16 @@ export function TournamentPage() {
   const [sortKey, setSortKey] = useState<SortKey>('rank')
   const [sortAsc, setSortAsc] = useState(true)
   const [mobileFilters, setMobileFilters] = useState(false)
+  const [showDesktopFilters, setShowDesktopFilters] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1360 : true
+  )
   const [selected, setSelected] = useState<TournamentPlayer | null>(null)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [snapshotOpen, setSnapshotOpen] = useState<TournamentSnapshot | null>(null)
   const [r1Pairing, setR1Pairing] = useState<PersistedRound1Pairing | null>(null)
   const [r1ColorMode, setR1ColorMode] = useState<'top' | 'bottom'>('top')
-  const [activeTab, setActiveTab] = useState<'details' | 'pairing' | 'rounds' | 'prediction'>('details')
+  const [activeTab, setActiveTab] = useState<'details' | 'rounds' | 'prediction'>('details')
+  const [pairingsSubMode, setPairingsSubMode] = useState<'published' | 'r1'>('published')
   const [pairingRound, setPairingRound] = useState<number | null>(null)
   const [r1Busy, setR1Busy] = useState(false)
   const [r1Progress, setR1Progress] = useState<{ done: number; total: number } | null>(null)
@@ -96,7 +109,10 @@ export function TournamentPage() {
   const prevTournamentIdRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
-    if (!id) return
+    if (!id) {
+      setInitialLoading(false)
+      return
+    }
     setTournament(db.getTournament(id))
     setPlayers(db.getTournamentPlayers(id))
     setSnapshots(db.listSnapshots(id))
@@ -112,10 +128,32 @@ export function TournamentPage() {
       setSelected(null)
       setPairingRound(null)
     }
+    setInitialLoading(false)
   }, [db, id, revision])
 
   const isEs = locale.startsWith('es')
   const isUnstarted = tournament ? isTournamentUnstarted(tournament) : false
+  const hasPublishedPairings = pairings.length > 0
+  const hasRound1Simulator = isUnstarted || Boolean(r1Pairing)
+  const effectivePairingsMode =
+    hasPublishedPairings && hasRound1Simulator
+      ? pairingsSubMode
+      : hasPublishedPairings
+        ? 'published'
+        : 'r1'
+  const activeFilterCount =
+    (filters.minAge ? 1 : 0) +
+    (filters.maxAge ? 1 : 0) +
+    (filters.minFide ? 1 : 0) +
+    (filters.maxFide ? 1 : 0) +
+    (filters.minNational ? 1 : 0) +
+    (filters.maxNational ? 1 : 0) +
+    (filters.minRating ? 1 : 0) +
+    (filters.maxRating ? 1 : 0) +
+    (filters.federation ? 1 : 0) +
+    (filters.title ? 1 : 0) +
+    (filters.followedOnly ? 1 : 0) +
+    (filters.unratedOnly ? 1 : 0)
   const r1BoardsPager = usePagination(r1Pairing?.boards ?? [], 15, `${tournament?.id ?? ''}:${r1Pairing?.calculatedAt ?? ''}`)
 
   useEffect(() => {
@@ -129,6 +167,13 @@ export function TournamentPage() {
     const controller = new AbortController()
     sourceAbortRef.current = controller
     setSourceUpdating(true)
+    const actId = `tournament-sync-${tournament.id}`
+    beginActivity(actId, {
+      label: tournament.name,
+      detail: isEs ? 'Iniciando descarga…' : 'Starting sync…',
+      percent: 0,
+      onCancel: () => controller.abort()
+    })
     setSourceProgress({
       round: 0,
       totalRounds: tournament.totalRounds ?? 0,
@@ -140,6 +185,16 @@ export function TournamentPage() {
       const result = await updateTournamentFromChessResults(db, tournament, {
         signal: controller.signal,
         onProgress: (progress) => {
+          updateActivity(actId, {
+            detail:
+              progress.totalRounds > 0
+                ? `${isEs ? 'Ronda' : 'Round'} ${progress.round}/${progress.totalRounds}`
+                : `${progress.snapshots} ${isEs ? 'cortes' : 'snaps'}`,
+            percent:
+              progress.totalRounds > 0
+                ? Math.min(100, Math.max(5, Math.round((progress.round / progress.totalRounds) * 100)))
+                : 35
+          })
           setSourceProgress((current) =>
             current
               ? {
@@ -177,6 +232,7 @@ export function TournamentPage() {
         )
       }
     } finally {
+      endActivity(actId)
       sourceAbortRef.current = null
       setSourceProgress(null)
       setSourceUpdating(false)
@@ -359,12 +415,17 @@ export function TournamentPage() {
   }
 
   const removeTournament = async () => {
-    if (!tournament) return
+    if (!tournament || removing) return
     if (!window.confirm(intl.formatMessage({ id: 'tournament.removeConfirm' }))) return
-    await db.removeTournament(tournament.id)
-    refresh()
-    showToast(intl.formatMessage({ id: 'tournament.remove' }), 'info')
-    navigate('/tournaments')
+    setRemoving(true)
+    try {
+      await db.removeTournament(tournament.id)
+      refresh()
+      showToast(intl.formatMessage({ id: 'tournament.remove' }), 'info')
+      navigate('/tournaments')
+    } finally {
+      setRemoving(false)
+    }
   }
 
   const sourceUrl = safeExternalUrl(tournament?.sourceUrl)
@@ -398,6 +459,12 @@ export function TournamentPage() {
             .sort((a, b) => (a.board ?? 9999) - (b.board ?? 9999)),
     [pairings, currentPairingRound]
   )
+  const pairingsPager = usePagination(currentPairings, 25, `${tournament?.id ?? ''}:${currentPairingRound ?? ''}`)
+  const sortedSnapshotPlayers = useMemo(
+    () => [...snapshotPlayers].sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999)),
+    [snapshotPlayers]
+  )
+  const snapshotPager = usePagination(sortedSnapshotPlayers, 25, snapshotOpen?.id ?? '')
   const snapshotTitle = snapshotOpen
     ? snapshotOpen.isFinal
       ? isEs
@@ -415,6 +482,14 @@ export function TournamentPage() {
             ? 'Corte del torneo'
             : 'Tournament snapshot'
     : ''
+
+  if (initialLoading) {
+    return (
+      <div className="page">
+        <LoadingState compact title={intl.formatMessage({ id: 'common.loading' })} />
+      </div>
+    )
+  }
 
   if (!tournament) {
     return (
@@ -562,8 +637,13 @@ export function TournamentPage() {
           >
             <FileUp size={17} />
           </button>
-          <button className="icon-button icon-button--danger" onClick={removeTournament} title={intl.formatMessage({ id: 'tournament.remove' })}>
-            <Trash2 size={18} />
+          <button
+            className="icon-button icon-button--danger"
+            onClick={removeTournament}
+            disabled={removing}
+            title={intl.formatMessage({ id: 'tournament.remove' })}
+          >
+            {removing ? <LoaderCircle size={18} className="spin" /> : <Trash2 size={18} />}
           </button>
         </div>
       </header>
@@ -633,7 +713,7 @@ export function TournamentPage() {
         </div>
       ) : null}
 
-      {players.length >= 2 || isUnstarted || r1Pairing ? (
+      {players.length >= 2 || hasPublishedPairings || hasRound1Simulator ? (
         <nav className="dash-tabs" role="tablist" aria-label={tournament.name}>
           <button
             type="button"
@@ -642,9 +722,9 @@ export function TournamentPage() {
             className={cx('dash-tab', activeTab === 'details' && 'is-active')}
             onClick={() => setActiveTab('details')}
           >
-            <Trophy size={15} /> {isEs ? 'Detalle del torneo' : 'Tournament details'} ({players.length})
+            <Trophy size={15} /> {isEs ? 'Clasificación' : 'Standings'} ({players.length})
           </button>
-          {pairings.length ? (
+          {hasPublishedPairings || hasRound1Simulator ? (
             <button
               type="button"
               role="tab"
@@ -652,19 +732,8 @@ export function TournamentPage() {
               className={cx('dash-tab', activeTab === 'rounds' && 'is-active')}
               onClick={() => setActiveTab('rounds')}
             >
-              <Swords size={15} /> {isEs ? 'Emparejamientos' : 'Pairings'} ({pairings.length})
-            </button>
-          ) : null}
-          {isUnstarted || r1Pairing ? (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'pairing'}
-              className={cx('dash-tab', activeTab === 'pairing' && 'is-active')}
-              onClick={() => setActiveTab('pairing')}
-            >
-              <Swords size={15} /> {isEs ? 'Emparejamiento R1' : 'Round 1 pairing'}
-              {r1Pairing ? ` (${r1Pairing.boards.length})` : ''}
+              <Swords size={15} /> {isEs ? 'Emparejamientos' : 'Pairings'}{' '}
+              ({hasPublishedPairings ? pairings.length : r1Pairing ? r1Pairing.boards.length : 'R1'})
             </button>
           ) : null}
           {players.length >= 2 ? (
@@ -681,7 +750,33 @@ export function TournamentPage() {
         </nav>
       ) : null}
 
-      {(isUnstarted || r1Pairing) && activeTab === 'pairing' ? (
+      {activeTab === 'rounds' && hasPublishedPairings && hasRound1Simulator ? (
+        <div className="submode-toolbar">
+          <div className="mode-switch" role="tablist" aria-label={isEs ? 'Vista de emparejamientos' : 'Pairings view'}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectivePairingsMode === 'published'}
+              className={cx('mode-switch__btn', effectivePairingsMode === 'published' && 'is-active')}
+              onClick={() => setPairingsSubMode('published')}
+            >
+              {isEs ? `Rondas publicadas (${pairings.length})` : `Published rounds (${pairings.length})`}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectivePairingsMode === 'r1'}
+              className={cx('mode-switch__btn', effectivePairingsMode === 'r1' && 'is-active')}
+              onClick={() => setPairingsSubMode('r1')}
+            >
+              {isEs ? 'Simulador Ronda 1 FIDE' : 'Round 1 FIDE simulator'}
+              {r1Pairing ? ` (${r1Pairing.boards.length})` : ''}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {activeTab === 'rounds' && hasRound1Simulator && effectivePairingsMode === 'r1' ? (
         <section className="coach-card" style={{ marginBottom: 18 }}>
           <div className="coach-card__head">
             <div>
@@ -815,15 +910,17 @@ export function TournamentPage() {
       ) : null}
 
       {activeTab === 'prediction' && players.length >= 2 ? (
-        <TournamentPredictionTab
-          tournament={tournament}
-          players={players}
-          onSelectPlayer={(player) => setSelected(player)}
-          onPlayersRefreshed={(fresh) => setPlayers(fresh)}
-        />
+        <Suspense fallback={<LoadingState compact />}>
+          <TournamentPredictionTab
+            tournament={tournament}
+            players={players}
+            onSelectPlayer={(player) => setSelected(player)}
+            onPlayersRefreshed={(fresh) => setPlayers(fresh)}
+          />
+        </Suspense>
       ) : null}
 
-      {activeTab === 'rounds' ? (
+      {activeTab === 'rounds' && hasPublishedPairings && effectivePairingsMode === 'published' ? (
         <section className="standings-panel">
           <div className="standings-toolbar">
             <div className="snapshot-chips">
@@ -853,7 +950,7 @@ export function TournamentPage() {
                 </tr>
               </thead>
               <tbody>
-                {currentPairings.map((pairing) => (
+                {pairingsPager.pagedItems.map((pairing) => (
                   <tr key={pairing.id}>
                     <td>{pairing.board ?? '—'}</td>
                     <td className="align-left">
@@ -900,11 +997,19 @@ export function TournamentPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={pairingsPager.page}
+            totalPages={pairingsPager.totalPages}
+            totalItems={pairingsPager.totalItems}
+            pageSize={pairingsPager.pageSize}
+            onPageChange={pairingsPager.setPage}
+            onPageSizeChange={pairingsPager.setPageSize}
+          />
         </section>
       ) : null}
 
       {activeTab === 'details' ? (
-      <div className="tournament-layout">
+      <div className={cx('tournament-layout', !showDesktopFilters && 'tournament-layout--no-filters')}>
         <PlayerFiltersPanel
           players={players}
           filters={filters}
@@ -923,33 +1028,25 @@ export function TournamentPage() {
                 placeholder={intl.formatMessage({ id: 'common.search' })}
               />
             </label>
+            <button
+              type="button"
+              className="button button--outline button--sm desktop-filter-toggle"
+              aria-expanded={showDesktopFilters}
+              onClick={() => setShowDesktopFilters((v) => !v)}
+            >
+              <SlidersHorizontal size={15} />
+              {intl.formatMessage({ id: 'common.filters' })}
+              {activeFilterCount > 0 ? <span className="soft-badge">{activeFilterCount}</span> : null}
+              <ChevronDown size={14} />
+            </button>
             <span className="result-count">
               {intl.formatMessage({ id: 'common.playersCount' }, { count: filtered.length })}
             </span>
             <button className="button button--outline filter-trigger" onClick={() => setMobileFilters(true)}>
               <SlidersHorizontal size={16} />
               {intl.formatMessage({ id: 'common.filters' })}
+              {activeFilterCount > 0 ? <span className="soft-badge">{activeFilterCount}</span> : null}
             </button>
-            <label className="sort-select">
-              <span className="sr-only">{intl.formatMessage({ id: 'tournament.rank' })}</span>
-              <select
-                value={sortKey}
-                onChange={(event) => {
-                  const key = event.target.value as SortKey
-                  setSortKey(key)
-                  setSortAsc(key === 'rank' || key === 'name' || key === 'age')
-                }}
-                aria-label={intl.formatMessage({ id: 'common.filters' })}
-              >
-                <option value="rank">{intl.formatMessage({ id: 'tournament.rank' })}</option>
-                <option value="name">{intl.formatMessage({ id: 'common.player' })}</option>
-                <option value="rating">{intl.formatMessage({ id: 'tournament.rating' })}</option>
-                <option value="fide">{intl.formatMessage({ id: 'tournament.eloFide' })}</option>
-                <option value="national">{intl.formatMessage({ id: 'tournament.eloNational' })}</option>
-                <option value="age">{intl.formatMessage({ id: 'tournament.age' })}</option>
-                <option value="points">{intl.formatMessage({ id: 'tournament.points' })}</option>
-              </select>
-            </label>
           </div>
 
           {sorted.length ? (
@@ -1117,6 +1214,7 @@ export function TournamentPage() {
         wide
       >
         {snapshotPlayers.length ? (
+        <>
           <div className="table-scroll standings-table-wrap">
             <table className="standings-table">
               <thead>
@@ -1132,9 +1230,7 @@ export function TournamentPage() {
                 </tr>
               </thead>
               <tbody>
-                {[...snapshotPlayers]
-                  .sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999))
-                  .map((player, index) => (
+                {snapshotPager.pagedItems.map((player, index) => (
                     <tr key={`${player.name}-${player.fideId ?? index}`}>
                       <td>{player.rank ?? '—'}</td>
                       <td className="align-left">
@@ -1158,6 +1254,15 @@ export function TournamentPage() {
               </tbody>
             </table>
           </div>
+          <Pagination
+            page={snapshotPager.page}
+            totalPages={snapshotPager.totalPages}
+            totalItems={snapshotPager.totalItems}
+            pageSize={snapshotPager.pageSize}
+            onPageChange={snapshotPager.setPage}
+            onPageSizeChange={snapshotPager.setPageSize}
+          />
+        </>
         ) : (
           <div className="empty-state empty-state--compact">
             <Clock3 size={26} />

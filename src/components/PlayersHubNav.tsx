@@ -1,0 +1,39 @@
+import { Heart, Swords, Users } from 'lucide-react'
+import { NavLink } from 'react-router-dom'
+import { useIntl } from 'react-intl'
+import { useLocale } from '../contexts/LocaleContext'
+import { cx } from '../lib/utils'
+
+export function PlayersHubNav() {
+  const intl = useIntl()
+  const { locale } = useLocale()
+  const isEs = locale.startsWith('es')
+
+  return (
+    <nav className="players-hub-nav" aria-label={intl.formatMessage({ id: 'nav.players' })}>
+      <NavLink
+        to="/players"
+        end
+        className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}
+      >
+        <Users size={15} />
+        <span>{isEs ? 'Directorio' : 'Directory'}</span>
+      </NavLink>
+      <NavLink
+        to="/following"
+        end
+        className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}
+      >
+        <Heart size={15} />
+        <span>{intl.formatMessage({ id: 'nav.following' })}</span>
+      </NavLink>
+      <NavLink
+        to="/following/compare"
+        className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}
+      >
+        <Swords size={15} />
+        <span>{isEs ? 'Comparar y Simular' : 'Compare & Simulate'}</span>
+      </NavLink>
+    </nav>
+  )
+}

@@ -250,17 +250,14 @@ interface ChessResultsMetadata {
   snapshotType: ParsedTournament['snapshotType']
 }
 
-function extractChessResultsMetadata(workbook: XLSX.WorkBook): ChessResultsMetadata {
+function extractChessResultsMetadata(
+  sheetNames: string[],
+  sheetRowsMap: Map<string, unknown[][]>
+): ChessResultsMetadata {
   const lines: string[] = []
-  for (const sheetName of workbook.SheetNames) {
-    const sheet = workbook.Sheets[sheetName]
-    if (!sheet) continue
-    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
-      header: 1,
-      defval: null,
-      raw: true,
-      blankrows: false
-    })
+  for (const sheetName of sheetNames) {
+    const rows = sheetRowsMap.get(sheetName)
+    if (!rows) continue
     for (const row of rows.slice(0, 40)) {
       const first = cleanText(row[0])
       if (first) lines.push(first)
@@ -364,17 +361,27 @@ export function parseSpreadsheetBuffer(buffer: ArrayBuffer, metadata: ImportMeta
   const warnings: string[] = []
   let bestFederation: string | null = null
   const federationCounts = new Map<string, number>()
-  const sourceMetadata = extractChessResultsMetadata(workbook)
+  const sheetRowsMap = new Map<string, unknown[][]>()
 
   for (const sheetName of workbook.SheetNames) {
     const sheet = workbook.Sheets[sheetName]
     if (!sheet) continue
-    const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
-      header: 1,
-      defval: null,
-      raw: true,
-      blankrows: false
-    })
+    sheetRowsMap.set(
+      sheetName,
+      XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+        header: 1,
+        defval: null,
+        raw: true,
+        blankrows: false
+      })
+    )
+  }
+
+  const sourceMetadata = extractChessResultsMetadata(workbook.SheetNames, sheetRowsMap)
+
+  for (const sheetName of workbook.SheetNames) {
+    const rows = sheetRowsMap.get(sheetName)
+    if (!rows) continue
     const header = findHeaderRow(rows, sourceMetadata.isChessResults)
     if (!header) continue
 

@@ -4,8 +4,6 @@ import {
   chessResultsTournamentSourceKey,
   chessResultsTournamentSourceUrl
 } from './chessResultsTournaments'
-import { parseSpreadsheetBuffer } from './spreadsheet'
-import { parseChessResultsPairings } from './chessResultsPairings'
 import { resolveChessResultsTnr } from './chessResultsTournamentSearch'
 
 export interface TournamentUpdateStore {
@@ -167,6 +165,11 @@ export async function updateTournamentFromChessResults(
       options.signal
     ))
   if (!tnr) throw new Error('missing-chess-results-tnr')
+
+  const [{ parseSpreadsheetBuffer }, { parseChessResultsPairings }] = await Promise.all([
+    import('./spreadsheet'),
+    import('./chessResultsPairings')
+  ])
 
   const sourceUrl = chessResultsTournamentSourceUrl(tnr)
   const sourceKey = chessResultsTournamentSourceKey(tnr)

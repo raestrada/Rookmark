@@ -68,15 +68,13 @@ export function PlayerDrawer({ player, followed, onClose, onToggleFollow }: Play
                 <Heart size={16} fill={followed ? 'currentColor' : 'none'} />
                 {intl.formatMessage({ id: followed ? 'player.following' : 'player.follow' })}
               </button>
-              {followed ? (
-                <Link
-                  to={`/following/${player.id}`}
-                  className="button button--outline"
-                  onClick={onClose}
-                >
-                  {locale.startsWith('es') ? 'Ver perfil completo' : 'Open full profile'} <ArrowRight size={14} />
-                </Link>
-              ) : null}
+              <Link
+                to={`/following/${player.id}`}
+                className="button button--outline"
+                onClick={onClose}
+              >
+                {locale.startsWith('es') ? 'Ver perfil completo' : 'Open full profile'} <ArrowRight size={14} />
+              </Link>
               {safeFideId ? (
                 <a
                   className="button button--ghost"

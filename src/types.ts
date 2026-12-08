@@ -166,6 +166,27 @@ export interface ParsedGame {
   lichessUrl: string | null
   /** Half-moves actually present in the PGN (0 when unknown). */
   plies: number
+  /** Optional canonical identity hash computed during PGN parsing. */
+  identityKey?: string
+}
+
+export interface GameAnalysisSummary {
+  gameId: string
+  depth: number
+  analyzedAt: string
+  whiteAccuracy: number
+  blackAccuracy: number
+  whiteAcpl: number
+  blackAcpl: number
+  whiteBlunders: number
+  blackBlunders: number
+  whiteMistakes: number
+  blackMistakes: number
+  whiteBrilliant: number
+  blackBrilliant: number
+  openingEco: string | null
+  openingName: string | null
+  plies: number
 }
 
 export interface ParsedPairing {

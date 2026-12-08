@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js'
 import type { ParsedGame } from '../types'
+import { createFrameBudget } from './asyncYield'
 import { cleanText, hashString, normalizeName, START_FEN } from './utils'
 
 export interface ReplayMove {
@@ -91,6 +92,69 @@ function loadPgnLenient(chess: Chess, pgn: string): string {
   }
 }
 
+const REPLAY_LRU_LIMIT = 160
+const replayCache = new Map<string, GameReplay>()
+
+export function clearReplayCache(): void {
+  replayCache.clear()
+}
+
+function replayCacheKey(pgn: string): string {
+  return `${pgn.length}:${hashString(pgn)}`
+}
+
+function parseSinglePgnChunk(chunk: string, source: string, lichessId: string | null): ParsedGame {
+  const chess = new Chess()
+  const loadedChunk = loadPgnLenient(chess, chunk)
+  const headers = chess.getHeaders()
+  const history = chess.history({ verbose: true })
+  if (history.length === 0) {
+    throw new Error('A game without moves was skipped.')
+  }
+  const normalized = loadedChunk.replace(/\s+/g, ' ')
+  const white = header(headers, 'White') ?? 'White'
+  const black = header(headers, 'Black') ?? 'Black'
+  const gameUrl = header(headers, 'GameURL')
+  const site = header(headers, 'Site')
+  const lichessUrl = gameUrl?.startsWith('https://lichess.org/')
+    ? gameUrl
+    : site?.match(/https:\/\/lichess\.org\/(?:game\/export\/)?[A-Za-z0-9]{8,12}$/)?.[0] ?? null
+  const urlId = lichessUrl?.match(/\/([A-Za-z0-9]{8,12})\/?$/)?.[1] ?? null
+  const plies = history.length
+  const headerResult = header(headers, 'Result') ?? '*'
+  // The final position is ground truth: broadcasts and manual entries often
+  // store the opposite result. If the game ends in mate, trust the mate.
+  const mateResult = chess.isCheckmate() ? (chess.turn() === 'w' ? '0-1' : '1-0') : null
+  let result = headerResult
+  let storedPgn = loadedChunk
+  if (mateResult && mateResult !== headerResult) {
+    result = mateResult
+    storedPgn = loadedChunk.replace(/^\[Result\s+"[^"]*"\]$/m, `[Result "${mateResult}"]`)
+    if (storedPgn === loadedChunk) {
+      // No header line: fix the movetext terminator instead.
+      storedPgn = `${loadedChunk.trimEnd().replace(/\s*(1-0|0-1|1\/2-1\/2|\*)\s*$/, '')} ${mateResult}`
+    }
+  }
+  const uciMoves = history.map((move) => `${move.from}${move.to}${move.promotion ?? ''}`).join(' ')
+  const identityKey = hashString(`${canonicalName(white)}|${canonicalName(black)}|${uciMoves}`)
+  return {
+    id: `game-${hashString(normalized)}`,
+    white,
+    black,
+    event: header(headers, 'Event'),
+    site,
+    date: header(headers, 'Date')?.replace(/\./g, '-') ?? null,
+    round: header(headers, 'Round'),
+    result,
+    pgn: storedPgn,
+    source,
+    lichessId: lichessId ?? urlId,
+    lichessUrl,
+    plies,
+    identityKey
+  }
+}
+
 export function parsePgnGames(
   pgn: string,
   source = 'pgn',
@@ -100,52 +164,7 @@ export function parsePgnGames(
   const errors: string[] = []
   for (const chunk of splitPgnText(pgn)) {
     try {
-      const chess = new Chess()
-      const loadedChunk = loadPgnLenient(chess, chunk)
-      const headers = chess.getHeaders()
-      if (chess.history().length === 0) {
-        errors.push('A game without moves was skipped.')
-        continue
-      }
-      const normalized = loadedChunk.replace(/\s+/g, ' ')
-      const white = header(headers, 'White') ?? 'White'
-      const black = header(headers, 'Black') ?? 'Black'
-      const gameUrl = header(headers, 'GameURL')
-      const site = header(headers, 'Site')
-      const lichessUrl = gameUrl?.startsWith('https://lichess.org/')
-        ? gameUrl
-        : site?.match(/https:\/\/lichess\.org\/(?:game\/export\/)?[A-Za-z0-9]{8,12}$/)?.[0] ?? null
-      const urlId = lichessUrl?.match(/\/([A-Za-z0-9]{8,12})\/?$/)?.[1] ?? null
-      const plies = chess.history().length
-      const headerResult = header(headers, 'Result') ?? '*'
-      // The final position is ground truth: broadcasts and manual entries often
-      // store the opposite result. If the game ends in mate, trust the mate.
-      const mateResult = chess.isCheckmate() ? (chess.turn() === 'w' ? '0-1' : '1-0') : null
-      let result = headerResult
-      let storedPgn = loadedChunk
-      if (mateResult && mateResult !== headerResult) {
-        result = mateResult
-        storedPgn = loadedChunk.replace(/^\[Result\s+"[^"]*"\]$/m, `[Result "${mateResult}"]`)
-        if (storedPgn === loadedChunk) {
-          // No header line: fix the movetext terminator instead.
-          storedPgn = `${loadedChunk.trimEnd().replace(/\s*(1-0|0-1|1\/2-1\/2|\*)\s*$/, '')} ${mateResult}`
-        }
-      }
-      games.push({
-        id: `game-${hashString(normalized)}`,
-        white,
-        black,
-        event: header(headers, 'Event'),
-        site,
-        date: header(headers, 'Date')?.replace(/\./g, '-') ?? null,
-        round: header(headers, 'Round'),
-        result,
-        pgn: storedPgn,
-        source,
-        lichessId: lichessId ?? urlId,
-        lichessUrl,
-        plies
-      })
+      games.push(parseSinglePgnChunk(chunk, source, lichessId))
     } catch (error) {
       errors.push(error instanceof Error ? error.message : 'Invalid PGN')
     }
@@ -153,7 +172,45 @@ export function parsePgnGames(
   return { games, errors }
 }
 
+export async function parsePgnGamesAsync(
+  pgn: string,
+  source = 'pgn',
+  lichessId: string | null = null,
+  options?: {
+    onProgress?: (done: number, total: number) => void
+    signal?: AbortSignal
+  }
+): Promise<{ games: ParsedGame[]; errors: string[] }> {
+  const chunks = splitPgnText(pgn)
+  const games: ParsedGame[] = []
+  const errors: string[] = []
+  const budget = createFrameBudget(10)
+  for (let i = 0; i < chunks.length; i += 1) {
+    options?.signal?.throwIfAborted()
+    try {
+      games.push(parseSinglePgnChunk(chunks[i], source, lichessId))
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : 'Invalid PGN')
+    }
+    if ((i + 1) % 8 === 0 || i === chunks.length - 1) {
+      options?.onProgress?.(i + 1, chunks.length)
+    }
+    if (i < chunks.length - 1) {
+      await budget.maybeYield(options?.signal)
+    }
+  }
+  return { games, errors }
+}
+
 export function buildReplay(pgn: string): GameReplay {
+  const key = replayCacheKey(pgn)
+  const cached = replayCache.get(key)
+  if (cached) {
+    replayCache.delete(key)
+    replayCache.set(key, cached)
+    return cached
+  }
+
   const parser = new Chess()
   loadPgnLenient(parser, pgn)
   const headers = parser.getHeaders()
@@ -164,9 +221,10 @@ export function buildReplay(pgn: string): GameReplay {
   const moves: ReplayMove[] = []
 
   for (const san of sans) {
-    const before = replay.fen()
+    const before = positions[positions.length - 1]
     const move = replay.move(san, { strict: false })
     if (!move) throw new Error(`Illegal move in PGN: ${san}`)
+    const after = replay.fen()
     moves.push({
       san: move.san,
       uci: `${move.from}${move.to}${move.promotion ?? ''}`,
@@ -174,12 +232,12 @@ export function buildReplay(pgn: string): GameReplay {
       from: move.from,
       to: move.to,
       before,
-      after: replay.fen()
+      after
     })
-    positions.push(replay.fen())
+    positions.push(after)
   }
 
-  return {
+  const built: GameReplay = {
     headers,
     startFen,
     positions,
@@ -188,6 +246,13 @@ export function buildReplay(pgn: string): GameReplay {
     black: header(headers, 'Black') ?? 'Black',
     result: header(headers, 'Result') ?? '*'
   }
+  replayCache.set(key, built)
+  while (replayCache.size > REPLAY_LRU_LIMIT) {
+    const oldest = replayCache.keys().next().value
+    if (oldest === undefined) break
+    replayCache.delete(oldest)
+  }
+  return built
 }
 
 function canonicalName(value: string): string {

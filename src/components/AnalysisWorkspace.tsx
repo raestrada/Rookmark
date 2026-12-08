@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   BookOpen,
+  ChevronDown,
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
@@ -37,6 +38,8 @@ import { detectPlayerSide } from '../engine/playerProfile'
 import { searchGamesByPositionAsync, type PositionSearchResult } from '../engine/positionSearch'
 import { buildReplay } from '../lib/pgn'
 import { useLocale } from '../contexts/LocaleContext'
+import { useActivity } from '../contexts/ActivityContext'
+import { paintFrame } from '../lib/asyncYield'
 import { cx, formatDate, formatNumber } from '../lib/utils'
 import { StockfishEngine } from '../engine/stockfish'
 import {
@@ -54,8 +57,8 @@ import {
 import { detectOpening, getBookPlyCount } from '../engine/openings'
 import { findLichessMasterGame, type LichessMasterMatch } from '../lib/lichess'
 import { Chessboard, EvaluationBar, type BoardArrow } from './Chessboard'
-import { AnalysisProgress } from './AnalysisProgress'
 import { GameAiCommentator } from './GameAiCommentator'
+import { LoadingState } from './LoadingState'
 import { Modal } from './Modal'
 import { FocusModeButton } from './FocusModeButton'
 import { useFocusMode } from '../hooks/useFocusMode'
@@ -143,6 +146,7 @@ function buildVariationFromUci(baseFen: string, pv: string[], evalLabel: string)
 export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const intl = useIntl()
   const { locale } = useLocale()
+  const { beginActivity, updateActivity, endActivity } = useActivity()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { db, refresh, revision } = useDatabase()
@@ -239,6 +243,8 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     setPosSearchLoading(true)
     setPosSearchError(null)
     setPosSearchResult(null)
+    await paintFrame()
+    if (controller.signal.aborted) return
     const allGames = db.listGames('', 5000)
     setPosSearchProgress({ scanned: 0, total: allGames.length })
     try {
@@ -512,12 +518,25 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     stopRef.current = false
     setProgress({ current: 0, total: replay.positions.length })
     setLiveMoves([])
+    const actId = `analyze-game-${game.id}`
+    beginActivity(actId, {
+      label: `Stockfish: ${game.white} vs ${game.black}`,
+      detail: `0 / ${replay.positions.length}`,
+      percent: 0,
+      onCancel: stopAnalysis
+    })
     try {
       const result = await analyzeFullGame(
         engineRef.current,
         replay,
         depth,
-        (current, total) => setProgress({ current, total }),
+        (current, total) => {
+          setProgress({ current, total })
+          updateActivity(actId, {
+            detail: `${current} / ${total}`,
+            percent: total > 0 ? Math.round((current / total) * 100) : 0
+          })
+        },
         () => stopRef.current,
         (classified) => setLiveMoves((reviewed) => [...reviewed, classified])
       )
@@ -537,6 +556,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
         showToast(intl.formatMessage({ id: 'errors.engineFailed' }), 'error')
       }
     } finally {
+      endActivity(actId)
       setAnalyzing(false)
     }
   }
@@ -708,31 +728,71 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             <Search size={14} />
             {isEs ? 'Buscar posición' : 'Find position'}
           </button>
-          <button className="button button--outline button--sm" onClick={() => setLinkOpen(true)}>
-            <Link2 size={14} />
-            {linkedIds.size
-              ? `${intl.formatMessage({ id: 'analysis.linkedPlayers' })} (${linkedIds.size})`
-              : intl.formatMessage({ id: 'analysis.linkPlayer' })}
-          </button>
-          {game.lichessUrl || game.lichessId ? (
-            <a
-              className="button button--ghost button--sm"
-              href={game.lichessUrl ?? `https://lichess.org/${game.lichessId}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {intl.formatMessage({ id: 'analysis.openLichess' })} <ExternalLink size={14} />
-            </a>
-          ) : null}
-          <button className="icon-button" onClick={copyPgn} title={intl.formatMessage({ id: 'analysis.copyPgn' })} aria-label={intl.formatMessage({ id: 'analysis.copyPgn' })}>
-            <Clipboard size={16} />
-          </button>
-          <button className="icon-button" onClick={downloadPgn} title={intl.formatMessage({ id: 'analysis.downloadPgn' })} aria-label={intl.formatMessage({ id: 'analysis.downloadPgn' })}>
-            <Download size={16} />
-          </button>
-          <button className="icon-button icon-button--danger" onClick={onDelete} title={intl.formatMessage({ id: 'analysis.deleteGame' })} aria-label={intl.formatMessage({ id: 'analysis.deleteGame' })}>
-            <Trash2 size={15} />
-          </button>
+          <details className="action-menu">
+            <summary className="button button--outline button--sm">
+              {isEs ? 'Más' : 'More'} <ChevronDown size={14} />
+            </summary>
+            <div className="action-menu__list">
+              <button
+                type="button"
+                className="action-menu__item"
+                onClick={(e) => {
+                  e.currentTarget.closest('details')?.removeAttribute('open')
+                  setLinkOpen(true)
+                }}
+              >
+                <Link2 size={14} />
+                {linkedIds.size
+                  ? `${intl.formatMessage({ id: 'analysis.linkedPlayers' })} (${linkedIds.size})`
+                  : intl.formatMessage({ id: 'analysis.linkPlayer' })}
+              </button>
+              {game.lichessUrl || game.lichessId ? (
+                <a
+                  className="action-menu__item"
+                  href={game.lichessUrl ?? `https://lichess.org/${game.lichessId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}
+                >
+                  <ExternalLink size={14} />
+                  {intl.formatMessage({ id: 'analysis.openLichess' })}
+                </a>
+              ) : null}
+              <button
+                type="button"
+                className="action-menu__item"
+                onClick={(e) => {
+                  e.currentTarget.closest('details')?.removeAttribute('open')
+                  void copyPgn()
+                }}
+              >
+                <Clipboard size={14} />
+                {intl.formatMessage({ id: 'analysis.copyPgn' })}
+              </button>
+              <button
+                type="button"
+                className="action-menu__item"
+                onClick={(e) => {
+                  e.currentTarget.closest('details')?.removeAttribute('open')
+                  downloadPgn()
+                }}
+              >
+                <Download size={14} />
+                {intl.formatMessage({ id: 'analysis.downloadPgn' })}
+              </button>
+              <button
+                type="button"
+                className="action-menu__item action-menu__item--danger"
+                onClick={(e) => {
+                  e.currentTarget.closest('details')?.removeAttribute('open')
+                  onDelete()
+                }}
+              >
+                <Trash2 size={14} />
+                {intl.formatMessage({ id: 'analysis.deleteGame' })}
+              </button>
+            </div>
+          </details>
         </div>
       </header>
 
@@ -1062,6 +1122,27 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                 <strong>{currentMoveLabel}</strong>
               </div>
               <div className="move-verdict__loss">📖</div>
+            </div>
+          ) : null}
+
+          {/* Inline non-blocking Stockfish analysis progress */}
+          {analyzing ? (
+            <div className="analysis-inline-progress">
+              <LoadingState
+                compact
+                title={intl.formatMessage({ id: 'analysis.progressTitle' })}
+                subtitle={intl.formatMessage(
+                  { id: 'analysis.analyzing' },
+                  { current: progress.current, total: Math.max(1, progress.total) }
+                )}
+                progress={{
+                  current: progress.current,
+                  total: Math.max(1, progress.total),
+                  detail: `Stockfish D${depth} · ${liveMoves.length} ${intl.formatMessage({ id: 'analysis.moves' }).toLocaleLowerCase()}`
+                }}
+                onCancel={stopAnalysis}
+                cancelLabel={intl.formatMessage({ id: 'analysis.stop' })}
+              />
             </div>
           ) : null}
 
@@ -1449,22 +1530,6 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
           ) : null}
         </section>
       </div>
-
-      <AnalysisProgress
-        open={analyzing}
-        fen={
-          replay.positions[
-            Math.max(0, Math.min(progress.current - 1, replay.positions.length - 1))
-          ] ?? replay.startFen
-        }
-        move={progress.current >= 2 ? replay.moves[progress.current - 2] ?? null : null}
-        current={progress.current}
-        total={progress.total}
-        depth={depth}
-        startedAt={analysisStartedAt}
-        liveMoves={liveMoves}
-        onCancel={stopAnalysis}
-      />
 
       <Modal
         open={linkOpen}

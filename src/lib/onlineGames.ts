@@ -1,5 +1,5 @@
 import type { FollowedPlayer, ParsedGame } from '../types'
-import { isTimeForfeit, parsePgnGames } from './pgn'
+import { isTimeForfeit, parsePgnGames, splitPgnText } from './pgn'
 import { normalizeName } from './utils'
 
 export interface OnlineHandles {
@@ -34,6 +34,7 @@ export interface OnlineGameStore {
   getPlayerTournamentHistory(playerId: string): Array<{ name: string; dateText?: string | null }>
   saveGame(game: ParsedGame, tournamentId?: string | null): Promise<{ id: string; duplicate: boolean }>
   linkGameToPlayer(gameId: string, playerId: string): Promise<void>
+  batch?<T>(work: () => T | Promise<T>): Promise<T>
 }
 
 interface BroadcastSearchResponse {
@@ -312,7 +313,16 @@ export async function fetchLichessBroadcastGamesForPlayer(
       })
       if (!res.ok) continue
       const pgnText = await res.text()
-      const { games } = parsePgnGames(pgnText, 'lichess')
+      const candidateChunks = splitPgnText(pgnText).filter((chunk) =>
+        doesGameMatchFollowedPlayer(player, {
+          white: extractPgnTag(chunk, 'White') ?? '',
+          black: extractPgnTag(chunk, 'Black') ?? '',
+          pgn: chunk
+        })
+      )
+      const { games } = candidateChunks.length
+        ? parsePgnGames(candidateChunks.join('\n\n'), 'lichess')
+        : { games: [] }
       const mine = games.filter((game) => doesGameMatchFollowedPlayer(player, game))
       broadcastCache.set(cacheKey, { at: Date.now(), games: mine })
       matched.push(...mine)
@@ -441,27 +451,32 @@ export async function syncPlayerOnlineGames(
   let duplicates = 0
   let discarded = 0
 
-  for (let index = 0; index < all.length; index += 1) {
-    const parsed = all[index]
-    if (options?.signal?.aborted) break
-    if (!isUsableGame(parsed)) {
-      discarded += 1
-    } else {
-      const saved = await store.saveGame(parsed)
-      await store.linkGameToPlayer(saved.id, player.id)
-      if (saved.duplicate) duplicates += 1
-      else added += 1
+  const runBatched = <T>(work: () => Promise<T>): Promise<T> =>
+    store.batch ? store.batch(work) : work()
+
+  await runBatched(async () => {
+    for (let index = 0; index < all.length; index += 1) {
+      const parsed = all[index]
+      if (options?.signal?.aborted) break
+      if (!isUsableGame(parsed)) {
+        discarded += 1
+      } else {
+        const saved = await store.saveGame(parsed)
+        await store.linkGameToPlayer(saved.id, player.id)
+        if (saved.duplicate) duplicates += 1
+        else added += 1
+      }
+      options?.onProgress?.({
+        phase: 'saving',
+        index: index + 1,
+        total: all.length,
+        added,
+        duplicates,
+        discarded,
+        fetched: all.length
+      })
     }
-    options?.onProgress?.({
-      phase: 'saving',
-      index: index + 1,
-      total: all.length,
-      added,
-      duplicates,
-      discarded,
-      fetched: all.length
-    })
-  }
+  })
 
   return {
     fetched: all.length,

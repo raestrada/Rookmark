@@ -45,7 +45,12 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icons/*', 'art/*', 'art/showcase/*', 'engine/*'],
+      includeAssets: [
+        'icons/favicon-32.png',
+        'icons/rookmark-192.png',
+        'icons/rookmark-512.png',
+        'icons/rookmark-mark.png'
+      ],
       manifest: {
         name: 'Rookmark — Maia Clone Simulator, Swiss Predictor & Stockfish AI',
         short_name: 'Rookmark',
@@ -62,7 +67,34 @@ export default defineConfig({
       },
       workbox: {
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,wasm}']
+        globPatterns: ['**/*.{js,css,html,svg}', '**/sql-wasm*.wasm'],
+        globIgnores: ['**/engine/**', '**/spreadsheet-*.js', '**/xlsx-*.js', '**/art/showcase/**', 'icons/**'],
+        runtimeCaching: [
+          {
+            urlPattern: /engine\/.*\.(?:js|wasm)$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'rookmark-engines',
+              expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 90 }
+            }
+          },
+          {
+            urlPattern: /assets\/(?:spreadsheet-|xlsx-|[a-z]{2}(?:-[A-Za-z]+)?-).*\.js$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'rookmark-lazy-chunks',
+              expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 90 }
+            }
+          },
+          {
+            urlPattern: /\.(?:woff2|webp|png)$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'rookmark-media-fonts',
+              expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 * 90 }
+            }
+          }
+        ]
       }
     })
   ]

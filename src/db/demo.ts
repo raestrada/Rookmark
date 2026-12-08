@@ -308,6 +308,7 @@ function buildDemoAiHtml(title: string, badge: string, bullets: string[]): strin
 }
 
 export async function seedDemoData(db: RookmarkDatabase): Promise<number> {
+  return db.batch(async () => {
   const tournaments: Array<{ parsed: ParsedTournament; name: string; date: string; rounds: number }> = [
     {
       parsed: { name: 'Rookmark Open · Demo 2026', federation: 'ESP', players: OPEN_PLAYERS.map(player), sheetNames: ['Demo'], warnings: [] },
@@ -556,4 +557,5 @@ export async function seedDemoData(db: RookmarkDatabase): Promise<number> {
   )
 
   return tournaments.length
+  })
 }

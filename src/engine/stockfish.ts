@@ -23,8 +23,39 @@ export class StockfishEngine {
   private searchReject: ((reason: Error) => void) | null = null
   private pendingStops = 0
   private initTimer: number | null = null
+  private idleTimer: number | null = null
+  private readonly idleTimeoutMs: number
   private destroyed = false
   private currentMultiPv = 3
+
+  constructor(idleTimeoutMs = 60_000) {
+    this.idleTimeoutMs = idleTimeoutMs
+  }
+
+  private scheduleIdleSuspend(): void {
+    if (this.idleTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.idleTimer)
+      this.idleTimer = null
+    }
+    if (this.idleTimeoutMs <= 0 || typeof window === 'undefined') return
+    this.idleTimer = window.setTimeout(() => {
+      this.idleTimer = null
+      if (this.search || this.searchReject) return
+      if (this.worker) {
+        this.worker.terminate()
+        this.worker = null
+        this.readyPromise = null
+        this.currentMultiPv = 3
+      }
+    }, this.idleTimeoutMs)
+  }
+
+  private clearIdleSuspend(): void {
+    if (this.idleTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.idleTimer)
+      this.idleTimer = null
+    }
+  }
 
   async init(): Promise<void> {
     if (this.destroyed) throw new Error('engine-destroyed')
@@ -91,6 +122,9 @@ export class StockfishEngine {
           }
           if (this.availableOptions.has('UCI_ShowWDL')) {
             this.worker?.postMessage('setoption name UCI_ShowWDL value true')
+          }
+          if (this.availableOptions.has('Hash')) {
+            this.worker?.postMessage('setoption name Hash value 16')
           }
           this.worker?.postMessage('setoption name MultiPV value 3')
           this.worker?.postMessage('isready')
@@ -170,6 +204,7 @@ export class StockfishEngine {
     this.search = null
     this.searchResolve = null
     this.searchReject = null
+    this.scheduleIdleSuspend()
     resolve?.(result)
   }
 
@@ -197,6 +232,7 @@ export class StockfishEngine {
     }
 
     const clampedMultiPv = Math.max(1, Math.min(10, Math.round(multiPv)))
+    this.clearIdleSuspend()
     const run = async () => {
       await this.init()
       if (!this.worker) throw new Error('engine-not-ready')
@@ -233,6 +269,7 @@ export class StockfishEngine {
   destroy(): void {
     this.destroyed = true
     this.currentMultiPv = 3
+    this.clearIdleSuspend()
     if (this.initTimer !== null) window.clearTimeout(this.initTimer)
     this.stop()
     this.worker?.terminate()

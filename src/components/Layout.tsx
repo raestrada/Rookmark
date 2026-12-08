@@ -7,15 +7,18 @@ import {
   Heart,
   Home,
   Languages,
+  LoaderCircle,
   Moon,
   RotateCcw,
   Settings,
   Sparkles,
   Sun,
   Upload,
-  Users
+  Users,
+  X
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
+import { useActivity } from '../contexts/ActivityContext'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale, LOCALES } from '../contexts/LocaleContext'
 import { useTheme } from '../contexts/ThemeContext'
@@ -34,6 +37,14 @@ const navItems = [
   { to: '/settings', label: 'nav.settings', icon: Settings }
 ]
 
+const mobileBottomNavItems = [
+  { to: '/', label: 'nav.home', icon: Home, end: true },
+  { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
+  { to: '/players', label: 'nav.players', icon: Users },
+  { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
+  { to: '/assistant', label: 'nav.assistant', icon: Sparkles }
+]
+
 export function Layout() {
   const intl = useIntl()
   const location = useLocation()
@@ -42,13 +53,11 @@ export function Layout() {
   const { showToast } = useToast()
   const { locale, setLocale } = useLocale()
   const { resolvedTheme, setTheme } = useTheme()
+  const { activities } = useActivity()
   const [resettingDemo, setResettingDemo] = useState(false)
 
   const isEs = locale.startsWith('es')
-  const isDemoMode = useMemo(() => {
-    const tournaments = db.listTournaments()
-    return tournaments.length > 0 && tournaments.every((t) => t.isDemo)
-  }, [db, revision])
+  const isDemoMode = useMemo(() => db.isDemoWorkspace(), [db, revision])
 
   const resetDemoWorkspace = async () => {
     setResettingDemo(true)
@@ -144,20 +153,37 @@ export function Layout() {
             <button className="icon-button" onClick={toggleTheme} aria-label={intl.formatMessage({ id: 'settings.theme' })}>
               {resolvedTheme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
             </button>
-            <label className="mobile-lang">
-              <span className="sr-only">{intl.formatMessage({ id: 'settings.language' })}</span>
-              <select value={locale} onChange={(event) => setLocale(event.target.value)}>
-                {LOCALES.map((item) => (
-                  <option key={item.code} value={item.code}>
-                    {item.code}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <NavLink to="/settings" className="icon-button" aria-label={intl.formatMessage({ id: 'nav.settings' })}>
+              <Settings size={19} />
+            </NavLink>
           </div>
         </header>
 
         <main className="main">
+          {activities.length > 0 ? (
+            <div className="global-activity-bar" role="status" aria-live="polite">
+              {activities.map((act) => (
+                <div className="global-activity-item" key={act.id}>
+                  <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                  <span className="global-activity-item__label">{act.label}</span>
+                  {act.detail ? <span className="global-activity-item__detail">{act.detail}</span> : null}
+                  {typeof act.percent === 'number' ? (
+                    <span className="global-activity-item__pct">{Math.round(act.percent)}%</span>
+                  ) : null}
+                  {act.onCancel ? (
+                    <button
+                      type="button"
+                      className="button button--outline button--xs"
+                      onClick={act.onCancel}
+                      aria-label={intl.formatMessage({ id: 'common.cancel' })}
+                    >
+                      <X size={12} />
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
           {isDemoMode ? (
             <div className="demo-banner" role="region" aria-label={isEs ? 'Modo demostración' : 'Demo mode'}>
               <div className="demo-banner__copy">
@@ -209,8 +235,18 @@ export function Layout() {
       </div>
 
       <nav className="bottom-nav" aria-label="Rookmark">
-        {navItems.map(({ to, label, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end} className={({ isActive }) => cx('bottom-nav__link', isActive && 'is-active')}>
+        {mobileBottomNavItems.map(({ to, label, icon: Icon, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className={({ isActive }) =>
+              cx(
+                'bottom-nav__link',
+                (isActive || (to === '/players' && location.pathname.startsWith('/following'))) && 'is-active'
+              )
+            }
+          >
             <Icon size={20} strokeWidth={1.9} />
             <span>{intl.formatMessage({ id: label })}</span>
           </NavLink>

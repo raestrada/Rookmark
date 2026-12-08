@@ -2,6 +2,7 @@ import type { Database, SqlValue } from 'sql.js'
 import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import type {
   Game,
+  GameAnalysisSummary,
   GameTimeControl,
   FollowedPlayer,
   ParsedGame,
@@ -378,16 +379,36 @@ CREATE TABLE IF NOT EXISTS saved_filters (
 );
 `
 
+let idbPromise: Promise<IDBDatabase> | null = null
+
 function openIndexedDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (idbPromise) return idbPromise
+  idbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(IDB_NAME, 1)
     request.onupgradeneeded = () => {
       const db = request.result
       if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE)
     }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      db.onclose = () => {
+        idbPromise = null
+      }
+      db.onversionchange = () => {
+        db.close()
+        idbPromise = null
+      }
+      resolve(db)
+    }
+    request.onerror = () => {
+      idbPromise = null
+      reject(request.error)
+    }
+    request.onblocked = () => {
+      idbPromise = null
+    }
   })
+  return idbPromise
 }
 
 async function readStoredDatabase(): Promise<Uint8Array | null> {
@@ -395,12 +416,9 @@ async function readStoredDatabase(): Promise<Uint8Array | null> {
   return new Promise((resolve, reject) => {
     const request = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(IDB_KEY)
     request.onsuccess = () => {
-      const result = (request.result as Uint8Array | undefined) ?? null
-      db.close()
-      resolve(result)
+      resolve((request.result as Uint8Array | undefined) ?? null)
     }
     request.onerror = () => {
-      db.close()
       reject(request.error)
     }
   })
@@ -411,18 +429,21 @@ async function writeStoredDatabase(bytes: Uint8Array): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, 'readwrite')
     tx.objectStore(IDB_STORE).put(bytes, IDB_KEY)
-    tx.oncomplete = () => {
-      db.close()
-      resolve()
-    }
-    tx.onerror = () => {
-      db.close()
-      reject(tx.error)
-    }
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
   })
 }
 
 async function deleteStoredDatabase(): Promise<void> {
+  if (idbPromise) {
+    try {
+      const existing = await idbPromise
+      existing.close()
+    } catch {
+      // Ignore failed open connection before delete
+    }
+    idbPromise = null
+  }
   await new Promise<void>((resolve, reject) => {
     const request = indexedDB.deleteDatabase(IDB_NAME)
     request.onsuccess = () => resolve()
@@ -489,10 +510,14 @@ function asTournamentPairing(row: TournamentPairingRow): TournamentPairing {
   }
 }
 
-function ensureColumn(db: Database, table: string, column: string, declaration: string): void {
+function ensureColumn(db: Database, table: string, column: string, declaration: string): boolean {
   const result = db.exec(`PRAGMA table_info(${table})`)
   const columns = new Set<string>((result[0]?.values ?? []).map((row) => String(row[1])))
-  if (!columns.has(column)) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${declaration}`)
+  if (!columns.has(column)) {
+    db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${declaration}`)
+    return true
+  }
+  return false
 }
 
 function asTournamentPlayer(row: PlayerRow): TournamentPlayer {
@@ -607,7 +632,8 @@ export interface SaveGameResult {
 }
 
 export class RookmarkDatabase {
-  private static readonly ANALYSIS_CACHE_LIMIT = 600
+  private static readonly ANALYSIS_CACHE_LIMIT = 120
+  private static readonly ANALYSIS_SUMMARY_CACHE_LIMIT = 1200
   private static readonly PERSIST_COALESCE_MS = 120
   private static openPromise: Promise<RookmarkDatabase> | null = null
   private static lifecycleBound = false
@@ -620,7 +646,10 @@ export class RookmarkDatabase {
     resolve: () => void
     reject: (err: unknown) => void
   } | null = null
+  private batchDepth = 0
+  private batchDirty = false
   private analysisCache = new Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>()
+  private analysisSummaryCache = new Map<string, GameAnalysisSummary>()
 
   private constructor(private readonly db: Database) {}
 
@@ -636,30 +665,57 @@ export class RookmarkDatabase {
         bytes = null
       }
       let sqlite: Database
+      let mutatedOnBoot = !bytes
       try {
         sqlite = bytes ? new SQL.Database(bytes) : new SQL.Database()
       } catch {
         sqlite = new SQL.Database()
+        mutatedOnBoot = true
       }
       const service = new RookmarkDatabase(sqlite)
-      service.db.exec(SCHEMA)
-      ensureColumn(service.db, 'tournaments', 'current_round', 'INTEGER')
-      ensureColumn(service.db, 'tournaments', 'total_rounds', 'INTEGER')
-      ensureColumn(service.db, 'tournaments', 'is_final', 'INTEGER NOT NULL DEFAULT 0')
-      ensureColumn(service.db, 'tournaments', 'last_source_update', 'TEXT')
-      ensureColumn(service.db, 'tournaments', 'source_key', 'TEXT')
-      ensureColumn(service.db, 'tournaments', 'auto_update', 'INTEGER NOT NULL DEFAULT 0')
-      ensureColumn(service.db, 'tournament_snapshots', 'players_json', 'TEXT')
-      ensureColumn(service.db, 'tournament_players', 'snapshot_round', 'INTEGER')
-      ensureColumn(service.db, 'games', 'lichess_url', 'TEXT')
-      ensureColumn(service.db, 'games', 'identity_key', 'TEXT')
-      ensureColumn(service.db, 'games', 'time_control', "TEXT NOT NULL DEFAULT 'standard'")
-      service.db.run('CREATE INDEX IF NOT EXISTS idx_tournaments_source_key ON tournaments(source_key)')
-      service.db.run('CREATE INDEX IF NOT EXISTS idx_games_identity ON games(identity_key)')
-      service.db.run('CREATE INDEX IF NOT EXISTS idx_games_time_control ON games(time_control)')
-      service.db.run('CREATE INDEX IF NOT EXISTS idx_games_imported ON games(imported_at DESC)')
-      service.db.run('CREATE INDEX IF NOT EXISTS idx_tp_player ON tournament_players(player_id)')
-      service.db.run('CREATE INDEX IF NOT EXISTS idx_game_links_game ON game_player_links(game_id)')
+      if (mutatedOnBoot) {
+        service.db.exec(SCHEMA)
+      } else {
+        // Ensure any tables added in newer schema versions exist without rewriting existing pages unnecessarily.
+        const hasPairings = service.one<{ name: string }>(
+          `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tournament_pairings'`
+        )
+        const hasClubs = service.one<{ name: string }>(
+          `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'player_clubs'`
+        )
+        if (!hasPairings || !hasClubs) {
+          service.db.exec(SCHEMA)
+          mutatedOnBoot = true
+        }
+      }
+      const altered = [
+        ensureColumn(service.db, 'tournaments', 'current_round', 'INTEGER'),
+        ensureColumn(service.db, 'tournaments', 'total_rounds', 'INTEGER'),
+        ensureColumn(service.db, 'tournaments', 'is_final', 'INTEGER NOT NULL DEFAULT 0'),
+        ensureColumn(service.db, 'tournaments', 'last_source_update', 'TEXT'),
+        ensureColumn(service.db, 'tournaments', 'source_key', 'TEXT'),
+        ensureColumn(service.db, 'tournaments', 'auto_update', 'INTEGER NOT NULL DEFAULT 0'),
+        ensureColumn(service.db, 'tournament_snapshots', 'players_json', 'TEXT'),
+        ensureColumn(service.db, 'tournament_players', 'snapshot_round', 'INTEGER'),
+        ensureColumn(service.db, 'games', 'lichess_url', 'TEXT'),
+        ensureColumn(service.db, 'games', 'identity_key', 'TEXT'),
+        ensureColumn(service.db, 'games', 'time_control', "TEXT NOT NULL DEFAULT 'standard'")
+      ].some(Boolean)
+      if (altered) mutatedOnBoot = true
+
+      const schemaVersion = service.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, [
+        'schema_version'
+      ])?.value
+      if (schemaVersion !== '4') {
+        service.db.run('CREATE INDEX IF NOT EXISTS idx_tournaments_source_key ON tournaments(source_key)')
+        service.db.run('CREATE INDEX IF NOT EXISTS idx_games_identity ON games(identity_key)')
+        service.db.run('CREATE INDEX IF NOT EXISTS idx_games_time_control ON games(time_control)')
+        service.db.run('CREATE INDEX IF NOT EXISTS idx_games_imported ON games(imported_at DESC)')
+        service.db.run('CREATE INDEX IF NOT EXISTS idx_tp_player ON tournament_players(player_id)')
+        service.db.run('CREATE INDEX IF NOT EXISTS idx_game_links_game ON game_player_links(game_id)')
+        mutatedOnBoot = true
+      }
+
       const identityVersion = service.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, [
         'identity_key_version'
       ])?.value
@@ -668,11 +724,13 @@ export class RookmarkDatabase {
         await service.rekeyGamesCanonical()
         service.dedupeRemoved = await service.dedupeExistingGames()
         service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('identity_key_version', '2')`)
+        mutatedOnBoot = true
       }
       const missingIdentities =
         service.one<{ count: number }>(`SELECT COUNT(*) AS count FROM games WHERE identity_key IS NULL`)?.count ?? 0
       if (missingIdentities > 0) {
         service.dedupeRemoved = await service.dedupeExistingGames()
+        mutatedOnBoot = true
       }
       const timeControlVersion = service.one<{ value: string }>(
         `SELECT value FROM meta WHERE key = ?`,
@@ -693,17 +751,33 @@ export class RookmarkDatabase {
         service.db.run(
           `INSERT OR REPLACE INTO meta(key, value) VALUES ('time_control_version', '1')`
         )
+        mutatedOnBoot = true
       }
-      await service.dedupeTournamentPlayers()
-      // Remove rows left behind by older deletions. Orphan analyses can be
-      // reattached to a later import with the same game id and corrupt results.
-      service.db.run(`DELETE FROM game_analyses WHERE game_id NOT IN (SELECT id FROM games)`)
-      service.db.run(
-        `DELETE FROM game_player_links WHERE game_id NOT IN (SELECT id FROM games) OR player_id NOT IN (SELECT id FROM players)`
-      )
-      service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '4')`)
-      await service.persist()
-      await service.flushPersist()
+      const startupCleanupVersion = service.one<{ value: string }>(
+        `SELECT value FROM meta WHERE key = ?`,
+        ['startup_cleanup_version']
+      )?.value
+      if (mutatedOnBoot || startupCleanupVersion !== '1') {
+        const dedupedPlayers = await service.dedupeTournamentPlayers()
+        // Remove rows left behind by older deletions. Orphan analyses can be
+        // reattached to a later import with the same game id and corrupt results.
+        service.db.run(`DELETE FROM game_analyses WHERE game_id NOT IN (SELECT id FROM games)`)
+        service.db.run(
+          `DELETE FROM game_player_links WHERE game_id NOT IN (SELECT id FROM games) OR player_id NOT IN (SELECT id FROM players)`
+        )
+        service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('startup_cleanup_version', '1')`)
+        if (dedupedPlayers > 0 || startupCleanupVersion !== '1') {
+          mutatedOnBoot = true
+        }
+      }
+      if (schemaVersion !== '4') {
+        service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '4')`)
+        mutatedOnBoot = true
+      }
+      if (mutatedOnBoot) {
+        await service.persist()
+        await service.flushPersist()
+      }
       if (!this.lifecycleBound && typeof window !== 'undefined' && typeof document !== 'undefined') {
         this.lifecycleBound = true
         window.addEventListener('pagehide', () => {
@@ -762,6 +836,10 @@ export class RookmarkDatabase {
   }
 
   private persist(): Promise<void> {
+    if (this.batchDepth > 0) {
+      this.batchDirty = true
+      return Promise.resolve()
+    }
     if (typeof indexedDB === 'undefined') return Promise.resolve()
     if (typeof window === 'undefined') return this.writeSnapshotToStorage()
     if (!this.pendingPersist) {
@@ -781,6 +859,32 @@ export class RookmarkDatabase {
       void this.flushPersist()
     }, RookmarkDatabase.PERSIST_COALESCE_MS)
     return this.pendingPersist.promise
+  }
+
+  /**
+   * Coalesces many sequential write operations so SQLite only exports and
+   * persists once to IndexedDB when the outermost batch finishes.
+   */
+  async batch<T>(work: () => T | Promise<T>): Promise<T> {
+    this.batchDepth += 1
+    try {
+      return await work()
+    } finally {
+      this.batchDepth -= 1
+      if (this.batchDepth === 0 && this.batchDirty) {
+        this.batchDirty = false
+        await this.persist()
+      }
+    }
+  }
+
+  isDemoWorkspace(): boolean {
+    const row = this.one<{ has_any: number; has_real: number }>(
+      `SELECT
+         EXISTS(SELECT 1 FROM tournaments LIMIT 1) AS has_any,
+         EXISTS(SELECT 1 FROM tournaments WHERE is_demo = 0 LIMIT 1) AS has_real`
+    )
+    return Boolean(row?.has_any) && !row?.has_real
   }
 
   async stats(): Promise<DatabaseStats> {
@@ -1122,39 +1226,46 @@ export class RookmarkDatabase {
     const rows = this.query<PlayerDirectoryRow>(
       `SELECT p.id, p.fide_id, p.name, p.normalized_name, p.federation, p.title, p.sex,
               p.birth_year, p.club,
-              MAX(COALESCE(tp.fide_rating, tp.rating_used, tp.national_rating)) AS rating,
+              tp.rating AS rating,
               CASE
                 WHEN p.fide_id IS NOT NULL AND p.fide_id != '' THEN COALESCE(
-                  MAX(
-                    CASE WHEN json_valid(fs.value) THEN COALESCE(
-                      json_extract(fs.value, '$.standard'),
-                      json_extract(fs.value, '$.rapid'),
-                      json_extract(fs.value, '$.blitz')
-                    ) END
-                  ),
-                  NULLIF(MAX(tp.fide_rating), 0),
-                  NULLIF(MAX(tp.rating_used), 0)
-                )
-                ELSE MAX(
                   CASE WHEN json_valid(fs.value) THEN COALESCE(
                     json_extract(fs.value, '$.standard'),
                     json_extract(fs.value, '$.rapid'),
                     json_extract(fs.value, '$.blitz')
-                  ) END
+                  ) END,
+                  NULLIF(tp.max_fide_rating, 0),
+                  NULLIF(tp.max_rating_used, 0)
                 )
+                ELSE CASE WHEN json_valid(fs.value) THEN COALESCE(
+                  json_extract(fs.value, '$.standard'),
+                  json_extract(fs.value, '$.rapid'),
+                  json_extract(fs.value, '$.blitz')
+                ) END
               END AS real_fide_rating,
-              COUNT(DISTINCT tp.tournament_id) AS tournaments_count,
-              COUNT(DISTINCT l.game_id) AS games_count,
+              COALESCE(tp.tournaments_count, 0) AS tournaments_count,
+              COALESCE(gl.games_count, 0) AS games_count,
               CASE WHEN f.player_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed,
               CASE WHEN s.value = p.id THEN 1 ELSE 0 END AS is_primary
        FROM players p
        LEFT JOIN follows f ON f.player_id = p.id
        LEFT JOIN settings s ON s.key = 'primary_favorite_player_id'
        LEFT JOIN settings fs ON fs.key = 'player_fide:' || p.id
-       LEFT JOIN tournament_players tp ON tp.player_id = p.id
-       LEFT JOIN game_player_links l ON l.player_id = p.id
+       LEFT JOIN (
+         SELECT player_id,
+                MAX(COALESCE(fide_rating, rating_used, national_rating)) AS rating,
+                MAX(fide_rating) AS max_fide_rating,
+                MAX(rating_used) AS max_rating_used,
+                COUNT(DISTINCT tournament_id) AS tournaments_count
+         FROM tournament_players
+         GROUP BY player_id
+       ) tp ON tp.player_id = p.id
+       LEFT JOIN (
+         SELECT player_id, COUNT(DISTINCT game_id) AS games_count
+         FROM game_player_links
+         GROUP BY player_id
+       ) gl ON gl.player_id = p.id
        ${where}
-       GROUP BY p.id
        ORDER BY ${orderBy}
        LIMIT ? OFFSET ?`,
       [
@@ -1394,16 +1505,28 @@ export class RookmarkDatabase {
     if (!tokens.length) {
       return this.query<GameRow>(`SELECT * FROM games ORDER BY imported_at DESC LIMIT ?`, [limit]).map(asGame)
     }
-    const allRows = this.query<GameRow>(`SELECT * FROM games ORDER BY imported_at DESC`)
-    const matched: Game[] = []
-    for (const row of allRows) {
+    const metaRows = this.query<{ id: string; white: string; black: string; event: string | null }>(
+      `SELECT id, white, black, event FROM games ORDER BY imported_at DESC`
+    )
+    const matchedIds: string[] = []
+    for (const row of metaRows) {
       const haystack = normalizeName(`${row.white} ${row.black} ${row.event ?? ''}`)
       if (tokens.every((t) => haystack.includes(t))) {
-        matched.push(asGame(row))
-        if (matched.length >= limit) break
+        matchedIds.push(row.id)
+        if (matchedIds.length >= limit) break
       }
     }
-    return matched
+    if (!matchedIds.length) return []
+    const byId = new Map<string, Game>()
+    const chunkSize = 400
+    for (let offset = 0; offset < matchedIds.length; offset += chunkSize) {
+      const chunk = matchedIds.slice(offset, offset + chunkSize)
+      const placeholders = chunk.map(() => '?').join(', ')
+      for (const row of this.query<GameRow>(`SELECT * FROM games WHERE id IN (${placeholders})`, chunk)) {
+        byId.set(row.id, asGame(row))
+      }
+    }
+    return matchedIds.map((id) => byId.get(id)).filter((g): g is Game => Boolean(g))
   }
 
   getGame(id: string): Game | null {
@@ -1535,10 +1658,14 @@ export class RookmarkDatabase {
 
   async saveGame(game: ParsedGame, tournamentId: string | null = null): Promise<SaveGameResult> {
     let identityKey: string
-    try {
-      identityKey = gameIdentityKey(game.pgn)
-    } catch {
-      identityKey = hashString(game.pgn.replace(/\s+/g, ' '))
+    if (game.identityKey) {
+      identityKey = game.identityKey
+    } else {
+      try {
+        identityKey = gameIdentityKey(game.pgn)
+      } catch {
+        identityKey = hashString(game.pgn.replace(/\s+/g, ' '))
+      }
     }
     const timeControl = classifyGameTimeControl({
       pgn: game.pgn,
@@ -1598,6 +1725,44 @@ export class RookmarkDatabase {
     return { id, duplicate: false }
   }
 
+  private summaryFromAnalysis(
+    gameId: string,
+    depth: number,
+    analyzedAt: string,
+    analysis: FullGameAnalysis
+  ): GameAnalysisSummary {
+    return {
+      gameId,
+      depth,
+      analyzedAt,
+      whiteAccuracy: Number(analysis.whiteAccuracy ?? 0),
+      blackAccuracy: Number(analysis.blackAccuracy ?? 0),
+      whiteAcpl: Number(analysis.whiteAcpl ?? 0),
+      blackAcpl: Number(analysis.blackAcpl ?? 0),
+      whiteBlunders: Number(analysis.whiteBlunders ?? 0),
+      blackBlunders: Number(analysis.blackBlunders ?? 0),
+      whiteMistakes: Number(analysis.whiteMistakes ?? 0),
+      blackMistakes: Number(analysis.blackMistakes ?? 0),
+      whiteBrilliant: Number(analysis.style?.white.brilliantMoves ?? 0),
+      blackBrilliant: Number(analysis.style?.black.brilliantMoves ?? 0),
+      openingEco: analysis.opening?.eco ?? null,
+      openingName: analysis.opening?.name ?? null,
+      plies: Array.isArray(analysis.moves) ? analysis.moves.length : 0
+    }
+  }
+
+  private setCachedSummary(gameId: string, summary: GameAnalysisSummary): void {
+    if (this.analysisSummaryCache.has(gameId)) {
+      this.analysisSummaryCache.delete(gameId)
+    }
+    this.analysisSummaryCache.set(gameId, summary)
+    while (this.analysisSummaryCache.size > RookmarkDatabase.ANALYSIS_SUMMARY_CACHE_LIMIT) {
+      const oldestKey = this.analysisSummaryCache.keys().next().value
+      if (oldestKey === undefined) break
+      this.analysisSummaryCache.delete(oldestKey)
+    }
+  }
+
   private setCachedAnalysis(
     gameId: string,
     entry: { depth: number; analyzedAt: string; analysis: FullGameAnalysis }
@@ -1606,6 +1771,7 @@ export class RookmarkDatabase {
       this.analysisCache.delete(gameId)
     }
     this.analysisCache.set(gameId, entry)
+    this.setCachedSummary(gameId, this.summaryFromAnalysis(gameId, entry.depth, entry.analyzedAt, entry.analysis))
     while (this.analysisCache.size > RookmarkDatabase.ANALYSIS_CACHE_LIMIT) {
       const oldestKey = this.analysisCache.keys().next().value
       if (oldestKey === undefined) break
@@ -1625,6 +1791,7 @@ export class RookmarkDatabase {
       throw error
     }
     this.analysisCache.delete(id)
+    this.analysisSummaryCache.delete(id)
     await this.persist()
   }
 
@@ -1729,6 +1896,104 @@ export class RookmarkDatabase {
         } catch {
           // Ignore malformed cache entries
         }
+      }
+    }
+    return result
+  }
+
+  /**
+   * Fetches compact Stockfish metrics using SQLite json_extract so game libraries
+   * can render badges and sort without parsing full 80-ply move arrays into JS heap.
+   */
+  getGameAnalysisSummaries(gameIds?: string[]): Map<string, GameAnalysisSummary> {
+    const result = new Map<string, GameAnalysisSummary>()
+    if (gameIds && !gameIds.length) return result
+
+    const mapRow = (row: {
+      game_id: string
+      depth: number
+      analyzed_at: string
+      white_acc: number | null
+      black_acc: number | null
+      white_acpl: number | null
+      black_acpl: number | null
+      white_blunders: number | null
+      black_blunders: number | null
+      white_mistakes: number | null
+      black_mistakes: number | null
+      white_brilliant: number | null
+      black_brilliant: number | null
+      opening_eco: string | null
+      opening_name: string | null
+      plies: number | null
+    }): GameAnalysisSummary => ({
+      gameId: row.game_id,
+      depth: row.depth,
+      analyzedAt: row.analyzed_at,
+      whiteAccuracy: Number(row.white_acc ?? 0),
+      blackAccuracy: Number(row.black_acc ?? 0),
+      whiteAcpl: Number(row.white_acpl ?? 0),
+      blackAcpl: Number(row.black_acpl ?? 0),
+      whiteBlunders: Number(row.white_blunders ?? 0),
+      blackBlunders: Number(row.black_blunders ?? 0),
+      whiteMistakes: Number(row.white_mistakes ?? 0),
+      blackMistakes: Number(row.black_mistakes ?? 0),
+      whiteBrilliant: Number(row.white_brilliant ?? 0),
+      blackBrilliant: Number(row.black_brilliant ?? 0),
+      openingEco: row.opening_eco ?? null,
+      openingName: row.opening_name ?? null,
+      plies: Number(row.plies ?? 0)
+    })
+
+    const selectCols = `
+      game_id, depth, analyzed_at,
+      CAST(json_extract(analysis_json, '$.whiteAccuracy') AS REAL) AS white_acc,
+      CAST(json_extract(analysis_json, '$.blackAccuracy') AS REAL) AS black_acc,
+      CAST(json_extract(analysis_json, '$.whiteAcpl') AS REAL) AS white_acpl,
+      CAST(json_extract(analysis_json, '$.blackAcpl') AS REAL) AS black_acpl,
+      CAST(json_extract(analysis_json, '$.whiteBlunders') AS INTEGER) AS white_blunders,
+      CAST(json_extract(analysis_json, '$.blackBlunders') AS INTEGER) AS black_blunders,
+      CAST(json_extract(analysis_json, '$.whiteMistakes') AS INTEGER) AS white_mistakes,
+      CAST(json_extract(analysis_json, '$.blackMistakes') AS INTEGER) AS black_mistakes,
+      CAST(json_extract(analysis_json, '$.style.white.brilliantMoves') AS INTEGER) AS white_brilliant,
+      CAST(json_extract(analysis_json, '$.style.black.brilliantMoves') AS INTEGER) AS black_brilliant,
+      json_extract(analysis_json, '$.opening.eco') AS opening_eco,
+      json_extract(analysis_json, '$.opening.name') AS opening_name,
+      json_array_length(analysis_json, '$.moves') AS plies
+    `
+
+    if (!gameIds) {
+      const rows = this.query<Parameters<typeof mapRow>[0]>(`SELECT ${selectCols} FROM game_analyses`)
+      for (const row of rows) {
+        const summary = mapRow(row)
+        this.setCachedSummary(row.game_id, summary)
+        result.set(row.game_id, summary)
+      }
+      return result
+    }
+
+    const missingIds: string[] = []
+    for (const id of gameIds) {
+      const cached = this.analysisSummaryCache.get(id)
+      if (cached) {
+        this.setCachedSummary(id, cached)
+        result.set(id, cached)
+      } else {
+        missingIds.push(id)
+      }
+    }
+    const chunkSize = 400
+    for (let offset = 0; offset < missingIds.length; offset += chunkSize) {
+      const chunk = missingIds.slice(offset, offset + chunkSize)
+      const placeholders = chunk.map(() => '?').join(', ')
+      const rows = this.query<Parameters<typeof mapRow>[0]>(
+        `SELECT ${selectCols} FROM game_analyses WHERE game_id IN (${placeholders})`,
+        chunk
+      )
+      for (const row of rows) {
+        const summary = mapRow(row)
+        this.setCachedSummary(row.game_id, summary)
+        result.set(row.game_id, summary)
       }
     }
     return result
@@ -2180,7 +2445,27 @@ export class RookmarkDatabase {
       `DELETE FROM settings WHERE key IN ('primary_favorite_player_id', 'ai_sql_assistant_sessions') OR key LIKE 'player_fide:%' OR key LIKE 'ai_coach_thread:%' OR key LIKE 'ai_compare_thread:%' OR key LIKE 'ai_prep_thread:%' OR key LIKE 'ai_match_prep:%' OR key LIKE 'ai_game_commentary:%' OR key LIKE 'tournament_r1_pairing:%' OR key LIKE 'tournament_prediction:%' OR key LIKE 'tournament_scenario:%' OR key LIKE 'ai_tournament_prediction:%';`
     )
     this.analysisCache.clear()
+    this.analysisSummaryCache.clear()
     await this.flushPersist()
+  }
+
+  getPlayerFideProfilesMap(playerIds?: string[]): Map<string, PlayerFideProfile> {
+    const result = new Map<string, PlayerFideProfile>()
+    const idSet = playerIds ? new Set(playerIds) : null
+    const rows = this.query<{ key: string; value: string }>(
+      `SELECT key, value FROM settings WHERE key LIKE 'player_fide:%'`
+    )
+    for (const row of rows) {
+      const id = row.key.slice('player_fide:'.length)
+      if (idSet && !idSet.has(id)) continue
+      try {
+        const parsed = JSON.parse(row.value) as PlayerFideProfile
+        if (parsed && parsed.fideId) result.set(id, parsed)
+      } catch {
+        // Ignore malformed FIDE profile cache entries
+      }
+    }
+    return result
   }
 
   getPlayerFideProfile(playerIdValue: string): PlayerFideProfile | null {
@@ -2513,6 +2798,7 @@ export class RookmarkDatabase {
 
   async restore(bytes: Uint8Array): Promise<void> {
     this.analysisCache.clear()
+    this.analysisSummaryCache.clear()
     await this.flushPersist()
     await writeStoredDatabase(bytes)
     window.location.reload()

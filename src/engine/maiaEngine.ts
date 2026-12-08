@@ -254,6 +254,34 @@ export class MaiaEngine {
   private queue: Promise<unknown> = Promise.resolve()
   private reqSeq = 0
   private destroyed = false
+  private clearingCache = false
+  private idleTimer: number | null = null
+  private readonly idleTimeoutMs: number
+
+  constructor(idleTimeoutMs = 90_000) {
+    this.idleTimeoutMs = idleTimeoutMs
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.idleTimer)
+      this.idleTimer = null
+    }
+  }
+
+  private scheduleIdleSuspend(): void {
+    this.clearIdleTimer()
+    if (this.idleTimeoutMs <= 0 || typeof window === 'undefined') return
+    this.idleTimer = window.setTimeout(() => {
+      this.idleTimer = null
+      if (this.pending.size > 0) return
+      if (this.worker) {
+        this.worker.terminate()
+        this.worker = null
+        this.updateSnapshot({ status: 'idle', progress: 0, error: null })
+      }
+    }, this.idleTimeoutMs)
+  }
 
   getSnapshot(): MaiaSnapshot {
     return this.snapshot
@@ -291,6 +319,12 @@ export class MaiaEngine {
           status: msg.status,
           ...(msg.status === 'ready' ? { error: null, progress: 100 } : {})
         })
+        if (msg.status === 'no-cache' && !this.pending.size && this.clearingCache) {
+          this.clearingCache = false
+          this.worker?.terminate()
+          this.worker = null
+          this.updateSnapshot({ status: 'idle', progress: 0, error: null })
+        }
       } else if (msg.type === 'progress' && typeof msg.progress === 'number') {
         this.updateSnapshot({ progress: msg.progress })
       } else if (msg.type === 'error') {
@@ -330,6 +364,8 @@ export class MaiaEngine {
       this.updateSnapshot({ status: 'error', error: 'Web Workers unavailable in this browser.' })
       return
     }
+    this.destroyed = false
+    this.clearIdleTimer()
     const worker = this.ensureWorker()
     if (this.snapshot.status !== 'idle' && this.snapshot.status !== 'error') return
     this.updateSnapshot({ status: 'loading', error: null })
@@ -341,6 +377,7 @@ export class MaiaEngine {
   }
 
   download(): void {
+    this.clearIdleTimer()
     const worker = this.ensureWorker()
     this.updateSnapshot({ status: 'downloading', progress: 0, error: null })
     worker.postMessage({
@@ -352,11 +389,14 @@ export class MaiaEngine {
   }
 
   clearCache(): void {
+    this.clearIdleTimer()
     if (!this.worker) return
+    this.clearingCache = true
     this.worker.postMessage({ type: 'clear-cache' })
   }
 
   evaluate(fen: string, eloSelf: number, eloOppo: number): Promise<MaiaEvaluation> {
+    this.clearIdleTimer()
     const task = this.queue.then(async () => {
       if (this.snapshot.status !== 'ready') {
         throw new Error('Maia model is not ready yet.')
@@ -381,6 +421,7 @@ export class MaiaEngine {
           [tokenCopy.buffer]
         )
       })
+      this.scheduleIdleSuspend()
       return decodeMaiaOutputs(raw.logitsMove, raw.logitsValue, legalIndices, isMirrored)
     })
     this.queue = task.catch(() => undefined)
@@ -389,6 +430,8 @@ export class MaiaEngine {
 
   destroy(): void {
     this.destroyed = true
+    this.clearingCache = false
+    this.clearIdleTimer()
     for (const entry of this.pending.values()) {
       entry.reject(new Error('maia-engine-destroyed'))
     }

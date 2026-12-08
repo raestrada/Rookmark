@@ -21,8 +21,9 @@ import { useSearchParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import type { FollowedPlayer, Game, GameTimeControlFilter, ParsedGame } from '../types'
-import { analyzeFullGame, type FullGameAnalysis } from '../engine/analysis'
+import { useActivity } from '../contexts/ActivityContext'
+import type { FollowedPlayer, Game, GameAnalysisSummary, GameTimeControlFilter, ParsedGame } from '../types'
+import { analyzeFullGame } from '../engine/analysis'
 import {
   computeGameQualityScore,
   detectGameAnomaly,
@@ -31,14 +32,16 @@ import {
   type GameSortOrder
 } from '../engine/playerProfile'
 import { StockfishEngine } from '../engine/stockfish'
-import { buildReplay, parsePgnGames } from '../lib/pgn'
+import { paintFrame } from '../lib/asyncYield'
+import { buildReplay, parsePgnGamesAsync } from '../lib/pgn'
 import { fetchLichessGame } from '../lib/lichess'
 import { fetchFideProfile } from '../lib/fide'
 import { fetchChessResultsGamesByFideId, parseFideIds, politeChessResultsPause } from '../lib/chessResultsPgns'
-import { isUsableGame } from '../lib/onlineGames'
+import { fetchLichessUserGames, isUsableGame } from '../lib/onlineGames'
 import { formatDate, formatDuration, normalizeName } from '../lib/utils'
 import { filterGamesByTimeControl } from '../lib/timeControl'
 import { Modal } from '../components/Modal'
+import { LoadingState } from '../components/LoadingState'
 import { AnalysisWorkspace } from '../components/AnalysisWorkspace'
 import { GameListControls } from '../components/GameListControls'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
@@ -71,6 +74,7 @@ export function AnalysisPage() {
   const isEs = locale.startsWith('es')
   const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
+  const { beginActivity, updateActivity, endActivity } = useActivity()
   const [params, setParams] = useSearchParams()
   const selectedId = params.get('game')
   const [game, setGame] = useState<Game | null>(null)
@@ -82,14 +86,13 @@ export function AnalysisPage() {
   const [timeControlFilter, setTimeControlFilter] = useState<GameTimeControlFilter>('standard')
   const [onlyPendingFilter, setOnlyPendingFilter] = useState(false)
   const [analyzedIds, setAnalyzedIds] = useState<Set<string>>(() => new Set())
-  const [analyses, setAnalyses] = useState<Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>>(
-    () => new Map()
-  )
+  const [analyses, setAnalyses] = useState<Map<string, GameAnalysisSummary>>(() => new Map())
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
   const [modal, setModal] = useState<ModalKind>(null)
   const [pgnText, setPgnText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [importProgress, setImportProgress] = useState<{ done: number; total: number; label: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [lichessUrl, setLichessUrl] = useState('')
   const [lichessUser, setLichessUser] = useState('')
@@ -198,19 +201,19 @@ export function AnalysisPage() {
 
   const allScopeAnalyses = useMemo(() => {
     if (sortOrder === 'recent' || !preSortGames.length) return null
-    return db.getGameAnalysesMap(preSortGames.map((g) => g.id))
+    return db.getGameAnalysisSummaries(preSortGames.map((g) => g.id))
   }, [db, sortOrder, preSortGames, revision])
 
   const filteredGames = useMemo(() => {
     if (sortOrder === 'recent' || !allScopeAnalyses) return preSortGames
 
     const metricsOf = (item: Game) => {
-      const cached = allScopeAnalyses.get(item.id)?.analysis
+      const cached = allScopeAnalyses.get(item.id)
       if (!cached) {
         return { analyzed: false, acc: null, acpl: null, blunders: 0, mistakes: 0, brilliant: 0, plies: null, anomaly: null, outcome: 'unknown' as const }
       }
       const side = selectedFollowedPlayer ? detectPlayerSide(selectedFollowedPlayer, item) : null
-      const plies = cached.moves.length
+      const plies = cached.plies
       const anomaly = detectGameAnomaly(plies)
       if (side) {
         const isWhite = side === 'w'
@@ -233,7 +236,7 @@ export function AnalysisPage() {
           acpl: isWhite ? cached.whiteAcpl : cached.blackAcpl,
           blunders: isWhite ? cached.whiteBlunders : cached.blackBlunders,
           mistakes: isWhite ? cached.whiteMistakes : cached.blackMistakes,
-          brilliant: isWhite ? cached.style?.white.brilliantMoves ?? 0 : cached.style?.black.brilliantMoves ?? 0,
+          brilliant: isWhite ? cached.whiteBrilliant : cached.blackBrilliant,
           plies,
           anomaly,
           outcome
@@ -241,7 +244,7 @@ export function AnalysisPage() {
       }
       const avgAcc = (cached.whiteAccuracy + cached.blackAccuracy) / 2
       const avgAcpl = (cached.whiteAcpl + cached.blackAcpl) / 2
-      const brilliant = (cached.style?.white.brilliantMoves ?? 0) + (cached.style?.black.brilliantMoves ?? 0)
+      const brilliant = cached.whiteBrilliant + cached.blackBrilliant
       return {
         analyzed: true,
         acc: avgAcc,
@@ -309,56 +312,86 @@ export function AnalysisPage() {
     const engine = new StockfishEngine()
     engineRef.current = engine
     let completed = 0
+    const actId = 'batch-analysis-library'
+    beginActivity(actId, {
+      label: isEs ? 'Análisis Stockfish en lote' : 'Stockfish batch analysis',
+      detail: `0 / ${queue.length}`,
+      percent: 0,
+      onCancel: stopBatch
+    })
 
     try {
       await engine.init()
-      for (let i = 0; i < queue.length; i += 1) {
-        if (stopRef.current) break
-        const target = queue[i]
-        let replay
-        try {
-          replay = buildReplay(target.pgn)
-        } catch {
-          continue
-        }
-        const gameTitle = `${target.white} vs ${target.black}`
-        setBatchProgress({
-          gameIndex: i + 1,
-          totalGames: queue.length,
-          gameTitle,
-          ply: 0,
-          totalPlies: Math.max(1, replay.positions.length)
-        })
+      await db.batch(async () => {
+        for (let i = 0; i < queue.length; i += 1) {
+          if (stopRef.current) break
+          const target = queue[i]
+          let replay
+          try {
+            replay = buildReplay(target.pgn)
+          } catch {
+            continue
+          }
+          const gameTitle = `${target.white} vs ${target.black}`
+          setBatchProgress({
+            gameIndex: i + 1,
+            totalGames: queue.length,
+            gameTitle,
+            ply: 0,
+            totalPlies: Math.max(1, replay.positions.length)
+          })
+          updateActivity(actId, {
+            detail: `${i + 1}/${queue.length} · ${gameTitle}`,
+            percent: Math.round((i / Math.max(1, queue.length)) * 100)
+          })
 
-        const result = await analyzeFullGame(
-          engine,
-          replay,
-          depth,
-          (current, total) => {
-            setBatchProgress({
-              gameIndex: i + 1,
-              totalGames: queue.length,
-              gameTitle,
-              ply: current,
-              totalPlies: Math.max(1, total)
+          const result = await analyzeFullGame(
+            engine,
+            replay,
+            depth,
+            (current, total) => {
+              setBatchProgress({
+                gameIndex: i + 1,
+                totalGames: queue.length,
+                gameTitle,
+                ply: current,
+                totalPlies: Math.max(1, total)
+              })
+            },
+            () => stopRef.current
+          )
+          if (stopRef.current) break
+          await db.saveGameAnalysis(target.id, depth, result)
+          completed += 1
+          setAnalyzedIds((prev) => {
+            const next = new Set(prev)
+            next.add(target.id)
+            return next
+          })
+          setAnalyses((prev) => {
+            const next = new Map(prev)
+            next.set(target.id, {
+              gameId: target.id,
+              depth,
+              analyzedAt: new Date().toISOString(),
+              whiteAccuracy: result.whiteAccuracy,
+              blackAccuracy: result.blackAccuracy,
+              whiteAcpl: result.whiteAcpl,
+              blackAcpl: result.blackAcpl,
+              whiteBlunders: result.whiteBlunders,
+              blackBlunders: result.blackBlunders,
+              whiteMistakes: result.whiteMistakes,
+              blackMistakes: result.blackMistakes,
+              whiteBrilliant: result.style?.white.brilliantMoves ?? 0,
+              blackBrilliant: result.style?.black.brilliantMoves ?? 0,
+              openingEco: result.opening?.eco ?? null,
+              openingName: result.opening?.name ?? null,
+              plies: result.moves.length
             })
-          },
-          () => stopRef.current
-        )
-        if (stopRef.current) break
-        await db.saveGameAnalysis(target.id, depth, result)
-        completed += 1
-        setAnalyzedIds((prev) => {
-          const next = new Set(prev)
-          next.add(target.id)
-          return next
-        })
-        setAnalyses((prev) => {
-          const next = new Map(prev)
-          next.set(target.id, { depth, analyzedAt: new Date().toISOString(), analysis: result })
-          return next
-        })
-      }
+            return next
+          })
+        }
+      })
 
       refresh()
       if (completed > 0) {
@@ -373,6 +406,7 @@ export function AnalysisPage() {
       console.error(reason)
       showToast(isEs ? 'No se pudo completar el análisis en lote.' : 'Batch analysis failed.', 'error')
     } finally {
+      endActivity(actId)
       engine.destroy()
       engineRef.current = null
       setBatchRunning(false)
@@ -387,7 +421,7 @@ export function AnalysisPage() {
 
   useEffect(() => {
     const ids = gamesPager.pagedItems.map((g) => g.id)
-    setAnalyses(ids.length ? db.getGameAnalysesMap(ids) : new Map())
+    setAnalyses(ids.length ? db.getGameAnalysisSummaries(ids) : new Map())
   }, [db, gamesPager.pagedItems, revision])
 
   const closeModal = () => {
@@ -397,6 +431,7 @@ export function AnalysisPage() {
     setPgnText('')
     setFideInput('')
     setFideReport([])
+    setImportProgress(null)
   }
 
   const openGame = (id: string) => {
@@ -405,17 +440,53 @@ export function AnalysisPage() {
   }
 
   const saveImportedPgn = async (text: string, source: string, lichessId: string | null = null, single?: ParsedGame) => {
-    let parsedGames = single ? [single] : parsePgnGames(text, source, lichessId).games
+    await paintFrame()
+    let parsedGames: ParsedGame[]
+    if (single) {
+      parsedGames = [single]
+    } else {
+      setImportProgress({
+        done: 0,
+        total: 1,
+        label: isEs ? 'Leyendo partidas PGN…' : 'Parsing PGN games…'
+      })
+      const parsed = await parsePgnGamesAsync(text, source, lichessId, {
+        onProgress: (done, total) => {
+          setImportProgress({
+            done,
+            total,
+            label: isEs ? 'Leyendo partidas PGN…' : 'Parsing PGN games…'
+          })
+        }
+      })
+      parsedGames = parsed.games
+    }
     if (!parsedGames.length) throw new Error('empty')
     let firstId: string | null = null
     let duplicates = 0
     let added = 0
-    for (const parsed of parsedGames) {
-      const result = await db.saveGame(parsed)
-      if (result.duplicate) duplicates += 1
-      else added += 1
-      if (!firstId) firstId = result.id
-    }
+    setImportProgress({
+      done: 0,
+      total: parsedGames.length,
+      label: isEs ? 'Guardando en SQLite…' : 'Saving to SQLite…'
+    })
+    await db.batch(async () => {
+      for (let i = 0; i < parsedGames.length; i += 1) {
+        const result = await db.saveGame(parsedGames[i])
+        if (result.duplicate) duplicates += 1
+        else added += 1
+        if (!firstId) firstId = result.id
+        if ((i + 1) % 8 === 0 || i === parsedGames.length - 1) {
+          setImportProgress({
+            done: i + 1,
+            total: parsedGames.length,
+            label: isEs ? 'Guardando en SQLite…' : 'Saving to SQLite…'
+          })
+          await paintFrame()
+        }
+      }
+    })
+    setImportProgress(null)
     refresh()
     if (added > 0) showToast(intl.formatMessage({ id: 'analysis.pgnImported' }), 'success')
     if (duplicates > 0) {
@@ -478,6 +549,56 @@ export function AnalysisPage() {
         })
       )
     } finally {
+      setBusy(false)
+    }
+  }
+
+  const loadLichessUser = async () => {
+    const clean = lichessUser.trim().replace(/^@/, '')
+    if (!clean) return
+    setBusy(true)
+    setError(null)
+    setImportProgress({
+      done: 0,
+      total: 1,
+      label: isEs ? `Descargando partidas de @${clean}…` : `Fetching games for @${clean}…`
+    })
+    try {
+      await paintFrame()
+      const userGames = await fetchLichessUserGames(clean, 25)
+      if (!userGames.length) {
+        setError(intl.formatMessage({ id: 'errors.noGames' }))
+        return
+      }
+      let added = 0
+      let duplicates = 0
+      let firstId: string | null = null
+      await db.batch(async () => {
+        for (let i = 0; i < userGames.length; i += 1) {
+          const parsed = userGames[i]
+          if (!isUsableGame(parsed)) continue
+          const res = await db.saveGame(parsed)
+          if (res.duplicate) duplicates += 1
+          else added += 1
+          if (!firstId) firstId = res.id
+          setImportProgress({
+            done: i + 1,
+            total: userGames.length,
+            label: isEs ? 'Guardando en SQLite…' : 'Saving to SQLite…'
+          })
+        }
+      })
+      refresh()
+      if (added > 0) showToast(intl.formatMessage({ id: 'analysis.pgnImported' }), 'success')
+      if (duplicates > 0) {
+        showToast(intl.formatMessage({ id: 'analysis.duplicatesSkipped' }, { count: duplicates }), 'info')
+      }
+      if (firstId) openGame(firstId)
+      closeModal()
+    } catch {
+      setError(intl.formatMessage({ id: 'errors.fetchFailed' }))
+    } finally {
+      setImportProgress(null)
       setBusy(false)
     }
   }
@@ -546,45 +667,47 @@ export function AnalysisPage() {
           // parser; count them as discarded instead of failing the whole import.
           let discarded = errors.length
           if (games.length > 0) {
-            const playerRowId = await db.ensureFidePlayer({
-              fideId,
-              name,
-              federation: profile?.federation,
-              title: profile?.title,
-              birthYear: profile?.birthYear
-            })
-            const seenInBatch = new Set<string>()
-            let processed = 0
-            for (const parsed of games) {
-              processed += 1
-              if (!isUsableGame(parsed)) {
-                discarded += 1
-              } else {
-                const saved = await db.saveGame(parsed)
-                await db.linkGameToPlayer(saved.id, playerRowId)
-                if (saved.duplicate) {
-                  // Chess-Results sometimes publishes the same game twice. Only count
-                  // it as "already saved" when it was not part of this same download.
-                  if (seenInBatch.has(saved.id)) repeated += 1
-                  else duplicates += 1
+            await db.batch(async () => {
+              const playerRowId = await db.ensureFidePlayer({
+                fideId,
+                name,
+                federation: profile?.federation,
+                title: profile?.title,
+                birthYear: profile?.birthYear
+              })
+              const seenInBatch = new Set<string>()
+              let processed = 0
+              for (const parsed of games) {
+                processed += 1
+                if (!isUsableGame(parsed)) {
+                  discarded += 1
                 } else {
-                  added += 1
+                  const saved = await db.saveGame(parsed)
+                  await db.linkGameToPlayer(saved.id, playerRowId)
+                  if (saved.duplicate) {
+                    // Chess-Results sometimes publishes the same game twice. Only count
+                    // it as "already saved" when it was not part of this same download.
+                    if (seenInBatch.has(saved.id)) repeated += 1
+                    else duplicates += 1
+                  } else {
+                    added += 1
+                  }
+                  seenInBatch.add(saved.id)
                 }
-                seenInBatch.add(saved.id)
+                if (processed % 4 === 0 || processed === games.length) {
+                  setFideProgress((current) =>
+                    current
+                      ? {
+                          ...current,
+                          gamesDone: processed,
+                          added: totalAdded + added,
+                          duplicates: totalDuplicates + duplicates
+                        }
+                      : current
+                  )
+                }
               }
-              if (processed % 4 === 0 || processed === games.length) {
-                setFideProgress((current) =>
-                  current
-                    ? {
-                        ...current,
-                        gamesDone: processed,
-                        added: totalAdded + added,
-                        duplicates: totalDuplicates + duplicates
-                      }
-                    : current
-                )
-              }
-            }
+            })
           }
           totalAdded += added
           totalDuplicates += duplicates
@@ -910,13 +1033,11 @@ export function AnalysisPage() {
               <div className="game-library">
                 {gamesPager.pagedItems.map((savedGame) => {
                   const cached = analyses.get(savedGame.id)
-                  const whiteAcc = cached ? Math.round(cached.analysis.whiteAccuracy) : null
-                  const blackAcc = cached ? Math.round(cached.analysis.blackAccuracy) : null
-                  const eco = cached?.analysis.opening?.eco ?? null
-                  const openingTitle = cached?.analysis.opening?.name ?? undefined
-                  const totalBrilliant =
-                    (cached?.analysis.style?.white.brilliantMoves ?? 0) +
-                    (cached?.analysis.style?.black.brilliantMoves ?? 0)
+                  const whiteAcc = cached ? Math.round(cached.whiteAccuracy) : null
+                  const blackAcc = cached ? Math.round(cached.blackAccuracy) : null
+                  const eco = cached?.openingEco ?? null
+                  const openingTitle = cached?.openingName ?? undefined
+                  const totalBrilliant = (cached?.whiteBrilliant ?? 0) + (cached?.blackBrilliant ?? 0)
                   return (
                   <div className="game-library__row" key={savedGame.id}>
                     <button className="game-library__main" onClick={() => openGame(savedGame.id)}>
@@ -1012,7 +1133,15 @@ export function AnalysisPage() {
           placeholder={'[Event "My tournament"]\n[White "Player A"]\n[Black "Player B"]\n\n1. e4 e5 2. Nf3 Nc6 …'}
           rows={14}
           spellCheck={false}
+          disabled={busy}
         />
+        {busy && importProgress ? (
+          <LoadingState
+            compact
+            title={importProgress.label}
+            progress={{ current: importProgress.done, total: importProgress.total }}
+          />
+        ) : null}
         {error ? <div className="inline-alert inline-alert--error">{error}</div> : null}
         <p className="privacy-note">{intl.formatMessage({ id: 'analysis.localEngine' })}</p>
       </Modal>
@@ -1023,15 +1152,16 @@ export function AnalysisPage() {
         onClose={closeModal}
         closeLabel={intl.formatMessage({ id: 'common.close' })}
       >
-        <button className="drop-zone" onClick={() => uploadRef.current?.click()} type="button">
-          <Upload size={28} />
-          <strong>{intl.formatMessage({ id: 'import.dropTitle' })}</strong>
+        <button className="drop-zone" onClick={() => uploadRef.current?.click()} type="button" disabled={busy}>
+          {busy ? <LoaderCircle size={28} className="spin" /> : <Upload size={28} />}
+          <strong>{busy ? (importProgress?.label ?? intl.formatMessage({ id: 'common.loading' })) : intl.formatMessage({ id: 'import.dropTitle' })}</strong>
           <span>PGN</span>
           <input
             ref={uploadRef}
             hidden
             type="file"
             accept=".pgn,application/x-chess-pgn,text/plain"
+            disabled={busy}
             onChange={(event) => {
               const file = event.target.files?.[0]
               event.target.value = ''
@@ -1039,6 +1169,13 @@ export function AnalysisPage() {
             }}
           />
         </button>
+        {busy ? (
+          <LoadingState
+            compact
+            title={importProgress?.label ?? intl.formatMessage({ id: 'common.loading' })}
+            progress={importProgress ? { current: importProgress.done, total: importProgress.total } : undefined}
+          />
+        ) : null}
         {error ? <div className="inline-alert inline-alert--error">{error}</div> : null}
       </Modal>
 
@@ -1059,8 +1196,10 @@ export function AnalysisPage() {
                   onChange={(event) => setLichessUrl(event.target.value)}
                   placeholder="https://lichess.org/abcdefgh"
                   inputMode="url"
+                  disabled={busy}
                 />
                 <button className="button button--primary button--sm" onClick={loadLichessUrl} disabled={busy || !lichessUrl.trim()}>
+                  {busy ? <LoaderCircle size={14} className="spin" /> : null}
                   {intl.formatMessage({ id: 'analysis.fetch' })}
                 </button>
               </div>
@@ -1074,7 +1213,17 @@ export function AnalysisPage() {
                   onChange={(event) => setLichessUser(event.target.value)}
                   placeholder="username"
                   autoCapitalize="none"
+                  disabled={busy}
                 />
+                <button
+                  type="button"
+                  className="button button--primary button--sm"
+                  onClick={loadLichessUser}
+                  disabled={busy || !lichessUser.trim()}
+                >
+                  {busy ? <LoaderCircle size={14} className="spin" /> : null}
+                  {intl.formatMessage({ id: 'analysis.searchLichess' })}
+                </button>
                 <a
                   className={`button button--outline button--sm ${!lichessUser.trim() ? 'is-disabled' : ''}`}
                   href={lichessUser.trim() ? `https://lichess.org/@/${encodeURIComponent(lichessUser.trim().replace(/^@/, ''))}` : undefined}
@@ -1090,7 +1239,19 @@ export function AnalysisPage() {
           </div>
           <div className="lichess-results">
             <span className="filter-label">{intl.formatMessage({ id: 'analysis.username' })}</span>
-            <p className="muted lichess-help">{intl.formatMessage({ id: 'analysis.profileHelp' })}</p>
+            {busy ? (
+              <LoadingState
+                compact
+                title={importProgress?.label ?? intl.formatMessage({ id: 'common.loading' })}
+                progress={importProgress ? { current: importProgress.done, total: importProgress.total } : undefined}
+              />
+            ) : (
+              <p className="muted lichess-help">
+                {isEs
+                  ? 'Ingresa un usuario público de Lichess para importar hasta 25 partidas recientes directamente en tu biblioteca local.'
+                  : 'Enter any public Lichess username to import up to 25 recent games directly into your local library.'}
+              </p>
+            )}
           </div>
         </div>
         {error ? <div className="inline-alert inline-alert--error">{error}</div> : null}
