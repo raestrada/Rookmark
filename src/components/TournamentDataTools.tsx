@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Globe, LoaderCircle, Square, Trophy } from 'lucide-react'
+import { AlertCircle, Globe, LoaderCircle, Square, Trophy } from 'lucide-react'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
@@ -15,6 +15,7 @@ import {
 } from '../lib/chessResultsTournaments'
 import { isUsableGame } from '../lib/onlineGames'
 import { formatDuration } from '../lib/utils'
+import { Modal } from './Modal'
 
 interface TournamentDataToolsProps {
   players: TournamentPlayer[]
@@ -72,8 +73,33 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
   const [tournamentBusy, setTournamentBusy] = useState(false)
   const [pgnProgress, setPgnProgress] = useState<PgnProgress | null>(null)
   const [tournamentProgress, setTournamentProgress] = useState<TournamentProgress | null>(null)
+  const [confirmPrompt, setConfirmPrompt] = useState<{
+    title: string
+    message: string
+    confirmLabel: string
+    cancelLabel: string
+  } | null>(null)
+  const confirmResolverRef = useRef<((confirmed: boolean) => void) | null>(null)
   const pgnAbortRef = useRef<AbortController | null>(null)
   const tournamentAbortRef = useRef<AbortController | null>(null)
+
+  const askConfirm = (prompt: {
+    title: string
+    message: string
+    confirmLabel: string
+    cancelLabel: string
+  }) =>
+    new Promise<boolean>((resolve) => {
+      confirmResolverRef.current = resolve
+      setConfirmPrompt(prompt)
+    })
+
+  const resolveConfirm = (confirmed: boolean) => {
+    const resolve = confirmResolverRef.current
+    confirmResolverRef.current = null
+    setConfirmPrompt(null)
+    resolve?.(confirmed)
+  }
 
   const eligible = useMemo(() => {
     const byFide = new Map<string, { player: TournamentPlayer; fideId: string }>()
@@ -122,15 +148,15 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
 
   const syncPgns = async () => {
     if (busy || !eligible.length) return
-    if (
-      !window.confirm(
-        isEs
-          ? `Se consultarán ${eligible.length} jugadores con FIDE ID en Chess-Results y se importarán todos los PGNs disponibles. Puede tardar varios minutos. ¿Continuar?`
-          : `Chess-Results will be queried for ${eligible.length} players with a FIDE ID and every available PGN will be imported. This can take several minutes. Continue?`
-      )
-    ) {
-      return
-    }
+    const confirmed = await askConfirm({
+      title: isEs ? 'Traer PGNs del torneo' : 'Fetch tournament PGNs',
+      message: isEs
+        ? `Se consultarán ${eligible.length} jugadores con FIDE ID en Chess-Results y se importarán todos los PGNs disponibles. Puede tardar varios minutos.`
+        : `Chess-Results will be queried for ${eligible.length} players with a FIDE ID and every available PGN will be imported. This can take several minutes.`,
+      confirmLabel: isEs ? 'Continuar' : 'Continue',
+      cancelLabel: isEs ? 'Cancelar' : 'Cancel'
+    })
+    if (!confirmed) return
 
     const controller = new AbortController()
     pgnAbortRef.current = controller
@@ -264,15 +290,15 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
 
   const syncTournaments = async () => {
     if (busy || !eligible.length) return
-    if (
-      !window.confirm(
-        isEs
-          ? `Se buscarán todos los torneos publicados en Chess-Results para ${eligible.length} jugadores y se importarán los que falten. Puede tardar varios minutos. ¿Continuar?`
-          : `All tournaments published on Chess-Results for ${eligible.length} players will be searched and any missing ones imported. This can take several minutes. Continue?`
-      )
-    ) {
-      return
-    }
+    const confirmed = await askConfirm({
+      title: isEs ? 'Traer torneos de jugadores' : 'Fetch player tournaments',
+      message: isEs
+        ? `Se buscarán todos los torneos publicados en Chess-Results para ${eligible.length} jugadores y se importarán los que falten. Puede tardar varios minutos.`
+        : `All tournaments published on Chess-Results for ${eligible.length} players will be searched and any missing ones imported. This can take several minutes.`,
+      confirmLabel: isEs ? 'Continuar' : 'Continue',
+      cancelLabel: isEs ? 'Cancelar' : 'Cancel'
+    })
+    if (!confirmed) return
 
     const controller = new AbortController()
     tournamentAbortRef.current = controller
@@ -335,13 +361,15 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
         return
       }
 
-      if (
-        !window.confirm(
-          isEs
-            ? `Se encontraron ${queue.length} torneos nuevos. ¿Importar todos ahora?`
-            : `${queue.length} new tournaments were found. Import all of them now?`
-        )
-      ) {
+      const importAll = await askConfirm({
+        title: isEs ? 'Importar torneos encontrados' : 'Import found tournaments',
+        message: isEs
+          ? `Se encontraron ${queue.length} torneos nuevos para los jugadores del torneo.`
+          : `${queue.length} new tournaments were found for the tournament players.`,
+        confirmLabel: isEs ? `Importar todos (${queue.length})` : `Import all (${queue.length})`,
+        cancelLabel: isEs ? 'Cancelar' : 'Cancel'
+      })
+      if (!importAll) {
         showToast(
           isEs
             ? `Importación cancelada. ${queue.length} torneos nuevos quedaron sin importar.`
@@ -564,6 +592,28 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
           </div>
         </div>
       ) : null}
+
+      <Modal
+        open={Boolean(confirmPrompt)}
+        title={confirmPrompt?.title ?? ''}
+        onClose={() => resolveConfirm(false)}
+        closeLabel={isEs ? 'Cancelar' : 'Cancel'}
+        footer={
+          <>
+            <button type="button" className="button button--ghost" onClick={() => resolveConfirm(false)}>
+              {confirmPrompt?.cancelLabel ?? (isEs ? 'Cancelar' : 'Cancel')}
+            </button>
+            <button type="button" className="button button--primary" onClick={() => resolveConfirm(true)}>
+              {confirmPrompt?.confirmLabel ?? (isEs ? 'Continuar' : 'Continue')}
+            </button>
+          </>
+        }
+      >
+        <div className="inline-alert inline-alert--warning">
+          <AlertCircle size={18} />
+          <span>{confirmPrompt?.message}</span>
+        </div>
+      </Modal>
     </section>
   )
 }
