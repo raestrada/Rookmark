@@ -116,7 +116,10 @@ export function PlayerPicker({
         tournamentsCount: player.tournamentsCount,
         gamesCount: 0,
         isFollowed: true,
-        isPrimary: player.id === primaryId
+        isPrimary: player.id === primaryId,
+        averageScorePercent: player.averageScorePercent,
+        latestTournament: player.latestTournament,
+        followedAt: player.followedAt
       }))
       .sort((a, b) => {
         if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1

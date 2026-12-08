@@ -218,7 +218,7 @@
   "analysis.liveReviewEmpty": "Las anotaciones aparecerán en el tablero a medida que Stockfish revise cada jugada.",
   "analysis.liveLoss": "Pérdida en centipeones",
   "following.title": "Siguiendo",
-  "following.subtitle": "Alumnos, rivales y jugadores bajo seguimiento.",
+  "following.subtitle": "Tu directorio completo de jugadores. Sigue, marca favoritos y filtra por torneos, PGNs o ambos.",
   "following.empty": "Todavía no sigues a ningún jugador.",
   "following.emptyCta": "Explorar un torneo",
   "following.tournaments": "Torneos",

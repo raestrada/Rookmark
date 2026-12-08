@@ -1,11 +1,35 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Globe, Heart, Link2, LoaderCircle, Play, RefreshCw, Search, Square, Star, Swords, Users } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
+  Globe,
+  Heart,
+  Link2,
+  LoaderCircle,
+  Play,
+  RefreshCw,
+  Search,
+  Square,
+  Star,
+  Swords,
+  Users
+} from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
-import type { FollowedPlayer, Game, GameAnalysisSummary, GameTimeControlFilter } from '../types'
+import type {
+  FollowedPlayer,
+  Game,
+  GameAnalysisSummary,
+  GameTimeControlFilter,
+  PlayerDirectoryEntry,
+  PlayerDirectorySort,
+  PlayerInfoFilter
+} from '../types'
 import {
   buildPlayerCoachingProfile,
   computeGameQualityScore,
@@ -14,12 +38,12 @@ import {
   type GameColorFilter,
   type GameSortOrder
 } from '../engine/playerProfile'
-import { ARCHETYPE_LABELS, type ArchetypeId, type PlayerArchetype } from '../engine/playerArchetype'
+import { type PlayerArchetype } from '../engine/playerArchetype'
 import { ArchetypeIcon } from '../components/ArchetypeIcon'
 import { FederationFlag } from '../components/FederationFlag'
 import { GameListControls } from '../components/GameListControls'
 import { TimeControlBadge } from '../components/TimeControlBadge'
-import { cx, formatDate, formatNumber, normalizeName } from '../lib/utils'
+import { cx, formatDate, formatNumber } from '../lib/utils'
 import { filterGamesByTimeControl } from '../lib/timeControl'
 import { syncPlayerOnlineGames, type OnlineSyncProgress } from '../lib/onlineGames'
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
@@ -27,17 +51,12 @@ import { DeleteGameButton } from '../components/DeleteGameButton'
 import { LoadingState } from '../components/LoadingState'
 import { Pagination, usePagination } from '../components/Pagination'
 import { PlayersHubNav } from '../components/PlayersHubNav'
-import type { PlayerFideProfile } from '../lib/fide'
 import { cleanFideId, refreshPlayerFideProfile } from '../lib/fide'
 
 type LinkedGame = Game & { linkedPlayerName: string; linkedPlayerId: string }
-type FollowSortKey = 'elo' | 'name' | 'tournaments' | 'games' | 'score' | 'recent'
+type FollowFilter = 'all' | 'followed' | 'unfollowed'
+type FollowSortKey = Exclude<PlayerDirectorySort, 'relevance'>
 type SortDir = 'asc' | 'desc'
-
-function bestFideElo(fide: PlayerFideProfile | null | undefined): number | null {
-  if (!fide) return null
-  return fide.standard ?? fide.rapid ?? fide.blitz ?? null
-}
 
 function pgnPhaseLabel(phase: OnlineSyncProgress['phase'], isEs: boolean): string {
   if (phase === 'broadcasts') return isEs ? 'Lichess Broadcasts' : 'Lichess Broadcasts'
@@ -46,12 +65,52 @@ function pgnPhaseLabel(phase: OnlineSyncProgress['phase'], isEs: boolean): strin
   return isEs ? 'Guardando PGNs' : 'Saving PGNs'
 }
 
+function asFollowedRecord(entry: PlayerDirectoryEntry): FollowedPlayer {
+  return {
+    id: entry.id,
+    fideId: entry.fideId,
+    name: entry.name,
+    normalizedName: entry.normalizedName,
+    federation: entry.federation,
+    title: entry.title,
+    sex: entry.sex,
+    birthYear: entry.birthYear,
+    club: entry.club,
+    note: null,
+    followedAt: entry.followedAt ?? '',
+    tournamentsCount: entry.tournamentsCount,
+    averageScore: null,
+    averageScorePercent: entry.averageScorePercent,
+    latestTournament: entry.latestTournament
+  }
+}
+
+function hasPlayerInfo(player: PlayerDirectoryEntry): boolean {
+  return player.tournamentsCount > 0 || player.gamesCount > 0
+}
+
 export function FollowingPage() {
   const intl = useIntl()
   const { locale } = useLocale()
   const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
-  const [players, setPlayers] = useState<FollowedPlayer[]>([])
+  const isEs = locale.startsWith('es')
+
+  // Directory listing (includes both followed and not-yet-followed players).
+  const [query, setQuery] = useState('')
+  const deferredQuery = useDeferredValue(query)
+  const [federation, setFederation] = useState('all')
+  const [followFilter, setFollowFilter] = useState<FollowFilter>('all')
+  const [infoFilter, setInfoFilter] = useState<PlayerInfoFilter>('all')
+  const [sortKey, setSortKey] = useState<FollowSortKey>('rating')
+  const [sortDir, setSortDir] = useState<SortDir>('desc')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(25)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
+  const [archetypeMap, setArchetypeMap] = useState<Map<string, PlayerArchetype | null>>(() => new Map())
+
+  // Followed players remain the source for linked games, bulk FIDE/PGN sync and match prep.
+  const [followedPlayers, setFollowedPlayers] = useState<FollowedPlayer[]>([])
   const [syncingPlayerId, setSyncingPlayerId] = useState<string | null>(null)
   const [bulkSyncProgress, setBulkSyncProgress] = useState<{
     index: number
@@ -69,19 +128,6 @@ export function FollowingPage() {
     failed: number
   } | null>(null)
   const fideAbortRef = useRef<AbortController | null>(null)
-  const [fideMap, setFideMap] = useState<Map<string, PlayerFideProfile | null>>(() => new Map())
-  const [gamesCountMap, setGamesCountMap] = useState<Map<string, number>>(() => new Map())
-  const [archetypeMap, setArchetypeMap] = useState<Map<string, PlayerArchetype | null>>(() => new Map())
-  const [archetypeFilter, setArchetypeFilter] = useState<'all' | ArchetypeId>('all')
-  const [fedFilter, setFedFilter] = useState<string>('all')
-  const [sortKey, setSortKey] = useState<FollowSortKey>('elo')
-  const [sortDir, setSortDir] = useState<SortDir>('desc')
-  const [playerSearch, setPlayerSearch] = useState('')
-  const deferredSearch = useDeferredValue(playerSearch)
-  const [playersLoading, setPlayersLoading] = useState(true)
-  const [playersLoadProgress, setPlayersLoadProgress] = useState<{ done: number; total: number } | null>(null)
-  const [playersLoadError, setPlayersLoadError] = useState<string | null>(null)
-  const [playersReloadTick, setPlayersReloadTick] = useState(0)
   const [linkedGamesCount, setLinkedGamesCount] = useState(0)
   const [linkedGames, setLinkedGames] = useState<LinkedGame[]>([])
   const [gamesLoadedKey, setGamesLoadedKey] = useState<string | null>(null)
@@ -94,65 +140,81 @@ export function FollowingPage() {
   const [analyses, setAnalyses] = useState<Map<string, GameAnalysisSummary>>(() => new Map())
 
   useEffect(() => {
+    setFollowedPlayers(db.listFollowing())
+    setLinkedGamesCount(db.getFollowedGamesCount())
+  }, [db, revision])
+
+  const federations = useMemo(() => db.listPlayerFederations(), [db, revision])
+  const totalPlayers = useMemo(
+    () => db.searchPlayersPage('', { limit: 1 }).total,
+    [db, revision]
+  )
+
+  const result = useMemo(
+    () =>
+      db.searchPlayersPage(deferredQuery, {
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
+        federation: federation === 'all' ? null : federation,
+        followed: followFilter,
+        info: infoFilter,
+        sort: sortKey,
+        direction: sortDir
+      }),
+    [db, revision, deferredQuery, page, pageSize, federation, followFilter, infoFilter, sortKey, sortDir]
+  )
+
+  const totalPages = Math.max(1, Math.ceil(result.total / pageSize))
+
+  useEffect(() => {
+    setPage(1)
+  }, [deferredQuery, federation, followFilter, infoFilter, sortKey, sortDir, pageSize])
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
+
+  // FIDE breakdown (S/R/B) is only needed for the visible page.
+  const fideMap = useMemo(
+    () => db.getPlayerFideProfilesMap(result.entries.map((entry) => entry.id)),
+    [db, revision, result.entries]
+  )
+
+  // Archetype is derived from games, so compute it lazily for the current page only.
+  useEffect(() => {
     let active = true
-    setPlayersLoading(true)
-    setPlayersLoadError(null)
-    setPlayersLoadProgress(null)
+    const entries = result.entries
+    setArchetypeMap(new Map())
+    if (!entries.length) return
 
-    const loadPlayersChunked = async () => {
-      try {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+    const run = async () => {
+      const next = new Map<string, PlayerArchetype | null>()
+      const batchSize = 4
+      for (let start = 0; start < entries.length; start += batchSize) {
         if (!active) return
-        const list = db.listFollowing()
-        const map = new Map<string, PlayerFideProfile | null>()
-        const gCounts = new Map<string, number>()
-        const archMap = new Map<string, PlayerArchetype | null>()
-        const total = list.length
-        setPlayersLoadProgress({ done: 0, total })
-
-        const batchSize = 4
-        for (let start = 0; start < total; start += batchSize) {
-          if (!active) return
-          const end = Math.min(total, start + batchSize)
-          for (let i = start; i < end; i += 1) {
-            const p = list[i]
-            map.set(p.id, db.getPlayerFideProfile(p.id))
-            const pGames = db.gamesForPlayer(p.id)
-            gCounts.set(p.id, pGames.length)
-            if (pGames.length >= 2) {
-              const pAnalyses = db.getGameAnalysesMap(pGames.map((g) => g.id))
-              archMap.set(p.id, buildPlayerCoachingProfile(p, pGames, pAnalyses).archetype)
-            } else {
-              archMap.set(p.id, null)
-            }
-          }
-          setPlayersLoadProgress({ done: end, total })
-          if (end < total) {
-            await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+        const end = Math.min(entries.length, start + batchSize)
+        for (let index = start; index < end; index += 1) {
+          const entry = entries[index]
+          const games = db.gamesForPlayer(entry.id)
+          if (games.length >= 2) {
+            const gameAnalyses = db.getGameAnalysesMap(games.map((game) => game.id))
+            next.set(entry.id, buildPlayerCoachingProfile(asFollowedRecord(entry), games, gameAnalyses).archetype)
+          } else {
+            next.set(entry.id, null)
           }
         }
-        if (!active) return
-        setPlayers(list)
-        setFideMap(map)
-        setGamesCountMap(gCounts)
-        setArchetypeMap(archMap)
-        setLinkedGamesCount(db.getFollowedGamesCount())
-      } catch (err) {
-        if (!active) return
-        setPlayersLoadError(err instanceof Error ? err.message : String(err))
-      } finally {
-        if (active) {
-          setPlayersLoading(false)
-          setPlayersLoadProgress(null)
+        if (active) setArchetypeMap(new Map(next))
+        if (end < entries.length) {
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
         }
       }
     }
 
-    void loadPlayersChunked()
+    void run()
     return () => {
       active = false
     }
-  }, [db, revision, playersReloadTick])
+  }, [db, revision, result.entries])
 
   useEffect(() => {
     const revKey = `${revision}`
@@ -173,102 +235,196 @@ export function FollowingPage() {
     }
   }, [db, revision, activeTab, gamesLoadedKey])
 
-  const archetypeCounts = useMemo(() => {
-    const counts = new Map<ArchetypeId, number>()
-    for (const p of players) {
-      const arch = archetypeMap.get(p.id)
-      if (arch) counts.set(arch.id, (counts.get(arch.id) ?? 0) + 1)
-    }
-    return counts
-  }, [players, archetypeMap])
-
-  const federationCounts = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const p of players) {
-      const fed = (fideMap.get(p.id)?.federation ?? p.federation ?? '').trim().toUpperCase()
-      if (fed) counts.set(fed, (counts.get(fed) ?? 0) + 1)
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-  }, [players, fideMap])
-
   const primaryId = db.getPrimaryFavoriteId()
-
   const fideSyncTargets = useMemo(
-    () => players.filter((player) => Boolean(player.fideId && cleanFideId(player.fideId))),
-    [players]
+    () => followedPlayers.filter((player) => Boolean(player.fideId && cleanFideId(player.fideId))),
+    [followedPlayers]
   )
 
-  const filteredPlayers = useMemo(() => {
-    const tokens = normalizeName(deferredSearch).split(/\s+/).filter(Boolean)
-    const filtered = players.filter((p) => {
-      if (archetypeFilter !== 'all') {
-        const arch = archetypeMap.get(p.id)
-        if (!arch || arch.id !== archetypeFilter) return false
-      }
-      if (fedFilter !== 'all') {
-        const fed = (fideMap.get(p.id)?.federation ?? p.federation ?? '').trim().toUpperCase()
-        if (fed !== fedFilter) return false
-      }
-      if (!tokens.length) return true
-      const haystack = normalizeName(`${p.name} ${p.federation ?? ''} ${p.club ?? ''} ${p.fideId ?? ''}`)
-      return tokens.every((t) => haystack.includes(t))
-    })
+  const changeSort = (next: FollowSortKey) => {
+    setSortKey(next)
+    setSortDir(next === 'name' ? 'asc' : 'desc')
+  }
 
-    const dir = sortDir === 'asc' ? 1 : -1
-    return [...filtered].sort((a, b) => {
-      // Always keep the primary favorite pinned at the top for fast access
-      if (a.id === primaryId && b.id !== primaryId) return -1
-      if (b.id === primaryId && a.id !== primaryId) return 1
+  const togglePrimary = async (id: string) => {
+    await db.setPrimaryFavoriteId(primaryId === id ? null : id)
+    refresh()
+  }
 
-      if (sortKey === 'name') {
-        return a.name.localeCompare(b.name, locale, { sensitivity: 'base' }) * dir
-      }
-      if (sortKey === 'elo') {
-        const ea = bestFideElo(fideMap.get(a.id))
-        const eb = bestFideElo(fideMap.get(b.id))
-        if (ea === null && eb === null) {
-          return b.tournamentsCount - a.tournamentsCount || a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
-        }
-        if (ea === null) return 1
-        if (eb === null) return -1
-        if (ea !== eb) return (ea - eb) * dir
-        return b.tournamentsCount - a.tournamentsCount || a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
-      }
-      if (sortKey === 'tournaments') {
-        if (a.tournamentsCount !== b.tournamentsCount) return (a.tournamentsCount - b.tournamentsCount) * dir
-        return a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
-      }
-      if (sortKey === 'games') {
-        const ga = gamesCountMap.get(a.id) ?? 0
-        const gb = gamesCountMap.get(b.id) ?? 0
-        if (ga !== gb) return (ga - gb) * dir
-        return b.tournamentsCount - a.tournamentsCount || a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
-      }
-      if (sortKey === 'score') {
-        const sa = a.averageScorePercent
-        const sb = b.averageScorePercent
-        if (sa === null && sb === null) return a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
-        if (sa === null) return 1
-        if (sb === null) return -1
-        if (sa !== sb) return (sa - sb) * dir
-        return b.tournamentsCount - a.tournamentsCount
-      }
-      // 'recent'
-      const ta = Date.parse(a.followedAt) || 0
-      const tb = Date.parse(b.followedAt) || 0
-      if (ta !== tb) return (ta - tb) * dir
-      return a.name.localeCompare(b.name, locale, { sensitivity: 'base' })
-    })
-  }, [players, archetypeMap, fideMap, gamesCountMap, archetypeFilter, fedFilter, deferredSearch, sortKey, sortDir, primaryId, locale])
-
-  const selectSortKey = (next: FollowSortKey) => {
-    if (next === sortKey) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-    } else {
-      setSortKey(next)
-      setSortDir(next === 'name' ? 'asc' : 'desc')
+  const toggleFollow = async (player: PlayerDirectoryEntry) => {
+    setTogglingId(player.id)
+    try {
+      await db.toggleFollow(player.id)
+      refresh()
+      showToast(
+        player.isFollowed
+          ? isEs
+            ? `${player.name} ya no está en Siguiendo.`
+            : `${player.name} removed from Following.`
+          : isEs
+            ? `${player.name} añadido a Siguiendo.`
+            : `${player.name} added to Following.`,
+        'success'
+      )
+    } finally {
+      setTogglingId(null)
     }
   }
+
+  const syncOnePlayerPgns = async (target: Pick<FollowedPlayer, 'id' | 'name' | 'fideId'>) => {
+    if (syncingPlayerId || bulkSyncProgress || fideSyncProgress) return
+    setSyncingPlayerId(target.id)
+    setBulkSyncProgress({
+      index: 1,
+      total: 1,
+      playerName: target.name,
+      added: 0,
+      phase: 'broadcasts'
+    })
+    try {
+      const summary = await syncPlayerOnlineGames(db, target, {
+        onProgress: (progress) =>
+          setBulkSyncProgress({
+            index: 1,
+            total: 1,
+            playerName: target.name,
+            added: progress.added,
+            phase: progress.phase
+          })
+      })
+      refresh()
+      if (summary.added > 0) {
+        showToast(
+          isEs
+            ? `${target.name}: +${summary.added} ${summary.added === 1 ? 'nueva partida' : 'nuevas partidas'} (${summary.duplicates} ya existían).`
+            : `${target.name}: +${summary.added} new ${summary.added === 1 ? 'game' : 'games'} (${summary.duplicates} already saved).`,
+          'success'
+        )
+      } else {
+        showToast(
+          isEs
+            ? `${target.name}: sin partidas nuevas (${summary.duplicates} ya guardadas).`
+            : `${target.name}: no new games (${summary.duplicates} already saved).`,
+          'info'
+        )
+      }
+    } catch (err) {
+      console.error(err)
+      showToast(isEs ? 'Error al buscar PGNs en Lichess/Chess.com.' : 'Failed to fetch PGNs.', 'error')
+    } finally {
+      setSyncingPlayerId(null)
+      setBulkSyncProgress(null)
+    }
+  }
+
+  const syncAllPlayersPgns = async () => {
+    if (!followedPlayers.length || bulkSyncProgress || syncingPlayerId || fideSyncProgress) return
+    const controller = new AbortController()
+    bulkAbortRef.current = controller
+    const queue = [...followedPlayers]
+    let totalAdded = 0
+
+    try {
+      for (let i = 0; i < queue.length; i += 1) {
+        if (controller.signal.aborted) break
+        const target = queue[i]
+        setBulkSyncProgress({
+          index: i + 1,
+          total: queue.length,
+          playerName: target.name,
+          added: totalAdded,
+          phase: 'broadcasts'
+        })
+        try {
+          const summary = await syncPlayerOnlineGames(db, target, {
+            signal: controller.signal,
+            onProgress: (progress) =>
+              setBulkSyncProgress({
+                index: i + 1,
+                total: queue.length,
+                playerName: target.name,
+                added: totalAdded + progress.added,
+                phase: progress.phase
+              })
+          })
+          totalAdded += summary.added
+        } catch {
+          // Continue with next player
+        }
+        if (controller.signal.aborted) break
+        if (i < queue.length - 1) {
+          await new Promise((r) => window.setTimeout(r, 250))
+        }
+      }
+      refresh()
+      showToast(
+        isEs
+          ? `Búsqueda completada: +${totalAdded} ${totalAdded === 1 ? 'nueva partida agregada' : 'nuevas partidas agregadas'}.`
+          : `Sync finished: +${totalAdded} new ${totalAdded === 1 ? 'game added' : 'games added'}.`,
+        totalAdded > 0 ? 'success' : 'info'
+      )
+    } finally {
+      bulkAbortRef.current = null
+      setBulkSyncProgress(null)
+    }
+  }
+
+  const syncAllFideRatings = async () => {
+    if (!fideSyncTargets.length || fideSyncProgress || bulkSyncProgress || syncingPlayerId) return
+    const controller = new AbortController()
+    fideAbortRef.current = controller
+    let updated = 0
+    let failed = 0
+    const total = fideSyncTargets.length
+
+    try {
+      for (let i = 0; i < total; i += 1) {
+        if (controller.signal.aborted) break
+        const target = fideSyncTargets[i]
+        setFideSyncProgress({
+          index: i + 1,
+          total,
+          playerName: target.name,
+          updated,
+          failed
+        })
+        try {
+          const result = await refreshPlayerFideProfile(db, target.id, target.fideId, controller.signal)
+          if (result.updated && result.profile) {
+            updated += 1
+          } else {
+            failed += 1
+          }
+        } catch {
+          if (!controller.signal.aborted) failed += 1
+        }
+        if (controller.signal.aborted) break
+        if (i < total - 1) {
+          // FIDE throttles bursty requests; space the queue out a little.
+          await new Promise((resolve) => window.setTimeout(resolve, 300))
+        }
+      }
+      refresh()
+      const cancelled = controller.signal.aborted
+      const summaryEs = cancelled
+        ? `Actualización FIDE cancelada: ${updated} actualizados, ${failed} fallos.`
+        : `FIDE actualizado: ${updated} ${updated === 1 ? 'jugador' : 'jugadores'}${failed ? `, ${failed} con error` : ''}.`
+      const summaryEn = cancelled
+        ? `FIDE update cancelled: ${updated} updated, ${failed} failed.`
+        : `FIDE updated: ${updated} ${updated === 1 ? 'player' : 'players'}${failed ? `, ${failed} failed` : ''}.`
+      showToast(isEs ? summaryEs : summaryEn, failed === 0 && updated > 0 ? 'success' : 'info')
+    } finally {
+      fideAbortRef.current = null
+      setFideSyncProgress(null)
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      bulkAbortRef.current?.abort()
+      fideAbortRef.current?.abort()
+    }
+  }, [])
 
   const linkedGamesByPlayer = useMemo(() => {
     if (favFilter === 'all' || favFilter === 'followed') return linkedGames
@@ -378,187 +534,14 @@ export function FollowingPage() {
       .map((item) => item.game)
   }, [linkedGamesWithSide, gamesColorFilter, gamesSortOrder, analyses])
 
-  const isEs = locale.startsWith('es')
-  const playersPager = usePagination(
-    filteredPlayers,
-    12,
-    `${filteredPlayers.length}:${archetypeFilter}:${fedFilter}:${playerSearch}:${sortKey}:${sortDir}:${primaryId ?? ''}`
-  )
   const gamesPager = usePagination(
     filteredLinkedGames,
     12,
     `${favFilter}:${gamesColorFilter}:${gamesSortOrder}:${filteredLinkedGames.length}`
   )
 
-  const unfollow = async (id: string) => {
-    await db.toggleFollow(id)
-    refresh()
-  }
-
-  const togglePrimary = async (id: string) => {
-    await db.setPrimaryFavoriteId(primaryId === id ? null : id)
-    refresh()
-  }
-
-  const syncOnePlayerPgns = async (target: FollowedPlayer) => {
-    if (syncingPlayerId || bulkSyncProgress || fideSyncProgress) return
-    setSyncingPlayerId(target.id)
-    setBulkSyncProgress({
-      index: 1,
-      total: 1,
-      playerName: target.name,
-      added: 0,
-      phase: 'broadcasts'
-    })
-    try {
-      const summary = await syncPlayerOnlineGames(db, target, {
-        onProgress: (progress) =>
-          setBulkSyncProgress({
-            index: 1,
-            total: 1,
-            playerName: target.name,
-            added: progress.added,
-            phase: progress.phase
-          })
-      })
-      refresh()
-      if (summary.added > 0) {
-        showToast(
-          isEs
-            ? `${target.name}: +${summary.added} ${summary.added === 1 ? 'nueva partida' : 'nuevas partidas'} (${summary.duplicates} ya existían).`
-            : `${target.name}: +${summary.added} new ${summary.added === 1 ? 'game' : 'games'} (${summary.duplicates} already saved).`,
-          'success'
-        )
-      } else {
-        showToast(
-          isEs
-            ? `${target.name}: sin partidas nuevas (${summary.duplicates} ya guardadas).`
-            : `${target.name}: no new games (${summary.duplicates} already saved).`,
-          'info'
-        )
-      }
-    } catch (err) {
-      console.error(err)
-      showToast(isEs ? 'Error al buscar PGNs en Lichess/Chess.com.' : 'Failed to fetch PGNs.', 'error')
-    } finally {
-      setSyncingPlayerId(null)
-      setBulkSyncProgress(null)
-    }
-  }
-
-  const syncAllPlayersPgns = async () => {
-    if (!filteredPlayers.length || bulkSyncProgress || syncingPlayerId || fideSyncProgress) return
-    const controller = new AbortController()
-    bulkAbortRef.current = controller
-    const queue = [...filteredPlayers]
-    let totalAdded = 0
-
-    try {
-      for (let i = 0; i < queue.length; i += 1) {
-        if (controller.signal.aborted) break
-        const target = queue[i]
-        setBulkSyncProgress({
-          index: i + 1,
-          total: queue.length,
-          playerName: target.name,
-          added: totalAdded,
-          phase: 'broadcasts'
-        })
-        try {
-          const summary = await syncPlayerOnlineGames(db, target, {
-            signal: controller.signal,
-            onProgress: (progress) =>
-              setBulkSyncProgress({
-                index: i + 1,
-                total: queue.length,
-                playerName: target.name,
-                added: totalAdded + progress.added,
-                phase: progress.phase
-              })
-          })
-          totalAdded += summary.added
-        } catch {
-          // Continue with next player
-        }
-        if (controller.signal.aborted) break
-        if (i < queue.length - 1) {
-          await new Promise((r) => window.setTimeout(r, 250))
-        }
-      }
-      refresh()
-      showToast(
-        isEs
-          ? `Búsqueda completada: +${totalAdded} ${totalAdded === 1 ? 'nueva partida agregada' : 'nuevas partidas agregadas'}.`
-          : `Sync finished: +${totalAdded} new ${totalAdded === 1 ? 'game added' : 'games added'}.`,
-        totalAdded > 0 ? 'success' : 'info'
-      )
-    } finally {
-      bulkAbortRef.current = null
-      setBulkSyncProgress(null)
-    }
-  }
-
-  const syncAllFideRatings = async () => {
-    if (!fideSyncTargets.length || fideSyncProgress || bulkSyncProgress || syncingPlayerId) return
-    const controller = new AbortController()
-    fideAbortRef.current = controller
-    let updated = 0
-    let failed = 0
-    const total = fideSyncTargets.length
-
-    try {
-      for (let i = 0; i < total; i += 1) {
-        if (controller.signal.aborted) break
-        const target = fideSyncTargets[i]
-        setFideSyncProgress({
-          index: i + 1,
-          total,
-          playerName: target.name,
-          updated,
-          failed
-        })
-        try {
-          const result = await refreshPlayerFideProfile(db, target.id, target.fideId, controller.signal)
-          if (result.updated && result.profile) {
-            updated += 1
-            setFideMap((prev) => {
-              const next = new Map(prev)
-              next.set(target.id, result.profile)
-              return next
-            })
-          } else {
-            failed += 1
-          }
-        } catch {
-          if (!controller.signal.aborted) failed += 1
-        }
-        if (controller.signal.aborted) break
-        if (i < total - 1) {
-          // FIDE throttles bursty requests; space the queue out a little.
-          await new Promise((resolve) => window.setTimeout(resolve, 300))
-        }
-      }
-      refresh()
-      const cancelled = controller.signal.aborted
-      const summaryEs = cancelled
-        ? `Actualización FIDE cancelada: ${updated} actualizados, ${failed} fallos.`
-        : `FIDE actualizado: ${updated} ${updated === 1 ? 'jugador' : 'jugadores'}${failed ? `, ${failed} con error` : ''}.`
-      const summaryEn = cancelled
-        ? `FIDE update cancelled: ${updated} updated, ${failed} failed.`
-        : `FIDE updated: ${updated} ${updated === 1 ? 'player' : 'players'}${failed ? `, ${failed} failed` : ''}.`
-      showToast(isEs ? summaryEs : summaryEn, failed === 0 && updated > 0 ? 'success' : 'info')
-    } finally {
-      fideAbortRef.current = null
-      setFideSyncProgress(null)
-    }
-  }
-
-  useEffect(() => {
-    return () => {
-      bulkAbortRef.current?.abort()
-      fideAbortRef.current?.abort()
-    }
-  }, [])
+  const hasFilters =
+    Boolean(deferredQuery.trim()) || federation !== 'all' || followFilter !== 'all' || infoFilter !== 'all'
 
   return (
     <div className="page">
@@ -572,7 +555,7 @@ export function FollowingPage() {
         </div>
         <div className="row-actions">
           <PlayersHubNav />
-          {players.length > 0 ? (
+          {followedPlayers.length > 0 ? (
             <>
               {fideSyncProgress ? (
                 <button
@@ -595,7 +578,7 @@ export function FollowingPage() {
                   }
                   title={
                     isEs
-                      ? 'Descargar y guardar el Elo FIDE (clásico, rápido y blitz), título, federación y año de nacimiento de todos los jugadores seguidos con FIDE ID'
+                      ? 'Descargar y guardar el Elo FIDE (clásico, rápido y blitz), título, federación y año de nacimiento de todos los jugadores que sigues con FIDE ID'
                       : 'Download and save FIDE ratings (standard, rapid, blitz), title, federation and birth year for every followed player with a FIDE ID'
                   }
                 >
@@ -622,23 +605,23 @@ export function FollowingPage() {
                   disabled={
                     Boolean(syncingPlayerId) ||
                     Boolean(fideSyncProgress) ||
-                    filteredPlayers.length === 0
+                    followedPlayers.length === 0
                   }
                   title={
                     isEs
-                      ? 'Buscar automáticamente partidas PGN en Lichess Broadcasts (OTB), Lichess y Chess.com para todos los jugadores visibles'
-                      : 'Automatically search Lichess Broadcasts (OTB), Lichess, and Chess.com for all visible players'
+                      ? 'Buscar automáticamente partidas PGN en Lichess Broadcasts (OTB), Lichess y Chess.com para todos los jugadores que sigues'
+                      : 'Automatically search Lichess Broadcasts (OTB), Lichess, and Chess.com for every followed player'
                   }
                 >
                   <Globe size={16} />
                   {isEs
-                    ? `Buscar PGNs (${filteredPlayers.length})`
-                    : `Find PGNs (${filteredPlayers.length})`}
+                    ? `Buscar PGNs (${followedPlayers.length})`
+                    : `Find PGNs (${followedPlayers.length})`}
                 </button>
               )}
             </>
           ) : null}
-          {players.length >= 2 ? (
+          {totalPlayers >= 2 ? (
             <>
               <Link to="/following/compare?mode=sim" className="button button--outline">
                 <Play size={16} />
@@ -710,7 +693,7 @@ export function FollowingPage() {
         </section>
       ) : null}
 
-      {players.length ? (
+      {totalPlayers > 0 ? (
         <nav className="dash-tabs" role="tablist" aria-label={intl.formatMessage({ id: 'following.title' })}>
           <button
             type="button"
@@ -719,7 +702,7 @@ export function FollowingPage() {
             className={cx('dash-tab', activeTab === 'players' && 'is-active')}
             onClick={() => setActiveTab('players')}
           >
-            <Heart size={15} /> {isEs ? 'Seguidos' : 'Following'} ({players.length})
+            <Users size={15} /> {isEs ? 'Jugadores' : 'Players'} ({formatNumber(totalPlayers, locale)})
           </button>
           <button
             type="button"
@@ -733,45 +716,22 @@ export function FollowingPage() {
         </nav>
       ) : null}
 
-      {playersLoadError ? (
-        <div className="error-boundary-card" role="alert">
-          <h2>{isEs ? 'No se pudieron cargar los jugadores seguidos' : 'Failed to load followed players'}</h2>
-          <p className="muted">{playersLoadError}</p>
-          <div className="error-boundary-card__actions">
-            <button
-              type="button"
-              className="button button--primary button--sm"
-              onClick={() => setPlayersReloadTick((v) => v + 1)}
-            >
-              {intl.formatMessage({ id: 'common.retry' })}
-            </button>
+      {totalPlayers === 0 ? (
+        <div className="empty-state">
+          <div className="empty-state__icon">
+            <Search size={27} />
           </div>
+          <h2>{isEs ? 'El directorio está vacío' : 'The directory is empty'}</h2>
+          <p>
+            {isEs
+              ? 'Importa torneos o PGNs para poblar la base de jugadores.'
+              : 'Import tournaments or PGNs to populate the player database.'}
+          </p>
+          <Link to="/tournaments" className="button button--primary">
+            {intl.formatMessage({ id: 'following.emptyCta' })} <ArrowRight size={16} />
+          </Link>
         </div>
-      ) : playersLoading ? (
-        <div className="async-progress-panel" role="status" aria-live="polite">
-          <LoadingState
-            title={isEs ? 'Cargando jugadores seguidos...' : 'Loading followed players...'}
-            subtitle={
-              playersLoadProgress && playersLoadProgress.total > 0
-                ? isEs
-                  ? `Procesando perfiles y métricas: ${playersLoadProgress.done} / ${playersLoadProgress.total}`
-                  : `Computing profiles & metrics: ${playersLoadProgress.done} / ${playersLoadProgress.total}`
-                : isEs
-                  ? 'Consultando perfiles y estadísticas en SQLite.'
-                  : 'Reading profiles and statistics from SQLite.'
-            }
-          />
-          {playersLoadProgress && playersLoadProgress.total > 0 ? (
-            <div className="async-progress-bar">
-              <div
-                className="async-progress-bar__fill"
-                style={{ width: `${Math.round((playersLoadProgress.done / playersLoadProgress.total) * 100)}%` }}
-              />
-            </div>
-          ) : null}
-        </div>
-      ) : players.length ? (
-        activeTab === 'players' ? (
+      ) : activeTab === 'players' ? (
         <section className="follow-table-card">
           <div className="follow-filter-toolbar">
             <div className="follow-filter-row">
@@ -779,21 +739,25 @@ export function FollowingPage() {
                 <Search size={14} />
                 <input
                   type="search"
-                  value={playerSearch}
-                  onChange={(e) => setPlayerSearch(e.target.value)}
-                  placeholder={isEs ? 'Buscar jugador, país o club...' : 'Search player, country, or club...'}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={
+                    isEs
+                      ? 'Nombre, FIDE ID, país o club…'
+                      : 'Name, FIDE ID, country or club…'
+                  }
                 />
               </label>
 
               <div className="follow-sort-controls">
-                {federationCounts.length >= 2 ? (
+                {federations.length > 1 ? (
                   <label className="follow-select-field">
                     <span>{isEs ? 'País' : 'Fed'}</span>
-                    <select value={fedFilter} onChange={(e) => setFedFilter(e.target.value)}>
+                    <select value={federation} onChange={(event) => setFederation(event.target.value)}>
                       <option value="all">{isEs ? 'Todos' : 'All'}</option>
-                      {federationCounts.map(([fed, count]) => (
-                        <option key={fed} value={fed}>
-                          {fed} ({count})
+                      {federations.map((row) => (
+                        <option key={row.federation} value={row.federation}>
+                          {row.federation} ({formatNumber(row.count, locale)})
                         </option>
                       ))}
                     </select>
@@ -801,17 +765,46 @@ export function FollowingPage() {
                 ) : null}
 
                 <label className="follow-select-field">
+                  <Heart size={13} />
+                  <span>{isEs ? 'Seguimiento' : 'Follow'}</span>
+                  <select
+                    value={followFilter}
+                    onChange={(event) => setFollowFilter(event.target.value as FollowFilter)}
+                  >
+                    <option value="all">{isEs ? 'Todos' : 'All'}</option>
+                    <option value="followed">
+                      {isEs ? 'Seguidos' : 'Followed'} ({followedPlayers.length})
+                    </option>
+                    <option value="unfollowed">{isEs ? 'No seguidos' : 'Not followed'}</option>
+                  </select>
+                </label>
+
+                <label className="follow-select-field">
+                  <Globe size={13} />
+                  <span>{isEs ? 'Información' : 'Info'}</span>
+                  <select
+                    value={infoFilter}
+                    onChange={(event) => setInfoFilter(event.target.value as PlayerInfoFilter)}
+                  >
+                    <option value="all">{isEs ? 'Todos' : 'All'}</option>
+                    <option value="with">
+                      {isEs ? 'Con información' : 'With info'}
+                    </option>
+                    <option value="tournaments">{isEs ? 'Solo torneos' : 'Tournaments only'}</option>
+                    <option value="pgns">{isEs ? 'Solo PGNs' : 'PGNs only'}</option>
+                    <option value="both">{isEs ? 'Torneos y PGNs' : 'Tournaments & PGNs'}</option>
+                    <option value="without">{isEs ? 'Sin información' : 'Without info'}</option>
+                  </select>
+                </label>
+
+                <label className="follow-select-field">
                   <ArrowUpDown size={13} />
                   <span>{isEs ? 'Ordenar' : 'Sort'}</span>
                   <select
                     value={sortKey}
-                    onChange={(e) => {
-                      const next = e.target.value as FollowSortKey
-                      setSortKey(next)
-                      setSortDir(next === 'name' ? 'asc' : 'desc')
-                    }}
+                    onChange={(event) => changeSort(event.target.value as FollowSortKey)}
                   >
-                    <option value="elo">{isEs ? 'Elo FIDE' : 'FIDE Elo'}</option>
+                    <option value="rating">{isEs ? 'Elo FIDE' : 'FIDE Elo'}</option>
                     <option value="name">{isEs ? 'Nombre (A–Z)' : 'Name (A–Z)'}</option>
                     <option value="tournaments">{isEs ? 'Torneos' : 'Tournaments'}</option>
                     <option value="games">{isEs ? 'Partidas PGN' : 'PGN games'}</option>
@@ -823,7 +816,7 @@ export function FollowingPage() {
                 <button
                   type="button"
                   className="follow-dir-btn"
-                  onClick={() => setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+                  onClick={() => setSortDir((current) => (current === 'asc' ? 'desc' : 'asc'))}
                   title={
                     sortDir === 'desc'
                       ? isEs
@@ -839,225 +832,305 @@ export function FollowingPage() {
                 </button>
               </div>
             </div>
-            {archetypeCounts.size > 0 ? (
-              <div className="player-filter-bar" role="group" aria-label={isEs ? 'Filtrar por arquetipo' : 'Filter by archetype'}>
+
+            <div className="toolbar" style={{ padding: 0, border: 0, background: 'transparent' }}>
+              <span className="result-count">
+                {query !== deferredQuery ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : null}
+                {isEs
+                  ? `${formatNumber(result.total, locale)} ${result.total === 1 ? 'jugador' : 'jugadores'}`
+                  : `${formatNumber(result.total, locale)} ${result.total === 1 ? 'player' : 'players'}`}
+              </span>
+              {hasFilters ? (
                 <button
                   type="button"
-                  className={cx('filter-pill', archetypeFilter === 'all' && 'is-active')}
-                  onClick={() => setArchetypeFilter('all')}
+                  className="button button--ghost button--sm"
+                  onClick={() => {
+                    setQuery('')
+                    setFederation('all')
+                    setFollowFilter('all')
+                    setInfoFilter('all')
+                  }}
                 >
-                  {isEs ? 'Todos' : 'All'} ({players.length})
+                  {isEs ? 'Limpiar filtros' : 'Clear filters'}
                 </button>
-                {(Object.keys(ARCHETYPE_LABELS) as ArchetypeId[])
-                  .filter((id) => (archetypeCounts.get(id) ?? 0) > 0)
-                  .map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className={cx('filter-pill', archetypeFilter === id && 'is-active')}
-                      onClick={() => setArchetypeFilter(id)}
-                    >
-                      <ArchetypeIcon id={id} size={13} />
-                      <span>{isEs ? ARCHETYPE_LABELS[id].es : ARCHETYPE_LABELS[id].en} ({archetypeCounts.get(id)})</span>
-                    </button>
-                  ))}
-              </div>
-            ) : null}
+              ) : null}
+            </div>
           </div>
-          <div className="table-scroll">
-            <table className="follow-table">
-              <thead>
-                <tr>
-                  <th className="align-left">
-                    <button
-                      type="button"
-                      className={cx('follow-th-sort', sortKey === 'name' && 'is-active')}
-                      onClick={() => selectSortKey('name')}
-                    >
-                      {isEs ? 'Jugador' : 'Player'}
-                      {sortKey === 'name' ? (sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : null}
-                    </button>
-                  </th>
-                  <th>{isEs ? 'Fed' : 'Fed'}</th>
-                  <th className="follow-table__hide-mobile">
-                    <button
-                      type="button"
-                      className={cx('follow-th-sort', sortKey === 'elo' && 'is-active')}
-                      onClick={() => selectSortKey('elo')}
-                    >
-                      Elo FIDE
-                      {sortKey === 'elo' ? (sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : null}
-                    </button>
-                  </th>
-                  <th>
-                    <button
-                      type="button"
-                      className={cx('follow-th-sort', sortKey === 'tournaments' && 'is-active')}
-                      onClick={() => selectSortKey('tournaments')}
-                    >
-                      {intl.formatMessage({ id: 'following.tournaments' })}
-                      {sortKey === 'tournaments' ? (sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : null}
-                    </button>
-                  </th>
-                  <th>
-                    <button
-                      type="button"
-                      className={cx('follow-th-sort', sortKey === 'score' && 'is-active')}
-                      onClick={() => selectSortKey('score')}
-                    >
-                      {intl.formatMessage({ id: 'following.averageScore' })}
-                      {sortKey === 'score' ? (sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : null}
-                    </button>
-                  </th>
-                  <th aria-label={isEs ? 'Acciones' : 'Actions'} />
-                </tr>
-              </thead>
-              <tbody>
-                {playersPager.pagedItems.map((player) => {
-                  const isPrimary = player.id === primaryId
-                  const fide = fideMap.get(player.id) ?? null
-                  const arch = archetypeMap.get(player.id) ?? null
-                  const eloText = fide
-                    ? [
-                        fide.standard ? `S ${fide.standard}` : null,
-                        fide.rapid ? `R ${fide.rapid}` : null,
-                        fide.blitz ? `B ${fide.blitz}` : null
-                      ]
-                        .filter(Boolean)
-                        .join(' · ') || '—'
-                    : '—'
-                  return (
-                    <tr key={player.id} className={isPrimary ? 'is-primary-favorite-row' : 'is-followed-row'}>
-                      <td className="align-left">
-                        <Link to={`/following/${player.id}`} className="follow-table__player">
-                          <span className="follow-table__avatar">{player.name.slice(0, 1)}</span>
-                          <span className="follow-table__name">
-                            <strong>
-                              {isPrimary ? (
-                                <span className="primary-fav-badge" style={{ marginRight: 6 }}>
-                                  ★ {isEs ? 'Principal' : 'Primary'}
-                                </span>
-                              ) : null}
-                              {player.title ? <span className="title-badge" style={{ marginRight: 6 }}>{player.title}</span> : null}
-                              {player.name}
-                            </strong>
-                            <small>
-                              {arch ? (
-                                <span className="archetype-pill archetype-pill--sm" style={{ marginRight: 6 }}>
-                                  <ArchetypeIcon id={arch.id} size={11} />
-                                  {isEs ? arch.nameEs : arch.nameEn}
-                                </span>
-                              ) : null}
-                              {player.club ?? player.latestTournament ?? '—'}
-                            </small>
-                          </span>
-                        </Link>
-                      </td>
-                      <td>
-                        <span className="fed-badge">
-                          <FederationFlag code={player.federation} />
-                        </span>
-                      </td>
-                      <td className="follow-table__hide-mobile">{eloText}</td>
-                      <td>
-                        <strong>{player.tournamentsCount}</strong>
-                      </td>
-                      <td>
-                        <strong>
-                          {player.averageScorePercent != null
-                            ? `${formatNumber(player.averageScorePercent, locale)}%`
-                            : '—'}
-                        </strong>
-                      </td>
-                      <td>
-                        <div className="follow-table__actions">
-                          <button
-                            type="button"
-                            className={`star-button ${isPrimary ? 'is-primary' : ''}`}
-                            onClick={() => togglePrimary(player.id)}
-                            title={
-                              isPrimary
-                                ? isEs
-                                  ? 'Quitar como favorita principal'
-                                  : 'Unset primary favorite'
-                                : isEs
-                                  ? 'Marcar como favorita principal (aparecerá primera)'
-                                  : 'Set as primary favorite (appears first)'
-                            }
-                            aria-label={isEs ? 'Favorita principal' : 'Primary favorite'}
-                          >
-                            <Star size={16} fill={isPrimary ? 'currentColor' : 'none'} />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            onClick={() => syncOnePlayerPgns(player)}
-                            disabled={
-                              Boolean(syncingPlayerId) ||
-                              Boolean(bulkSyncProgress) ||
-                              Boolean(fideSyncProgress)
-                            }
+
+          {result.total ? (
+            <>
+              <div className="table-scroll">
+                <table className="follow-table">
+                  <thead>
+                    <tr>
+                      <th className="align-left">
+                        <button
+                          type="button"
+                          className={cx('follow-th-sort', sortKey === 'name' && 'is-active')}
+                          onClick={() => changeSort('name')}
+                        >
+                          {isEs ? 'Jugador' : 'Player'}
+                          {sortKey === 'name' ? (
+                            sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
+                          ) : null}
+                        </button>
+                      </th>
+                      <th className="follow-table__hide-mobile follow-table__col-elo">
+                        <button
+                          type="button"
+                          className={cx('follow-th-sort', sortKey === 'rating' && 'is-active')}
+                          onClick={() => changeSort('rating')}
+                        >
+                          {isEs ? 'Elo FIDE' : 'FIDE Elo'}
+                          {sortKey === 'rating' ? (
+                            sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
+                          ) : null}
+                        </button>
+                      </th>
+                      <th
+                        className="follow-table__col-info"
+                        title={isEs ? 'Torneos y partidas PGN' : 'Tournaments and PGN games'}
+                      >
+                        {isEs ? 'Info' : 'Info'}
+                      </th>
+                      <th className="follow-table__hide-mobile follow-table__col-score">
+                        <button
+                          type="button"
+                          className={cx('follow-th-sort', sortKey === 'score' && 'is-active')}
+                          onClick={() => changeSort('score')}
+                        >
+                          {isEs ? 'Puntaje' : 'Score'}
+                          {sortKey === 'score' ? (
+                            sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
+                          ) : null}
+                        </button>
+                      </th>
+                      <th
+                        className="follow-table__col-actions"
+                        aria-label={isEs ? 'Acciones' : 'Actions'}
+                      />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.entries.map((player) => {
+                      const isPrimary = player.isPrimary
+                      const fide = fideMap.get(player.id) ?? null
+                      const arch = archetypeMap.get(player.id) ?? null
+                      const eloText = fide
+                        ? [
+                            fide.standard ? `S ${fide.standard}` : null,
+                            fide.rapid ? `R ${fide.rapid}` : null,
+                            fide.blitz ? `B ${fide.blitz}` : null
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || '—'
+                        : player.fideRating
+                          ? formatNumber(player.fideRating, locale)
+                          : '—'
+                      return (
+                        <tr
+                          key={player.id}
+                          className={
+                            isPrimary
+                              ? 'is-primary-favorite-row'
+                              : player.isFollowed
+                                ? 'is-followed-row'
+                                : undefined
+                          }
+                        >
+                          <td className="align-left">
+                            <Link to={`/following/${player.id}`} className="follow-table__player">
+                              <span className="follow-table__avatar">{player.name.slice(0, 1)}</span>
+                              <span className="follow-table__name">
+                                <strong>
+                                  {isPrimary ? (
+                                    <span className="primary-fav-badge" style={{ marginRight: 6 }}>
+                                      ★ {isEs ? 'Principal' : 'Primary'}
+                                    </span>
+                                  ) : null}
+                                  {player.name}
+                                </strong>
+                                <small>
+                                  {player.title ? (
+                                    <span className="title-badge" style={{ marginRight: 6 }}>
+                                      {player.title}
+                                    </span>
+                                  ) : null}
+                                  <span className="follow-table__fed">
+                                    <FederationFlag code={player.federation} />
+                                  </span>
+                                  {arch ? (
+                                    <span className="archetype-pill archetype-pill--sm" style={{ marginRight: 6 }}>
+                                      <ArchetypeIcon id={arch.id} size={11} />
+                                      {isEs ? arch.nameEs : arch.nameEn}
+                                    </span>
+                                  ) : null}
+                                  {player.club ?? player.latestTournament ?? (hasPlayerInfo(player) ? '—' : isEs ? 'Sin información' : 'No info')}
+                                </small>
+                              </span>
+                            </Link>
+                          </td>
+                          <td
+                            className="follow-table__hide-mobile follow-table__col-elo"
                             title={
                               isEs
-                                ? 'Buscar más PGNs (Lichess Broadcasts, Lichess y Chess.com)'
-                                : 'Find more PGNs (Lichess Broadcasts, Lichess & Chess.com)'
+                                ? 'Elo FIDE real. La estimación desde torneos aparece como secundaria.'
+                                : 'Real FIDE rating. The tournament estimate is shown as secondary.'
                             }
-                            aria-label={isEs ? 'Buscar más PGNs' : 'Find more PGNs'}
                           >
-                            {syncingPlayerId === player.id ? (
-                              <LoaderCircle size={15} className="spin" />
-                            ) : (
-                              <Globe size={15} />
-                            )}
-                          </button>
-                          <Link
-                            to={`/following/${player.id}`}
-                            className="icon-button"
-                            title={isEs ? 'Ver perfil' : 'Open profile'}
-                            aria-label={isEs ? 'Ver perfil' : 'Open profile'}
+                            <div className="rating-stack">
+                              <strong>{eloText}</strong>
+                              {player.rating && player.rating !== player.fideRating ? (
+                                <small>Est. {formatNumber(player.rating, locale)}</small>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td
+                            className="follow-table__col-info"
+                            title={
+                              isEs
+                                ? `${player.tournamentsCount} torneos · ${player.gamesCount} PGNs`
+                                : `${player.tournamentsCount} tournaments · ${player.gamesCount} PGNs`
+                            }
                           >
-                            <ArrowRight size={16} />
-                          </Link>
-                          <button
-                            className="follow-button is-following"
-                            onClick={() => unfollow(player.id)}
-                            aria-label={intl.formatMessage({ id: 'player.following' })}
-                          >
-                            <Heart size={16} fill="currentColor" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-          <Pagination
-            page={playersPager.page}
-            totalPages={playersPager.totalPages}
-            totalItems={playersPager.totalItems}
-            pageSize={playersPager.pageSize}
-            onPageChange={playersPager.setPage}
-            onPageSizeChange={playersPager.setPageSize}
-          />
+                            <div className="rating-stack follow-table__info-stack">
+                              <strong>
+                                {formatNumber(player.tournamentsCount, locale)} <small>T</small>
+                              </strong>
+                              <small>{formatNumber(player.gamesCount, locale)} PGN</small>
+                            </div>
+                          </td>
+                          <td className="follow-table__hide-mobile follow-table__col-score">
+                            <strong>
+                              {player.averageScorePercent != null
+                                ? `${formatNumber(player.averageScorePercent, locale)}%`
+                                : '—'}
+                            </strong>
+                          </td>
+                          <td className="follow-table__col-actions">
+                            <div className="follow-table__actions">
+                              <button
+                                type="button"
+                                className={`star-button ${isPrimary ? 'is-primary' : ''}`}
+                                onClick={() => togglePrimary(player.id)}
+                                title={
+                                  isPrimary
+                                    ? isEs
+                                      ? 'Quitar como favorita principal'
+                                      : 'Unset primary favorite'
+                                    : isEs
+                                      ? 'Marcar como favorita principal (aparecerá primera)'
+                                      : 'Set as primary favorite (appears first)'
+                                }
+                                aria-label={isEs ? 'Favorita principal' : 'Primary favorite'}
+                              >
+                                <Star size={16} fill={isPrimary ? 'currentColor' : 'none'} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-button"
+                                onClick={() => syncOnePlayerPgns(player)}
+                                disabled={
+                                  Boolean(syncingPlayerId) ||
+                                  Boolean(bulkSyncProgress) ||
+                                  Boolean(fideSyncProgress)
+                                }
+                                title={
+                                  isEs
+                                    ? 'Buscar más PGNs (Lichess Broadcasts, Lichess y Chess.com)'
+                                    : 'Find more PGNs (Lichess Broadcasts, Lichess & Chess.com)'
+                                }
+                                aria-label={isEs ? 'Buscar más PGNs' : 'Find more PGNs'}
+                              >
+                                {syncingPlayerId === player.id ? (
+                                  <LoaderCircle size={15} className="spin" />
+                                ) : (
+                                  <Globe size={15} />
+                                )}
+                              </button>
+                              <Link
+                                to={`/following/${player.id}`}
+                                className="icon-button"
+                                title={isEs ? 'Ver perfil' : 'Open profile'}
+                                aria-label={isEs ? 'Ver perfil' : 'Open profile'}
+                              >
+                                <ArrowRight size={16} />
+                              </Link>
+                              <button
+                                type="button"
+                                className={cx('follow-button', player.isFollowed && 'is-following')}
+                                onClick={() => toggleFollow(player)}
+                                disabled={togglingId === player.id}
+                                title={
+                                  player.isFollowed
+                                    ? isEs
+                                      ? 'Dejar de seguir'
+                                      : 'Unfollow'
+                                    : isEs
+                                      ? 'Seguir jugador'
+                                      : 'Follow player'
+                                }
+                                aria-label={
+                                  player.isFollowed
+                                    ? isEs
+                                      ? 'Dejar de seguir'
+                                      : 'Unfollow'
+                                    : isEs
+                                      ? 'Seguir jugador'
+                                      : 'Follow player'
+                                }
+                              >
+                                <Heart size={16} fill={player.isFollowed ? 'currentColor' : 'none'} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <Pagination
+                page={page}
+                totalPages={totalPages}
+                totalItems={result.total}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+              />
+            </>
+          ) : (
+            <div className="empty-state empty-state--compact">
+              <Search size={28} />
+              <p>
+                {hasFilters
+                  ? isEs
+                    ? 'No se encontraron jugadores con esos filtros.'
+                    : 'No players matched those filters.'
+                  : isEs
+                    ? 'No hay jugadores en el directorio.'
+                    : 'There are no players in the directory.'}
+              </p>
+              {hasFilters ? (
+                <button
+                  type="button"
+                  className="button button--ghost"
+                  onClick={() => {
+                    setQuery('')
+                    setFederation('all')
+                    setFollowFilter('all')
+                    setInfoFilter('all')
+                  }}
+                >
+                  {isEs ? 'Limpiar filtros' : 'Clear filters'}
+                </button>
+              ) : null}
+            </div>
+          )}
         </section>
-        ) : null
-      ) : (
-        <div className="empty-state">
+      ) : null}
 
-          <div className="empty-state__icon">
-            <Search size={27} />
-          </div>
-          <h2>{intl.formatMessage({ id: 'following.empty' })}</h2>
-          <p>{intl.formatMessage({ id: 'home.followingEmpty' })}</p>
-          <Link to="/tournaments" className="button button--primary">
-            {intl.formatMessage({ id: 'following.emptyCta' })} <ArrowRight size={16} />
-          </Link>
-        </div>
-      )}
-
-      {!playersLoading && players.length && activeTab === 'games' ? (
+      {activeTab === 'games' ? (
         <section className="library-section linked-games-section">
           <div className="section-heading">
             <div>
@@ -1068,8 +1141,8 @@ export function FollowingPage() {
             </div>
             <span className="result-count">{gamesLoading ? linkedGamesCount : filteredLinkedGames.length}</span>
           </div>
-          {players.length > 1 ? (
-            <PlayerFilterBar following={players} value={favFilter} onChange={setFavFilter} />
+          {followedPlayers.length > 1 ? (
+            <PlayerFilterBar following={followedPlayers} value={favFilter} onChange={setFavFilter} />
           ) : null}
           {linkedGames.length ? (
             <GameListControls
@@ -1091,76 +1164,76 @@ export function FollowingPage() {
             />
           ) : filteredLinkedGames.length ? (
             <>
-            <div className="linked-games-list">
-              {gamesPager.pagedItems.map((savedGame) => {
-                const cached = analyses.get(savedGame.id)
-                const side = detectPlayerSide(
-                  { name: savedGame.linkedPlayerName, normalizedName: savedGame.linkedPlayerName.toLowerCase() },
-                  savedGame
-                )
-                const playerAcc =
-                  cached && side
-                    ? Math.round(side === 'w' ? cached.whiteAccuracy : cached.blackAccuracy)
-                    : null
-                const eco = cached?.openingEco ?? null
-                const openingTitle = cached?.openingName ?? undefined
-                const brilliant =
-                  cached && side
-                    ? side === 'w'
-                      ? cached.whiteBrilliant
-                      : cached.blackBrilliant
-                    : 0
-                return (
-                <div className="linked-game-row" key={`${savedGame.id}-${savedGame.linkedPlayerId}`}>
-                <Link
-                  to={`/analysis?game=${savedGame.id}`}
-                  className="linked-game-row__main"
-                >
-                  <div className="game-library__players">
-                    <span className={`game-side-dot ${side === 'b' ? 'game-side-dot--black' : 'game-side-dot--white'}`} />
-                    <strong>{savedGame.white}</strong>
-                    <span className="vs">vs</span>
-                    <strong>{savedGame.black}</strong>
-                  </div>
-                  <div className="game-library__meta">
-                    <span className="linked-player-tag">
-                      <Heart size={11} fill="currentColor" /> {savedGame.linkedPlayerName}
-                    </span>
-                    {eco ? (
-                      <span className="soft-badge" title={openingTitle}>
-                        {eco}
-                      </span>
-                    ) : null}
-                    {playerAcc !== null ? (
-                      <span className="snapshot-status is-final" title={`Stockfish D${cached?.depth}`}>
-                        {playerAcc}%
-                      </span>
-                    ) : null}
-                    {brilliant > 0 ? <span className="move-glyph move-glyph--best">!! {brilliant}</span> : null}
-                    <span>{savedGame.event ?? 'PGN'}</span>
-                    <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
-                    <TimeControlBadge value={savedGame.timeControl} isEs={isEs} />
-                    <span className="soft-badge">{savedGame.result}</span>
-                    <ArrowRight size={14} />
-                  </div>
-                </Link>
-                <DeleteGameButton
-                  gameId={savedGame.id}
-                  gameLabel={`${savedGame.white} vs ${savedGame.black}`}
-                  className="game-library__delete"
-                />
-                </div>
-                )
-              })}
-            </div>
-            <Pagination
-              page={gamesPager.page}
-              totalPages={gamesPager.totalPages}
-              totalItems={gamesPager.totalItems}
-              pageSize={gamesPager.pageSize}
-              onPageChange={gamesPager.setPage}
-              onPageSizeChange={gamesPager.setPageSize}
-            />
+              <div className="linked-games-list">
+                {gamesPager.pagedItems.map((savedGame) => {
+                  const cached = analyses.get(savedGame.id)
+                  const side = detectPlayerSide(
+                    { name: savedGame.linkedPlayerName, normalizedName: savedGame.linkedPlayerName.toLowerCase() },
+                    savedGame
+                  )
+                  const playerAcc =
+                    cached && side
+                      ? Math.round(side === 'w' ? cached.whiteAccuracy : cached.blackAccuracy)
+                      : null
+                  const eco = cached?.openingEco ?? null
+                  const openingTitle = cached?.openingName ?? undefined
+                  const brilliant =
+                    cached && side
+                      ? side === 'w'
+                        ? cached.whiteBrilliant
+                        : cached.blackBrilliant
+                      : 0
+                  return (
+                    <div className="linked-game-row" key={`${savedGame.id}-${savedGame.linkedPlayerId}`}>
+                      <Link
+                        to={`/analysis?game=${savedGame.id}`}
+                        className="linked-game-row__main"
+                      >
+                        <div className="game-library__players">
+                          <span className={`game-side-dot ${side === 'b' ? 'game-side-dot--black' : 'game-side-dot--white'}`} />
+                          <strong>{savedGame.white}</strong>
+                          <span className="vs">vs</span>
+                          <strong>{savedGame.black}</strong>
+                        </div>
+                        <div className="game-library__meta">
+                          <span className="linked-player-tag">
+                            <Heart size={11} fill="currentColor" /> {savedGame.linkedPlayerName}
+                          </span>
+                          {eco ? (
+                            <span className="soft-badge" title={openingTitle}>
+                              {eco}
+                            </span>
+                          ) : null}
+                          {playerAcc !== null ? (
+                            <span className="snapshot-status is-final" title={`Stockfish D${cached?.depth}`}>
+                              {playerAcc}%
+                            </span>
+                          ) : null}
+                          {brilliant > 0 ? <span className="move-glyph move-glyph--best">!! {brilliant}</span> : null}
+                          <span>{savedGame.event ?? 'PGN'}</span>
+                          <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
+                          <TimeControlBadge value={savedGame.timeControl} isEs={isEs} />
+                          <span className="soft-badge">{savedGame.result}</span>
+                          <ArrowRight size={14} />
+                        </div>
+                      </Link>
+                      <DeleteGameButton
+                        gameId={savedGame.id}
+                        gameLabel={`${savedGame.white} vs ${savedGame.black}`}
+                        className="game-library__delete"
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+              <Pagination
+                page={gamesPager.page}
+                totalPages={gamesPager.totalPages}
+                totalItems={gamesPager.totalItems}
+                pageSize={gamesPager.pageSize}
+                onPageChange={gamesPager.setPage}
+                onPageSizeChange={gamesPager.setPageSize}
+              />
             </>
           ) : (
             <p className="empty-copy">{intl.formatMessage({ id: 'following.noneLinked' })}</p>

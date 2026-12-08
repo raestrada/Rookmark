@@ -1,4 +1,4 @@
-import { Heart, Swords, Users } from 'lucide-react'
+import { Heart, Swords } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { useIntl } from 'react-intl'
 import { useLocale } from '../contexts/LocaleContext'
@@ -10,15 +10,7 @@ export function PlayersHubNav() {
   const isEs = locale.startsWith('es')
 
   return (
-    <nav className="players-hub-nav" aria-label={intl.formatMessage({ id: 'nav.players' })}>
-      <NavLink
-        to="/players"
-        end
-        className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}
-      >
-        <Users size={15} />
-        <span>{isEs ? 'Directorio' : 'Directory'}</span>
-      </NavLink>
+    <nav className="players-hub-nav" aria-label={intl.formatMessage({ id: 'nav.following' })}>
       <NavLink
         to="/following"
         end

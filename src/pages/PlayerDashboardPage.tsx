@@ -796,13 +796,13 @@ export function PlayerDashboardPage() {
   if (!player || !profile || !engineProfile) {
     return (
       <div className="page">
-        <Link to="/players" className="back-link">
+        <Link to="/following" className="back-link">
           <ArrowLeft size={16} />
-          {intl.formatMessage({ id: 'nav.players' })}
+          {intl.formatMessage({ id: 'nav.following' })}
         </Link>
         <div className="empty-state">
           <h2>{isEs ? 'Jugador no encontrado' : 'Player not found'}</h2>
-          <Link to="/players" className="button button--primary">
+          <Link to="/following" className="button button--primary">
             {intl.formatMessage({ id: 'common.back' })}
           </Link>
         </div>
@@ -905,9 +905,9 @@ export function PlayerDashboardPage() {
 
   return (
     <div className="page player-dashboard">
-      <Link to="/players" className="back-link">
+      <Link to="/following" className="back-link">
         <ArrowLeft size={16} />
-        {intl.formatMessage({ id: 'nav.players' })}
+        {intl.formatMessage({ id: 'nav.following' })}
       </Link>
 
       <header className="player-hero">

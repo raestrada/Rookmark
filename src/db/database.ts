@@ -12,7 +12,9 @@ import type {
   Player,
   PlayerClub,
   PlayerDirectoryEntry,
+  PlayerDirectorySort,
   PlayerFilters,
+  PlayerInfoFilter,
   Tournament,
   TournamentPairing,
   TournamentPlayer,
@@ -153,6 +155,9 @@ interface PlayerDirectoryRow {
   games_count: number
   is_followed: number
   is_primary: number
+  average_score_percent: number | null
+  latest_tournament: string | null
+  followed_at: string | null
 }
 
 interface PlayerClubRow {
@@ -602,7 +607,10 @@ function asPlayerDirectoryEntry(row: PlayerDirectoryRow): PlayerDirectoryEntry {
     tournamentsCount: row.tournaments_count ?? 0,
     gamesCount: row.games_count ?? 0,
     isFollowed: Boolean(row.is_followed),
-    isPrimary: Boolean(row.is_primary)
+    isPrimary: Boolean(row.is_primary),
+    averageScorePercent: row.average_score_percent ?? null,
+    latestTournament: row.latest_tournament ?? null,
+    followedAt: row.followed_at ?? null
   }
 }
 
@@ -1155,7 +1163,8 @@ export class RookmarkDatabase {
       excludeId?: string
       federation?: string | null
       followed?: 'all' | 'followed' | 'unfollowed'
-      sort?: 'relevance' | 'name' | 'rating' | 'tournaments' | 'games'
+      info?: PlayerInfoFilter
+      sort?: PlayerDirectorySort
       direction?: 'asc' | 'desc'
     } = {}
   ): { entries: PlayerDirectoryEntry[]; total: number } {
@@ -1177,6 +1186,28 @@ export class RookmarkDatabase {
       clauses.push('EXISTS (SELECT 1 FROM follows f2 WHERE f2.player_id = p.id)')
     } else if (options.followed === 'unfollowed') {
       clauses.push('NOT EXISTS (SELECT 1 FROM follows f2 WHERE f2.player_id = p.id)')
+    }
+
+    const hasTournamentInfo = 'EXISTS (SELECT 1 FROM tournament_players tpi WHERE tpi.player_id = p.id)'
+    const hasPgnInfo = 'EXISTS (SELECT 1 FROM game_player_links gli WHERE gli.player_id = p.id)'
+    switch (options.info) {
+      case 'with':
+        clauses.push(`(${hasTournamentInfo} OR ${hasPgnInfo})`)
+        break
+      case 'without':
+        clauses.push(`(NOT ${hasTournamentInfo} AND NOT ${hasPgnInfo})`)
+        break
+      case 'tournaments':
+        clauses.push(hasTournamentInfo)
+        break
+      case 'pgns':
+        clauses.push(hasPgnInfo)
+        break
+      case 'both':
+        clauses.push(`(${hasTournamentInfo} AND ${hasPgnInfo})`)
+        break
+      default:
+        break
     }
 
     for (const token of tokens) {
@@ -1208,6 +1239,12 @@ export class RookmarkDatabase {
       case 'games':
         orderBy = `games_count ${direction}, p.name COLLATE NOCASE`
         break
+      case 'score':
+        orderBy = `(average_score_percent IS NULL) ASC, COALESCE(average_score_percent, 0) ${direction}, p.name COLLATE NOCASE`
+        break
+      case 'recent':
+        orderBy = `(followed_at IS NULL) ASC, followed_at ${direction}, p.name COLLATE NOCASE`
+        break
       case 'relevance':
       default:
         orderBy = `CASE
@@ -1222,6 +1259,8 @@ export class RookmarkDatabase {
            p.name COLLATE NOCASE`
         break
     }
+    // The primary favorite is always pinned at the top for quick access.
+    orderBy = `is_primary DESC, ${orderBy}`
 
     const rows = this.query<PlayerDirectoryRow>(
       `SELECT p.id, p.fide_id, p.name, p.normalized_name, p.federation, p.title, p.sex,
@@ -1246,19 +1285,32 @@ export class RookmarkDatabase {
               COALESCE(tp.tournaments_count, 0) AS tournaments_count,
               COALESCE(gl.games_count, 0) AS games_count,
               CASE WHEN f.player_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed,
-              CASE WHEN s.value = p.id THEN 1 ELSE 0 END AS is_primary
+              CASE WHEN s.value = p.id THEN 1 ELSE 0 END AS is_primary,
+              tp.average_score_percent AS average_score_percent,
+              (SELECT t2.name FROM tournament_players tp2
+                JOIN tournaments t2 ON t2.id = tp2.tournament_id
+                WHERE tp2.player_id = p.id
+                ORDER BY t2.imported_at DESC LIMIT 1) AS latest_tournament,
+              f.created_at AS followed_at
        FROM players p
        LEFT JOIN follows f ON f.player_id = p.id
        LEFT JOIN settings s ON s.key = 'primary_favorite_player_id'
        LEFT JOIN settings fs ON fs.key = 'player_fide:' || p.id
        LEFT JOIN (
-         SELECT player_id,
-                MAX(COALESCE(fide_rating, rating_used, national_rating)) AS rating,
-                MAX(fide_rating) AS max_fide_rating,
-                MAX(rating_used) AS max_rating_used,
-                COUNT(DISTINCT tournament_id) AS tournaments_count
-         FROM tournament_players
-         GROUP BY player_id
+         SELECT tp0.player_id,
+                MAX(COALESCE(tp0.fide_rating, tp0.rating_used, tp0.national_rating)) AS rating,
+                MAX(tp0.fide_rating) AS max_fide_rating,
+                MAX(tp0.rating_used) AS max_rating_used,
+                COUNT(DISTINCT tp0.tournament_id) AS tournaments_count,
+                CASE
+                  WHEN SUM(CASE WHEN tp0.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END) > 0
+                  THEN MIN(100.0, ROUND(100.0 * SUM(CASE WHEN tp0.points IS NOT NULL AND tour.total_rounds > 0 THEN tp0.points ELSE 0 END)
+                       / SUM(CASE WHEN tp0.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END), 1))
+                  ELSE NULL
+                END AS average_score_percent
+         FROM tournament_players tp0
+         LEFT JOIN tournaments tour ON tour.id = tp0.tournament_id
+         GROUP BY tp0.player_id
        ) tp ON tp.player_id = p.id
        LEFT JOIN (
          SELECT player_id, COUNT(DISTINCT game_id) AS games_count

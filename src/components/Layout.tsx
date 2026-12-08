@@ -14,7 +14,6 @@ import {
   Sparkles,
   Sun,
   Upload,
-  Users,
   X
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
@@ -30,7 +29,6 @@ import { ErrorBoundary } from './ErrorBoundary'
 const navItems = [
   { to: '/', label: 'nav.home', icon: Home, end: true },
   { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
-  { to: '/players', label: 'nav.players', icon: Users },
   { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
   { to: '/following', label: 'nav.following', icon: Heart },
   { to: '/assistant', label: 'nav.assistant', icon: Sparkles },
@@ -40,7 +38,7 @@ const navItems = [
 const mobileBottomNavItems = [
   { to: '/', label: 'nav.home', icon: Home, end: true },
   { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
-  { to: '/players', label: 'nav.players', icon: Users },
+  { to: '/following', label: 'nav.following', icon: Heart },
   { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
   { to: '/assistant', label: 'nav.assistant', icon: Sparkles }
 ]
@@ -240,12 +238,7 @@ export function Layout() {
             key={to}
             to={to}
             end={end}
-            className={({ isActive }) =>
-              cx(
-                'bottom-nav__link',
-                (isActive || (to === '/players' && location.pathname.startsWith('/following'))) && 'is-active'
-              )
-            }
+            className={({ isActive }) => cx('bottom-nav__link', isActive && 'is-active')}
           >
             <Icon size={20} strokeWidth={1.9} />
             <span>{intl.formatMessage({ id: label })}</span>
