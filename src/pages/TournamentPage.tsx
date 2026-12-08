@@ -55,6 +55,7 @@ import { ImportDialog } from '../components/ImportDialog'
 import { Modal } from '../components/Modal'
 import { LoadingState } from '../components/LoadingState'
 import { FederationFlag } from '../components/FederationFlag'
+import { TournamentDataTools } from '../components/TournamentDataTools'
 
 const TournamentPredictionTab = lazy(() =>
   import('../components/TournamentPredictionTab').then((module) => ({ default: module.TournamentPredictionTab }))
@@ -647,6 +648,8 @@ export function TournamentPage() {
           </button>
         </div>
       </header>
+
+      <TournamentDataTools players={players} />
 
       {sourceProgress ? (
         <div className="fide-progress fide-progress--import" role="status" aria-live="polite">

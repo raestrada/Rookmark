@@ -5823,6 +5823,62 @@ html[data-force-tablet='true'] .move-sheet__body  {
   box-shadow: var(--shadow-sm);
 }
 
+.tournament-data-tools  {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.tournament-data-tools__head  {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.tournament-data-tools__head > div:first-child  {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.tournament-data-tools__head h2  {
+  margin: 3px 0 3px;
+  font-size: 16px;
+}
+
+.tournament-data-tools__head p  {
+  margin: 0;
+  max-width: 720px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.tournament-data-tools__meta  {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.tournament-data-tools .async-progress-panel  {
+  margin: 0;
+}
+
+.tournament-data-tools .fide-progress__meta  {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
 .batch-bar__info  {
   display: flex;
   flex-direction: column;
