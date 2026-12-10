@@ -16,6 +16,7 @@ import type { RookmarkDatabase } from '../db/database'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
+import { useConfirm } from '../contexts/ConfirmContext'
 import { AiStatusStrip, useOpenRouterConfig } from '../components/AiStatusStrip'
 import { sanitizeApiKey } from '../lib/openrouter'
 import {
@@ -151,6 +152,7 @@ export function SqlAssistantPage() {
   const isEs = locale.startsWith('es')
   const { db, revision } = useDatabase()
   const { showToast } = useToast()
+  const confirm = useConfirm()
 
   const { apiKey, setApiKey, model, setModel, modelLabel } = useOpenRouterConfig()
   const [showKeyConfig, setShowKeyConfig] = useState(false)
@@ -244,11 +246,15 @@ export function SqlAssistantPage() {
 
   const clearAllSessions = async () => {
     if (busy || sessionsRef.current.length === 0) return
-    const ok = window.confirm(
-      isEs
+    const ok = await confirm({
+      title: isEs ? 'Limpiar historial' : 'Clear history',
+      message: isEs
         ? '¿Eliminar todo el historial guardado de consultas SQL?'
-        : 'Delete all saved SQL assistant conversations?'
-    )
+        : 'Delete all saved SQL assistant conversations?',
+      confirmLabel: isEs ? 'Eliminar historial' : 'Clear history',
+      cancelLabel: isEs ? 'Cancelar' : 'Cancel',
+      destructive: true
+    })
     if (!ok) return
     setActiveSessionId(null)
     activeSessionIdRef.current = null

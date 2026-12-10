@@ -26,6 +26,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
+import { useConfirm } from '../contexts/ConfirmContext'
 import { useActivity } from '../contexts/ActivityContext'
 import type {
   ParsedPlayer,
@@ -71,6 +72,7 @@ export function TournamentPage() {
   const navigate = useNavigate()
   const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
+  const confirm = useConfirm()
   const { beginActivity, updateActivity, endActivity } = useActivity()
   const [tournament, setTournament] = useState<Tournament | null>(null)
   const [initialLoading, setInitialLoading] = useState(true)
@@ -418,7 +420,14 @@ export function TournamentPage() {
 
   const removeTournament = async () => {
     if (!tournament || removing) return
-    if (!window.confirm(intl.formatMessage({ id: 'tournament.removeConfirm' }))) return
+    const ok = await confirm({
+      title: intl.formatMessage({ id: 'tournament.remove' }),
+      message: intl.formatMessage({ id: 'tournament.removeConfirm' }),
+      confirmLabel: intl.formatMessage({ id: 'common.delete' }),
+      cancelLabel: intl.formatMessage({ id: 'common.cancel' }),
+      destructive: true
+    })
+    if (!ok) return
     setRemoving(true)
     try {
       await db.removeTournament(tournament.id)

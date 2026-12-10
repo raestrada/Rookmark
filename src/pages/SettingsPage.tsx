@@ -23,6 +23,7 @@ import { useLocale, LOCALES } from '../contexts/LocaleContext'
 import { useTheme, type ThemeChoice } from '../contexts/ThemeContext'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useToast } from '../contexts/ToastContext'
+import { useConfirm } from '../contexts/ConfirmContext'
 import { RookmarkDatabase } from '../db/database'
 import { paintFrame } from '../lib/asyncYield'
 import { cx } from '../lib/utils'
@@ -42,6 +43,7 @@ export function SettingsPage() {
   const { theme, setTheme } = useTheme()
   const { db, refresh } = useDatabase()
   const { showToast } = useToast()
+  const confirm = useConfirm()
   const restoreRef = useRef<HTMLInputElement>(null)
   const [estimate, setEstimate] = useState<{ usage: number; quota: number } | null>(null)
   const [persistent, setPersistent] = useState<boolean | null>(null)
@@ -101,7 +103,14 @@ export function SettingsPage() {
 
   const reset = async () => {
     if (busyAction) return
-    if (!window.confirm(intl.formatMessage({ id: 'settings.resetConfirmation' }))) return
+    const ok = await confirm({
+      title: intl.formatMessage({ id: 'settings.reset' }),
+      message: intl.formatMessage({ id: 'settings.resetConfirmation' }),
+      confirmLabel: intl.formatMessage({ id: 'common.delete' }),
+      cancelLabel: intl.formatMessage({ id: 'common.cancel' }),
+      destructive: true
+    })
+    if (!ok) return
     setBusyAction('reset')
     try {
       await paintFrame()

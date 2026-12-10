@@ -21,6 +21,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
+import { useConfirm } from '../contexts/ConfirmContext'
 import { useActivity } from '../contexts/ActivityContext'
 import type { FollowedPlayer, Game, GameAnalysisSummary, GameTimeControlFilter, ParsedGame } from '../types'
 import { runParallelAnalysis } from '../engine/parallelAnalysis'
@@ -73,6 +74,7 @@ export function AnalysisPage() {
   const isEs = locale.startsWith('es')
   const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
+  const confirm = useConfirm()
   const { beginActivity, updateActivity, endActivity } = useActivity()
   const [params, setParams] = useSearchParams()
   const selectedId = params.get('game')
@@ -207,11 +209,14 @@ export function AnalysisPage() {
   const runAutoLink = async (createMissingPlayers = false) => {
     if (autoLinkBusy) return
     if (createMissingPlayers) {
-      const ok = window.confirm(
-        isEs
-          ? 'Se crearán jugadores nuevos a partir de los nombres de las partidas que hoy no coinciden con nadie, además de los que tengan FIDE ID. Puede añadir muchos jugadores al directorio. ¿Continuar?'
-          : 'New players will be created from the names of games that currently match nobody, in addition to FIDE IDs. This can add many players to the directory. Continue?'
-      )
+      const ok = await confirm({
+        title: isEs ? 'Crear jugadores faltantes' : 'Create missing players',
+        message: isEs
+          ? 'Se crearán jugadores nuevos a partir de los nombres de las partidas que hoy no coinciden con nadie, además de los que tengan FIDE ID. Puede añadir muchos jugadores al directorio.'
+          : 'New players will be created from the names of games that currently match nobody, in addition to FIDE IDs. This can add many players to the directory.',
+        confirmLabel: isEs ? 'Crear y vincular' : 'Create & link',
+        cancelLabel: intl.formatMessage({ id: 'common.cancel' })
+      })
       if (!ok) return
     }
     setAutoLinkBusy(true)
@@ -865,7 +870,14 @@ export function AnalysisPage() {
 
   const deleteGame = async () => {
     if (!game) return
-    if (!window.confirm(intl.formatMessage({ id: 'analysis.deleteGameConfirm' }))) return
+    const ok = await confirm({
+      title: intl.formatMessage({ id: 'analysis.deleteGame' }),
+      message: intl.formatMessage({ id: 'analysis.deleteGameConfirm' }),
+      confirmLabel: intl.formatMessage({ id: 'common.delete' }),
+      cancelLabel: intl.formatMessage({ id: 'common.cancel' }),
+      destructive: true
+    })
+    if (!ok) return
     await db.deleteGame(game.id)
     refresh()
     showToast(intl.formatMessage({ id: 'analysis.deleteGameDone' }), 'success')

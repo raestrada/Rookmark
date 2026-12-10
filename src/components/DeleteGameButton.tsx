@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useToast } from '../contexts/ToastContext'
+import { useConfirm } from '../contexts/ConfirmContext'
 import { cx } from '../lib/utils'
 
 interface DeleteGameButtonProps {
@@ -29,13 +30,21 @@ export function DeleteGameButton({
   const intl = useIntl()
   const { db, refresh } = useDatabase()
   const { showToast } = useToast()
+  const confirm = useConfirm()
   const [busy, setBusy] = useState(false)
 
   const handleDelete = async (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault()
     event.stopPropagation()
     if (busy || disabled) return
-    if (!window.confirm(intl.formatMessage({ id: 'analysis.deleteGameConfirm' }))) return
+    const ok = await confirm({
+      title: intl.formatMessage({ id: 'analysis.deleteGame' }),
+      message: intl.formatMessage({ id: 'analysis.deleteGameConfirm' }),
+      confirmLabel: intl.formatMessage({ id: 'common.delete' }),
+      cancelLabel: intl.formatMessage({ id: 'common.cancel' }),
+      destructive: true
+    })
+    if (!ok) return
 
     setBusy(true)
     try {
