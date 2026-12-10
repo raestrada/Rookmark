@@ -8,6 +8,7 @@ import {
   Heart,
   Link2,
   LoaderCircle,
+  GitMerge,
   Play,
   RefreshCw,
   Search,
@@ -28,6 +29,7 @@ import type {
   GameTimeControlFilter,
   PlayerDirectoryEntry,
   PlayerDirectorySort,
+  PlayerDuplicatePreview,
   PlayerInfoFilter
 } from '../types'
 import {
@@ -49,6 +51,7 @@ import { syncPlayerOnlineGames, type OnlineSyncProgress } from '../lib/onlineGam
 import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerFilterBar'
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { LoadingState } from '../components/LoadingState'
+import { Modal } from '../components/Modal'
 import { Pagination, usePagination } from '../components/Pagination'
 import { PlayersHubNav } from '../components/PlayersHubNav'
 import { cleanFideId, refreshPlayerFideProfile } from '../lib/fide'
@@ -109,6 +112,10 @@ export function FollowingPage() {
   const [pageSize, setPageSize] = useState(25)
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [archetypeMap, setArchetypeMap] = useState<Map<string, PlayerArchetype | null>>(() => new Map())
+  const [dedupeOpen, setDedupeOpen] = useState(false)
+  const [dedupePreview, setDedupePreview] = useState<PlayerDuplicatePreview | null>(null)
+  const [dedupeBusy, setDedupeBusy] = useState(false)
+  const [dedupeProgress, setDedupeProgress] = useState<{ done: number; total: number } | null>(null)
 
   // Followed players remain the source for linked games, bulk FIDE/PGN sync and match prep.
   const [followedPlayers, setFollowedPlayers] = useState<FollowedPlayer[]>([])
@@ -245,6 +252,44 @@ export function FollowingPage() {
   const changeSort = (next: FollowSortKey) => {
     setSortKey(next)
     setSortDir(next === 'name' ? 'asc' : 'desc')
+  }
+
+  const openDedupe = () => {
+    setDedupePreview(db.previewPlayerDuplicates())
+    setDedupeOpen(true)
+  }
+
+  const runDedupe = async () => {
+    if (dedupeBusy) return
+    setDedupeBusy(true)
+    setDedupeProgress(null)
+    try {
+      const result = await db.dedupePlayers({
+        onProgress: (done, total) => setDedupeProgress({ done, total })
+      })
+      refresh()
+      showToast(
+        result.playersRemoved > 0
+          ? isEs
+            ? `${result.playersRemoved} duplicados eliminados · ${result.playersAfter} jugadores quedan en la base.`
+            : `${result.playersRemoved} duplicates removed · ${result.playersAfter} players remain.`
+          : isEs
+            ? 'No se encontraron duplicados seguros.'
+            : 'No safe duplicates were found.',
+        result.playersRemoved > 0 ? 'success' : 'info'
+      )
+      setDedupeOpen(false)
+      setDedupePreview(null)
+    } catch (error) {
+      console.error(error)
+      showToast(
+        isEs ? 'No se pudo completar la deduplicación.' : 'Could not complete player deduplication.',
+        'error'
+      )
+    } finally {
+      setDedupeBusy(false)
+      setDedupeProgress(null)
+    }
   }
 
   const togglePrimary = async (id: string) => {
@@ -556,6 +601,20 @@ export function FollowingPage() {
         </div>
         <div className="row-actions">
           <PlayersHubNav />
+          <button
+            type="button"
+            className="button button--outline"
+            onClick={openDedupe}
+            disabled={dedupeBusy}
+            title={
+              isEs
+                ? 'Buscar y fusionar jugadores duplicados de forma segura'
+                : 'Find and safely merge duplicate players'
+            }
+          >
+            <GitMerge size={16} />
+            {isEs ? 'Deduplicar jugadores' : 'Merge duplicates'}
+          </button>
           {followedPlayers.length > 0 ? (
             <>
               {fideSyncProgress ? (
@@ -1241,6 +1300,114 @@ export function FollowingPage() {
           )}
         </section>
       ) : null}
+
+      <Modal
+        open={dedupeOpen}
+        title={isEs ? 'Deduplicar jugadores' : 'Merge duplicate players'}
+        onClose={() => {
+          if (!dedupeBusy) setDedupeOpen(false)
+        }}
+        closeLabel={isEs ? 'Cerrar' : 'Close'}
+        wide
+        footer={
+          <>
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => setDedupeOpen(false)}
+              disabled={dedupeBusy}
+            >
+              {isEs ? 'Cancelar' : 'Cancel'}
+            </button>
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={runDedupe}
+              disabled={dedupeBusy || !dedupePreview?.duplicatesRemoved}
+            >
+              {dedupeBusy ? <LoaderCircle size={16} className="spin" /> : <GitMerge size={16} />}
+              {dedupeBusy
+                ? isEs
+                  ? `Fusionando ${dedupeProgress?.done ?? 0}/${dedupeProgress?.total ?? dedupePreview?.groups.length ?? 0}…`
+                  : `Merging ${dedupeProgress?.done ?? 0}/${dedupeProgress?.total ?? dedupePreview?.groups.length ?? 0}…`
+                : isEs
+                  ? `Deduplicar ${dedupePreview?.duplicatesRemoved ?? 0}`
+                  : `Merge ${dedupePreview?.duplicatesRemoved ?? 0}`}
+            </button>
+          </>
+        }
+      >
+        {dedupeBusy && dedupeProgress ? (
+          <div className="fide-progress fide-progress--import" role="status" aria-live="polite">
+            <div className="fide-progress__head">
+              <span className="kicker">
+                <LoaderCircle size={13} className="spin" /> {isEs ? 'Fusionando jugadores' : 'Merging players'}
+              </span>
+              <strong>
+                {dedupeProgress.done}/{dedupeProgress.total}
+              </strong>
+            </div>
+            <div className="progress-track progress-track--thick">
+              <span
+                style={{
+                  width: `${Math.max(
+                    3,
+                    Math.round((dedupeProgress.done / Math.max(1, dedupeProgress.total)) * 100)
+                  )}%`
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
+        {!dedupePreview ? (
+          <LoadingState compact title={isEs ? 'Buscando duplicados…' : 'Finding duplicates…'} />
+        ) : dedupePreview.duplicatesRemoved === 0 ? (
+          <div className="empty-state empty-state--compact">
+            <Users size={26} />
+            <p>
+              {isEs
+                ? 'No se encontraron duplicados seguros. No se modificará nada.'
+                : 'No safe duplicates were found. Nothing will be changed.'}
+            </p>
+          </div>
+        ) : (
+          <>
+            <p className="modal-intro">
+              {isEs
+                ? `Se fusionarán ${dedupePreview.duplicatesRemoved} jugadores en ${dedupePreview.groups.length} grupos. La base pasará de ${formatNumber(dedupePreview.playersBefore, locale)} a ${formatNumber(dedupePreview.playersAfter, locale)} jugadores.`
+                : `${dedupePreview.duplicatesRemoved} players will be merged into ${dedupePreview.groups.length} groups. The database will go from ${formatNumber(dedupePreview.playersBefore, locale)} to ${formatNumber(dedupePreview.playersAfter, locale)} players.`}
+            </p>
+            <div className="inline-alert" style={{ marginBottom: 12 }}>
+              {isEs
+                ? 'Solo se fusionan coincidencias seguras: mismo FIDE ID, o mismo nombre con federación y año compatibles. Se conservan seguidores, partidas, torneos, clubes y análisis.'
+                : 'Only safe matches are merged: same FIDE ID, or same name with compatible federation and birth year. Follows, games, tournaments, clubs and analyses are preserved.'}
+            </div>
+            <ul className="dedupe-list">
+              {dedupePreview.groups.slice(0, 30).map((group) => (
+                <li className="dedupe-group" key={group.keeperId}>
+                  <div className="dedupe-group__head">
+                    <strong>{group.keeperName}</strong>
+                    <span className={`soft-badge ${group.reason === 'fide' ? 'dedupe-badge--fide' : ''}`}>
+                      {group.reason === 'fide' ? 'FIDE ID' : isEs ? 'Nombre' : 'Name'}
+                    </span>
+                  </div>
+                  <small>
+                    {isEs ? 'Se unirán: ' : 'Will merge: '}
+                    {group.duplicates.map((duplicate) => duplicate.name).join(' · ')}
+                  </small>
+                </li>
+              ))}
+            </ul>
+            {dedupePreview.groups.length > 30 ? (
+              <p className="muted">
+                {isEs
+                  ? `Y ${dedupePreview.groups.length - 30} grupos más…`
+                  : `And ${dedupePreview.groups.length - 30} more groups…`}
+              </p>
+            ) : null}
+          </>
+        )}
+      </Modal>
     </div>
   )
 }
