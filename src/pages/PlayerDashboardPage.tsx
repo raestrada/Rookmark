@@ -43,6 +43,7 @@ import { cx, formatDate, formatDuration, formatNumber } from '../lib/utils'
 import { filterGamesByTimeControl } from '../lib/timeControl'
 import { enrichGameAnalysis, isAnalysisEnriched, type FullGameAnalysis } from '../engine/analysis'
 import { runParallelAnalysis } from '../engine/parallelAnalysis'
+import { CHESS_SCHOOL_INFO, classifyChessSchool } from '../engine/chessSchool'
 import {
   buildPlayerCoachingProfile,
   computeGameQualityScore,
@@ -303,6 +304,80 @@ export function PlayerDashboardPage() {
       window: 'weighted'
     })
   }, [player, timeFilteredGames, analyses, tournamentDates, fideProfile?.birthYear])
+
+  const chessSchool = useMemo(
+    () => (profile ? classifyChessSchool(profile) : null),
+    [profile]
+  )
+
+  const chessSchoolEvidence = useMemo(() => {
+    if (!chessSchool) return []
+    const s = chessSchool.signals
+    const items: string[] = []
+    if (s.sacrificeRate >= 0.25) {
+      items.push(
+        isEs
+          ? `Sacrificios frecuentes: ${s.sacrificeRate.toFixed(2)} por partida.`
+          : `Frequent sacrifices: ${s.sacrificeRate.toFixed(2)} per game.`
+      )
+    }
+    if (s.brilliantRate >= 0.2) {
+      items.push(
+        isEs
+          ? `Jugadas brillantes: ${s.brilliantRate.toFixed(2)} por partida.`
+          : `Brilliant moves: ${s.brilliantRate.toFixed(2)} per game.`
+      )
+    }
+    if (s.positional >= 78) {
+      items.push(
+        isEs
+          ? `Juego posicional alto (${s.positional}/100).`
+          : `High positional play (${s.positional}/100).`
+      )
+    }
+    if (s.prophylaxis >= 75) {
+      items.push(
+        isEs
+          ? `Profilaxis alta (${s.prophylaxis}/100).`
+          : `High prophylaxis (${s.prophylaxis}/100).`
+      )
+    }
+    if (s.endgameRatio >= 0.4) {
+      items.push(
+        isEs
+          ? `Llega al final en ${Math.round(s.endgameRatio * 100)}% de sus partidas.`
+          : `Reaches an endgame in ${Math.round(s.endgameRatio * 100)}% of games.`
+      )
+    }
+    if (s.openRatio >= 0.6) {
+      items.push(
+        isEs
+          ? `Predominan aperturas abiertas o semiabiertas (${Math.round(s.openRatio * 100)}%).`
+          : `Open or semi-open openings dominate (${Math.round(s.openRatio * 100)}%).`
+      )
+    } else if (s.closedRatio >= 0.5) {
+      items.push(
+        isEs
+          ? `Predominan estructuras cerradas o de flanco (${Math.round(s.closedRatio * 100)}%).`
+          : `Closed or flank structures dominate (${Math.round(s.closedRatio * 100)}%).`
+      )
+    }
+    if (s.aggressiveness >= 60) {
+      items.push(
+        isEs
+          ? `Agresividad alta (${s.aggressiveness}/100).`
+          : `High aggressiveness (${s.aggressiveness}/100).`
+      )
+    }
+    if (s.accuracy >= 82) {
+      items.push(
+        isEs
+          ? `Precisión media alta (${s.accuracy.toFixed(1)}%).`
+          : `High average accuracy (${s.accuracy.toFixed(1)}%).`
+      )
+    }
+    return items.slice(0, 4)
+  }, [chessSchool, isEs])
 
   const engineProfile = useMemo(() => {
     if (!player || !profile) return null
@@ -1743,6 +1818,82 @@ export function PlayerDashboardPage() {
             {renderRepertoireTable(isEs ? 'Repertorio con Blancas' : 'Repertoire as White', engineProfile.repertoireWhite)}
             {renderRepertoireTable(isEs ? 'Defensas con Negras' : 'Defenses as Black', engineProfile.repertoireBlack)}
           </div>
+
+          {chessSchool ? (
+            <article className="coach-card chess-school-card">
+              <div className="coach-card__head">
+                <h3>
+                  <BookOpen size={17} /> {isEs ? 'Escuela de ajedrez' : 'Chess school'}
+                  <span className="soft-badge" style={{ marginLeft: 8 }}>
+                    {isEs ? 'Experimental' : 'Experimental'}
+                  </span>
+                </h3>
+                <span className="soft-badge">
+                  {chessSchool.confidence === 'high'
+                    ? isEs
+                      ? 'Confianza alta'
+                      : 'High confidence'
+                    : chessSchool.confidence === 'medium'
+                      ? isEs
+                        ? 'Confianza media'
+                        : 'Medium confidence'
+                      : isEs
+                        ? 'Muestra inicial'
+                        : 'Early sample'}
+                </span>
+              </div>
+
+              <div className="chess-school-hero">
+                <div className="chess-school-hero__main">
+                  <span className="filter-label">
+                    {isEs ? 'Mayor afinidad' : 'Top affinity'}
+                  </span>
+                  <strong>{isEs ? CHESS_SCHOOL_INFO[chessSchool.primary].es : CHESS_SCHOOL_INFO[chessSchool.primary].en}</strong>
+                  <p>
+                    {isEs
+                      ? CHESS_SCHOOL_INFO[chessSchool.primary].descriptionEs
+                      : CHESS_SCHOOL_INFO[chessSchool.primary].descriptionEn}
+                  </p>
+                  <small>{CHESS_SCHOOL_INFO[chessSchool.primary].reference}</small>
+                </div>
+                <div className="chess-school-hero__secondary">
+                  <span className="filter-label">{isEs ? 'Segunda escuela' : 'Second school'}</span>
+                  <strong>{isEs ? CHESS_SCHOOL_INFO[chessSchool.secondary].es : CHESS_SCHOOL_INFO[chessSchool.secondary].en}</strong>
+                  <p>
+                    {isEs
+                      ? CHESS_SCHOOL_INFO[chessSchool.secondary].descriptionEs
+                      : CHESS_SCHOOL_INFO[chessSchool.secondary].descriptionEn}
+                  </p>
+                </div>
+              </div>
+
+              <div className="chess-school-bars">
+                {chessSchool.schools.slice(0, 4).map((school) => (
+                  <div className="chess-school-row" key={school.id}>
+                    <span>{isEs ? CHESS_SCHOOL_INFO[school.id].es : CHESS_SCHOOL_INFO[school.id].en}</span>
+                    <div className="meter-track meter-track--accent">
+                      <span style={{ width: `${school.score}%` }} />
+                    </div>
+                    <strong>{school.score}</strong>
+                  </div>
+                ))}
+              </div>
+
+              {chessSchoolEvidence.length ? (
+                <ul className="coach-insights">
+                  {chessSchoolEvidence.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : null}
+
+              <p className="muted">
+                {isEs
+                  ? `Basado en ${chessSchool.analyzedGames} partidas analizadas. Las escuelas históricas se solapan; esto es una afinidad interpretativa, no una etiqueta definitiva.`
+                  : `Based on ${chessSchool.analyzedGames} analyzed games. Historical schools overlap; this is an interpretive affinity, not a definitive label.`}
+              </p>
+            </article>
+          ) : null}
             </>
           ) : profile.analyzedGames > 0 ? (
             <article className="coach-card engine-empty">

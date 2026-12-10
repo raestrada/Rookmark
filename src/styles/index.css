@@ -6050,6 +6050,85 @@ html[data-force-tablet='true'] .move-sheet__body  {
   min-width: 0;
 }
 
+.chess-school-card {
+  margin-top: 16px;
+}
+
+.chess-school-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.chess-school-hero__main,
+.chess-school-hero__secondary {
+  display: grid;
+  gap: 5px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+
+.chess-school-hero__main {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+.chess-school-hero strong {
+  font-size: 1.15rem;
+  line-height: 1.2;
+}
+
+.chess-school-hero p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.chess-school-hero small {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.chess-school-bars {
+  display: grid;
+  gap: 7px;
+}
+
+.chess-school-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.8rem;
+}
+
+.chess-school-row > span {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.chess-school-row > strong {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.chess-school-row .meter-track {
+  height: 8px;
+}
+
+@media (max-width: 720px) {
+  .chess-school-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chess-school-row {
+    grid-template-columns: 86px minmax(0, 1fr) 28px;
+  }
+}
+
 .coach-card__head  {
   display: flex;
   align-items: center;
