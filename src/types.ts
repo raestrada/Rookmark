@@ -104,6 +104,47 @@ export interface PlayerDedupeResult {
   playersAfter: number
 }
 
+export interface ClubSummary {
+  key: string
+  name: string
+  country: string | null
+  playerCount: number
+  averageRating: number | null
+  averagePerformance: number | null
+  averageScorePercent: number | null
+  tournaments: number
+  titles: number
+  podiums: number
+}
+
+export interface ClubPlayerSummary {
+  id: string
+  name: string
+  federation: string | null
+  title: string | null
+  rating: number | null
+  tournaments: number
+  titles: number
+  podiums: number
+  averagePerformance: number | null
+  averageScorePercent: number | null
+  lastSeen: string | null
+}
+
+export interface ClubWin {
+  tournamentId: string
+  tournamentName: string
+  dateText: string | null
+  playerId: string
+  playerName: string
+}
+
+export interface ClubDetail {
+  summary: ClubSummary
+  players: ClubPlayerSummary[]
+  wins: ClubWin[]
+}
+
 export interface FollowedPlayer extends Player {
   note: string | null
   followedAt: string
