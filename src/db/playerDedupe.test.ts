@@ -74,4 +74,63 @@ describe('player deduplication', () => {
     )[0]?.values?.[0]?.[0]
     expect(club).toBe(5)
   })
+
+  it('merges decorated names and short FIDE ids into the real FIDE identity', async () => {
+    const db = await createDb()
+    const raw = (db as any).db as import('sql.js').Database
+    raw.run(`INSERT INTO tournaments(id,name,imported_at,players_count) VALUES ('t2','Second Open','2026-02-01',8)`)
+    raw.run(`
+      INSERT INTO players VALUES
+        ('fide-real','3406342','PEREZ GORMAZ Matias (DrEstranged)','perez gormaz matias drestranged','CHI','IM','M',NULL,'Club A'),
+        ('fide-short','2383','PEREZ GORMAZ, Matias','perez gormaz matias','CHI','IM','M',NULL,NULL),
+        ('local-im',NULL,'Perez Gormaz, Matias IM','perez gormaz matias im','CHI',NULL,'M',NULL,NULL),
+        ('local-name',NULL,'Perez Gormaz Matias','perez gormaz matias','CHI','IM','M',NULL,'Club A'),
+        ('local-m',NULL,'PEREZ GORMAZ Matias M','perez gormaz matias m','CHI',NULL,'M',NULL,NULL),
+        ('local-son',NULL,'Perez Gormaz, Matias (Hijo)','perez gormaz matias hijo','CHI','IM','M',NULL,NULL)
+    `)
+    raw.run(`
+      INSERT INTO tournament_players(tournament_id, player_id, rank, rating_used, points) VALUES
+        ('t2','fide-real',1,2409,7.5),
+        ('t2','local-m',1,2409,7.5)
+    `)
+
+    const preview = db.previewPlayerDuplicates()
+    const group = preview.groups.find((entry) =>
+      [entry.keeperName, ...entry.duplicates.map((duplicate) => duplicate.name)].some((name) =>
+        name.includes('PEREZ GORMAZ') || name.includes('Perez Gormaz')
+      )
+    )
+    expect(group).toBeDefined()
+    expect(group?.keeperId).toBe('fide-real')
+    expect(group?.duplicates.map((duplicate) => duplicate.id).sort()).toEqual([
+      'fide-short',
+      'local-im',
+      'local-m',
+      'local-name'
+    ])
+    expect(group?.duplicates.map((duplicate) => duplicate.id)).not.toContain('local-son')
+
+    const result = await db.dedupePlayers()
+    expect(result.playersRemoved).toBeGreaterThanOrEqual(4)
+    expect(db.getPlayerRecord('fide-real')?.name).toContain('PEREZ GORMAZ')
+    expect((db as any).db.exec(`SELECT 1 FROM players WHERE id='fide-short'`)).toHaveLength(0)
+    expect((db as any).db.exec(`SELECT 1 FROM players WHERE id='local-son'`)).toHaveLength(1)
+  })
+
+  it('does not merge two different strong FIDE identities with the same name', async () => {
+    const db = await createDb()
+    const raw = (db as any).db as import('sql.js').Database
+    raw.run(`
+      INSERT INTO players VALUES
+        ('fide-a','3400001','PEREZ GORMAZ, Matias','perez gormaz matias','CHI','IM','M',NULL,NULL),
+        ('fide-b','3400002','PEREZ GORMAZ Matias','perez gormaz matias','CHI','IM','M',NULL,NULL)
+    `)
+
+    const preview = db.previewPlayerDuplicates()
+    const names = preview.groups.flatMap((group) => [
+      group.keeperName,
+      ...group.duplicates.map((duplicate) => duplicate.name)
+    ])
+    expect(names.filter((name) => name.includes('PEREZ GORMAZ'))).toHaveLength(0)
+  })
 })

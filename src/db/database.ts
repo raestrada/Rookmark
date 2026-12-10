@@ -35,6 +35,35 @@ import { classifyGameTimeControl } from '../lib/timeControl'
 import type { PlayerFideProfile } from '../lib/fide'
 import type { PersistedRound1Pairing } from '../engine/swissPairing'
 
+const STRONG_FIDE_ID = /^\d{6,9}$/
+const NAME_TITLES = new Set(['gm', 'im', 'fm', 'cm', 'wgm', 'wim', 'wfm', 'wcm', 'nm', 'wnm'])
+const NAME_PAREN_KEEP = new Set(['hijo', 'hija', 'jr', 'junior', 'sr', 'senior'])
+
+function isStrongFideId(value: string | null | undefined): boolean {
+  return Boolean(value && STRONG_FIDE_ID.test(value.trim()))
+}
+
+function dedupeNameTokens(name: string): string[] {
+  const withoutHandles = name.replace(/\(([^)]*)\)/g, (_match, inner: string) => {
+    const value = normalizeName(inner)
+    return NAME_PAREN_KEEP.has(value) || value.startsWith('simul') ? ` ${value} ` : ' '
+  })
+  return normalizeName(withoutHandles)
+    .split(/\s+/)
+    .filter((token) => token && !NAME_TITLES.has(token))
+}
+
+function dedupeNameKey(name: string): string {
+  return dedupeNameTokens(name).sort().join(' ')
+}
+
+function looseDedupeNameKey(name: string): string {
+  return dedupeNameTokens(name)
+    .filter((token) => token.length > 1)
+    .sort()
+    .join(' ')
+}
+
 const IDB_NAME = 'rookmark-local'
 const IDB_STORE = 'sqlite'
 const IDB_ANALYSIS_STORE = 'analysis-journal'
@@ -1570,6 +1599,7 @@ export class RookmarkDatabase {
       `SELECT id, fide_id, name, normalized_name, federation, title, sex, birth_year, club
        FROM players`
     ).map(asPlayerBase)
+    const byId = new Map(players.map((player) => [player.id, player]))
     const followed = this.followedIds()
     const primaryId = this.getPrimaryFavoriteId()
     const countBy = (table: string): Map<string, number> => {
@@ -1585,13 +1615,12 @@ export class RookmarkDatabase {
     const score = (player: Player): number =>
       (player.id === primaryId ? 1_000_000 : 0) +
       (followed.has(player.id) ? 100_000 : 0) +
+      (isStrongFideId(player.fideId) ? 50_000 : 0) +
       (player.fideId ? 10_000 : 0) +
       (gameCounts.get(player.id) ?? 0) * 10 +
       (tournamentCounts.get(player.id) ?? 0) * 2 +
       (clubCounts.get(player.id) ?? 0)
 
-    const nameKey = (player: Player): string =>
-      normalizeName(player.name).split(/\s+/).filter(Boolean).sort().join(' ')
     const federation = (player: Player) => (player.federation ?? '').trim().toUpperCase()
     const federationsCompatible = (a: Player, b: Player): boolean => {
       const fa = federation(a)
@@ -1601,83 +1630,186 @@ export class RookmarkDatabase {
     const birthsCompatible = (a: Player, b: Player): boolean =>
       a.birthYear === null || b.birthYear === null || a.birthYear === b.birthYear
 
-    const groups: Array<{ players: Player[]; reason: 'fide' | 'name' }> = []
-    const fideGroups = new Map<string, { players: Player[]; reason: 'fide' }>()
+    const parent = new Map<string, string>(players.map((player) => [player.id, player.id]))
+    const members = new Map<string, Player[]>(players.map((player) => [player.id, [player]]))
+    const find = (id: string): string => {
+      let root = id
+      while (parent.get(root) !== root) root = parent.get(root) as string
+      while (parent.get(id) !== id) {
+        const next = parent.get(id) as string
+        parent.set(id, root)
+        id = next
+      }
+      return root
+    }
+    const union = (a: string, b: string): string => {
+      const rootA = find(a)
+      const rootB = find(b)
+      if (rootA === rootB) return rootA
+      parent.set(rootB, rootA)
+      const merged = members.get(rootA) ?? []
+      merged.push(...(members.get(rootB) ?? []))
+      members.delete(rootB)
+      members.set(rootA, merged)
+      return rootA
+    }
+
+    const byFide = new Map<string, string[]>()
     for (const player of players) {
       const fideId = player.fideId?.trim()
       if (!fideId) continue
-      const group = fideGroups.get(fideId) ?? { players: [], reason: 'fide' as const }
-      group.players.push(player)
-      fideGroups.set(fideId, group)
+      const list = byFide.get(fideId) ?? []
+      list.push(player.id)
+      byFide.set(fideId, list)
     }
-    groups.push(...fideGroups.values())
+    for (const ids of byFide.values()) {
+      for (let index = 1; index < ids.length; index += 1) union(ids[0], ids[index])
+    }
 
-    const fideByName = new Map<string, Array<{ players: Player[]; reason: 'fide' }>>()
-    for (const group of fideGroups.values()) {
-      for (const player of group.players) {
-        const key = nameKey(player)
-        const list = fideByName.get(key) ?? []
-        if (!list.includes(group)) list.push(group)
-        fideByName.set(key, list)
+    // Two different identities in the same tournament with the same rank and
+    // rating are almost always the same participant imported twice.
+    const evidencePairs = new Set<string>()
+    const evidenceRows = this.query<{ a: string; b: string }>(
+      `SELECT a.player_id AS a, b.player_id AS b
+       FROM tournament_players a
+       JOIN tournament_players b
+         ON a.tournament_id = b.tournament_id
+        AND a.player_id < b.player_id
+        AND a.rank = b.rank
+        AND a.rating_used = b.rating_used
+       WHERE a.rank IS NOT NULL AND a.rating_used IS NOT NULL`
+    )
+    const pairKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`)
+    for (const row of evidenceRows) evidencePairs.add(pairKey(row.a, row.b))
+
+    const uniqueRoots = (roots: Iterable<string> | undefined): string[] =>
+      [...new Set([...(roots ?? [])].map((root) => find(root)))]
+    const componentCompatible = (root: string, player: Player): boolean =>
+      (members.get(find(root)) ?? []).some(
+        (member) => federationsCompatible(member, player) && birthsCompatible(member, player)
+      )
+    const componentHasEvidence = (root: string, player: Player): boolean =>
+      (members.get(find(root)) ?? []).some(
+        (member) => member.id !== player.id && evidencePairs.has(pairKey(member.id, player.id))
+      )
+
+    const fideNameMaps = (
+      strongOnly: boolean
+    ): { strict: Map<string, string[]>; loose: Map<string, string[]> } => {
+      const strict = new Map<string, string[]>()
+      const loose = new Map<string, string[]>()
+      for (const player of players) {
+        if (!player.fideId) continue
+        if (strongOnly && !isStrongFideId(player.fideId)) continue
+        const root = find(player.id)
+        const strictKey = dedupeNameKey(player.name)
+        const looseKey = looseDedupeNameKey(player.name)
+        if (strictKey) {
+          const list = strict.get(strictKey) ?? []
+          if (!list.includes(root)) list.push(root)
+          strict.set(strictKey, list)
+        }
+        if (looseKey) {
+          const list = loose.get(looseKey) ?? []
+          if (!list.includes(root)) list.push(root)
+          loose.set(looseKey, list)
+        }
+      }
+      return { strict, loose }
+    }
+
+    // Short numeric "FIDE IDs" coming from PGN exports are usually local
+    // registration numbers. Attach them to the one strong FIDE identity with
+    // the same name and federation.
+    const strongAnchors = fideNameMaps(true)
+    for (const player of players) {
+      if (!player.fideId || isStrongFideId(player.fideId)) continue
+      let candidates = uniqueRoots(strongAnchors.strict.get(dedupeNameKey(player.name))).filter(
+        (root) => componentCompatible(root, player)
+      )
+      if (!candidates.length) {
+        candidates = uniqueRoots(strongAnchors.loose.get(looseDedupeNameKey(player.name))).filter(
+          (root) => componentCompatible(root, player) && componentHasEvidence(root, player)
+        )
+      }
+      if (candidates.length === 1) union(player.id, candidates[0])
+    }
+
+    // Attach players without FIDE to the single compatible FIDE identity with
+    // the same canonical name.
+    const fideAnchors = fideNameMaps(false)
+    const assigned = new Set<string>()
+    for (const player of players) {
+      if (player.fideId) continue
+      let candidates = uniqueRoots(fideAnchors.strict.get(dedupeNameKey(player.name))).filter(
+        (root) => componentCompatible(root, player)
+      )
+      if (!candidates.length) {
+        candidates = uniqueRoots(fideAnchors.loose.get(looseDedupeNameKey(player.name))).filter(
+          (root) => componentCompatible(root, player) && componentHasEvidence(root, player)
+        )
+      }
+      if (candidates.length === 1) {
+        union(player.id, candidates[0])
+        assigned.add(player.id)
       }
     }
 
-    const locals = players.filter((player) => !player.fideId?.trim())
-    const assigned = new Set<string>()
-    for (const player of locals) {
-      const candidates = (fideByName.get(nameKey(player)) ?? []).filter((group) =>
-        group.players.some(
-          (candidate) => federationsCompatible(player, candidate) && birthsCompatible(player, candidate)
-        )
-      )
-      if (candidates.length !== 1) continue
-      candidates[0].players.push(player)
-      assigned.add(player.id)
-    }
-
-    const strictGroups = new Map<string, { players: Player[]; reason: 'name' }>()
-    const clubGroups = new Map<string, { players: Player[]; reason: 'name' }>()
-    for (const player of locals) {
-      if (assigned.has(player.id)) continue
+    const strictGroups = new Map<string, string[]>()
+    const clubGroups = new Map<string, string[]>()
+    for (const player of players) {
+      if (player.fideId || assigned.has(player.id)) continue
+      const nameKey = dedupeNameKey(player.name)
       const fed = federation(player)
-      let group: { players: Player[]; reason: 'name' } | undefined
+      let group: string[] | undefined
       if (player.birthYear !== null) {
-        const key = `${nameKey(player)}|${fed}|${player.birthYear}`
+        const key = `${nameKey}|${fed}|${player.birthYear}`
         group = strictGroups.get(key)
         if (!group) {
-          group = { players: [], reason: 'name' }
+          group = []
           strictGroups.set(key, group)
-          groups.push(group)
         }
       }
       if (!group && player.club) {
-        const key = `${normalizeName(player.name)}|${fed}|${normalizeClubName(player.club)}`
+        const key = `${nameKey}|${fed}|${normalizeClubName(player.club)}`
         const candidate = clubGroups.get(key)
-        if (candidate && candidate.players.every((other) => birthsCompatible(player, other))) {
+        if (
+          candidate &&
+          candidate.every((id) => {
+            const other = byId.get(id)
+            return other ? birthsCompatible(player, other) : true
+          })
+        ) {
           group = candidate
         } else if (!candidate) {
-          group = { players: [], reason: 'name' }
+          group = []
           clubGroups.set(key, group)
-          groups.push(group)
         }
       }
-      if (!group) {
-        group = { players: [], reason: 'name' }
-        groups.push(group)
+      if (group) {
+        group.push(player.id)
+        if (group.length > 1) union(group[0], player.id)
       }
-      group.players.push(player)
     }
 
-    return groups
-      .filter((group) => group.players.length > 1)
-      .map((group) => {
-        const ordered = [...group.players].sort(
+    const components = new Map<string, Player[]>()
+    for (const player of players) {
+      const root = find(player.id)
+      const list = components.get(root) ?? []
+      list.push(player)
+      components.set(root, list)
+    }
+
+    return [...components.values()]
+      .filter((list) => list.length > 1)
+      .map((list) => {
+        const ordered = [...list].sort(
           (a, b) => score(b) - score(a) || a.name.localeCompare(b.name)
         )
         return {
           keeper: ordered[0],
           duplicates: ordered.slice(1),
-          reason: group.reason
+          reason: list.some((player) => Boolean(player.fideId)) ? ('fide' as const) : ('name' as const)
         }
       })
   }
@@ -1724,7 +1856,12 @@ export class RookmarkDatabase {
         )
 
         for (const duplicate of group.duplicates) {
-          keeper.fideId = keeper.fideId ?? duplicate.fideId
+          if (
+            !keeper.fideId ||
+            (!isStrongFideId(keeper.fideId) && isStrongFideId(duplicate.fideId))
+          ) {
+            keeper.fideId = duplicate.fideId
+          }
           keeper.federation = keeper.federation ?? duplicate.federation
           keeper.title = keeper.title ?? duplicate.title
           keeper.sex = keeper.sex ?? duplicate.sex
