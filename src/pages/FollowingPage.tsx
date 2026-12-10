@@ -549,7 +549,7 @@ export function FollowingPage() {
       <header className="page-header">
         <div>
           <span className="kicker">
-            <Heart size={13} /> Rookmark
+            <Users size={13} /> Rookmark
           </span>
           <h1>{intl.formatMessage({ id: 'following.title' })}</h1>
           <p>{intl.formatMessage({ id: 'following.subtitle' })}</p>

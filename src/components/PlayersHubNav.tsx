@@ -1,4 +1,4 @@
-import { Heart, Swords } from 'lucide-react'
+import { Swords, Users } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { useIntl } from 'react-intl'
 import { useLocale } from '../contexts/LocaleContext'
@@ -16,7 +16,7 @@ export function PlayersHubNav() {
         end
         className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}
       >
-        <Heart size={15} />
+        <Users size={15} />
         <span>{intl.formatMessage({ id: 'nav.following' })}</span>
       </NavLink>
       <NavLink
