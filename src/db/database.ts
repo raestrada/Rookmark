@@ -22,7 +22,8 @@ import type {
 } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
 import { hashString, normalizeClubName, normalizeName, playerId } from '../lib/utils'
-import { gameIdentityKey } from '../lib/pgn'
+import { buildReplay, gameIdentityKey } from '../lib/pgn'
+import { detectOpening } from '../engine/openings'
 import { classifyGameTimeControl } from '../lib/timeControl'
 import type { PlayerFideProfile } from '../lib/fide'
 import type { PersistedRound1Pairing } from '../engine/swissPairing'
@@ -817,6 +818,42 @@ export class RookmarkDatabase {
           `INSERT OR REPLACE INTO meta(key, value) VALUES ('time_control_version', '1')`
         )
         mutatedOnBoot = true
+      }
+      const openingVersion = service.one<{ value: string }>(
+        `SELECT value FROM meta WHERE key = ?`,
+        ['opening_detection_version']
+      )?.value
+      if (openingVersion !== '2') {
+        const rows = service.query<{ game_id: string; analysis_json: string; pgn: string }>(
+          `SELECT a.game_id, a.analysis_json, g.pgn
+           FROM game_analyses a JOIN games g ON g.id = a.game_id`
+        )
+        let updated = 0
+        for (const row of rows) {
+          try {
+            const replay = buildReplay(row.pgn)
+            const opening = detectOpening(
+              replay.moves.map((move) => move.san),
+              replay.headers
+            )
+            if (!opening) continue
+            const analysis = JSON.parse(row.analysis_json) as { opening?: unknown }
+            const previous = analysis.opening as { eco?: string; name?: string } | undefined
+            if (previous?.eco === opening.eco && previous?.name === opening.name) continue
+            analysis.opening = opening
+            service.db.run(`UPDATE game_analyses SET analysis_json = ? WHERE game_id = ?`, [
+              JSON.stringify(analysis),
+              row.game_id
+            ])
+            updated += 1
+          } catch {
+            // Keep the previous opening if a PGN cannot be parsed.
+          }
+        }
+        service.db.run(
+          `INSERT OR REPLACE INTO meta(key, value) VALUES ('opening_detection_version', '2')`
+        )
+        if (updated > 0) mutatedOnBoot = true
       }
       const startupCleanupVersion = service.one<{ value: string }>(
         `SELECT value FROM meta WHERE key = ?`,
