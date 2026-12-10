@@ -192,6 +192,57 @@ describe('fetchFideProfile', () => {
     expect(saved[0].title).toBe('WFM')
   })
 
+  it('clears a stale rating when official FIDE says the player is unrated', async () => {
+    const existing: PlayerFideProfile = {
+      fideId: '3490440',
+      name: 'Estrada Cortes, Victoria Sofia',
+      federation: 'CHI',
+      title: null,
+      birthYear: 2017,
+      standard: null,
+      rapid: null,
+      blitz: 1428,
+      updatedAt: '2026-12-01T00:00:00.000Z'
+    }
+    const saved: PlayerFideProfile[] = []
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith(ROOKMARK_PROXY_BASE)) {
+        return jsonResponse({
+          fideId: '3490440',
+          name: null,
+          federation: null,
+          title: null,
+          birthYear: null,
+          standard: null,
+          rapid: null,
+          blitz: null,
+          standardLabel: 'Not rated',
+          rapidLabel: 'Not rated',
+          blitzLabel: 'Not rated'
+        })
+      }
+      throw new Error(`unexpected fetch ${url}`)
+    }) as typeof fetch
+
+    const result = await refreshPlayerFideProfile(
+      {
+        getPlayerFideProfile: () => existing,
+        savePlayerFideProfile: async (_playerId, profile) => {
+          saved.push(profile)
+        }
+      },
+      'fide-3490440',
+      '3490440'
+    )
+
+    expect(result.updated).toBe(true)
+    expect(result.profile?.unrated).toBe(true)
+    expect(result.profile?.blitz).toBeNull()
+    expect(saved[0].blitz).toBeNull()
+    expect(saved[0].unrated).toBe(true)
+  })
+
   it('reports a clear error when both sources fail', async () => {
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)

@@ -17,6 +17,8 @@ export interface PlayerFideProfile {
   blitz: number | null
   updatedAt: string
   manual?: boolean
+  /** Official FIDE answered that the player currently has no rating. */
+  unrated?: boolean
 }
 
 /** Public Cloudflare Worker that proxies chess-results and the official FIDE page. */
@@ -33,12 +35,33 @@ interface OfficialFidePayload {
   standard: number | null
   rapid: number | null
   blitz: number | null
+  standardLabel?: string | null
+  rapidLabel?: string | null
+  blitzLabel?: string | null
   source?: string
 }
 
 function numOrNull(value: unknown): number | null {
   const n = Number(value)
   return Number.isFinite(n) && n > 0 ? Math.round(n) : null
+}
+
+function isUnratedLabel(value: unknown): boolean {
+  const text = String(value ?? '').trim().toLowerCase()
+  return (
+    text === '0' ||
+    text === 'not rated' ||
+    text === 'unrated' ||
+    text.includes('sin rating') ||
+    text.includes('no rating')
+  )
+}
+
+function officialSaysUnrated(official: OfficialFidePayload): boolean {
+  const ratings = [official.standard, official.rapid, official.blitz]
+  if (ratings.some((value) => Number(value) > 0)) return false
+  const labels = [official.standardLabel, official.rapidLabel, official.blitzLabel]
+  return labels.some((label) => isUnratedLabel(label))
 }
 
 /** Official ratings scraped from ratings.fide.com (handles "Not rated" as null). */
@@ -144,7 +167,8 @@ export async function fetchFideProfile(rawId: string, signal?: AbortSignal): Pro
       standard: numOrNull(official.standard),
       rapid: numOrNull(official.rapid),
       blitz: numOrNull(official.blitz),
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      unrated: officialSaysUnrated(official)
     }
   }
 
@@ -188,6 +212,20 @@ function mergeFideProfile(
   existing: PlayerFideProfile | null,
   fresh: PlayerFideProfile
 ): PlayerFideProfile {
+  if (fresh.unrated) {
+    // Official FIDE says this player is currently unrated. Do not resurrect a
+    // stale rating from the cached profile or the Lichess mirror.
+    return {
+      ...fresh,
+      name: fresh.name ?? existing?.name ?? null,
+      federation: fresh.federation ?? existing?.federation ?? null,
+      title: fresh.title ?? existing?.title ?? null,
+      birthYear: fresh.birthYear ?? existing?.birthYear ?? null,
+      standard: null,
+      rapid: null,
+      blitz: null
+    }
+  }
   return {
     ...fresh,
     name: fresh.name ?? existing?.name ?? null,
