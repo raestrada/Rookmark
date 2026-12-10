@@ -1033,7 +1033,10 @@ export class RookmarkDatabase {
       if (this.batchDepth === 0 && this.batchDirty) {
         this.batchDirty = false
         try {
-          await this.persist()
+          // Wait for any in-flight snapshot, then write a fresh one so the
+          // journal is only cleared after every batch analysis is on disk.
+          await this.flushPersist()
+          await this.writeSnapshotToStorage()
           await clearAnalysisJournal()
         } catch {
           // Keep the journal if the snapshot failed; startup replay is idempotent.
@@ -2475,12 +2478,10 @@ export class RookmarkDatabase {
       [gameId, depth, analysisJson, analyzedAt]
     )
     this.setCachedAnalysis(gameId, { depth, analyzedAt, analysis })
-    if (this.batchDepth > 0) {
-      try {
-        await writeAnalysisJournalEntry({ gameId, depth, analysisJson, analyzedAt })
-      } catch {
-        // If IndexedDB is unavailable, the regular snapshot persistence still runs.
-      }
+    try {
+      await writeAnalysisJournalEntry({ gameId, depth, analysisJson, analyzedAt })
+    } catch {
+      // If IndexedDB is unavailable, the regular snapshot persistence still runs.
     }
     await this.persist()
   }
