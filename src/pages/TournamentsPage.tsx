@@ -18,6 +18,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
+import { useConfirm } from '../contexts/ConfirmContext'
 import { useActivity } from '../contexts/ActivityContext'
 import type { FollowedPlayer, Tournament } from '../types'
 import { cx, formatDate, normalizeName } from '../lib/utils'
@@ -48,6 +49,7 @@ export function TournamentsPage() {
   const isEs = locale.startsWith('es')
   const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
+  const confirm = useConfirm()
   const { beginActivity, updateActivity, endActivity } = useActivity()
   const [params, setParams] = useSearchParams()
   const [tournaments, setTournaments] = useState<Tournament[]>([])
@@ -191,11 +193,14 @@ export function TournamentsPage() {
     if (updating || !targets.length) return
     const lookupCount = targets.filter((tournament) => !chessResultsTnrFromTournament(tournament)).length
     if (scope === 'all') {
-      const ok = window.confirm(
-        isEs
+      const ok = await confirm({
+        title: isEs ? 'Actualizar todos los torneos' : 'Update all tournaments',
+        message: isEs
           ? `¿Actualizar ${targets.length} torneos y descargar las rondas publicadas de cada uno? Puede tardar varios minutos.${lookupCount ? ` ${lookupCount} se buscarán por nombre en Chess-Results.` : ''}`
-          : `Update ${targets.length} tournaments and download every published round? This can take several minutes.${lookupCount ? ` ${lookupCount} will be looked up by name on Chess-Results.` : ''}`
-      )
+          : `Update ${targets.length} tournaments and download every published round? This can take several minutes.${lookupCount ? ` ${lookupCount} will be looked up by name on Chess-Results.` : ''}`,
+        confirmLabel: isEs ? 'Actualizar' : 'Update',
+        cancelLabel: intl.formatMessage({ id: 'common.cancel' })
+      })
       if (!ok) return
     }
 

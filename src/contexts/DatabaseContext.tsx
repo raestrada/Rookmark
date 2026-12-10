@@ -3,6 +3,7 @@ import { Download, RefreshCw, RotateCcw } from 'lucide-react'
 import { RookmarkDatabase } from '../db/database'
 import { useIntl } from 'react-intl'
 import { useToast } from './ToastContext'
+import { useConfirm } from './ConfirmContext'
 
 interface DatabaseContextValue {
   db: RookmarkDatabase
@@ -15,6 +16,7 @@ const DatabaseContext = createContext<DatabaseContextValue | null>(null)
 export function DatabaseProvider({ children }: { children: ReactNode }) {
   const intl = useIntl()
   const { showToast } = useToast()
+  const confirm = useConfirm()
   const [db, setDb] = useState<RookmarkDatabase | null>(null)
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState(false)
@@ -72,7 +74,14 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
   }
 
   const resetDatabase = async () => {
-    if (!window.confirm(intl.formatMessage({ id: 'settings.resetConfirmation' }))) return
+    const ok = await confirm({
+      title: intl.formatMessage({ id: 'settings.reset' }),
+      message: intl.formatMessage({ id: 'settings.resetConfirmation' }),
+      confirmLabel: intl.formatMessage({ id: 'common.delete' }),
+      cancelLabel: intl.formatMessage({ id: 'common.cancel' }),
+      destructive: true
+    })
+    if (!ok) return
     setRecovering(true)
     try {
       await RookmarkDatabase.resetLocalDatabase()
