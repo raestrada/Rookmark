@@ -39,7 +39,7 @@ import { buildReplay, gameIdentityKey } from '../lib/pgn'
 import { detectOpening } from '../engine/openings'
 import { classifyGameTimeControl } from '../lib/timeControl'
 import type { PlayerFideProfile } from '../lib/fide'
-import { ROOKMARK_PROXY_BASE } from '../lib/fide'
+import { ROOKMARK_PROXY_BASE, searchFidePlayers, searchFidePlayersBulk } from '../lib/fide'
 import type { PersistedRound1Pairing } from '../engine/swissPairing'
 
 const STRONG_FIDE_ID = /^\d{6,9}$/
@@ -3564,6 +3564,7 @@ export class RookmarkDatabase {
       gamesLinked: 0,
       linksAdded: 0,
       playersCreated: 0,
+      fideIdsAssigned: 0,
       ambiguousSides: 0,
       unmatchedSides: 0,
       unlinkedBefore,
@@ -3689,6 +3690,7 @@ export class RookmarkDatabase {
     }
 
     const ownTransaction = this.batchDepth === 0
+    const fideAssigned = new Set<string>()
     if (ownTransaction) this.db.run('BEGIN')
     try {
       for (let index = 0; index < games.length; index += 1) {
@@ -3756,6 +3758,17 @@ export class RookmarkDatabase {
             if (resolved.ambiguous) result.ambiguousSides += 1
             else result.unmatchedSides += 1
             continue
+          }
+          if (side.fide && !fideAssigned.has(resolved.id)) {
+            const current = this.one<{ fide_id: string | null }>(
+              `SELECT fide_id FROM players WHERE id = ?`,
+              [resolved.id]
+            )
+            if (current && !current.fide_id?.trim()) {
+              this.db.run(`UPDATE players SET fide_id = ? WHERE id = ?`, [side.fide, resolved.id])
+              result.fideIdsAssigned += 1
+            }
+            fideAssigned.add(resolved.id)
           }
           if (linked.has(resolved.id)) continue
           this.db.run(
@@ -4507,6 +4520,189 @@ export class RookmarkDatabase {
          WHERE fide_id IS NOT NULL AND trim(fide_id) != '' AND birth_year IS NULL`
       )?.n ?? 0
     )
+  }
+
+  countPlayersWithoutFideWithGames(): number {
+    return (
+      this.one<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM players p
+         WHERE (p.fide_id IS NULL OR trim(p.fide_id) = '')
+           AND EXISTS (SELECT 1 FROM game_player_links l WHERE l.player_id = p.id)`
+      )?.n ?? 0
+    )
+  }
+
+  async findFideIdsByName(options?: {
+    limit?: number
+    signal?: AbortSignal
+    onProgress?: (progress: {
+      done: number
+      total: number
+      assigned: number
+      ambiguous: number
+      notFound: number
+      failed: number
+    }) => void
+  }): Promise<{
+    total: number
+    checked: number
+    assigned: number
+    ambiguous: number
+    notFound: number
+    failed: number
+    remaining: number
+  }> {
+    const total = this.countPlayersWithoutFideWithGames()
+    if (!total) {
+      return { total: 0, checked: 0, assigned: 0, ambiguous: 0, notFound: 0, failed: 0, remaining: 0 }
+    }
+    const limit = Math.max(1, Math.min(options?.limit ?? 500, 2000))
+    const players = this.query<{
+      id: string
+      name: string
+      federation: string | null
+      birth_year: number | null
+      title: string | null
+    }>(
+      `SELECT p.id, p.name, p.federation, p.birth_year, p.title
+       FROM players p
+       WHERE (p.fide_id IS NULL OR trim(p.fide_id) = '')
+         AND EXISTS (SELECT 1 FROM game_player_links l WHERE l.player_id = p.id)
+       ORDER BY p.name COLLATE NOCASE
+       LIMIT ?`,
+      [limit]
+    )
+
+    let checked = 0
+    let assigned = 0
+    let ambiguous = 0
+    let notFound = 0
+    let failed = 0
+    try {
+      const batchSize = 10
+      for (let start = 0; start < players.length; start += batchSize) {
+        if (options?.signal?.aborted) break
+        const batch = players.slice(start, start + batchSize)
+        let searchResults: Array<{ name: string; results: Awaited<ReturnType<typeof searchFidePlayers>> }> = []
+        try {
+          searchResults = await searchFidePlayersBulk(
+            batch.map((player) => player.name),
+            options?.signal
+          )
+        } catch {
+          if (options?.signal?.aborted) break
+          checked += batch.length
+          failed += batch.length
+          options?.onProgress?.({
+            done: checked,
+            total: Math.min(total, players.length),
+            assigned,
+            ambiguous,
+            notFound,
+            failed
+          })
+          continue
+        }
+        const byName = new Map(searchResults.map((entry) => [entry.name, entry.results]))
+        for (const player of batch) {
+          checked += 1
+          const results = byName.get(player.name.trim()) ?? byName.get(player.name) ?? []
+          const key = dedupeNameKey(player.name)
+          const playerFed = (player.federation ?? '').trim().toUpperCase()
+          const matches = results.filter((candidate) => {
+            if (dedupeNameKey(candidate.name) !== key) return false
+            const candidateFed = (candidate.federation ?? '').trim().toUpperCase()
+            if (playerFed && candidateFed && playerFed !== candidateFed) return false
+            if (
+              player.birth_year &&
+              candidate.birthYear &&
+              player.birth_year !== candidate.birthYear
+            ) {
+              return false
+            }
+            return true
+          })
+          if (matches.length === 1) {
+            const candidate = matches[0]
+            const existing = this.query<{ id: string; name: string }>(
+              `SELECT id, name FROM players WHERE fide_id = ?`,
+              [candidate.fideId]
+            )
+            const conflict = existing.some(
+              (row) => row.id !== player.id && dedupeNameKey(row.name) !== key
+            )
+            if (conflict) {
+              notFound += 1
+            } else {
+              this.db.run(
+                `UPDATE players SET
+                   fide_id = ?,
+                   birth_year = COALESCE(birth_year, ?),
+                   federation = COALESCE(federation, ?),
+                   title = COALESCE(title, ?)
+                 WHERE id = ?`,
+                [
+                  candidate.fideId,
+                  candidate.birthYear ?? null,
+                  candidate.federation ?? null,
+                  candidate.title ?? null,
+                  player.id
+                ]
+              )
+              const profile: PlayerFideProfile = {
+                fideId: candidate.fideId,
+                name: candidate.name,
+                federation: candidate.federation,
+                title: candidate.title,
+                birthYear: candidate.birthYear,
+                standard: candidate.standard,
+                rapid: candidate.rapid,
+                blitz: candidate.blitz,
+                updatedAt: new Date().toISOString(),
+                unrated:
+                  candidate.standard === null &&
+                  candidate.rapid === null &&
+                  candidate.blitz === null
+              }
+              this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
+                `player_fide:${player.id}`,
+                JSON.stringify(profile)
+              ])
+              assigned += 1
+            }
+          } else if (matches.length > 1) {
+            ambiguous += 1
+          } else {
+            notFound += 1
+          }
+        }
+        options?.onProgress?.({
+          done: checked,
+          total: Math.min(total, players.length),
+          assigned,
+          ambiguous,
+          notFound,
+          failed
+        })
+        if (start + batchSize < players.length) {
+          // Keep the worker comfortably below its 120 requests/minute bucket.
+          await new Promise((resolve) => setTimeout(resolve, 500))
+        }
+      }
+      this.backfillTournamentAges()
+    } finally {
+      await this.persist()
+    }
+
+    return {
+      total,
+      checked,
+      assigned,
+      ambiguous,
+      notFound,
+      failed,
+      remaining: this.countPlayersWithoutFideWithGames()
+    }
   }
 
   private backfillTournamentAges(playerIdValue?: string): void {

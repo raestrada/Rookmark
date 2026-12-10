@@ -21,8 +21,57 @@ export interface PlayerFideProfile {
   unrated?: boolean
 }
 
+export interface FideSearchResult {
+  fideId: string
+  name: string
+  federation: string | null
+  title: string | null
+  birthYear: number | null
+  standard: number | null
+  rapid: number | null
+  blitz: number | null
+}
+
 /** Public Cloudflare Worker that proxies chess-results and the official FIDE page. */
 export const ROOKMARK_PROXY_BASE = 'https://rookmark-proxy.rodrigo-estrada.workers.dev'
+
+/** Search the official FIDE list by name. Returns up to 100 candidates. */
+export async function searchFidePlayers(
+  name: string,
+  signal?: AbortSignal
+): Promise<FideSearchResult[]> {
+  const query = name.trim()
+  if (query.length < 3) return []
+  const res = await fetch(
+    `${ROOKMARK_PROXY_BASE}/fide/search?name=${encodeURIComponent(query)}`,
+    {
+      headers: { Accept: 'application/json' },
+      signal: signal ?? AbortSignal.timeout(20000)
+    }
+  )
+  if (!res.ok) throw new Error(`fide-search-http-${res.status}`)
+  const data = (await res.json()) as { results?: FideSearchResult[] }
+  return Array.isArray(data.results) ? data.results : []
+}
+
+export async function searchFidePlayersBulk(
+  names: string[],
+  signal?: AbortSignal
+): Promise<Array<{ name: string; results: FideSearchResult[] }>> {
+  const clean = names.map((name) => name.trim()).filter((name) => name.length >= 3)
+  if (!clean.length) return []
+  const res = await fetch(`${ROOKMARK_PROXY_BASE}/fide/search`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ names: clean.slice(0, 20) }),
+    signal: signal ?? AbortSignal.timeout(30000)
+  })
+  if (!res.ok) throw new Error(`fide-search-http-${res.status}`)
+  const data = (await res.json()) as {
+    results?: Array<{ name: string; results: FideSearchResult[] }>
+  }
+  return Array.isArray(data.results) ? data.results : []
+}
 
 interface OfficialFidePayload {
   fideId: string

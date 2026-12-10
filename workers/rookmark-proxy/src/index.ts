@@ -613,6 +613,101 @@ function profileFromFideRow(row: FideRow): FideProfile {
   }
 }
 
+interface FideSearchResult {
+  fideId: string
+  name: string
+  federation: string | null
+  title: string | null
+  birthYear: number | null
+  standard: number | null
+  rapid: number | null
+  blitz: number | null
+}
+
+function parseFideSearchHtml(html: string): FideSearchResult[] {
+  const results: FideSearchResult[] = []
+  const rows = html.match(/<tr[\s\S]*?<\/tr>/gi) ?? []
+  for (const row of rows) {
+    const fideId = row.match(/href=["']?\/profile\/(\d+)/i)?.[1] ?? row.match(/data-label="FIDEID"[^>]*>\s*(\d+)/i)?.[1]
+    if (!fideId) continue
+    const name = stripTags(row.match(/class="found_name"[^>]*>([\s\S]*?)<\/a>/i)?.[1] ?? '')
+    if (!name) continue
+    const federation =
+      row.match(/\/svg\/([A-Z]{3})\.svg/i)?.[1]?.toUpperCase() ??
+      row.match(/\/flags\/([a-z]{2,3})\.svg/i)?.[1]?.toUpperCase() ??
+      null
+    const titleRaw = stripTags(row.match(/data-label="title"[^>]*>([\s\S]*?)<\/td>/i)?.[1] ?? '')
+    const birthYear = Number(row.match(/data-label="B-Year"[^>]*>\s*(\d{4})/i)?.[1] ?? '') || null
+    const ratings = [...row.matchAll(/data-label="Rtg"[^>]*>\s*([^<]*)</gi)].map((match) => {
+      const value = Number(String(match[1] ?? '').replace(/[^\d]/g, ''))
+      return Number.isFinite(value) && value > 0 ? value : null
+    })
+    results.push({
+      fideId,
+      name,
+      federation,
+      title: titleRaw && !/^none$/i.test(titleRaw) ? titleRaw : null,
+      birthYear,
+      standard: ratings[0] ?? null,
+      rapid: ratings[1] ?? null,
+      blitz: ratings[2] ?? null
+    })
+    if (results.length >= 100) break
+  }
+  return results
+}
+
+async function fetchFideSearch(name: string): Promise<FideSearchResult[]> {
+  const query = name.trim()
+  if (query.length < 3) return []
+  const target = `https://ratings.fide.com/incl_search_l.php?search=${encodeURIComponent(query)}&simple=1`
+  const response = await fetchWithTimeout(target, {
+    headers: {
+      Referer: 'https://ratings.fide.com/',
+      'X-Requested-With': 'XMLHttpRequest',
+      Accept: 'text/html'
+    }
+  })
+  if (!response.ok) throw new Error(`fide-search-http-${response.status}`)
+  return parseFideSearchHtml(await response.text())
+}
+
+async function handleFideSearch(request: Request, url: URL): Promise<Response> {
+  if (request.method === 'POST') {
+    let names: string[] = []
+    try {
+      const payload = (await request.json()) as { names?: unknown }
+      if (Array.isArray(payload.names)) {
+        names = payload.names
+          .map((value) => String(value ?? '').trim())
+          .filter((value) => value.length >= 3)
+          .slice(0, 20)
+      }
+    } catch {
+      return json({ error: 'invalid-json' }, 400)
+    }
+    const results = await Promise.all(
+      names.map(async (name) => {
+        try {
+          return { name, results: await fetchFideSearch(name) }
+        } catch {
+          return { name, results: [] as FideSearchResult[] }
+        }
+      })
+    )
+    return json({ results })
+  }
+
+  const name = (url.searchParams.get('name') ?? '').trim()
+  if (name.length < 3) return json({ results: [] })
+  try {
+    return json({ results: await fetchFideSearch(name) })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'fide-search-failed'
+    return json({ results: [], error: message }, 502)
+  }
+}
+
 async function handleFidePlayers(request: Request, db?: D1Database): Promise<Response> {
   if (request.method !== 'POST') return json({ error: 'method-not-allowed' }, 405)
   if (!db) return json({ error: 'fide-db-unavailable' }, 503)
@@ -717,6 +812,9 @@ export default {
     try {
       if (path === '/' || path === '/health') {
         return json({ ok: true, service: 'rookmark-proxy', version: 1 })
+      }
+      if (path === '/fide/search') {
+        return await handleFideSearch(request, url)
       }
       if (path === '/fide/players') {
         return await handleFidePlayers(request, env.FIDE_DB)
