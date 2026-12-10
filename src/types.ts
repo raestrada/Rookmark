@@ -145,6 +145,35 @@ export interface ClubDetail {
   wins: ClubWin[]
 }
 
+export interface ClubDuplicateVariant {
+  key: string
+  name: string
+  playerCount: number
+  sharedPlayers: number
+}
+
+export interface ClubDuplicateGroup {
+  keeperKey: string
+  keeperName: string
+  country: string | null
+  playerCount: number
+  variants: ClubDuplicateVariant[]
+}
+
+export interface ClubDuplicatePreview {
+  groups: ClubDuplicateGroup[]
+  clubsBefore: number
+  clubsAfter: number
+  clubsRemoved: number
+}
+
+export interface ClubDedupeResult {
+  groupsMerged: number
+  clubsRemoved: number
+  clubsBefore: number
+  clubsAfter: number
+}
+
 export interface FollowedPlayer extends Player {
   note: string | null
   followedAt: string

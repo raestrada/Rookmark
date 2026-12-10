@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   BarChart3,
   Building2,
+  GitMerge,
   LoaderCircle,
   Medal,
   Search,
@@ -11,11 +12,12 @@ import {
 } from 'lucide-react'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
+import { useToast } from '../contexts/ToastContext'
 import { FederationFlag } from '../components/FederationFlag'
 import { LoadingState } from '../components/LoadingState'
 import { Modal } from '../components/Modal'
 import { Pagination, usePagination } from '../components/Pagination'
-import type { ClubDetail, ClubSummary } from '../types'
+import type { ClubDetail, ClubDuplicatePreview, ClubSummary } from '../types'
 import { formatDate, formatNumber, normalizeName } from '../lib/utils'
 import { cx } from '../lib/utils'
 
@@ -25,7 +27,8 @@ export function ClubsPage() {
   const navigate = useNavigate()
   const { locale } = useLocale()
   const isEs = locale.startsWith('es')
-  const { db, revision } = useDatabase()
+  const { db, revision, refresh } = useDatabase()
+  const { showToast } = useToast()
   const [clubs, setClubs] = useState<ClubSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
@@ -35,6 +38,10 @@ export function ClubsPage() {
   const [detailKey, setDetailKey] = useState<string | null>(null)
   const [detail, setDetail] = useState<ClubDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const [dedupeOpen, setDedupeOpen] = useState(false)
+  const [dedupePreview, setDedupePreview] = useState<ClubDuplicatePreview | null>(null)
+  const [dedupeBusy, setDedupeBusy] = useState(false)
+  const [dedupeProgress, setDedupeProgress] = useState<{ done: number; total: number } | null>(null)
 
   useEffect(() => {
     let active = true
@@ -133,6 +140,56 @@ export function ClubsPage() {
   const sortIndicator = (key: ClubSortKey) =>
     sortKey === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''
 
+  const openDedupe = () => {
+    setDedupeOpen(true)
+    setDedupePreview(null)
+    window.setTimeout(() => {
+      try {
+        setDedupePreview(db.previewClubDuplicates())
+      } catch (error) {
+        console.error(error)
+        showToast(
+          isEs ? 'No se pudieron buscar clubes duplicados.' : 'Could not search duplicate clubs.',
+          'error'
+        )
+        setDedupeOpen(false)
+      }
+    }, 30)
+  }
+
+  const runDedupe = async () => {
+    if (dedupeBusy) return
+    setDedupeBusy(true)
+    setDedupeProgress(null)
+    try {
+      const result = await db.dedupeClubs({
+        onProgress: (done, total) => setDedupeProgress({ done, total })
+      })
+      refresh()
+      showToast(
+        result.clubsRemoved > 0
+          ? isEs
+            ? `${result.clubsRemoved} variantes de club fusionadas · ${result.clubsAfter} clubes quedan.`
+            : `${result.clubsRemoved} club variants merged · ${result.clubsAfter} clubs remain.`
+          : isEs
+            ? 'No se encontraron clubes duplicados seguros.'
+            : 'No safe duplicate clubs were found.',
+        result.clubsRemoved > 0 ? 'success' : 'info'
+      )
+      setDedupeOpen(false)
+      setDedupePreview(null)
+    } catch (error) {
+      console.error(error)
+      showToast(
+        isEs ? 'No se pudo completar la deduplicación de clubes.' : 'Could not complete club deduplication.',
+        'error'
+      )
+    } finally {
+      setDedupeBusy(false)
+      setDedupeProgress(null)
+    }
+  }
+
   if (loading) {
     return (
       <div className="page">
@@ -161,6 +218,22 @@ export function ClubsPage() {
               ? 'Resumen competitivo por club: jugadores, elo medio, desempeño y títulos de sus jugadores.'
               : 'Competitive club overview: players, average rating, performance and players’ titles.'}
           </p>
+        </div>
+        <div className="row-actions">
+          <button
+            type="button"
+            className="button button--outline"
+            onClick={openDedupe}
+            disabled={dedupeBusy}
+            title={
+              isEs
+                ? 'Buscar y fusionar variantes del mismo club de forma segura'
+                : 'Find and safely merge variants of the same club'
+            }
+          >
+            <GitMerge size={16} />
+            {isEs ? 'Deduplicar clubes' : 'Merge duplicate clubs'}
+          </button>
         </div>
       </header>
 
@@ -466,6 +539,122 @@ export function ClubsPage() {
               </p>
             )}
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={dedupeOpen}
+        title={isEs ? 'Deduplicar clubes' : 'Merge duplicate clubs'}
+        onClose={() => {
+          if (!dedupeBusy) setDedupeOpen(false)
+        }}
+        closeLabel={isEs ? 'Cerrar' : 'Close'}
+        wide
+        footer={
+          <>
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => setDedupeOpen(false)}
+              disabled={dedupeBusy}
+            >
+              {isEs ? 'Cancelar' : 'Cancel'}
+            </button>
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={runDedupe}
+              disabled={dedupeBusy || !dedupePreview?.clubsRemoved}
+            >
+              {dedupeBusy ? <LoaderCircle size={16} className="spin" /> : <GitMerge size={16} />}
+              {dedupeBusy
+                ? isEs
+                  ? `Fusionando ${dedupeProgress?.done ?? 0}/${dedupeProgress?.total ?? dedupePreview?.groups.length ?? 0}…`
+                  : `Merging ${dedupeProgress?.done ?? 0}/${dedupeProgress?.total ?? dedupePreview?.groups.length ?? 0}…`
+                : isEs
+                  ? `Fusionar ${dedupePreview?.clubsRemoved ?? 0} clubes`
+                  : `Merge ${dedupePreview?.clubsRemoved ?? 0} clubs`}
+            </button>
+          </>
+        }
+      >
+        {dedupeBusy && dedupeProgress ? (
+          <div className="fide-progress fide-progress--import" role="status" aria-live="polite">
+            <div className="fide-progress__head">
+              <span className="kicker">
+                <LoaderCircle size={13} className="spin" /> {isEs ? 'Fusionando clubes' : 'Merging clubs'}
+              </span>
+              <strong>
+                {dedupeProgress.done}/{dedupeProgress.total}
+              </strong>
+            </div>
+            <div className="progress-track progress-track--thick">
+              <span
+                style={{
+                  width: `${Math.max(
+                    3,
+                    Math.round((dedupeProgress.done / Math.max(1, dedupeProgress.total)) * 100)
+                  )}%`
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
+        {!dedupePreview ? (
+          <LoadingState compact title={isEs ? 'Buscando clubes duplicados…' : 'Finding duplicate clubs…'} />
+        ) : dedupePreview.clubsRemoved === 0 ? (
+          <div className="empty-state empty-state--compact">
+            <Building2 size={26} />
+            <p>
+              {isEs
+                ? 'No se encontraron clubes duplicados seguros. No se modificará nada.'
+                : 'No safe duplicate clubs were found. Nothing will be changed.'}
+            </p>
+          </div>
+        ) : (
+          <>
+            <p className="modal-intro">
+              {isEs
+                ? `Se fusionarán ${formatNumber(dedupePreview.clubsRemoved, locale)} variantes en ${formatNumber(dedupePreview.groups.length, locale)} clubes. La lista pasará de ${formatNumber(dedupePreview.clubsBefore, locale)} a ${formatNumber(dedupePreview.clubsAfter, locale)} clubes.`
+                : `${formatNumber(dedupePreview.clubsRemoved, locale)} variants will be merged into ${formatNumber(dedupePreview.groups.length, locale)} clubs. The list will go from ${formatNumber(dedupePreview.clubsBefore, locale)} to ${formatNumber(dedupePreview.clubsAfter, locale)} clubs.`}
+            </p>
+            <div className="inline-alert" style={{ marginBottom: 12 }}>
+              {isEs
+                ? 'Solo se fusionan variantes del mismo país con nombres equivalentes, truncados o con palabras genéricas de más. Se conservan jugadores, torneos, partidas y análisis. Exporta un respaldo antes: no tiene deshacer.'
+                : 'Only variants from the same country with equivalent or truncated names, or extra generic words, are merged. Players, tournaments, games and analyses are preserved. Export a backup first: there is no undo.'}
+            </div>
+            <ul className="dedupe-list">
+              {dedupePreview.groups.slice(0, 30).map((group) => (
+                <li className="dedupe-group dedupe-group--club" key={group.keeperKey}>
+                  <div className="dedupe-group__head">
+                    <strong>{group.keeperName}</strong>
+                    <span className="soft-badge">{group.country ?? '—'}</span>
+                  </div>
+                  <small>
+                    {isEs ? 'Se unirán: ' : 'Will merge: '}
+                    {group.variants
+                      .map((variant) => {
+                        const shared =
+                          variant.sharedPlayers > 0
+                            ? isEs
+                              ? `, ${formatNumber(variant.sharedPlayers, locale)} en común`
+                              : `, ${formatNumber(variant.sharedPlayers, locale)} shared`
+                            : ''
+                        return `${variant.name} (${formatNumber(variant.playerCount, locale)}${shared})`
+                      })
+                      .join(' · ')}
+                  </small>
+                </li>
+              ))}
+            </ul>
+            {dedupePreview.groups.length > 30 ? (
+              <p className="muted">
+                {isEs
+                  ? `Y ${formatNumber(dedupePreview.groups.length - 30, locale)} grupos más…`
+                  : `And ${formatNumber(dedupePreview.groups.length - 30, locale)} more groups…`}
+              </p>
+            ) : null}
+          </>
         )}
       </Modal>
     </div>

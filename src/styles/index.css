@@ -1367,6 +1367,13 @@ h3  {
   border-color: transparent;
 }
 
+.dedupe-group--club small {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  line-height: 1.4;
+}
+
 .export-dialog  {
   display: grid;
   gap: 14px;

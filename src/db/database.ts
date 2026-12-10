@@ -1,7 +1,10 @@
 import type { Database, SqlValue } from 'sql.js'
 import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import type {
+  ClubDedupeResult,
   ClubDetail,
+  ClubDuplicateGroup,
+  ClubDuplicatePreview,
   ClubPlayerSummary,
   ClubSummary,
   ClubWin,
@@ -62,6 +65,32 @@ function looseDedupeNameKey(name: string): string {
     .filter((token) => token.length > 1)
     .sort()
     .join(' ')
+}
+
+const CLUB_STOP_WORDS = new Set([
+  'de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'da', 'do', 'das', 'dos', 'di', 'du',
+  'des', 'le', 'les', 'l', 'd', 'the', 'of', 'and', 'a', 'al'
+])
+
+const CLUB_GENERIC_WORDS = new Set([
+  'club', 'clubes', 'asociacion', 'academia', 'escuela', 'centro', 'circulo', 'sociedad',
+  'deportivo', 'deportiva', 'ajedrez', 'chess', 'xadrez', 'instituto'
+])
+
+function clubNameTokens(name: string): string[] {
+  return normalizeClubName(name)
+    .split(/\s+/)
+    .filter((token) => token && !CLUB_STOP_WORDS.has(token))
+}
+
+function clubTokenSet(name: string): Set<string> {
+  return new Set(clubNameTokens(name))
+}
+
+function isClubTokenSubset(a: Set<string>, b: Set<string>): boolean {
+  if (a.size > b.size) return false
+  for (const token of a) if (!b.has(token)) return false
+  return true
 }
 
 const IDB_NAME = 'rookmark-local'
@@ -171,6 +200,17 @@ interface ClubAggregateInternal {
   podiums: number
   averagePerformance: number | null
   averageScorePercent: number | null
+}
+
+interface ClubDedupeEntry {
+  key: string
+  name: string
+  country: string
+  currentPlayers: Set<string>
+  historyPlayers: Set<string>
+  tokenList: string[]
+  tokenSet: Set<string>
+  normalizedName: string
 }
 
 interface PlayerRow {
@@ -2408,6 +2448,441 @@ export class RookmarkDatabase {
     }))
 
     return { summary, players, wins }
+  }
+
+  private loadClubDedupeEntries(): Map<string, ClubDedupeEntry> {
+    const rows = this.query<{
+      normalized_club: string
+      club: string
+      player_id: string
+      federation: string | null
+    }>(
+      `WITH current_club AS (
+         SELECT player_id, club, normalized_club,
+                ROW_NUMBER() OVER (
+                  PARTITION BY player_id
+                  ORDER BY COALESCE(last_seen, last_tournament_date, '') DESC
+                ) AS rn
+         FROM player_clubs
+       )
+       SELECT cc.normalized_club, cc.club, cc.player_id, p.federation
+       FROM current_club cc
+       JOIN players p ON p.id = cc.player_id
+       WHERE cc.rn = 1`
+    )
+
+    const raw = new Map<
+      string,
+      {
+        names: Map<string, number>
+        countries: Map<string, number>
+        currentPlayers: Set<string>
+        historyPlayers: Set<string>
+      }
+    >()
+    for (const row of rows) {
+      const entry = raw.get(row.normalized_club) ?? {
+        names: new Map<string, number>(),
+        countries: new Map<string, number>(),
+        currentPlayers: new Set<string>(),
+        historyPlayers: new Set<string>()
+      }
+      entry.currentPlayers.add(row.player_id)
+      entry.historyPlayers.add(row.player_id)
+      entry.names.set(row.club, (entry.names.get(row.club) ?? 0) + 1)
+      const federation = (row.federation ?? '').trim().toUpperCase()
+      if (federation) entry.countries.set(federation, (entry.countries.get(federation) ?? 0) + 1)
+      raw.set(row.normalized_club, entry)
+    }
+
+    const historyRows = this.query<{ normalized_club: string; player_id: string }>(
+      `SELECT normalized_club, player_id FROM player_clubs`
+    )
+    for (const row of historyRows) {
+      raw.get(row.normalized_club)?.historyPlayers.add(row.player_id)
+    }
+
+    const topKey = (counts: Map<string, number>): string =>
+      [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? ''
+
+    const entries = new Map<string, ClubDedupeEntry>()
+    for (const [key, entry] of raw) {
+      const name = topKey(entry.names)
+      const tokenList = clubNameTokens(name)
+      entries.set(key, {
+        key,
+        name,
+        country: topKey(entry.countries),
+        currentPlayers: entry.currentPlayers,
+        historyPlayers: entry.historyPlayers,
+        tokenList,
+        tokenSet: new Set(tokenList),
+        normalizedName: normalizeClubName(name)
+      })
+    }
+    return entries
+  }
+
+  private sharedClubPlayers(a: ClubDedupeEntry, b: ClubDedupeEntry): number {
+    const [small, large] =
+      a.historyPlayers.size <= b.historyPlayers.size
+        ? [a.historyPlayers, b.historyPlayers]
+        : [b.historyPlayers, a.historyPlayers]
+    let shared = 0
+    for (const playerId of small) if (large.has(playerId)) shared += 1
+    return shared
+  }
+
+  private orderClubGroup(list: ClubDedupeEntry[]): {
+    keeper: ClubDedupeEntry
+    variants: ClubDedupeEntry[]
+  } {
+    const ordered = [...list].sort(
+      (a, b) =>
+        b.currentPlayers.size - a.currentPlayers.size ||
+        b.name.length - a.name.length ||
+        a.name.localeCompare(b.name)
+    )
+    return { keeper: ordered[0], variants: ordered.slice(1) }
+  }
+
+  private groupClubEntries(
+    entries: ClubDedupeEntry[]
+  ): Array<{ keeper: ClubDedupeEntry; variants: ClubDedupeEntry[] }> {
+    const byCountry = new Map<string, ClubDedupeEntry[]>()
+    for (const entry of entries) {
+      const list = byCountry.get(entry.country) ?? []
+      list.push(entry)
+      byCountry.set(entry.country, list)
+    }
+
+    const parent = new Map<string, string>(entries.map((entry) => [entry.key, entry.key]))
+    const find = (key: string): string => {
+      let root = key
+      while (parent.get(root) !== root) root = parent.get(root) as string
+      while (parent.get(key) !== key) {
+        const next = parent.get(key) as string
+        parent.set(key, root)
+        key = next
+      }
+      return root
+    }
+    const union = (a: string, b: string) => {
+      const rootA = find(a)
+      const rootB = find(b)
+      if (rootA !== rootB) parent.set(rootB, rootA)
+    }
+
+    for (const list of byCountry.values()) {
+      for (let i = 0; i < list.length; i += 1) {
+        const a = list[i]
+        for (let j = i + 1; j < list.length; j += 1) {
+          const b = list[j]
+          const shareToken = a.tokenList.some((token) => b.tokenSet.has(token))
+          if (!shareToken && a.normalizedName[0] !== b.normalizedName[0]) continue
+
+          const sameTokens = a.tokenList.join(' ') === b.tokenList.join(' ')
+          const sameSet =
+            a.tokenSet.size >= 2 &&
+            a.tokenSet.size === b.tokenSet.size &&
+            isClubTokenSubset(a.tokenSet, b.tokenSet)
+          if (sameTokens || sameSet) {
+            union(a.key, b.key)
+            continue
+          }
+
+          const subset =
+            isClubTokenSubset(a.tokenSet, b.tokenSet) ||
+            isClubTokenSubset(b.tokenSet, a.tokenSet)
+          if (subset) {
+            const [small, large] =
+              a.tokenSet.size <= b.tokenSet.size
+                ? [a.tokenSet, b.tokenSet]
+                : [b.tokenSet, a.tokenSet]
+            const extras = [...large].filter((token) => !small.has(token))
+            if (
+              extras.length > 0 &&
+              extras.every((token) => CLUB_GENERIC_WORDS.has(token)) &&
+              this.sharedClubPlayers(a, b) > 0
+            ) {
+              union(a.key, b.key)
+              continue
+            }
+          }
+
+          const [shortName, longName] =
+            a.normalizedName.length <= b.normalizedName.length
+              ? [a.normalizedName, b.normalizedName]
+              : [b.normalizedName, a.normalizedName]
+          if (
+            shortName.length >= 10 &&
+            longName.startsWith(shortName) &&
+            longName.length - shortName.length <= 6 &&
+            this.sharedClubPlayers(a, b) > 0
+          ) {
+            union(a.key, b.key)
+          }
+        }
+      }
+    }
+
+    const components = new Map<string, ClubDedupeEntry[]>()
+    for (const entry of entries) {
+      const root = find(entry.key)
+      const list = components.get(root) ?? []
+      list.push(entry)
+      components.set(root, list)
+    }
+
+    return [...components.values()]
+      .filter((list) => list.length > 1)
+      .map((list) => this.orderClubGroup(list))
+  }
+
+  private buildClubDuplicateGroups(): {
+    groups: Array<{ keeper: ClubDedupeEntry; variants: ClubDedupeEntry[] }>
+    clubsBefore: number
+  } {
+    const entries = [...this.loadClubDedupeEntries().values()]
+    return { groups: this.groupClubEntries(entries), clubsBefore: entries.length }
+  }
+
+  previewClubDuplicates(): ClubDuplicatePreview {
+    const original = [...this.loadClubDedupeEntries().values()]
+    const clubsBefore = original.length
+    const parent = new Map<string, string>(original.map((entry) => [entry.key, entry.key]))
+    const find = (key: string): string => {
+      let root = key
+      while (parent.get(root) !== root) root = parent.get(root) as string
+      while (parent.get(key) !== key) {
+        const next = parent.get(key) as string
+        parent.set(key, root)
+        key = next
+      }
+      return root
+    }
+    const union = (a: string, b: string) => {
+      const rootA = find(a)
+      const rootB = find(b)
+      if (rootA !== rootB) parent.set(rootB, rootA)
+    }
+
+    let simulated = original
+    let pending = this.groupClubEntries(simulated)
+    for (let pass = 0; pass < 5 && pending.length; pass += 1) {
+      for (const group of pending) {
+        for (const variant of group.variants) union(group.keeper.key, variant.key)
+      }
+      const merged = new Map(simulated.map((entry) => [entry.key, entry]))
+      for (const group of pending) {
+        const currentPlayers = new Set<string>()
+        const historyPlayers = new Set<string>()
+        for (const entry of [group.keeper, ...group.variants]) {
+          for (const playerId of entry.currentPlayers) currentPlayers.add(playerId)
+          for (const playerId of entry.historyPlayers) historyPlayers.add(playerId)
+          merged.delete(entry.key)
+        }
+        merged.set(group.keeper.key, {
+          ...group.keeper,
+          currentPlayers,
+          historyPlayers
+        })
+      }
+      simulated = [...merged.values()]
+      pending = this.groupClubEntries(simulated)
+    }
+
+    const components = new Map<string, ClubDedupeEntry[]>()
+    for (const entry of original) {
+      const root = find(entry.key)
+      const list = components.get(root) ?? []
+      list.push(entry)
+      components.set(root, list)
+    }
+    const groups = [...components.values()]
+      .filter((list) => list.length > 1)
+      .map((list) => this.orderClubGroup(list))
+    const clubsRemoved = groups.reduce((sum, group) => sum + group.variants.length, 0)
+
+    return {
+      groups: groups.map<ClubDuplicateGroup>((group) => ({
+        keeperKey: group.keeper.key,
+        keeperName: group.keeper.name,
+        country: group.keeper.country || null,
+        playerCount: group.keeper.currentPlayers.size,
+        variants: group.variants.map((variant) => {
+          let sharedPlayers = 0
+          for (const other of [group.keeper, ...group.variants]) {
+            if (other.key === variant.key) continue
+            sharedPlayers = Math.max(sharedPlayers, this.sharedClubPlayers(variant, other))
+          }
+          return {
+            key: variant.key,
+            name: variant.name,
+            playerCount: variant.currentPlayers.size,
+            sharedPlayers
+          }
+        })
+      })),
+      clubsBefore,
+      clubsAfter: clubsBefore - clubsRemoved,
+      clubsRemoved
+    }
+  }
+
+  private mergeClubGroup(
+    group: { keeper: ClubDedupeEntry; variants: ClubDedupeEntry[] },
+    affectedPlayers: Set<string>
+  ): void {
+    const keeperName = group.keeper.name
+    const keeperRows = this.query<{ player_id: string }>(
+      `SELECT player_id FROM player_clubs WHERE normalized_club = ?`,
+      [group.keeper.key]
+    )
+    for (const row of keeperRows) affectedPlayers.add(row.player_id)
+
+    for (const variant of group.variants) {
+      const displayNames = this.query<{ club: string }>(
+        `SELECT DISTINCT club FROM player_clubs WHERE normalized_club = ?`,
+        [variant.key]
+      )
+      for (const row of displayNames) {
+        this.db.run(`UPDATE players SET club = ? WHERE club = ?`, [keeperName, row.club])
+      }
+
+      const rows = this.query<{
+        player_id: string
+        first_seen: string | null
+        last_seen: string | null
+        last_tournament_id: string | null
+        last_tournament_date: string | null
+        observations: number
+      }>(
+        `SELECT player_id, first_seen, last_seen, last_tournament_id, last_tournament_date, observations
+         FROM player_clubs WHERE normalized_club = ?`,
+        [variant.key]
+      )
+      for (const row of rows) {
+        affectedPlayers.add(row.player_id)
+        const existing = this.one<{
+          first_seen: string | null
+          last_seen: string | null
+          last_tournament_id: string | null
+          last_tournament_date: string | null
+          observations: number
+        }>(
+          `SELECT first_seen, last_seen, last_tournament_id, last_tournament_date, observations
+           FROM player_clubs WHERE player_id = ? AND normalized_club = ?`,
+          [row.player_id, group.keeper.key]
+        )
+        if (!existing) {
+          this.db.run(
+            `UPDATE player_clubs SET normalized_club = ?, club = ? WHERE player_id = ? AND normalized_club = ?`,
+            [group.keeper.key, keeperName, row.player_id, variant.key]
+          )
+          continue
+        }
+
+        const firstSeen =
+          !existing.first_seen || (row.first_seen && row.first_seen < existing.first_seen)
+            ? row.first_seen
+            : existing.first_seen
+        const lastSeen =
+          !existing.last_seen || (row.last_seen && row.last_seen > existing.last_seen)
+            ? row.last_seen
+            : existing.last_seen
+        const keepVariantTournament =
+          row.last_tournament_date &&
+          (!existing.last_tournament_date ||
+            row.last_tournament_date >= existing.last_tournament_date)
+        this.db.run(
+          `UPDATE player_clubs SET
+             first_seen = ?, last_seen = ?, last_tournament_id = ?, last_tournament_date = ?,
+             observations = ?, club = ?
+           WHERE player_id = ? AND normalized_club = ?`,
+          [
+            firstSeen,
+            lastSeen,
+            keepVariantTournament ? row.last_tournament_id : existing.last_tournament_id,
+            keepVariantTournament ? row.last_tournament_date : existing.last_tournament_date,
+            existing.observations + row.observations,
+            keeperName,
+            row.player_id,
+            group.keeper.key
+          ]
+        )
+        this.db.run(`DELETE FROM player_clubs WHERE player_id = ? AND normalized_club = ?`, [
+          row.player_id,
+          variant.key
+        ])
+      }
+    }
+
+    this.db.run(`UPDATE player_clubs SET club = ? WHERE normalized_club = ?`, [
+      keeperName,
+      group.keeper.key
+    ])
+  }
+
+  async dedupeClubs(options?: {
+    onProgress?: (done: number, total: number) => void
+  }): Promise<ClubDedupeResult> {
+    const initial = this.buildClubDuplicateGroups()
+    const clubsBefore = initial.clubsBefore
+    if (!initial.groups.length) {
+      return { groupsMerged: 0, clubsRemoved: 0, clubsBefore, clubsAfter: clubsBefore }
+    }
+
+    let groupsMerged = 0
+    let clubsRemoved = 0
+    const affectedPlayers = new Set<string>()
+    this.db.run('BEGIN')
+    try {
+      let pending = initial.groups
+      for (let pass = 0; pass < 5 && pending.length; pass += 1) {
+        for (let index = 0; index < pending.length; index += 1) {
+          this.mergeClubGroup(pending[index], affectedPlayers)
+          if (pass === 0 && (index % 25 === 24 || index === pending.length - 1)) {
+            options?.onProgress?.(index + 1, pending.length)
+            await new Promise((resolve) => setTimeout(resolve, 0))
+          }
+        }
+        groupsMerged += pending.length
+        clubsRemoved += pending.reduce((sum, group) => sum + group.variants.length, 0)
+        pending = pass < 4 ? this.buildClubDuplicateGroups().groups : []
+      }
+
+      for (const playerId of affectedPlayers) {
+        const latest = this.one<{ club: string }>(
+          `SELECT club FROM player_clubs WHERE player_id = ?
+           ORDER BY COALESCE(last_seen, last_tournament_date, '') DESC LIMIT 1`,
+          [playerId]
+        )
+        if (latest) {
+          this.db.run(`UPDATE players SET club = ? WHERE id = ?`, [latest.club, playerId])
+        }
+      }
+
+      this.db.run('COMMIT')
+    } catch (error) {
+      this.db.run('ROLLBACK')
+      throw error
+    }
+
+    const clubsAfter =
+      this.one<{ n: number }>(
+        `WITH current_club AS (
+           SELECT normalized_club,
+                  ROW_NUMBER() OVER (
+                    PARTITION BY player_id
+                    ORDER BY COALESCE(last_seen, last_tournament_date, '') DESC
+                  ) AS rn
+           FROM player_clubs
+         )
+         SELECT COUNT(DISTINCT normalized_club) AS n FROM current_club WHERE rn = 1`
+      )?.n ?? clubsBefore - clubsRemoved
+
+    return { groupsMerged, clubsRemoved, clubsBefore, clubsAfter }
   }
 
   private eventDate(dateText: string | null | undefined): string {

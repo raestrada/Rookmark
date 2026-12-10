@@ -134,3 +134,62 @@ describe('player deduplication', () => {
     expect(names.filter((name) => name.includes('PEREZ GORMAZ'))).toHaveLength(0)
   })
 })
+
+describe('club deduplication', () => {
+  it('merges safe name variants and preserves history and cards', async () => {
+    const db = await createDb()
+    const raw = (db as any).db as import('sql.js').Database
+    raw.run(`
+      INSERT INTO players VALUES
+        ('club-1',NULL,'Player One','player one','CHI',NULL,NULL,NULL,'Club De Ajedrez Chile'),
+        ('club-2',NULL,'Player Two','player two','CHI',NULL,NULL,NULL,'Club Chile'),
+        ('club-3',NULL,'Player Three','player three','CHI',NULL,NULL,NULL,'chile'),
+        ('club-4',NULL,'Player Four','player four','CHI',NULL,NULL,NULL,'Club De Ajedrez Chiloe'),
+        ('club-5',NULL,'Player Five','player five','CHI',NULL,NULL,NULL,'Club Ajedrez Chile'),
+        ('club-6',NULL,'Player Six','player six','CHI',NULL,NULL,NULL,'San Antonio'),
+        ('club-7',NULL,'Player Seven','player seven','CHI',NULL,NULL,NULL,'Club San Antonio'),
+        ('club-shared',NULL,'Player Shared','player shared','CHI',NULL,NULL,NULL,'Club Chile')
+    `)
+    raw.run(`
+      INSERT INTO player_clubs(player_id, club, normalized_club, first_seen, last_seen, observations) VALUES
+        ('club-1','Club De Ajedrez Chile','club de ajedrez chile','2020-01-01','2026-06-01',2),
+        ('club-2','Club Chile','club chile','2021-01-01','2026-05-01',1),
+        ('club-3','chile','chile','2021-02-01','2026-04-01',1),
+        ('club-4','Club De Ajedrez Chiloe','club de ajedrez chiloe','2021-03-01','2026-03-01',1),
+        ('club-5','Club Ajedrez Chile','club ajedrez chile','2021-04-01','2026-02-01',1),
+        ('club-6','San Antonio','san antonio','2021-05-01','2026-01-01',1),
+        ('club-7','Club San Antonio','club san antonio','2021-06-01','2026-01-01',1),
+        ('club-shared','Club De Ajedrez Chile','club de ajedrez chile','2019-01-01','2025-01-01',4),
+        ('club-shared','chile','chile','2024-01-01','2024-12-01',1),
+        ('club-shared','Club Chile','club chile','2025-02-01','2026-07-01',2)
+    `)
+
+    const preview = db.previewClubDuplicates()
+    const chileGroup = preview.groups.find((group) => group.keeperName.includes('Chile'))
+    expect(chileGroup).toBeDefined()
+    const names = [chileGroup!.keeperName, ...chileGroup!.variants.map((variant) => variant.name)]
+    expect(names.sort()).toEqual(['Club Ajedrez Chile', 'Club Chile', 'Club De Ajedrez Chile', 'chile'])
+    expect(names).not.toContain('Club De Ajedrez Chiloe')
+    expect(names).not.toContain('San Antonio')
+    expect(names).not.toContain('Club San Antonio')
+    expect(preview.clubsRemoved).toBeGreaterThanOrEqual(3)
+
+    const result = await db.dedupeClubs()
+    expect(result.clubsRemoved).toBe(preview.clubsRemoved)
+    expect(result.clubsAfter).toBe(preview.clubsAfter)
+    const repeated = db.previewClubDuplicates()
+    expect(repeated.groups).toHaveLength(0)
+
+    const sharedClub = (db as any).db.exec(
+      `SELECT club, observations FROM player_clubs WHERE player_id='club-shared'`
+    )[0]?.values?.[0]
+    expect(String(sharedClub?.[0])).toContain('Chile')
+    expect(Number(sharedClub?.[1])).toBe(7)
+
+    const playerClub = (db as any).db.exec(`SELECT club FROM players WHERE id='club-3'`)[0]?.values?.[0]?.[0]
+    expect(String(playerClub)).toContain('Chile')
+    const summaries = db.listClubSummaries()
+    const merged = summaries.find((club) => club.name.includes('Chile') && club.country === 'CHI')
+    expect(merged?.playerCount).toBeGreaterThanOrEqual(4)
+  })
+})
