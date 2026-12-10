@@ -17,6 +17,7 @@ import type {
   ParsedPlayer,
   ParsedTournament,
   Player,
+  PlayerAgeFilter,
   PlayerClub,
   PlayerDirectoryEntry,
   PlayerDirectorySort,
@@ -32,10 +33,12 @@ import type {
 } from '../types'
 import type { FullGameAnalysis } from '../engine/analysis'
 import { hashString, normalizeClubName, normalizeName, playerId } from '../lib/utils'
+import { ageFromBirthYear, ageGroupBounds } from '../lib/age'
 import { buildReplay, gameIdentityKey } from '../lib/pgn'
 import { detectOpening } from '../engine/openings'
 import { classifyGameTimeControl } from '../lib/timeControl'
 import type { PlayerFideProfile } from '../lib/fide'
+import { ROOKMARK_PROXY_BASE } from '../lib/fide'
 import type { PersistedRound1Pairing } from '../engine/swissPairing'
 
 const STRONG_FIDE_ID = /^\d{6,9}$/
@@ -183,6 +186,7 @@ interface ClubPlayerInternal {
   name: string
   federation: string | null
   title: string | null
+  birthYear: number | null
   normalizedClub: string
   club: string
   lastSeen: string | null
@@ -1420,6 +1424,7 @@ export class RookmarkDatabase {
       federation?: string | null
       followed?: 'all' | 'followed' | 'unfollowed'
       info?: PlayerInfoFilter
+      ageGroup?: PlayerAgeFilter
       sort?: PlayerDirectorySort
       direction?: 'asc' | 'desc'
     } = {}
@@ -1437,6 +1442,23 @@ export class RookmarkDatabase {
     if (options.federation) {
       clauses.push('p.federation = ?')
       params.push(options.federation.toUpperCase())
+    }
+    if (options.ageGroup && options.ageGroup !== 'all') {
+      const referenceYear = new Date().getFullYear()
+      if (options.ageGroup === 'unknown') {
+        clauses.push(
+          '(p.birth_year IS NULL OR p.birth_year < 1900 OR p.birth_year > ?)'
+        )
+        params.push(referenceYear)
+      } else {
+        const bounds = ageGroupBounds(options.ageGroup, referenceYear)
+        if (bounds) {
+          clauses.push(
+            'p.birth_year IS NOT NULL AND p.birth_year <= ? AND (? - p.birth_year) BETWEEN ? AND ?'
+          )
+          params.push(referenceYear, referenceYear, bounds.minAge, bounds.maxAge)
+        }
+      }
     }
     if (options.followed === 'followed') {
       clauses.push('EXISTS (SELECT 1 FROM follows f2 WHERE f2.player_id = p.id)')
@@ -2180,6 +2202,7 @@ export class RookmarkDatabase {
       name: string
       federation: string | null
       title: string | null
+      birth_year: number | null
       normalized_club: string
       club: string
       last_seen: string | null
@@ -2198,7 +2221,7 @@ export class RookmarkDatabase {
                 ) AS rn
          FROM player_clubs
        )
-       SELECT p.id, p.name, p.federation, p.title,
+       SELECT p.id, p.name, p.federation, p.title, p.birth_year,
               c.normalized_club, c.club, c.last_seen,
               CASE
                 WHEN json_valid(fs.value) THEN COALESCE(
@@ -2238,6 +2261,7 @@ export class RookmarkDatabase {
       name: row.name,
       federation: row.federation,
       title: row.title,
+      birthYear: row.birth_year ?? null,
       normalizedClub: row.normalized_club,
       club: row.club,
       lastSeen: row.last_seen,
@@ -2307,6 +2331,8 @@ export class RookmarkDatabase {
         playerCount: number
         ratingSum: number
         ratingCount: number
+        ageSum: number
+        ageCount: number
       }
     >()
     for (const row of rows) {
@@ -2315,7 +2341,9 @@ export class RookmarkDatabase {
         countries: new Map<string, number>(),
         playerCount: 0,
         ratingSum: 0,
-        ratingCount: 0
+        ratingCount: 0,
+        ageSum: 0,
+        ageCount: 0
       }
       current.playerCount += 1
       current.names.set(row.club, (current.names.get(row.club) ?? 0) + 1)
@@ -2326,6 +2354,11 @@ export class RookmarkDatabase {
       if (row.rating !== null && row.rating > 0) {
         current.ratingSum += row.rating
         current.ratingCount += 1
+      }
+      const age = ageFromBirthYear(row.birthYear)
+      if (age !== null) {
+        current.ageSum += age
+        current.ageCount += 1
       }
       clubs.set(row.normalizedClub, current)
     }
@@ -2340,6 +2373,7 @@ export class RookmarkDatabase {
         name: topKey(data.names) ?? key,
         country: topKey(data.countries),
         playerCount: data.playerCount,
+        averageAge: data.ageCount ? Math.round(data.ageSum / data.ageCount) : null,
         averageRating: data.ratingCount ? Math.round(data.ratingSum / data.ratingCount) : null,
         averagePerformance: aggregate?.averagePerformance ?? null,
         averageScorePercent:
@@ -2361,6 +2395,8 @@ export class RookmarkDatabase {
     const countries = new Map<string, number>()
     let ratingSum = 0
     let ratingCount = 0
+    let ageSum = 0
+    let ageCount = 0
     for (const row of rows) {
       names.set(row.club, (names.get(row.club) ?? 0) + 1)
       const federation = (row.federation ?? '').trim().toUpperCase()
@@ -2368,6 +2404,11 @@ export class RookmarkDatabase {
       if (row.rating !== null && row.rating > 0) {
         ratingSum += row.rating
         ratingCount += 1
+      }
+      const age = ageFromBirthYear(row.birthYear)
+      if (age !== null) {
+        ageSum += age
+        ageCount += 1
       }
     }
     const topKey = (counts: Map<string, number>): string | null =>
@@ -2377,6 +2418,7 @@ export class RookmarkDatabase {
       name: topKey(names) ?? key,
       country: topKey(countries),
       playerCount: rows.length,
+      averageAge: ageCount ? Math.round(ageSum / ageCount) : null,
       averageRating: ratingCount ? Math.round(ratingSum / ratingCount) : null,
       averagePerformance: aggregate?.averagePerformance ?? null,
       averageScorePercent:
@@ -2394,6 +2436,7 @@ export class RookmarkDatabase {
         name: player.name,
         federation: player.federation,
         title: player.title,
+        birthYear: player.birthYear,
         rating: player.rating,
         tournaments: player.tournaments,
         titles: player.titles,
@@ -4069,11 +4112,185 @@ export class RookmarkDatabase {
         playerIdValue
       ]
     )
+    if (profile.birthYear) this.backfillTournamentAges(playerIdValue)
     this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
       `player_fide:${playerIdValue}`,
       JSON.stringify(profile)
     ])
     await this.persist()
+  }
+
+  countPlayersMissingBirthYear(): number {
+    return (
+      this.one<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM players
+         WHERE fide_id IS NOT NULL AND trim(fide_id) != '' AND birth_year IS NULL`
+      )?.n ?? 0
+    )
+  }
+
+  private backfillTournamentAges(playerIdValue?: string): void {
+    const playerClause = playerIdValue ? 'AND player_id = ?' : ''
+    this.db.run(
+      `UPDATE tournament_players
+       SET age = (
+         SELECT CASE
+           WHEN t.year IS NOT NULL THEN t.year
+           WHEN t.date_text GLOB '____-*' THEN CAST(substr(t.date_text, 1, 4) AS INTEGER)
+           ELSE CAST(substr(t.imported_at, 1, 4) AS INTEGER)
+         END
+         FROM tournaments t WHERE t.id = tournament_players.tournament_id
+       ) - (
+         SELECT p.birth_year FROM players p WHERE p.id = tournament_players.player_id
+       )
+       WHERE age IS NULL
+         ${playerClause}
+         AND EXISTS (
+           SELECT 1 FROM players p
+           WHERE p.id = tournament_players.player_id AND p.birth_year IS NOT NULL
+         )
+         AND EXISTS (
+           SELECT 1 FROM tournaments t WHERE t.id = tournament_players.tournament_id
+         )`,
+      playerIdValue ? [playerIdValue] : []
+    )
+  }
+
+  async syncFideBirthYears(options?: {
+    signal?: AbortSignal
+    onProgress?: (progress: {
+      done: number
+      total: number
+      updated: number
+      found: number
+    }) => void
+  }): Promise<{
+    total: number
+    checked: number
+    found: number
+    updated: number
+    remaining: number
+  }> {
+    const rows = this.query<{ fide_id: string }>(
+      `SELECT DISTINCT trim(fide_id) AS fide_id FROM players
+       WHERE fide_id IS NOT NULL AND trim(fide_id) != '' AND birth_year IS NULL
+       ORDER BY fide_id`
+    )
+    const ids = rows
+      .map((row) => row.fide_id.replace(/\D/g, ''))
+      .filter((id) => /^\d{4,12}$/.test(id))
+    const total = ids.length
+    if (!total) {
+      return { total: 0, checked: 0, found: 0, updated: 0, remaining: 0 }
+    }
+
+    let checked = 0
+    let found = 0
+    let updated = 0
+    const batchSize = 500
+
+    try {
+      for (let start = 0; start < ids.length; start += batchSize) {
+        if (options?.signal?.aborted) break
+        const batch = ids.slice(start, start + batchSize)
+        const res = await fetch(`${ROOKMARK_PROXY_BASE}/fide/players`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ ids: batch }),
+          signal: options?.signal
+        })
+        if (!res.ok) throw new Error(`fide-bulk-http-${res.status}:${(await res.text()).slice(0, 300)}`)
+        const payload = (await res.json()) as {
+          players?: Array<
+            PlayerFideProfile & {
+              fideId: string
+              updatedAt?: string
+            }
+          >
+        }
+        checked += batch.length
+        const byFide = new Map<string, PlayerFideProfile>()
+        for (const profile of payload.players ?? []) {
+          if (!profile?.fideId || !profile.birthYear) continue
+          byFide.set(String(profile.fideId), profile)
+        }
+        if (!byFide.size) {
+          options?.onProgress?.({ done: checked, total, updated, found })
+          continue
+        }
+
+        this.db.run('BEGIN')
+        try {
+          for (const [fideId, profile] of byFide) {
+            const players = this.query<{ id: string }>(
+              `SELECT id FROM players
+               WHERE fide_id = ? AND birth_year IS NULL`,
+              [fideId]
+            )
+            if (!players.length) continue
+            found += 1
+            for (const row of players) {
+              this.db.run(
+                `UPDATE players SET
+                   birth_year = COALESCE(birth_year, ?),
+                   title = COALESCE(title, ?),
+                   federation = COALESCE(federation, ?)
+                 WHERE id = ?`,
+                [
+                  profile.birthYear ?? null,
+                  profile.title ?? null,
+                  profile.federation ?? null,
+                  row.id
+                ]
+              )
+              const raw = this.getSetting(`player_fide:${row.id}`)
+              if (raw) {
+                try {
+                  const existing = JSON.parse(raw) as PlayerFideProfile
+                  const merged: PlayerFideProfile = {
+                    ...existing,
+                    name: existing.name ?? profile.name ?? null,
+                    federation: existing.federation ?? profile.federation ?? null,
+                    title: existing.title ?? profile.title ?? null,
+                    birthYear: existing.birthYear ?? profile.birthYear ?? null,
+                    standard: existing.standard ?? profile.standard ?? null,
+                    rapid: existing.rapid ?? profile.rapid ?? null,
+                    blitz: existing.blitz ?? profile.blitz ?? null,
+                    updatedAt: profile.updatedAt ?? existing.updatedAt
+                  }
+                  this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
+                    `player_fide:${row.id}`,
+                    JSON.stringify(merged)
+                  ])
+                } catch {
+                  // Ignore malformed cached profiles.
+                }
+              }
+              updated += 1
+            }
+          }
+          this.db.run('COMMIT')
+        } catch (error) {
+          this.db.run('ROLLBACK')
+          throw error
+        }
+        options?.onProgress?.({ done: checked, total, updated, found })
+      }
+
+      this.backfillTournamentAges()
+    } catch (error) {
+      if (!options?.signal?.aborted) throw error
+    } finally {
+      await this.persist()
+    }
+
+    return {
+      total,
+      checked,
+      found,
+      updated,
+      remaining: this.countPlayersMissingBirthYear()
+    }
   }
 
   getPlayerOnlineHandles(playerIdValue: string): { lichessUser: string | null; chessComUser: string | null } {
@@ -4195,6 +4412,7 @@ export class RookmarkDatabase {
           JSON.stringify(item.profile)
         ])
       }
+      this.backfillTournamentAges()
       this.db.run('COMMIT')
       await this.persist()
     } catch (error) {

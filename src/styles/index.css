@@ -8525,6 +8525,19 @@ body  {
   font-size: 11px;
 }
 
+.age-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .archetype-box__desc  {
   margin: 0;
   font-size: 12.5px;
@@ -13926,7 +13939,7 @@ html[data-focus-mode='true'] .live-sim-toolbar {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.84rem;
-  min-width: 820px;
+  min-width: 900px;
 }
 
 .clubs-table th,

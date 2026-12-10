@@ -275,16 +275,28 @@ async function handleFideProfile(id: string, debug = false, db?: D1Database): Pr
         .bind(fideId)
         .first<FideRow>()
       if (row) {
-        const profile = profileFromFideRow(row)
-        const response = new Response(JSON.stringify(profile), {
-          headers: {
-            ...CORS_HEADERS,
-            ...SECURITY_HEADERS,
-            'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'no-store'
-          }
-        })
-        return response
+        const hasData =
+          row.name ||
+          row.federation ||
+          row.title ||
+          row.birth_year ||
+          row.standard ||
+          row.rapid ||
+          row.blitz
+        if (hasData) {
+          const profile = profileFromFideRow(row)
+          const response = new Response(JSON.stringify(profile), {
+            headers: {
+              ...CORS_HEADERS,
+              ...SECURITY_HEADERS,
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'no-store'
+            }
+          })
+          return response
+        }
+        // A placeholder row from the ID list: fall through to the live sources
+        // so unrated/new players can still return their birth year.
       }
     } catch {
       // D1 unavailable: fall through to the live sources.
@@ -622,13 +634,12 @@ async function handleFidePlayers(request: Request, db?: D1Database): Promise<Res
     : []
   if (!ids.length) return json({ players: [] })
 
-  const placeholders = ids.map(() => '?').join(',')
   const result = await db
     .prepare(
       `SELECT id, name, federation, title, birth_year, standard, rapid, blitz, updated_at
-       FROM fide_players WHERE id IN (${placeholders})`
+       FROM fide_players WHERE id IN (SELECT value FROM json_each(?))`
     )
-    .bind(...ids)
+    .bind(JSON.stringify(ids))
     .all<FideRow>()
 
   return json({ players: (result.results ?? []).map(profileFromFideRow) })

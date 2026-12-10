@@ -109,6 +109,7 @@ export interface ClubSummary {
   name: string
   country: string | null
   playerCount: number
+  averageAge: number | null
   averageRating: number | null
   averagePerformance: number | null
   averageScorePercent: number | null
@@ -122,6 +123,7 @@ export interface ClubPlayerSummary {
   name: string
   federation: string | null
   title: string | null
+  birthYear: number | null
   rating: number | null
   tournaments: number
   titles: number
@@ -197,6 +199,20 @@ export type PlayerDirectorySort =
  * tournament participation, linked PGN games, or both.
  */
 export type PlayerInfoFilter = 'all' | 'with' | 'without' | 'tournaments' | 'pgns' | 'both'
+
+export type PlayerAgeFilter =
+  | 'all'
+  | 'u8'
+  | 'u10'
+  | 'u12'
+  | 'u14'
+  | 'u16'
+  | 'u18'
+  | 'u20'
+  | 'absolute'
+  | 'senior50'
+  | 'senior65'
+  | 'unknown'
 
 export interface PlayerDirectoryEntry extends Player {
   /** Estimated rating derived from tournament data. */

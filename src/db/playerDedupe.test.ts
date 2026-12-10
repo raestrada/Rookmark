@@ -1,6 +1,6 @@
 import path from 'node:path'
 import initSqlJs from 'sql.js'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { RookmarkDatabase } from './database'
 
 async function createDb(): Promise<RookmarkDatabase> {
@@ -191,5 +191,71 @@ describe('club deduplication', () => {
     const summaries = db.listClubSummaries()
     const merged = summaries.find((club) => club.name.includes('Chile') && club.country === 'CHI')
     expect(merged?.playerCount).toBeGreaterThanOrEqual(4)
+  })
+})
+
+describe('FIDE birth year sync', () => {
+  it('fills birth years, merges cached profiles and backfills tournament ages', async () => {
+    const db = await createDb()
+    const raw = (db as any).db as import('sql.js').Database
+    raw.run(`
+      INSERT INTO players VALUES
+        ('fide-bulk','3406342','PEREZ GORMAZ, Matias','perez gormaz matias','CHI','IM','M',NULL,NULL)
+    `)
+    raw.run(`
+      INSERT INTO tournament_players(tournament_id, player_id, rank, rating_used, points, age)
+      VALUES ('t1','fide-bulk',1,2400,7,NULL)
+    `)
+    raw.run(`
+      INSERT INTO settings(key, value) VALUES
+        ('player_fide:fide-bulk', '{"fideId":"3406342","name":null,"birthYear":null,"standard":2354,"rapid":null,"blitz":null,"updatedAt":"2026-01-01T00:00:00.000Z"}')
+    `)
+
+    const originalFetch = global.fetch
+    global.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          players: [
+            {
+              fideId: '3406342',
+              name: 'Perez Gormaz, Matias',
+              federation: 'CHI',
+              title: 'IM',
+              birthYear: 1993,
+              standard: 2354,
+              rapid: 2346,
+              blitz: 2325,
+              updatedAt: '2026-12-01T00:00:00.000Z'
+            }
+          ]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    ) as unknown as typeof fetch
+
+    try {
+      const result = await db.syncFideBirthYears()
+      expect(result.updated).toBe(1)
+      expect(result.remaining).toBe(0)
+
+      const player = raw.exec(
+        `SELECT birth_year, title, federation FROM players WHERE id='fide-bulk'`
+      )[0]?.values?.[0]
+      expect(player).toEqual([1993, 'IM', 'CHI'])
+
+      const age = raw.exec(
+        `SELECT age FROM tournament_players WHERE player_id='fide-bulk'`
+      )[0]?.values?.[0]?.[0]
+      expect(age).toBe(new Date().getFullYear() - 1993)
+
+      const setting = JSON.parse(
+        String(raw.exec(`SELECT value FROM settings WHERE key='player_fide:fide-bulk'`)[0]?.values?.[0]?.[0])
+      ) as { birthYear: number; standard: number; rapid: number }
+      expect(setting.birthYear).toBe(1993)
+      expect(setting.standard).toBe(2354)
+      expect(setting.rapid).toBe(2346)
+    } finally {
+      global.fetch = originalFetch
+    }
   })
 })

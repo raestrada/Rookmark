@@ -20,8 +20,9 @@ import { Pagination, usePagination } from '../components/Pagination'
 import type { ClubDetail, ClubDuplicatePreview, ClubSummary } from '../types'
 import { formatDate, formatNumber, normalizeName } from '../lib/utils'
 import { cx } from '../lib/utils'
+import { ageFromBirthYear, ageGroupFromBirthYear, ageGroupLabel } from '../lib/age'
 
-type ClubSortKey = 'players' | 'rating' | 'titles' | 'performance' | 'score' | 'name'
+type ClubSortKey = 'players' | 'rating' | 'age' | 'titles' | 'performance' | 'score' | 'name'
 
 export function ClubsPage() {
   const navigate = useNavigate()
@@ -116,6 +117,7 @@ export function ClubsPage() {
         if (sortKey === 'name') return a.name.localeCompare(b.name, locale, { sensitivity: 'base' }) * dir
         const value = (club: ClubSummary) => {
           if (sortKey === 'rating') return club.averageRating ?? -1
+          if (sortKey === 'age') return club.averageAge ?? -1
           if (sortKey === 'titles') return club.titles
           if (sortKey === 'performance') return club.averagePerformance ?? -1
           if (sortKey === 'score') return club.averageScorePercent ?? -1
@@ -291,6 +293,7 @@ export function ClubsPage() {
           >
             <option value="players">{isEs ? 'Más jugadores' : 'Most players'}</option>
             <option value="rating">{isEs ? 'Elo medio' : 'Average rating'}</option>
+            <option value="age">{isEs ? 'Edad media' : 'Average age'}</option>
             <option value="titles">{isEs ? 'Títulos' : 'Titles'}</option>
             <option value="performance">
               {isEs ? 'Rendimiento medio' : 'Average performance'}
@@ -320,6 +323,10 @@ export function ClubsPage() {
               <th onClick={() => toggleSort('rating')} role="button">
                 {isEs ? 'Elo medio' : 'Avg Elo'}
                 {sortIndicator('rating')}
+              </th>
+              <th onClick={() => toggleSort('age')} role="button">
+                {isEs ? 'Edad media' : 'Avg age'}
+                {sortIndicator('age')}
               </th>
               <th onClick={() => toggleSort('performance')} role="button">
                 {isEs ? 'Rendimiento' : 'Performance'}
@@ -365,6 +372,7 @@ export function ClubsPage() {
                   <strong>{formatNumber(club.playerCount, locale)}</strong>
                 </td>
                 <td>{club.averageRating ?? '—'}</td>
+                <td>{club.averageAge ?? '—'}</td>
                 <td>{club.averagePerformance !== null ? Math.round(club.averagePerformance) : '—'}</td>
                 <td>
                   {club.averageScorePercent !== null ? `${club.averageScorePercent}%` : '—'}
@@ -380,7 +388,7 @@ export function ClubsPage() {
               ))
             ) : (
               <tr>
-                <td colSpan={8} className="clubs-empty">
+                <td colSpan={9} className="clubs-empty">
                   {isEs
                     ? 'No hay clubes que coincidan con la búsqueda.'
                     : 'No clubs match this search.'}
@@ -433,6 +441,10 @@ export function ClubsPage() {
                 <strong>{detail.summary.averageRating ?? '—'}</strong>
               </div>
               <div>
+                <span className="filter-label">{isEs ? 'Edad media' : 'Average age'}</span>
+                <strong>{detail.summary.averageAge ?? '—'}</strong>
+              </div>
+              <div>
                 <span className="filter-label">{isEs ? 'Rendimiento' : 'Performance'}</span>
                 <strong>
                   {detail.summary.averagePerformance !== null
@@ -470,6 +482,7 @@ export function ClubsPage() {
                 <thead>
                   <tr>
                     <th className="align-left">{isEs ? 'Jugador' : 'Player'}</th>
+                    <th>{isEs ? 'Edad' : 'Age'}</th>
                     <th>Elo</th>
                     <th>{isEs ? 'Torneos' : 'Events'}</th>
                     <th>{isEs ? 'Títulos' : 'Titles'}</th>
@@ -494,6 +507,13 @@ export function ClubsPage() {
                             <span className="title-badge">{player.title}</span>
                           ) : null}
                         </button>
+                      </td>
+                      <td>
+                        {(() => {
+                          const age = ageFromBirthYear(player.birthYear)
+                          if (age === null) return '—'
+                          return `${age} · ${ageGroupLabel(ageGroupFromBirthYear(player.birthYear), isEs)}`
+                        })()}
                       </td>
                       <td>{player.rating ?? '—'}</td>
                       <td>{player.tournaments}</td>
