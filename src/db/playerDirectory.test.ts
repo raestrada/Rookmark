@@ -13,7 +13,7 @@ async function openTestDb() {
     CREATE TABLE player_clubs (player_id TEXT NOT NULL, club TEXT NOT NULL, normalized_club TEXT NOT NULL, first_seen TEXT, last_seen TEXT, last_tournament_id TEXT, last_tournament_date TEXT, observations INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (player_id, normalized_club));
     CREATE TABLE follows (player_id TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL);
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE tournaments (id TEXT PRIMARY KEY, name TEXT NOT NULL, imported_at TEXT NOT NULL, total_rounds INTEGER, is_demo INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE tournaments (id TEXT PRIMARY KEY, name TEXT NOT NULL, imported_at TEXT NOT NULL, total_rounds INTEGER, is_demo INTEGER NOT NULL DEFAULT 0, date_text TEXT);
     CREATE TABLE tournament_players (tournament_id TEXT NOT NULL, player_id TEXT NOT NULL, rank INTEGER, rating_used INTEGER, fide_rating INTEGER, national_rating INTEGER, points REAL, performance INTEGER, board INTEGER, age INTEGER, raw_json TEXT, snapshot_round INTEGER, PRIMARY KEY (tournament_id, player_id));
     CREATE TABLE games (id TEXT PRIMARY KEY, tournament_id TEXT, white TEXT NOT NULL, black TEXT NOT NULL, event TEXT, site TEXT, date TEXT, result TEXT NOT NULL, round TEXT, pgn TEXT NOT NULL, source TEXT NOT NULL, lichess_id TEXT, lichess_url TEXT, identity_key TEXT, time_control TEXT NOT NULL DEFAULT 'standard', imported_at TEXT NOT NULL);
     CREATE TABLE game_analyses (game_id TEXT PRIMARY KEY, depth INTEGER NOT NULL, analysis_json TEXT NOT NULL, analyzed_at TEXT NOT NULL);
@@ -218,6 +218,40 @@ describe('player directory search', () => {
 
     expect(result).toBe('done')
     expect(db.getPlayerClubs('p3').map((c) => c.club)).toEqual(['Club B', 'Club A'])
+  })
+
+  it('aggregates club performance, titles and current members', async () => {
+    const { db, raw } = await seed()
+    await db.recordPlayerClub('p1', 'Oslo', { tournamentDate: '2026-01-01' })
+    await db.recordPlayerClub('p2', 'Oslo', { tournamentDate: '2026-02-01' })
+    raw.run(
+      `UPDATE tournament_players SET rank = 1, performance = 2500 WHERE tournament_id = 't1' AND player_id = 'p1'`
+    )
+    raw.run(
+      `UPDATE tournament_players SET rank = 2, performance = 2300 WHERE tournament_id = 't2' AND player_id = 'p2'`
+    )
+
+    const oslo = db.listClubSummaries().find((club) => club.key === 'oslo')
+    expect(oslo).toMatchObject({
+      playerCount: 2,
+      averageRating: 2515,
+      tournaments: 2,
+      titles: 1,
+      podiums: 2
+    })
+    expect(oslo?.averagePerformance).toBeCloseTo(2400)
+    expect(oslo?.averageScorePercent).toBeCloseTo(78.2, 1)
+
+    const detail = db.getClubDetail('oslo')
+    expect(detail?.players.map((player) => player.id).sort()).toEqual(['p1', 'p2'])
+    expect(detail?.wins).toHaveLength(1)
+    expect(detail?.wins[0]).toMatchObject({ tournamentId: 't1', playerId: 'p1' })
+
+    raw.run(
+      `INSERT INTO settings(key, value) VALUES ('player_fide:p1', '{"fideId":"1503014","standard":null,"rapid":null,"blitz":null}')`
+    )
+    const unrated = db.listClubSummaries().find((club) => club.key === 'oslo')
+    expect(unrated?.averageRating).toBe(2200)
   })
 
   it('extracts lightweight Stockfish summaries via json_extract and caches them', async () => {

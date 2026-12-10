@@ -43,6 +43,9 @@ const PlayerDashboardPage = lazyWithRetry(() =>
 const ComparePlayersPage = lazyWithRetry(() =>
   import('./pages/ComparePlayersPage').then((module) => ({ default: module.ComparePlayersPage }))
 )
+const ClubsPage = lazyWithRetry(() =>
+  import('./pages/ClubsPage').then((module) => ({ default: module.ClubsPage }))
+)
 const SqlAssistantPage = lazyWithRetry(() =>
   import('./pages/SqlAssistantPage').then((module) => ({ default: module.SqlAssistantPage }))
 )
@@ -87,6 +90,7 @@ export function App() {
                       <Route path="analysis" element={<AnalysisPage />} />
                       <Route path="players" element={<Navigate to="/following" replace />} />
                       <Route path="following" element={<FollowingPage />} />
+                      <Route path="clubs" element={<ClubsPage />} />
                       <Route path="following/compare" element={<ComparePlayersPage />} />
                       <Route path="following/:playerId" element={<PlayerDashboardPage />} />
                       <Route path="assistant" element={<SqlAssistantPage />} />

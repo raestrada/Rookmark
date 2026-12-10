@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BarChart3,
   BookOpen,
+  Building2,
   ChevronDown,
   Home,
   Languages,
@@ -31,6 +32,7 @@ const navItems = [
   { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
   { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
   { to: '/following', label: 'nav.following', icon: Users },
+  { to: '/clubs', label: 'nav.clubs', icon: Building2 },
   { to: '/assistant', label: 'nav.assistant', icon: Sparkles },
   { to: '/settings', label: 'nav.settings', icon: Settings }
 ]

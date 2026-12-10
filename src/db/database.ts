@@ -1,6 +1,10 @@
 import type { Database, SqlValue } from 'sql.js'
 import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import type {
+  ClubDetail,
+  ClubPlayerSummary,
+  ClubSummary,
+  ClubWin,
   Game,
   GameAnalysisSummary,
   GameTimeControl,
@@ -114,6 +118,30 @@ interface PlayerBaseRow {
   sex: string | null
   birth_year: number | null
   club: string | null
+}
+
+interface ClubPlayerInternal {
+  id: string
+  name: string
+  federation: string | null
+  title: string | null
+  normalizedClub: string
+  club: string
+  lastSeen: string | null
+  rating: number | null
+  tournaments: number
+  titles: number
+  podiums: number
+  averagePerformance: number | null
+  averageScorePercent: number | null
+}
+
+interface ClubAggregateInternal {
+  tournaments: number
+  titles: number
+  podiums: number
+  averagePerformance: number | null
+  averageScorePercent: number | null
 }
 
 interface PlayerRow {
@@ -1967,6 +1995,282 @@ export class RookmarkDatabase {
       playersBefore,
       playersAfter: playersBefore - playersRemoved
     }
+  }
+
+  private loadClubPlayers(filterKey?: string): ClubPlayerInternal[] {
+    const rows = this.query<{
+      id: string
+      name: string
+      federation: string | null
+      title: string | null
+      normalized_club: string
+      club: string
+      last_seen: string | null
+      rating: number | null
+      tournaments: number
+      titles: number
+      podiums: number
+      avg_performance: number | null
+      avg_score: number | null
+    }>(
+      `WITH current_club AS (
+         SELECT player_id, normalized_club, club, last_seen,
+                ROW_NUMBER() OVER (
+                  PARTITION BY player_id
+                  ORDER BY COALESCE(last_seen, last_tournament_date, '') DESC
+                ) AS rn
+         FROM player_clubs
+       )
+       SELECT p.id, p.name, p.federation, p.title,
+              c.normalized_club, c.club, c.last_seen,
+              CASE
+                WHEN json_valid(fs.value) THEN COALESCE(
+                  json_extract(fs.value, '$.standard'),
+                  json_extract(fs.value, '$.rapid'),
+                  json_extract(fs.value, '$.blitz')
+                )
+                ELSE tp.max_rating
+              END AS rating,
+              COALESCE(tp.tournaments, 0) AS tournaments,
+              COALESCE(tp.titles, 0) AS titles,
+              COALESCE(tp.podiums, 0) AS podiums,
+              tp.avg_performance,
+              tp.avg_score
+       FROM players p
+       JOIN current_club c ON c.player_id = p.id AND c.rn = 1
+       LEFT JOIN settings fs ON fs.key = ('player_fide:' || p.id)
+       LEFT JOIN (
+         SELECT tp.player_id,
+                MAX(COALESCE(tp.fide_rating, tp.rating_used, tp.national_rating)) AS max_rating,
+                COUNT(DISTINCT tp.tournament_id) AS tournaments,
+                COUNT(DISTINCT CASE WHEN tp.rank = 1 THEN tp.tournament_id END) AS titles,
+                COUNT(DISTINCT CASE WHEN tp.rank BETWEEN 1 AND 3 THEN tp.tournament_id END) AS podiums,
+                AVG(tp.performance) AS avg_performance,
+                AVG(CASE WHEN tp.points IS NOT NULL AND t.total_rounds > 0
+                         THEN tp.points * 100.0 / t.total_rounds END) AS avg_score
+         FROM tournament_players tp
+         LEFT JOIN tournaments t ON t.id = tp.tournament_id
+         ${filterKey ? 'WHERE tp.player_id IN (SELECT player_id FROM player_clubs WHERE normalized_club = ?)' : ''}
+         GROUP BY tp.player_id
+       ) tp ON tp.player_id = p.id
+       ${filterKey ? 'WHERE c.normalized_club = ?' : ''}`,
+      filterKey ? [filterKey, filterKey] : []
+    )
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      federation: row.federation,
+      title: row.title,
+      normalizedClub: row.normalized_club,
+      club: row.club,
+      lastSeen: row.last_seen,
+      rating: row.rating ?? null,
+      tournaments: Number(row.tournaments ?? 0),
+      titles: Number(row.titles ?? 0),
+      podiums: Number(row.podiums ?? 0),
+      averagePerformance: row.avg_performance ?? null,
+      averageScorePercent: row.avg_score ?? null
+    }))
+  }
+
+  private loadClubAggregates(filterKey?: string): Map<string, ClubAggregateInternal> {
+    const rows = this.query<{
+      normalized_club: string
+      tournaments: number
+      titles: number
+      podiums: number
+      avg_performance: number | null
+      avg_score: number | null
+    }>(
+      `WITH current_club AS (
+         SELECT player_id, normalized_club,
+                ROW_NUMBER() OVER (
+                  PARTITION BY player_id
+                  ORDER BY COALESCE(last_seen, last_tournament_date, '') DESC
+                ) AS rn
+         FROM player_clubs
+       )
+       SELECT c.normalized_club,
+              COUNT(DISTINCT tp.tournament_id) AS tournaments,
+              COUNT(DISTINCT CASE WHEN tp.rank = 1 THEN tp.tournament_id END) AS titles,
+              COUNT(DISTINCT CASE WHEN tp.rank BETWEEN 1 AND 3 THEN tp.tournament_id END) AS podiums,
+              AVG(tp.performance) AS avg_performance,
+              AVG(CASE WHEN tp.points IS NOT NULL AND t.total_rounds > 0
+                       THEN tp.points * 100.0 / t.total_rounds END) AS avg_score
+       FROM current_club c
+       JOIN tournament_players tp ON tp.player_id = c.player_id
+       JOIN tournaments t ON t.id = tp.tournament_id
+       WHERE c.rn = 1
+       ${filterKey ? 'AND c.normalized_club = ?' : ''}
+       GROUP BY c.normalized_club`,
+      filterKey ? [filterKey] : []
+    )
+    return new Map(
+      rows.map((row) => [
+        row.normalized_club,
+        {
+          tournaments: Number(row.tournaments ?? 0),
+          titles: Number(row.titles ?? 0),
+          podiums: Number(row.podiums ?? 0),
+          averagePerformance: row.avg_performance ?? null,
+          averageScorePercent: row.avg_score ?? null
+        }
+      ])
+    )
+  }
+
+  listClubSummaries(): ClubSummary[] {
+    const rows = this.loadClubPlayers()
+    const aggregates = this.loadClubAggregates()
+    const clubs = new Map<
+      string,
+      {
+        names: Map<string, number>
+        countries: Map<string, number>
+        playerCount: number
+        ratingSum: number
+        ratingCount: number
+      }
+    >()
+    for (const row of rows) {
+      const current = clubs.get(row.normalizedClub) ?? {
+        names: new Map<string, number>(),
+        countries: new Map<string, number>(),
+        playerCount: 0,
+        ratingSum: 0,
+        ratingCount: 0
+      }
+      current.playerCount += 1
+      current.names.set(row.club, (current.names.get(row.club) ?? 0) + 1)
+      const federation = (row.federation ?? '').trim().toUpperCase()
+      if (federation) {
+        current.countries.set(federation, (current.countries.get(federation) ?? 0) + 1)
+      }
+      if (row.rating !== null && row.rating > 0) {
+        current.ratingSum += row.rating
+        current.ratingCount += 1
+      }
+      clubs.set(row.normalizedClub, current)
+    }
+
+    const topKey = (counts: Map<string, number>): string | null =>
+      [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null
+
+    return [...clubs.entries()].map(([key, data]) => {
+      const aggregate = aggregates.get(key)
+      return {
+        key,
+        name: topKey(data.names) ?? key,
+        country: topKey(data.countries),
+        playerCount: data.playerCount,
+        averageRating: data.ratingCount ? Math.round(data.ratingSum / data.ratingCount) : null,
+        averagePerformance: aggregate?.averagePerformance ?? null,
+        averageScorePercent:
+          aggregate?.averageScorePercent !== null && aggregate?.averageScorePercent !== undefined
+            ? Math.round(aggregate.averageScorePercent * 10) / 10
+            : null,
+        tournaments: aggregate?.tournaments ?? 0,
+        titles: aggregate?.titles ?? 0,
+        podiums: aggregate?.podiums ?? 0
+      }
+    })
+  }
+
+  getClubDetail(key: string): ClubDetail | null {
+    const rows = this.loadClubPlayers(key)
+    if (!rows.length) return null
+    const aggregate = this.loadClubAggregates(key).get(key)
+    const names = new Map<string, number>()
+    const countries = new Map<string, number>()
+    let ratingSum = 0
+    let ratingCount = 0
+    for (const row of rows) {
+      names.set(row.club, (names.get(row.club) ?? 0) + 1)
+      const federation = (row.federation ?? '').trim().toUpperCase()
+      if (federation) countries.set(federation, (countries.get(federation) ?? 0) + 1)
+      if (row.rating !== null && row.rating > 0) {
+        ratingSum += row.rating
+        ratingCount += 1
+      }
+    }
+    const topKey = (counts: Map<string, number>): string | null =>
+      [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null
+    const summary: ClubSummary = {
+      key,
+      name: topKey(names) ?? key,
+      country: topKey(countries),
+      playerCount: rows.length,
+      averageRating: ratingCount ? Math.round(ratingSum / ratingCount) : null,
+      averagePerformance: aggregate?.averagePerformance ?? null,
+      averageScorePercent:
+        aggregate?.averageScorePercent !== null && aggregate?.averageScorePercent !== undefined
+          ? Math.round(aggregate.averageScorePercent * 10) / 10
+          : null,
+      tournaments: aggregate?.tournaments ?? 0,
+      titles: aggregate?.titles ?? 0,
+      podiums: aggregate?.podiums ?? 0
+    }
+
+    const players: ClubPlayerSummary[] = rows
+      .map((player) => ({
+        id: player.id,
+        name: player.name,
+        federation: player.federation,
+        title: player.title,
+        rating: player.rating,
+        tournaments: player.tournaments,
+        titles: player.titles,
+        podiums: player.podiums,
+        averagePerformance: player.averagePerformance,
+        averageScorePercent:
+          player.averageScorePercent !== null
+            ? Math.round(player.averageScorePercent * 10) / 10
+            : null,
+        lastSeen: player.lastSeen
+      }))
+      .sort(
+        (a, b) =>
+          (b.rating ?? 0) - (a.rating ?? 0) ||
+          b.tournaments - a.tournaments ||
+          a.name.localeCompare(b.name)
+      )
+
+    const wins = this.query<{
+      tournament_id: string
+      tournament_name: string
+      date_text: string | null
+      player_id: string
+      player_name: string
+    }>(
+      `WITH current_club AS (
+         SELECT player_id, normalized_club,
+                ROW_NUMBER() OVER (
+                  PARTITION BY player_id
+                  ORDER BY COALESCE(last_seen, last_tournament_date, '') DESC
+                ) AS rn
+         FROM player_clubs
+         WHERE normalized_club = ?
+       )
+       SELECT DISTINCT t.id AS tournament_id, t.name AS tournament_name, t.date_text,
+              p.id AS player_id, p.name AS player_name
+       FROM current_club c
+       JOIN tournament_players tp ON tp.player_id = c.player_id
+       JOIN tournaments t ON t.id = tp.tournament_id
+       JOIN players p ON p.id = c.player_id
+       WHERE c.rn = 1
+         AND tp.rank = 1
+       ORDER BY t.date_text DESC
+       LIMIT 50`,
+      [key]
+    ).map<ClubWin>((row) => ({
+      tournamentId: row.tournament_id,
+      tournamentName: row.tournament_name,
+      dateText: row.date_text,
+      playerId: row.player_id,
+      playerName: row.player_name
+    }))
+
+    return { summary, players, wins }
   }
 
   private eventDate(dateText: string | null | undefined): string {
