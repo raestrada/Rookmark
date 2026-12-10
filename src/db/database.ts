@@ -103,6 +103,14 @@ interface PlayerLinkCandidate {
   federation: string | null
 }
 
+function isPlaceholderGameName(name: string): boolean {
+  const normalized = normalizeName(name)
+  if (!normalized || normalized.length < 3) return true
+  if (/^(bye|byes|unknown|guest|tbd|n a|na|null|none|sin nombre|sin jugador)$/.test(normalized)) return true
+  if (normalized.startsWith('unknown') || normalized.startsWith('nobody') || normalized.startsWith('bye')) return true
+  return normalized.includes('bye ') || normalized.includes(' desconocido')
+}
+
 function parseGameFideTags(pgn: string): {
   whiteFide: string | null
   blackFide: string | null
@@ -118,17 +126,23 @@ function parseGameFideTags(pgn: string): {
     const digits = value?.replace(/\D/g, '') ?? ''
     return /^\d{4,12}$/.test(digits) ? digits : null
   }
+  const fed = (value: string | null): string | null => {
+    const code = value?.trim().toUpperCase() ?? ''
+    return /^[A-Z]{2,3}$/.test(code) ? code : null
+  }
   return {
     whiteFide: clean(tag(/\[WhiteFideI[dD]\s+"([^"]+)"\]/i)),
     blackFide: clean(tag(/\[BlackFideI[dD]\s+"([^"]+)"\]/i)),
-    whiteFed:
+    whiteFed: fed(
       tag(/\[WhiteFed\s+"([^"]+)"\]/i) ??
-      tag(/\[WhiteFederation\s+"([^"]+)"\]/i)?.toUpperCase() ??
-      null,
-    blackFed:
+        tag(/\[WhiteFederation\s+"([^"]+)"\]/i) ??
+        tag(/\[WhiteTeam\s+"([^"]+)"\]/i)
+    ),
+    blackFed: fed(
       tag(/\[BlackFed\s+"([^"]+)"\]/i) ??
-      tag(/\[BlackFederation\s+"([^"]+)"\]/i)?.toUpperCase() ??
-      null
+        tag(/\[BlackFederation\s+"([^"]+)"\]/i) ??
+        tag(/\[BlackTeam\s+"([^"]+)"\]/i)
+    )
   }
 }
 
@@ -3507,6 +3521,26 @@ export class RookmarkDatabase {
     )
   }
 
+  countPartiallyLinkedGames(): number {
+    return (
+      this.one<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM games g
+         WHERE (SELECT COUNT(*) FROM game_player_links l WHERE l.game_id = g.id) = 1`
+      )?.n ?? 0
+    )
+  }
+
+  partiallyLinkedGameIds(): Set<string> {
+    return new Set(
+      this.query<{ game_id: string }>(
+        `SELECT l.game_id
+         FROM game_player_links l
+         JOIN games g ON g.id = l.game_id
+         GROUP BY l.game_id HAVING COUNT(*) = 1`
+      ).map((row) => row.game_id)
+    )
+  }
+
   async autoLinkGames(options?: {
     onlyUnlinked?: boolean
     createMissingPlayers?: boolean
@@ -3674,13 +3708,14 @@ export class RookmarkDatabase {
           if (
             !resolved.id &&
             !resolved.ambiguous &&
-            side.fide &&
-            options?.createMissingPlayers
+            options?.createMissingPlayers &&
+            !isPlaceholderGameName(side.name)
           ) {
-            const existing = this.one<{ id: string }>(
-              `SELECT id FROM players WHERE fide_id = ? LIMIT 1`,
-              [side.fide]
-            )
+            const existing = side.fide
+              ? this.one<{ id: string }>(`SELECT id FROM players WHERE fide_id = ? LIMIT 1`, [
+                  side.fide
+                ])
+              : null
             if (existing?.id) {
               resolved = { id: existing.id, ambiguous: false }
             } else {
@@ -3708,9 +3743,11 @@ export class RookmarkDatabase {
                 list.push(candidate)
                 globalIndex.byName.set(nameKey, list)
               }
-              const fideList = globalIndex.byFide.get(side.fide) ?? []
-              fideList.push(candidate)
-              globalIndex.byFide.set(side.fide, fideList)
+              if (side.fide) {
+                const fideList = globalIndex.byFide.get(side.fide) ?? []
+                fideList.push(candidate)
+                globalIndex.byFide.set(side.fide, fideList)
+              }
               result.playersCreated += 1
               resolved = { id: newId, ambiguous: false }
             }
