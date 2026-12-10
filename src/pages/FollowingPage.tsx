@@ -122,6 +122,7 @@ export function FollowingPage() {
   const [dedupeProgress, setDedupeProgress] = useState<{ done: number; total: number } | null>(null)
   const [autoLinkBusy, setAutoLinkBusy] = useState(false)
   const [unlinkedGames, setUnlinkedGames] = useState(0)
+  const [partialGames, setPartialGames] = useState(0)
 
   // Followed players remain the source for linked games, bulk FIDE/PGN sync and match prep.
   const [followedPlayers, setFollowedPlayers] = useState<FollowedPlayer[]>([])
@@ -166,6 +167,7 @@ export function FollowingPage() {
     setLinkedGamesCount(db.countLinkedGames())
     setMissingBirthYears(db.countPlayersMissingBirthYear())
     setUnlinkedGames(db.countUnlinkedGames())
+    setPartialGames(db.countPartiallyLinkedGames())
   }, [db, revision])
 
   const federations = useMemo(() => db.listPlayerFederations(), [db, revision])
@@ -316,6 +318,7 @@ export function FollowingPage() {
       const result = await db.autoLinkGames()
       refresh()
       setUnlinkedGames(result.unlinkedAfter)
+      setPartialGames(db.countPartiallyLinkedGames())
       showToast(
         result.linksAdded > 0
           ? isEs
@@ -1390,6 +1393,16 @@ export function FollowingPage() {
               {unlinkedGames > 0 ? (
                 <Link to="/analysis?link=unlinked" className="button button--ghost button--sm">
                   {isEs ? 'Ver sin vínculos' : 'View unlinked'}
+                </Link>
+              ) : null}
+              {partialGames > 0 ? (
+                <span className="result-count">
+                  {formatNumber(partialGames, locale)} {isEs ? 'incompletas' : 'incomplete'}
+                </span>
+              ) : null}
+              {partialGames > 0 ? (
+                <Link to="/analysis?link=partial" className="button button--ghost button--sm">
+                  {isEs ? 'Ver incompletas' : 'View incomplete'}
                 </Link>
               ) : null}
               <button

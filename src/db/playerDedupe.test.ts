@@ -225,6 +225,16 @@ describe('game auto-linking', () => {
     expect(db.countLinkedGames()).toBe(2)
     expect(db.allLinkedGameIds().size).toBe(2)
     expect(db.gamesForLinkedPlayers(20)).toHaveLength(2)
+
+    raw.run(
+      `INSERT INTO games(id, tournament_id, white, black, result, pgn, source, identity_key, time_control, imported_at)
+       VALUES ('g-partial', NULL, 'Magnus Carlsen', 'Other', '1-0', '1. e4 e5 1-0', 'pgn', 'partial', 'standard', '2026-01-06T00:00:00Z')`
+    )
+    raw.run(
+      `INSERT INTO game_player_links(game_id, player_id, created_at) VALUES ('g-partial', 'p-magnus', '2026-01-06T00:00:00Z')`
+    )
+    expect(db.countPartiallyLinkedGames()).toBe(1)
+    expect(db.partiallyLinkedGameIds().has('g-partial')).toBe(true)
   })
 
   it('can create missing FIDE players from PGN tags when explicitly asked', async () => {
@@ -232,15 +242,21 @@ describe('game auto-linking', () => {
     const raw = (db as any).db as import('sql.js').Database
     raw.run(`
       INSERT INTO games(id, tournament_id, white, black, result, pgn, source, identity_key, time_control, imported_at) VALUES
-        ('g-new-player', NULL, 'New Player', 'Nobody', '1-0', '[WhiteFideId "9999999"]\n1. e4 e5 1-0', 'pgn', 'new-player', 'standard', '2026-01-04T00:00:00Z')
+        ('g-new-player', NULL, 'New Player', 'Nobody', '1-0', '[WhiteFideId "9999999"]\n1. e4 e5 1-0', 'pgn', 'new-player', 'standard', '2026-01-04T00:00:00Z'),
+        ('g-new-name', NULL, 'Brand New Player', 'Nobody', '1-0', '1. d4 d5 1-0', 'pgn', 'new-name', 'standard', '2026-01-05T00:00:00Z')
     `)
 
     const result = await db.autoLinkGames({ createMissingPlayers: true })
-    expect(result.playersCreated).toBe(1)
-    expect(result.linksAdded).toBe(1)
+    expect(result.playersCreated).toBe(2)
+    expect(result.linksAdded).toBe(2)
     const created = raw.exec(`SELECT id, fide_id, name FROM players WHERE fide_id = '9999999'`)[0]?.values?.[0]
     expect(created).toBeDefined()
     expect([...db.linkedPlayerIds('g-new-player')]).toEqual([String(created?.[0])])
+    const nameCreated = raw.exec(
+      `SELECT id FROM players WHERE normalized_name = 'brand new player'`
+    )[0]?.values?.[0]
+    expect(nameCreated).toBeDefined()
+    expect([...db.linkedPlayerIds('g-new-name')]).toEqual([String(nameCreated?.[0])])
   })
 })
 
