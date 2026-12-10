@@ -1,6 +1,7 @@
 import type { FollowedPlayer, ParsedGame } from '../types'
 import { isTimeForfeit, parsePgnGames, splitPgnText } from './pgn'
 import { normalizeName } from './utils'
+import { fetchChessResultsGamesByFideId } from './chessResultsPgns'
 
 export interface OnlineHandles {
   lichessUser: string | null
@@ -13,6 +14,7 @@ export interface OnlineSyncSummary {
   duplicates: number
   discarded: number
   sources: {
+    chessResults: number
     broadcasts: number
     lichessUser: number
     chessCom: number
@@ -20,7 +22,8 @@ export interface OnlineSyncSummary {
 }
 
 export interface OnlineSyncProgress {
-  phase: 'broadcasts' | 'lichess' | 'chesscom' | 'saving'
+  phase: 'chessresults' | 'broadcasts' | 'lichess' | 'chesscom' | 'saving'
+  detail?: string
   index?: number
   total?: number
   added: number
@@ -53,7 +56,11 @@ interface BroadcastSearchResponse {
 /** Minimum half-moves for a game to be considered complete. */
 const MIN_PLIES = 4
 /** Max broadcast tours probed per player sync. */
-const MAX_TOURS = 12
+const MAX_TOURS = 8
+/** Hard wall-clock budget for the slow broadcast PGN downloads. */
+const BROADCAST_BUDGET_MS = 30_000
+/** Per-tour PGN download timeout; a huge tour must not block the whole sync. */
+const BROADCAST_TOUR_TIMEOUT_MS = 12_000
 /** How many recent tournaments are turned into search queries. */
 const MAX_TOURNAMENT_QUERIES = 8
 /** Minimum spacing between Lichess API calls, in ms. */
@@ -66,6 +73,11 @@ let lastRequestAt = 0
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function withTimeoutSignal(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
 }
 
 function abortError(): Error {
@@ -265,12 +277,14 @@ function buildBroadcastQueries(
 export async function fetchLichessBroadcastGamesForPlayer(
   player: Pick<FollowedPlayer, 'name' | 'fideId' | 'id'>,
   recentTournamentNames: Array<string | null | undefined> = [],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onTourProgress?: (progress: { index: number; total: number; tourName: string }) => void
 ): Promise<ParsedGame[]> {
   const queries = buildBroadcastQueries(player, recentTournamentNames)
   if (!queries.length) return []
 
   const tourIds = new Set<string>()
+  const tourNames = new Map<string, string>()
   for (const q of queries) {
     if (signal?.aborted) break
     if (tourIds.size >= MAX_TOURS) break
@@ -279,7 +293,7 @@ export async function fetchLichessBroadcastGamesForPlayer(
       try {
         const res = await rateLimitedFetch(
           `https://lichess.org/api/broadcast/search?q=${encodeURIComponent(q)}&page=${page}`,
-          { signal }
+          { signal: withTimeoutSignal(signal, 12_000) }
         )
         if (!res.ok) break
         const data = (await res.json()) as BroadcastSearchResponse
@@ -287,19 +301,31 @@ export async function fetchLichessBroadcastGamesForPlayer(
         if (!results.length) break
         for (const item of results) {
           const id = item.tour?.id
-          if (id) tourIds.add(id)
+          if (id) {
+            tourIds.add(id)
+            if (item.tour?.name) tourNames.set(id, item.tour.name)
+          }
           if (tourIds.size >= MAX_TOURS) break
         }
       } catch (error) {
-        if ((error as Error)?.name === 'AbortError') throw error
+        if (signal?.aborted) throw error
         break
       }
     }
   }
 
   const matched: ParsedGame[] = []
-  for (const tourId of tourIds) {
+  const tourList = [...tourIds]
+  const startedAt = Date.now()
+  for (let index = 0; index < tourList.length; index += 1) {
     if (signal?.aborted) break
+    if (Date.now() - startedAt > BROADCAST_BUDGET_MS) break
+    const tourId = tourList[index]
+    onTourProgress?.({
+      index: index + 1,
+      total: tourList.length,
+      tourName: tourNames.get(tourId) ?? tourId
+    })
     const cacheKey = `${player.id}|${tourId}`
     const cached = broadcastCache.get(cacheKey)
     if (cached && Date.now() - cached.at < CACHE_TTL) {
@@ -309,7 +335,7 @@ export async function fetchLichessBroadcastGamesForPlayer(
     try {
       const res = await rateLimitedFetch(`https://lichess.org/api/broadcast/${encodeURIComponent(tourId)}.pgn`, {
         headers: { Accept: 'application/x-chess-pgn' },
-        signal
+        signal: withTimeoutSignal(signal, BROADCAST_TOUR_TIMEOUT_MS)
       })
       if (!res.ok) continue
       const pgnText = await res.text()
@@ -327,8 +353,8 @@ export async function fetchLichessBroadcastGamesForPlayer(
       broadcastCache.set(cacheKey, { at: Date.now(), games: mine })
       matched.push(...mine)
     } catch (error) {
-      if ((error as Error)?.name === 'AbortError') throw error
-      // Ignore individual broadcast download errors
+      if (signal?.aborted) throw error
+      // Ignore individual broadcast download errors/timeouts
     }
   }
   return matched
@@ -415,15 +441,45 @@ export async function syncPlayerOnlineGames(
   const history = store.getPlayerTournamentHistory(player.id)
   const tournamentNames = history.slice(0, MAX_TOURNAMENT_QUERIES).map((t) => t.name)
   const baseProgress = { added: 0, duplicates: 0, discarded: 0, fetched: 0 }
+  const fideId = player.fideId?.replace(/\D+/g, '') || null
 
-  options?.onProgress?.({ phase: 'broadcasts', ...baseProgress })
-  const broadcastGames = await fetchLichessBroadcastGamesForPlayer(player, tournamentNames, options?.signal)
+  let chessResultsGames: ParsedGame[] = []
+  if (fideId && fideId.length >= 4) {
+    options?.onProgress?.({ phase: 'chessresults', ...baseProgress })
+    try {
+      const result = await fetchChessResultsGamesByFideId(fideId, options?.signal)
+      chessResultsGames = result.games
+    } catch {
+      chessResultsGames = []
+    }
+  }
+
+  options?.onProgress?.({
+    phase: 'broadcasts',
+    ...baseProgress,
+    fetched: chessResultsGames.length
+  })
+  const broadcastGames =
+    chessResultsGames.length >= 10
+      ? []
+      : await fetchLichessBroadcastGamesForPlayer(
+          player,
+          tournamentNames,
+          options?.signal,
+          (progress) =>
+            options?.onProgress?.({
+              phase: 'broadcasts',
+              detail: `${progress.tourName} (${progress.index}/${progress.total})`,
+              ...baseProgress,
+              fetched: chessResultsGames.length
+            })
+        )
   let lichessUserGames: ParsedGame[] = []
   if (handles.lichessUser) {
     options?.onProgress?.({
       phase: 'lichess',
       ...baseProgress,
-      fetched: broadcastGames.length
+      fetched: chessResultsGames.length + broadcastGames.length
     })
     lichessUserGames = await fetchLichessUserGames(
       handles.lichessUser,
@@ -436,7 +492,7 @@ export async function syncPlayerOnlineGames(
     options?.onProgress?.({
       phase: 'chesscom',
       ...baseProgress,
-      fetched: broadcastGames.length + lichessUserGames.length
+      fetched: chessResultsGames.length + broadcastGames.length + lichessUserGames.length
     })
     chessComGames = await fetchChessComUserGames(
       handles.chessComUser,
@@ -446,7 +502,7 @@ export async function syncPlayerOnlineGames(
     ).catch(() => [])
   }
 
-  const all = [...broadcastGames, ...lichessUserGames, ...chessComGames]
+  const all = [...chessResultsGames, ...broadcastGames, ...lichessUserGames, ...chessComGames]
   let added = 0
   let duplicates = 0
   let discarded = 0
@@ -484,6 +540,7 @@ export async function syncPlayerOnlineGames(
     duplicates,
     discarded,
     sources: {
+      chessResults: chessResultsGames.length,
       broadcasts: broadcastGames.length,
       lichessUser: lichessUserGames.length,
       chessCom: chessComGames.length
