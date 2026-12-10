@@ -3509,6 +3509,7 @@ export class RookmarkDatabase {
 
   async autoLinkGames(options?: {
     onlyUnlinked?: boolean
+    createMissingPlayers?: boolean
     onProgress?: (done: number, total: number) => void
   }): Promise<AutoLinkResult> {
     const unlinkedBefore = this.countUnlinkedGames()
@@ -3528,6 +3529,7 @@ export class RookmarkDatabase {
       gamesChecked: 0,
       gamesLinked: 0,
       linksAdded: 0,
+      playersCreated: 0,
       ambiguousSides: 0,
       unmatchedSides: 0,
       unlinkedBefore,
@@ -3668,7 +3670,51 @@ export class RookmarkDatabase {
         let addedForGame = 0
         for (const side of sides) {
           if (!side.name.trim()) continue
-          const resolved = resolve(side.name, side.fide, side.fed, game.tournament_id)
+          let resolved = resolve(side.name, side.fide, side.fed, game.tournament_id)
+          if (
+            !resolved.id &&
+            !resolved.ambiguous &&
+            side.fide &&
+            options?.createMissingPlayers
+          ) {
+            const existing = this.one<{ id: string }>(
+              `SELECT id FROM players WHERE fide_id = ? LIMIT 1`,
+              [side.fide]
+            )
+            if (existing?.id) {
+              resolved = { id: existing.id, ambiguous: false }
+            } else {
+              const newId = playerId(side.fide, side.name, side.fed, null)
+              this.db.run(
+                `INSERT OR IGNORE INTO players(
+                   id, fide_id, name, normalized_name, federation, title, sex, birth_year, club
+                 ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL)`,
+                [
+                  newId,
+                  side.fide,
+                  side.name,
+                  normalizeName(side.name),
+                  side.fed ? side.fed.toUpperCase() : null
+                ]
+              )
+              const candidate: PlayerLinkCandidate = {
+                id: newId,
+                name: side.name,
+                federation: side.fed ? side.fed.toUpperCase() : null
+              }
+              const nameKey = dedupeNameKey(side.name)
+              if (nameKey) {
+                const list = globalIndex.byName.get(nameKey) ?? []
+                list.push(candidate)
+                globalIndex.byName.set(nameKey, list)
+              }
+              const fideList = globalIndex.byFide.get(side.fide) ?? []
+              fideList.push(candidate)
+              globalIndex.byFide.set(side.fide, fideList)
+              result.playersCreated += 1
+              resolved = { id: newId, ambiguous: false }
+            }
+          }
           if (!resolved.id) {
             if (resolved.ambiguous) result.ambiguousSides += 1
             else result.unmatchedSides += 1
@@ -3887,6 +3933,40 @@ export class RookmarkDatabase {
     )
   }
 
+  countLinkedGames(): number {
+    return (
+      this.one<{ count: number }>(
+        `SELECT COUNT(DISTINCT l.game_id) AS count
+         FROM game_player_links l JOIN games g ON g.id = l.game_id`
+      )?.count ?? 0
+    )
+  }
+
+  gamesForLinkedPlayers(limit = 50): Array<Game & { linkedPlayerName: string; linkedPlayerId: string }> {
+    const rows = this.query<GameRow & { linked_player_name: string; linked_player_id: string }>(
+      `SELECT g.*, p.name AS linked_player_name, p.id AS linked_player_id
+       FROM games g
+       JOIN game_player_links l ON l.game_id = g.id
+       JOIN players p ON p.id = l.player_id
+       WHERE l.player_id = (
+         SELECT l2.player_id
+         FROM game_player_links l2
+         LEFT JOIN follows f2 ON f2.player_id = l2.player_id
+         WHERE l2.game_id = g.id
+         ORDER BY CASE WHEN f2.player_id IS NOT NULL THEN 0 ELSE 1 END, l2.player_id
+         LIMIT 1
+       )
+       ORDER BY COALESCE(g.date, g.imported_at) DESC, g.imported_at DESC
+       LIMIT ?`,
+      [limit]
+    )
+    return rows.map((row) => ({
+      ...asGame(row),
+      linkedPlayerName: row.linked_player_name,
+      linkedPlayerId: row.linked_player_id
+    }))
+  }
+
   getPlayerTournamentHistory(playerIdValue: string): Array<{
     id: string
     name: string
@@ -3996,6 +4076,15 @@ export class RookmarkDatabase {
         `SELECT DISTINCT l.game_id
          FROM game_player_links l
          JOIN follows f ON f.player_id = l.player_id`
+      ).map((r) => r.game_id)
+    )
+  }
+
+  allLinkedGameIds(): Set<string> {
+    return new Set(
+      this.query<{ game_id: string }>(
+        `SELECT DISTINCT l.game_id
+         FROM game_player_links l JOIN games g ON g.id = l.game_id`
       ).map((r) => r.game_id)
     )
   }

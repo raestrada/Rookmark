@@ -211,6 +211,7 @@ describe('game auto-linking', () => {
         ('g-auto-2', NULL, 'White Name', 'Black Name', '0-1', '[WhiteFideId "3406342"]\n[BlackFideId "1503014"]\n1. d4 d5 0-1', 'pgn', 'auto-2', 'standard', '2026-01-02T00:00:00Z'),
         ('g-auto-3', NULL, 'Juan Perez', 'Unknown Player', '1/2-1/2', '1. c4 c5 1/2-1/2', 'pgn', 'auto-3', 'standard', '2026-01-03T00:00:00Z')
     `)
+    raw.run(`DELETE FROM game_player_links WHERE game_id NOT IN (SELECT id FROM games)`)
 
     const result = await db.autoLinkGames()
     expect(result.gamesChecked).toBe(3)
@@ -221,6 +222,25 @@ describe('game auto-linking', () => {
     expect([...db.linkedPlayerIds('g-auto-1')].sort()).toEqual(['p-magnus', 'p-matias'])
     expect([...db.linkedPlayerIds('g-auto-2')].sort()).toEqual(['p-magnus', 'p-matias'])
     expect(db.linkedPlayerIds('g-auto-3').size).toBe(0)
+    expect(db.countLinkedGames()).toBe(2)
+    expect(db.allLinkedGameIds().size).toBe(2)
+    expect(db.gamesForLinkedPlayers(20)).toHaveLength(2)
+  })
+
+  it('can create missing FIDE players from PGN tags when explicitly asked', async () => {
+    const db = await createDb()
+    const raw = (db as any).db as import('sql.js').Database
+    raw.run(`
+      INSERT INTO games(id, tournament_id, white, black, result, pgn, source, identity_key, time_control, imported_at) VALUES
+        ('g-new-player', NULL, 'New Player', 'Nobody', '1-0', '[WhiteFideId "9999999"]\n1. e4 e5 1-0', 'pgn', 'new-player', 'standard', '2026-01-04T00:00:00Z')
+    `)
+
+    const result = await db.autoLinkGames({ createMissingPlayers: true })
+    expect(result.playersCreated).toBe(1)
+    expect(result.linksAdded).toBe(1)
+    const created = raw.exec(`SELECT id, fide_id, name FROM players WHERE fide_id = '9999999'`)[0]?.values?.[0]
+    expect(created).toBeDefined()
+    expect([...db.linkedPlayerIds('g-new-player')]).toEqual([String(created?.[0])])
   })
 })
 

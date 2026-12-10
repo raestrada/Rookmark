@@ -609,6 +609,12 @@ h3  {
   text-transform: uppercase;
 }
 
+.unlinked-badge {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
 .title-badge  {
   display: inline-flex;
   align-items: center;

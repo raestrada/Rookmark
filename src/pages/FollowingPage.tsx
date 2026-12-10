@@ -163,7 +163,7 @@ export function FollowingPage() {
 
   useEffect(() => {
     setFollowedPlayers(db.listFollowing())
-    setLinkedGamesCount(db.getFollowedGamesCount())
+    setLinkedGamesCount(db.countLinkedGames())
     setMissingBirthYears(db.countPlayersMissingBirthYear())
     setUnlinkedGames(db.countUnlinkedGames())
   }, [db, revision])
@@ -248,7 +248,7 @@ export function FollowingPage() {
     setGamesLoading(true)
     const timer = window.setTimeout(() => {
       if (!active) return
-      const linked = db.gamesForFollowedPlayers(5000)
+      const linked = db.gamesForLinkedPlayers(5000)
       setLinkedGames(linked)
       setAnalyses(linked.length ? db.getGameAnalysisSummaries(linked.map((g) => g.id)) : new Map())
       setGamesLoadedKey(revKey)
@@ -322,8 +322,8 @@ export function FollowingPage() {
             ? `${result.linksAdded} vínculos añadidos en ${result.gamesLinked} partidas · ${result.unlinkedAfter} siguen sin vínculos${result.ambiguousSides ? ` · ${result.ambiguousSides} nombres ambiguos` : ''}.`
             : `${result.linksAdded} links added across ${result.gamesLinked} games · ${result.unlinkedAfter} still unlinked${result.ambiguousSides ? ` · ${result.ambiguousSides} ambiguous names` : ''}.`
           : isEs
-            ? `No se encontraron vínculos nuevos. ${result.unlinkedAfter} partidas siguen sin vínculos${result.ambiguousSides ? ` · ${result.ambiguousSides} nombres ambiguos` : ''}.`
-            : `No new links found. ${result.unlinkedAfter} games are still unlinked${result.ambiguousSides ? ` · ${result.ambiguousSides} ambiguous names` : ''}.`,
+            ? `No se encontraron vínculos nuevos. ${result.unlinkedAfter} partidas siguen sin vínculos${result.ambiguousSides ? ` · ${result.ambiguousSides} nombres ambiguos` : ''}${result.unmatchedSides ? ` · ${result.unmatchedSides} sin coincidencia` : ''}.`
+            : `No new links found. ${result.unlinkedAfter} games are still unlinked${result.ambiguousSides ? ` · ${result.ambiguousSides} ambiguous names` : ''}${result.unmatchedSides ? ` · ${result.unmatchedSides} unmatched` : ''}.`,
         result.linksAdded > 0 ? 'success' : 'info'
       )
     } catch (error) {
@@ -553,9 +553,13 @@ export function FollowingPage() {
   }, [])
 
   const linkedGamesByPlayer = useMemo(() => {
-    if (favFilter === 'all' || favFilter === 'followed') return linkedGames
+    if (favFilter === 'all') return linkedGames
+    if (favFilter === 'followed') {
+      const followedIds = new Set(followedPlayers.map((player) => player.id))
+      return linkedGames.filter((game) => followedIds.has(game.linkedPlayerId))
+    }
     return linkedGames.filter((g) => g.linkedPlayerId === favFilter)
-  }, [linkedGames, favFilter])
+  }, [linkedGames, favFilter, followedPlayers])
 
   const linkedGamesByTime = useMemo(
     () => filterGamesByTimeControl(linkedGamesByPlayer, timeControlFilter),
@@ -1382,6 +1386,11 @@ export function FollowingPage() {
                 <span className="result-count">
                   {formatNumber(unlinkedGames, locale)} {isEs ? 'sin vínculos' : 'unlinked'}
                 </span>
+              ) : null}
+              {unlinkedGames > 0 ? (
+                <Link to="/analysis?link=unlinked" className="button button--ghost button--sm">
+                  {isEs ? 'Ver sin vínculos' : 'View unlinked'}
+                </Link>
               ) : null}
               <button
                 type="button"

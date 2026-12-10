@@ -37,7 +37,7 @@ import { fetchLichessGame } from '../lib/lichess'
 import { fetchFideProfile } from '../lib/fide'
 import { fetchChessResultsGamesByFideId, parseFideIds, politeChessResultsPause } from '../lib/chessResultsPgns'
 import { fetchLichessUserGames, isUsableGame } from '../lib/onlineGames'
-import { formatDate, formatDuration, normalizeName } from '../lib/utils'
+import { formatDate, formatDuration, formatNumber, normalizeName } from '../lib/utils'
 import { filterGamesByTimeControl } from '../lib/timeControl'
 import { Modal } from '../components/Modal'
 import { LoadingState } from '../components/LoadingState'
@@ -76,6 +76,7 @@ export function AnalysisPage() {
   const { beginActivity, updateActivity, endActivity } = useActivity()
   const [params, setParams] = useSearchParams()
   const selectedId = params.get('game')
+  const linkParam = params.get('link')
   const [game, setGame] = useState<Game | null>(null)
   const [games, setGames] = useState<Game[]>([])
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
@@ -84,6 +85,9 @@ export function AnalysisPage() {
   const [sortOrder, setSortOrder] = useState<GameSortOrder>('recent')
   const [timeControlFilter, setTimeControlFilter] = useState<GameTimeControlFilter>('standard')
   const [onlyPendingFilter, setOnlyPendingFilter] = useState(false)
+  const [linkFilter, setLinkFilter] = useState<'all' | 'linked' | 'unlinked'>('all')
+  const [linkedGameIds, setLinkedGameIds] = useState<Set<string>>(() => new Set())
+  const [autoLinkBusy, setAutoLinkBusy] = useState(false)
   const [analyzedIds, setAnalyzedIds] = useState<Set<string>>(() => new Set())
   const [analyses, setAnalyses] = useState<Map<string, GameAnalysisSummary>>(() => new Map())
   const [query, setQuery] = useState('')
@@ -131,6 +135,7 @@ export function AnalysisPage() {
     setGames(list)
     setFollowing(db.listFollowing())
     setAnalyzedIds(db.getAnalyzedGameIds())
+    setLinkedGameIds(db.allLinkedGameIds())
     setGame(selectedId ? db.getGame(selectedId) : null)
   }, [db, selectedId, revision])
 
@@ -140,6 +145,13 @@ export function AnalysisPage() {
       batchAbortRef.current?.abort()
     }
   }, [])
+
+  useEffect(() => {
+    if (linkParam === 'unlinked' || linkParam === 'linked' || linkParam === 'all') {
+      setLinkFilter(linkParam)
+      if (linkParam === 'unlinked') setTimeControlFilter('all')
+    }
+  }, [linkParam])
 
   const allowedGameIds = useMemo(() => {
     if (favFilter === 'all') return null
@@ -151,11 +163,13 @@ export function AnalysisPage() {
     const tokens = normalizeName(deferredQuery).split(/\s+/).filter(Boolean)
     return games.filter((item) => {
       if (allowedGameIds && !allowedGameIds.has(item.id)) return false
+      if (linkFilter === 'linked' && !linkedGameIds.has(item.id)) return false
+      if (linkFilter === 'unlinked' && linkedGameIds.has(item.id)) return false
       if (!tokens.length) return true
       const haystack = normalizeName(`${item.white} ${item.black} ${item.event ?? ''} ${item.date ?? ''}`)
       return tokens.every((t) => haystack.includes(t))
     })
-  }, [games, deferredQuery, allowedGameIds])
+  }, [games, deferredQuery, allowedGameIds, linkFilter, linkedGameIds])
 
   const baseFilteredGames = useMemo(
     () => filterGamesByTimeControl(scopeGames, timeControlFilter),
@@ -182,7 +196,50 @@ export function AnalysisPage() {
     [baseFilteredGames, analyzedIds]
   )
 
-  const isFiltered = favFilter !== 'all' || query.trim().length > 0 || timeControlFilter !== 'all'
+  const isFiltered = favFilter !== 'all' || query.trim().length > 0 || timeControlFilter !== 'all' || linkFilter !== 'all'
+
+  const unlinkedGames = useMemo(() => db.countUnlinkedGames(), [db, revision])
+
+  const runAutoLink = async (createMissingPlayers = false) => {
+    if (autoLinkBusy) return
+    if (createMissingPlayers) {
+      const ok = window.confirm(
+        isEs
+          ? 'Se crearán jugadores nuevos con FIDE ID para las partidas que hoy no coinciden con nadie. ¿Continuar?'
+          : 'New players with a FIDE ID will be created for games that currently match nobody. Continue?'
+      )
+      if (!ok) return
+    }
+    setAutoLinkBusy(true)
+    try {
+      const result = await db.autoLinkGames({ createMissingPlayers })
+      refresh()
+      const created =
+        result.playersCreated > 0
+          ? isEs
+            ? ` · ${result.playersCreated} jugadores creados`
+            : ` · ${result.playersCreated} players created`
+          : ''
+      showToast(
+        result.linksAdded > 0
+          ? isEs
+            ? `${result.linksAdded} vínculos añadidos en ${result.gamesLinked} partidas${created} · ${result.unlinkedAfter} siguen sin vínculos.`
+            : `${result.linksAdded} links added across ${result.gamesLinked} games${created} · ${result.unlinkedAfter} still unlinked.`
+          : isEs
+            ? `No se encontraron vínculos nuevos. ${result.unlinkedAfter} partidas siguen sin vínculos${result.ambiguousSides ? ` · ${result.ambiguousSides} nombres ambiguos` : ''}${result.unmatchedSides ? ` · ${result.unmatchedSides} sin coincidencia` : ''}${created}.`
+            : `No new links found. ${result.unlinkedAfter} games are still unlinked${result.ambiguousSides ? ` · ${result.ambiguousSides} ambiguous names` : ''}${result.unmatchedSides ? ` · ${result.unmatchedSides} unmatched` : ''}${created}.`,
+        result.linksAdded > 0 ? 'success' : 'info'
+      )
+    } catch (error) {
+      console.error(error)
+      showToast(
+        isEs ? 'No se pudieron vincular las partidas.' : 'Could not link the games.',
+        'error'
+      )
+    } finally {
+      setAutoLinkBusy(false)
+    }
+  }
 
   const preSortGames = useMemo(() => {
     const list = onlyPendingFilter ? pendingInScope : baseFilteredGames
@@ -995,6 +1052,58 @@ export function AnalysisPage() {
                   {isEs ? 'Solo pendientes' : 'Pending only'} ({pendingInScope.length})
                 </span>
               </label>
+              <label className="follow-select-field">
+                <Link2 size={13} />
+                <span>{isEs ? 'Vínculo' : 'Link'}</span>
+                <select
+                  value={linkFilter}
+                  onChange={(event) =>
+                    setLinkFilter(event.target.value as 'all' | 'linked' | 'unlinked')
+                  }
+                >
+                  <option value="all">{isEs ? 'Todas' : 'All'}</option>
+                  <option value="linked">{isEs ? 'Vinculadas' : 'Linked'}</option>
+                  <option value="unlinked">
+                    {isEs ? 'Sin vincular' : 'Unlinked'} ({formatNumber(unlinkedGames, locale)})
+                  </option>
+                </select>
+              </label>
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={() => runAutoLink()}
+                disabled={autoLinkBusy}
+                title={
+                  isEs
+                    ? 'Intentar vincular todas las partidas por FIDE ID, nombre y torneo'
+                    : 'Try to link all games by FIDE ID, name and tournament'
+                }
+              >
+                {autoLinkBusy ? <LoaderCircle size={16} className="spin" /> : <Link2 size={16} />}
+                {autoLinkBusy
+                  ? isEs
+                    ? 'Vinculando…'
+                    : 'Linking…'
+                  : isEs
+                    ? 'Vincular automáticamente'
+                    : 'Auto-link games'}
+              </button>
+              {unlinkedGames > 0 ? (
+                <button
+                  type="button"
+                  className="button button--ghost"
+                  onClick={() => runAutoLink(true)}
+                  disabled={autoLinkBusy}
+                  title={
+                    isEs
+                      ? 'Crear jugadores nuevos con FIDE ID desde las partidas y vincularlas'
+                      : 'Create new players with a FIDE ID from the games and link them'
+                  }
+                >
+                  <Plus size={16} />
+                  {isEs ? 'Crear jugadores FIDE y vincular' : 'Create FIDE players & link'}
+                </button>
+              ) : null}
               <span className="result-count">{filteredGames.length}</span>
             </div>
 
@@ -1054,6 +1163,13 @@ export function AnalysisPage() {
                         <TimeControlBadge value={savedGame.timeControl} isEs={isEs} />
                         <span className="soft-badge">{savedGame.result}</span>
                         {savedGame.lichessId ? <span className="soft-badge">Lichess</span> : null}
+                        {linkedGameIds.has(savedGame.id) ? (
+                          <span className="soft-badge">{isEs ? 'Vinculada' : 'Linked'}</span>
+                        ) : (
+                          <span className="soft-badge unlinked-badge">
+                            {isEs ? 'Sin vincular' : 'Unlinked'}
+                          </span>
+                        )}
                       </div>
                     </button>
                     <DeleteGameButton
@@ -1078,10 +1194,20 @@ export function AnalysisPage() {
             ) : (
               <div className="empty-state empty-state--compact">
                 <Library size={28} />
-                <p>{games.length ? intl.formatMessage({ id: 'analysis.noGames' }) : intl.formatMessage({ id: 'analysis.noSaved' })}</p>
-                <button className="button button--primary" onClick={() => setModal('paste')}>
-                  <Plus size={16} /> {intl.formatMessage({ id: 'analysis.paste' })}
-                </button>
+                <p>
+                  {linkFilter === 'unlinked'
+                    ? isEs
+                      ? 'No hay partidas sin vincular con los filtros actuales.'
+                      : 'No unlinked games match the current filters.'
+                    : games.length
+                      ? intl.formatMessage({ id: 'analysis.noGames' })
+                      : intl.formatMessage({ id: 'analysis.noSaved' })}
+                </p>
+                {linkFilter !== 'unlinked' ? (
+                  <button className="button button--primary" onClick={() => setModal('paste')}>
+                    <Plus size={16} /> {intl.formatMessage({ id: 'analysis.paste' })}
+                  </button>
+                ) : null}
               </div>
             )}
           </section>
