@@ -4652,11 +4652,18 @@ h3  {
     align-items: center;
     gap: 2px;
     flex: 1;
+    min-width: 0;
     padding: 4px 2px;
     border-radius: 8px;
     color: var(--muted);
     font-size: 11px;
     font-weight: 700;
+  }
+  .bottom-nav__link span  {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .bottom-nav__link.is-active  {
     color: var(--accent-strong);
@@ -14126,5 +14133,11 @@ html[data-focus-mode='true'] .live-sim-toolbar {
 
   .club-detail__hero {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .bottom-nav__link {
+    font-size: 10px;
   }
 }
