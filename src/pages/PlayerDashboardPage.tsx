@@ -621,14 +621,14 @@ export function PlayerDashboardPage() {
       } else {
         showToast(
           isEs
-            ? 'No se encontraron PGNs en Lichess Broadcasts. Puedes agregar su usuario de Lichess o Chess.com en "Editar perfil".'
-            : 'No PGNs found on Lichess Broadcasts. You can add their Lichess or Chess.com username in "Edit profile".',
+            ? 'No se encontraron PGNs en Chess-Results ni Lichess Broadcasts. Puedes agregar su usuario de Lichess o Chess.com en "Editar perfil".'
+            : 'No PGNs found on Chess-Results or Lichess Broadcasts. You can add their Lichess or Chess.com username in "Edit profile".',
           'info'
         )
       }
     } catch (err) {
       console.error(err)
-      showToast(isEs ? 'Error al buscar PGNs en Lichess/Chess.com.' : 'Failed to fetch PGNs from Lichess/Chess.com.', 'error')
+      showToast(isEs ? 'Error al buscar PGNs en Chess-Results/Lichess/Chess.com.' : 'Failed to fetch PGNs from Chess-Results/Lichess/Chess.com.', 'error')
     } finally {
       setPgnSyncBusy(false)
       setPgnSyncProgress(null)
@@ -856,20 +856,22 @@ export function PlayerDashboardPage() {
   )
 
   const pgnSyncBase =
-    pgnSyncProgress?.phase === 'broadcasts'
-      ? 10
-      : pgnSyncProgress?.phase === 'lichess'
-        ? 30
-        : pgnSyncProgress?.phase === 'chesscom'
-          ? 50
-          : 50
+    pgnSyncProgress?.phase === 'chessresults'
+      ? 5
+      : pgnSyncProgress?.phase === 'broadcasts'
+        ? 15
+        : pgnSyncProgress?.phase === 'lichess'
+          ? 40
+          : pgnSyncProgress?.phase === 'chesscom'
+            ? 60
+            : 60
   const pgnSyncPercent = pgnSyncProgress
     ? pgnSyncProgress.phase === 'saving'
       ? Math.min(
           100,
-          50 +
+          60 +
             Math.round(
-              ((pgnSyncProgress.index ?? 0) / Math.max(1, pgnSyncProgress.total ?? 1)) * 50
+              ((pgnSyncProgress.index ?? 0) / Math.max(1, pgnSyncProgress.total ?? 1)) * 40
             )
         )
       : pgnSyncBase
@@ -886,21 +888,29 @@ export function PlayerDashboardPage() {
         Math.max(0, pgnSyncProgress.total - pgnSyncProgress.index)
       : null
   const pgnSyncStageLabel = pgnSyncProgress
-    ? pgnSyncProgress.phase === 'broadcasts'
+    ? pgnSyncProgress.phase === 'chessresults'
       ? isEs
-        ? 'Buscando en Lichess Broadcasts (OTB)…'
-        : 'Searching Lichess Broadcasts (OTB)…'
-      : pgnSyncProgress.phase === 'lichess'
-        ? isEs
-          ? 'Buscando en Lichess…'
-          : 'Searching Lichess…'
-        : pgnSyncProgress.phase === 'chesscom'
+        ? 'Buscando PGNs en Chess-Results…'
+        : 'Searching PGNs on Chess-Results…'
+      : pgnSyncProgress.phase === 'broadcasts'
+        ? pgnSyncProgress.detail
           ? isEs
-            ? 'Buscando en Chess.com…'
-            : 'Searching Chess.com…'
+            ? `Descargando torneo OTB: ${pgnSyncProgress.detail}`
+            : `Downloading OTB tournament: ${pgnSyncProgress.detail}`
           : isEs
-            ? `Guardando partida ${pgnSyncProgress.index ?? 0} de ${pgnSyncProgress.total ?? 0}…`
-            : `Saving game ${pgnSyncProgress.index ?? 0} of ${pgnSyncProgress.total ?? 0}…`
+            ? 'Buscando en Lichess Broadcasts (OTB)…'
+            : 'Searching Lichess Broadcasts (OTB)…'
+        : pgnSyncProgress.phase === 'lichess'
+          ? isEs
+            ? 'Buscando en Lichess…'
+            : 'Searching Lichess…'
+          : pgnSyncProgress.phase === 'chesscom'
+            ? isEs
+              ? 'Buscando en Chess.com…'
+              : 'Searching Chess.com…'
+            : isEs
+              ? `Guardando partida ${pgnSyncProgress.index ?? 0} de ${pgnSyncProgress.total ?? 0}…`
+              : `Saving game ${pgnSyncProgress.index ?? 0} of ${pgnSyncProgress.total ?? 0}…`
     : ''
 
   return (
@@ -1013,8 +1023,8 @@ export function PlayerDashboardPage() {
               disabled={pgnSyncBusy}
               title={
                 isEs
-                  ? 'Buscar partidas nuevas en Lichess Broadcasts (OTB), Lichess y Chess.com'
-                  : 'Search for new games on Lichess Broadcasts (OTB), Lichess, and Chess.com'
+                  ? 'Buscar partidas nuevas en Chess-Results, Lichess Broadcasts (OTB), Lichess y Chess.com'
+                  : 'Search for new games on Chess-Results, Lichess Broadcasts (OTB), Lichess, and Chess.com'
               }
             >
               {pgnSyncBusy ? <LoaderCircle size={14} className="spin" /> : <Globe size={14} />}

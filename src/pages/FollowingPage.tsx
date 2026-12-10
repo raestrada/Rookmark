@@ -59,6 +59,7 @@ type FollowSortKey = Exclude<PlayerDirectorySort, 'relevance'>
 type SortDir = 'asc' | 'desc'
 
 function pgnPhaseLabel(phase: OnlineSyncProgress['phase'], isEs: boolean): string {
+  if (phase === 'chessresults') return 'Chess-Results'
   if (phase === 'broadcasts') return isEs ? 'Lichess Broadcasts' : 'Lichess Broadcasts'
   if (phase === 'lichess') return 'Lichess'
   if (phase === 'chesscom') return 'Chess.com'
