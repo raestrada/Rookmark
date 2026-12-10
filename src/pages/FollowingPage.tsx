@@ -120,6 +120,8 @@ export function FollowingPage() {
   const [dedupePreview, setDedupePreview] = useState<PlayerDuplicatePreview | null>(null)
   const [dedupeBusy, setDedupeBusy] = useState(false)
   const [dedupeProgress, setDedupeProgress] = useState<{ done: number; total: number } | null>(null)
+  const [autoLinkBusy, setAutoLinkBusy] = useState(false)
+  const [unlinkedGames, setUnlinkedGames] = useState(0)
 
   // Followed players remain the source for linked games, bulk FIDE/PGN sync and match prep.
   const [followedPlayers, setFollowedPlayers] = useState<FollowedPlayer[]>([])
@@ -163,6 +165,7 @@ export function FollowingPage() {
     setFollowedPlayers(db.listFollowing())
     setLinkedGamesCount(db.getFollowedGamesCount())
     setMissingBirthYears(db.countPlayersMissingBirthYear())
+    setUnlinkedGames(db.countUnlinkedGames())
   }, [db, revision])
 
   const federations = useMemo(() => db.listPlayerFederations(), [db, revision])
@@ -303,6 +306,34 @@ export function FollowingPage() {
     } finally {
       setDedupeBusy(false)
       setDedupeProgress(null)
+    }
+  }
+
+  const runAutoLink = async () => {
+    if (autoLinkBusy) return
+    setAutoLinkBusy(true)
+    try {
+      const result = await db.autoLinkGames()
+      refresh()
+      setUnlinkedGames(result.unlinkedAfter)
+      showToast(
+        result.linksAdded > 0
+          ? isEs
+            ? `${result.linksAdded} vínculos añadidos en ${result.gamesLinked} partidas · ${result.unlinkedAfter} siguen sin vínculos${result.ambiguousSides ? ` · ${result.ambiguousSides} nombres ambiguos` : ''}.`
+            : `${result.linksAdded} links added across ${result.gamesLinked} games · ${result.unlinkedAfter} still unlinked${result.ambiguousSides ? ` · ${result.ambiguousSides} ambiguous names` : ''}.`
+          : isEs
+            ? `No se encontraron vínculos nuevos. ${result.unlinkedAfter} partidas siguen sin vínculos${result.ambiguousSides ? ` · ${result.ambiguousSides} nombres ambiguos` : ''}.`
+            : `No new links found. ${result.unlinkedAfter} games are still unlinked${result.ambiguousSides ? ` · ${result.ambiguousSides} ambiguous names` : ''}.`,
+        result.linksAdded > 0 ? 'success' : 'info'
+      )
+    } catch (error) {
+      console.error(error)
+      showToast(
+        isEs ? 'No se pudieron vincular las partidas.' : 'Could not link the games.',
+        'error'
+      )
+    } finally {
+      setAutoLinkBusy(false)
     }
   }
 
@@ -1343,7 +1374,36 @@ export function FollowingPage() {
               </span>
               <h2>{intl.formatMessage({ id: 'following.linkedGames' })}</h2>
             </div>
-            <span className="result-count">{gamesLoading ? linkedGamesCount : filteredLinkedGames.length}</span>
+            <div className="row-actions">
+              <span className="result-count">
+                {gamesLoading ? linkedGamesCount : filteredLinkedGames.length}
+              </span>
+              {unlinkedGames > 0 ? (
+                <span className="result-count">
+                  {formatNumber(unlinkedGames, locale)} {isEs ? 'sin vínculos' : 'unlinked'}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={runAutoLink}
+                disabled={autoLinkBusy || gamesLoading}
+                title={
+                  isEs
+                    ? 'Intenta vincular las partidas por FIDE ID, nombre y torneo'
+                    : 'Try to link games by FIDE ID, name and tournament'
+                }
+              >
+                {autoLinkBusy ? <LoaderCircle size={16} className="spin" /> : <GitMerge size={16} />}
+                {autoLinkBusy
+                  ? isEs
+                    ? 'Vinculando…'
+                    : 'Linking…'
+                  : isEs
+                    ? 'Vincular automáticamente'
+                    : 'Auto-link games'}
+              </button>
+            </div>
           </div>
           {followedPlayers.length > 1 ? (
             <PlayerFilterBar following={followedPlayers} value={favFilter} onChange={setFavFilter} />

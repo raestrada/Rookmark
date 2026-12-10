@@ -265,6 +265,7 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
         }
       }
 
+      await db.autoLinkGames()
       refresh()
       if (controller.signal.aborted) {
         showToast(
@@ -422,6 +423,7 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
         if (index < queue.length - 1) await pause(600)
       }
 
+      await db.autoLinkGames()
       refresh()
       if (controller.signal.aborted) {
         showToast(

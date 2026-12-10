@@ -176,6 +176,16 @@ export interface ClubDedupeResult {
   clubsAfter: number
 }
 
+export interface AutoLinkResult {
+  gamesChecked: number
+  gamesLinked: number
+  linksAdded: number
+  ambiguousSides: number
+  unmatchedSides: number
+  unlinkedBefore: number
+  unlinkedAfter: number
+}
+
 export interface FollowedPlayer extends Player {
   note: string | null
   followedAt: string

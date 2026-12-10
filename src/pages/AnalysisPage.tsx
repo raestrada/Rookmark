@@ -471,6 +471,7 @@ export function AnalysisPage() {
         }
       }
     })
+    await db.autoLinkGames()
     setImportProgress(null)
     refresh()
     if (added > 0) showToast(intl.formatMessage({ id: 'analysis.pgnImported' }), 'success')
@@ -573,6 +574,7 @@ export function AnalysisPage() {
           })
         }
       })
+      await db.autoLinkGames()
       refresh()
       if (added > 0) showToast(intl.formatMessage({ id: 'analysis.pgnImported' }), 'success')
       if (duplicates > 0) {
@@ -757,6 +759,7 @@ export function AnalysisPage() {
         setFideReport([...report])
         if (index < ids.length - 1) await politeChessResultsPause()
       }
+      await db.autoLinkGames()
       refresh()
       if (totalAdded > 0) {
         showToast(

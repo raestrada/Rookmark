@@ -194,8 +194,37 @@ describe('club deduplication', () => {
   })
 })
 
-describe('FIDE birth year sync', () => {
-  it('fills birth years, merges cached profiles and backfills tournament ages', async () => {
+describe('game auto-linking', () => {
+  it('links by FIDE tag, exact name and avoids ambiguous names', async () => {
+    const db = await createDb()
+    const raw = (db as any).db as import('sql.js').Database
+    raw.run(`
+      INSERT INTO players VALUES
+        ('p-magnus','1503014','Carlsen, Magnus','carlsen magnus','NOR','GM','M',1990,NULL),
+        ('p-matias','3406342','PEREZ GORMAZ Matias','perez gormaz matias','CHI','IM','M',1993,NULL),
+        ('p-juan-a',NULL,'Juan Perez','juan perez','CHI',NULL,'M',2000,NULL),
+        ('p-juan-b',NULL,'Juan Perez','juan perez','ARG',NULL,'M',1991,NULL)
+    `)
+    raw.run(`
+      INSERT INTO games(id, tournament_id, white, black, result, pgn, source, identity_key, time_control, imported_at) VALUES
+        ('g-auto-1', NULL, 'Magnus Carlsen', 'PEREZ GORMAZ Matias', '1-0', '1. e4 e5 1-0', 'pgn', 'auto-1', 'standard', '2026-01-01T00:00:00Z'),
+        ('g-auto-2', NULL, 'White Name', 'Black Name', '0-1', '[WhiteFideId "3406342"]\n[BlackFideId "1503014"]\n1. d4 d5 0-1', 'pgn', 'auto-2', 'standard', '2026-01-02T00:00:00Z'),
+        ('g-auto-3', NULL, 'Juan Perez', 'Unknown Player', '1/2-1/2', '1. c4 c5 1/2-1/2', 'pgn', 'auto-3', 'standard', '2026-01-03T00:00:00Z')
+    `)
+
+    const result = await db.autoLinkGames()
+    expect(result.gamesChecked).toBe(3)
+    expect(result.gamesLinked).toBe(2)
+    expect(result.linksAdded).toBe(4)
+    expect(result.ambiguousSides).toBe(1)
+    expect(result.unlinkedAfter).toBe(1)
+    expect([...db.linkedPlayerIds('g-auto-1')].sort()).toEqual(['p-magnus', 'p-matias'])
+    expect([...db.linkedPlayerIds('g-auto-2')].sort()).toEqual(['p-magnus', 'p-matias'])
+    expect(db.linkedPlayerIds('g-auto-3').size).toBe(0)
+  })
+})
+
+describe('FIDE birth year sync', () => {  it('fills birth years, merges cached profiles and backfills tournament ages', async () => {
     const db = await createDb()
     const raw = (db as any).db as import('sql.js').Database
     raw.run(`
