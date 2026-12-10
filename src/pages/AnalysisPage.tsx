@@ -23,7 +23,7 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import { useActivity } from '../contexts/ActivityContext'
 import type { FollowedPlayer, Game, GameAnalysisSummary, GameTimeControlFilter, ParsedGame } from '../types'
-import { analyzeFullGame } from '../engine/analysis'
+import { runParallelAnalysis } from '../engine/parallelAnalysis'
 import {
   computeGameQualityScore,
   detectGameAnomaly,
@@ -31,9 +31,8 @@ import {
   type GameColorFilter,
   type GameSortOrder
 } from '../engine/playerProfile'
-import { StockfishEngine } from '../engine/stockfish'
 import { paintFrame } from '../lib/asyncYield'
-import { buildReplay, parsePgnGamesAsync } from '../lib/pgn'
+import { parsePgnGamesAsync } from '../lib/pgn'
 import { fetchLichessGame } from '../lib/lichess'
 import { fetchFideProfile } from '../lib/fide'
 import { fetchChessResultsGamesByFideId, parseFideIds, politeChessResultsPause } from '../lib/chessResultsPgns'
@@ -120,8 +119,11 @@ export function AnalysisPage() {
     ply: number
     totalPlies: number
     starting?: boolean
+    activeCount?: number
+    completedGames?: number
+    percent?: number
   } | null>(null)
-  const engineRef = useRef<StockfishEngine | null>(null)
+  const batchAbortRef = useRef<AbortController | null>(null)
   const stopRef = useRef(false)
 
   useEffect(() => {
@@ -135,8 +137,7 @@ export function AnalysisPage() {
   useEffect(() => {
     return () => {
       stopRef.current = true
-      engineRef.current?.destroy()
-      engineRef.current = null
+      batchAbortRef.current?.abort()
     }
   }, [])
 
@@ -309,8 +310,8 @@ export function AnalysisPage() {
       starting: true
     })
 
-    const engine = new StockfishEngine()
-    engineRef.current = engine
+    const controller = new AbortController()
+    batchAbortRef.current = controller
     let completed = 0
     const actId = 'batch-analysis-library'
     beginActivity(actId, {
@@ -321,76 +322,61 @@ export function AnalysisPage() {
     })
 
     try {
-      await engine.init()
       await db.batch(async () => {
-        for (let i = 0; i < queue.length; i += 1) {
-          if (stopRef.current) break
-          const target = queue[i]
-          let replay
-          try {
-            replay = buildReplay(target.pgn)
-          } catch {
-            continue
-          }
-          const gameTitle = `${target.white} vs ${target.black}`
-          setBatchProgress({
-            gameIndex: i + 1,
-            totalGames: queue.length,
-            gameTitle,
-            ply: 0,
-            totalPlies: Math.max(1, replay.positions.length)
-          })
-          updateActivity(actId, {
-            detail: `${i + 1}/${queue.length} · ${gameTitle}`,
-            percent: Math.round((i / Math.max(1, queue.length)) * 100)
-          })
-
-          const result = await analyzeFullGame(
-            engine,
-            replay,
-            depth,
-            (current, total) => {
-              setBatchProgress({
-                gameIndex: i + 1,
-                totalGames: queue.length,
-                gameTitle,
-                ply: current,
-                totalPlies: Math.max(1, total)
-              })
-            },
-            () => stopRef.current
-          )
-          if (stopRef.current) break
-          await db.saveGameAnalysis(target.id, depth, result)
-          completed += 1
-          setAnalyzedIds((prev) => {
-            const next = new Set(prev)
-            next.add(target.id)
-            return next
-          })
-          setAnalyses((prev) => {
-            const next = new Map(prev)
-            next.set(target.id, {
-              gameId: target.id,
-              depth,
-              analyzedAt: new Date().toISOString(),
-              whiteAccuracy: result.whiteAccuracy,
-              blackAccuracy: result.blackAccuracy,
-              whiteAcpl: result.whiteAcpl,
-              blackAcpl: result.blackAcpl,
-              whiteBlunders: result.whiteBlunders,
-              blackBlunders: result.blackBlunders,
-              whiteMistakes: result.whiteMistakes,
-              blackMistakes: result.blackMistakes,
-              whiteBrilliant: result.style?.white.brilliantMoves ?? 0,
-              blackBrilliant: result.style?.black.brilliantMoves ?? 0,
-              openingEco: result.opening?.eco ?? null,
-              openingName: result.opening?.name ?? null,
-              plies: result.moves.length
+        const result = await runParallelAnalysis({
+          games: queue,
+          depth,
+          signal: controller.signal,
+          onProgress: (progress) => {
+            setBatchProgress({
+              gameIndex: Math.max(1, progress.completed + 1),
+              totalGames: progress.total,
+              gameTitle: progress.gameTitle ?? `${queue[0].white} vs ${queue[0].black}`,
+              ply: progress.ply,
+              totalPlies: progress.totalPlies,
+              activeCount: progress.activeCount,
+              completedGames: progress.completed,
+              percent: progress.percent
             })
-            return next
-          })
-        }
+            updateActivity(actId, {
+              detail: `${progress.completed}/${progress.total} · ${
+                progress.activeCount
+              } ${isEs ? 'en paralelo' : 'in parallel'}`,
+              percent: progress.percent
+            })
+          },
+          onResult: async (target, analysis) => {
+            await db.saveGameAnalysis(target.id, depth, analysis)
+            setAnalyzedIds((prev) => {
+              const next = new Set(prev)
+              next.add(target.id)
+              return next
+            })
+            setAnalyses((prev) => {
+              const next = new Map(prev)
+              next.set(target.id, {
+                gameId: target.id,
+                depth,
+                analyzedAt: new Date().toISOString(),
+                whiteAccuracy: analysis.whiteAccuracy,
+                blackAccuracy: analysis.blackAccuracy,
+                whiteAcpl: analysis.whiteAcpl,
+                blackAcpl: analysis.blackAcpl,
+                whiteBlunders: analysis.whiteBlunders,
+                blackBlunders: analysis.blackBlunders,
+                whiteMistakes: analysis.whiteMistakes,
+                blackMistakes: analysis.blackMistakes,
+                whiteBrilliant: analysis.style?.white.brilliantMoves ?? 0,
+                blackBrilliant: analysis.style?.black.brilliantMoves ?? 0,
+                openingEco: analysis.opening?.eco ?? null,
+                openingName: analysis.opening?.name ?? null,
+                plies: analysis.moves.length
+              })
+              return next
+            })
+          }
+        })
+        completed = result.completed
       })
 
       refresh()
@@ -407,8 +393,7 @@ export function AnalysisPage() {
       showToast(isEs ? 'No se pudo completar el análisis en lote.' : 'Batch analysis failed.', 'error')
     } finally {
       endActivity(actId)
-      engine.destroy()
-      engineRef.current = null
+      batchAbortRef.current = null
       setBatchRunning(false)
       setBatchProgress(null)
     }
@@ -416,7 +401,7 @@ export function AnalysisPage() {
 
   const stopBatch = () => {
     stopRef.current = true
-    engineRef.current?.stop()
+    batchAbortRef.current?.abort()
   }
 
   useEffect(() => {
@@ -918,9 +903,13 @@ export function AnalysisPage() {
                         ? isEs
                           ? `Iniciando Stockfish WASM (${batchProgress.totalGames} pendientes)...`
                           : `Starting Stockfish WASM (${batchProgress.totalGames} pending)...`
-                        : isEs
-                          ? `Analizando partida ${batchProgress.gameIndex} de ${batchProgress.totalGames} · Jugada ${batchProgress.ply}/${batchProgress.totalPlies}`
-                          : `Analyzing game ${batchProgress.gameIndex} of ${batchProgress.totalGames} · Move ${batchProgress.ply}/${batchProgress.totalPlies}`
+                        : (batchProgress.activeCount ?? 1) > 1
+                          ? isEs
+                            ? `Analizando ${batchProgress.activeCount} partidas en paralelo · ${batchProgress.completedGames ?? 0}/${batchProgress.totalGames} terminadas`
+                            : `Analyzing ${batchProgress.activeCount} games in parallel · ${batchProgress.completedGames ?? 0}/${batchProgress.totalGames} done`
+                          : isEs
+                            ? `Analizando partida ${batchProgress.gameIndex} de ${batchProgress.totalGames} · Jugada ${batchProgress.ply}/${batchProgress.totalPlies}`
+                            : `Analyzing game ${batchProgress.gameIndex} of ${batchProgress.totalGames} · Move ${batchProgress.ply}/${batchProgress.totalPlies}`
                       : isEs
                         ? `${pendingInScope.length} ${pendingInScope.length === 1 ? 'partida pendiente' : 'partidas pendientes'} por analizar${isFiltered ? ' en el filtro actual' : ' en toda la biblioteca'}`
                         : `${pendingInScope.length} pending ${pendingInScope.length === 1 ? 'game' : 'games'} to analyze${isFiltered ? ' in current filter' : ' across the library'}`}
@@ -934,13 +923,7 @@ export function AnalysisPage() {
                             width: `${
                               batchProgress.starting
                                 ? 4
-                                : Math.max(
-                                    2,
-                                    (((batchProgress.gameIndex - 1) +
-                                      batchProgress.ply / Math.max(1, batchProgress.totalPlies)) /
-                                      Math.max(1, batchProgress.totalGames)) *
-                                      100
-                                  )
+                                : Math.max(2, batchProgress.percent ?? 0)
                             }%`
                           }}
                         />
