@@ -154,6 +154,26 @@ describe('player directory search', () => {
     expect(db.listPlayerFederations().map((row) => row.federation).sort()).toEqual(['NOR', 'PER', 'USA'])
   })
 
+  it('filters the directory by age category', async () => {
+    const { db, raw } = await seed()
+    const year = new Date().getFullYear()
+    raw.run(
+      `INSERT INTO players(id, fide_id, name, normalized_name, federation, title, sex, birth_year, club) VALUES
+        ('p-young', NULL, 'Young Player', 'young player', 'CHI', NULL, 'M', ${year - 11}, NULL),
+        ('p-noage', NULL, 'No Age Player', 'no age player', 'CHI', NULL, 'M', NULL, NULL)`
+    )
+
+    expect(
+      db.searchPlayersPage('', { ageGroup: 'u12' }).entries.map((entry) => entry.id)
+    ).toEqual(['p-young'])
+    expect(
+      db.searchPlayersPage('', { ageGroup: 'absolute' }).entries.map((entry) => entry.id).sort()
+    ).toEqual(['p1', 'p2', 'p3'])
+    expect(
+      db.searchPlayersPage('', { ageGroup: 'unknown' }).entries.map((entry) => entry.id)
+    ).toEqual(['p-noage'])
+  })
+
   it('uses the real FIDE rating as the primary directory rating', async () => {
     const { db, raw } = await seed()
     raw.run(

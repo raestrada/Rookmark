@@ -50,6 +50,7 @@ import {
   type PersistedRound1Pairing
 } from '../engine/swissPairing'
 import { cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
+import { ageGroupFromAge, ageGroupLabel } from '../lib/age'
 import { updateTournamentFromChessResults } from '../lib/tournamentUpdates'
 import { ImportDialog } from '../components/ImportDialog'
 import { Modal } from '../components/Modal'
@@ -1126,7 +1127,15 @@ export function TournamentPage() {
                             <FederationFlag code={player.federation} />
                           </span>
                         </td>
-                        <td>{player.age ?? '—'}</td>
+                        <td>
+                          {player.age !== null ? (
+                            <span className="age-pill">
+                              {player.age} · {ageGroupLabel(ageGroupFromAge(player.age), isEs)}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
                         <td>{formatNumber(player.ratingUsed, locale)}</td>
                         <td>{formatNumber(player.fideRating, locale)}</td>
                         <td>{formatNumber(player.nationalRating, locale)}</td>
@@ -1173,7 +1182,12 @@ export function TournamentPage() {
                         <strong>{formatNumber(player.ratingUsed ?? player.fideRating, locale)}</strong>
                       </span>
                       <span>
-                        {intl.formatMessage({ id: 'tournament.age' })} <strong>{player.age ?? '—'}</strong>
+                        {intl.formatMessage({ id: 'tournament.age' })}{' '}
+                        <strong>
+                          {player.age !== null
+                            ? `${player.age} · ${ageGroupLabel(ageGroupFromAge(player.age), isEs)}`
+                            : '—'}
+                        </strong>
                       </span>
                     </div>
                     <button

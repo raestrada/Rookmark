@@ -90,6 +90,7 @@ import {
   syncPlayerFideProfileIfNeeded,
   type PlayerFideProfile
 } from '../lib/fide'
+import { ageGroupFromBirthYear, ageGroupLabel } from '../lib/age'
 import { syncPlayerOnlineGames, type OnlineSyncProgress } from '../lib/onlineGames'
 
 const DEPTHS = { quick: 8, standard: 12, deep: 16 } as const
@@ -1026,6 +1027,8 @@ export function PlayerDashboardPage() {
                 {resolvedAge !== null ? (
                   <span className="player-id-chip">
                     {resolvedAge} {isEs ? 'años' : 'y/o'} ({resolvedBirthYear})
+                    {' · '}
+                    {ageGroupLabel(ageGroupFromBirthYear(resolvedBirthYear), isEs)}
                   </span>
                 ) : null}
 

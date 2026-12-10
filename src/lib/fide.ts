@@ -158,7 +158,7 @@ export async function fetchFideProfile(rawId: string, signal?: AbortSignal): Pro
   }
 
   if (official) {
-    return {
+    const profile: PlayerFideProfile = {
       fideId: official.fideId || fideId,
       name: official.name ?? null,
       federation: official.federation ?? null,
@@ -170,6 +170,23 @@ export async function fetchFideProfile(rawId: string, signal?: AbortSignal): Pro
       updatedAt: new Date().toISOString(),
       unrated: officialSaysUnrated(official)
     }
+    // The monthly list sometimes lacks the birth year (or the live page was
+    // degraded). The Lichess mirror is cheap and often fills the gap.
+    if (!profile.birthYear) {
+      try {
+        const mirror = await fetchLichessFideMirror(fideId, signal)
+        profile.name ??= mirror.name
+        profile.federation ??= mirror.federation
+        profile.title ??= mirror.title
+        profile.birthYear = mirror.birthYear
+        profile.standard ??= mirror.standard
+        profile.rapid ??= mirror.rapid
+        profile.blitz ??= mirror.blitz
+      } catch {
+        // Keep the official response when the mirror has no extra data.
+      }
+    }
+    return profile
   }
 
   let mirror: OfficialFidePayload

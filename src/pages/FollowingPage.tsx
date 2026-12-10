@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowUpDown,
+  CalendarDays,
   Globe,
   Heart,
   Link2,
@@ -29,6 +30,7 @@ import type {
   GameTimeControlFilter,
   PlayerDirectoryEntry,
   PlayerDirectorySort,
+  PlayerAgeFilter,
   PlayerDuplicatePreview,
   PlayerInfoFilter
 } from '../types'
@@ -55,6 +57,7 @@ import { Modal } from '../components/Modal'
 import { Pagination, usePagination } from '../components/Pagination'
 import { PlayersHubNav } from '../components/PlayersHubNav'
 import { cleanFideId, refreshPlayerFideProfile } from '../lib/fide'
+import { ageFromBirthYear, ageGroupFromBirthYear, ageGroupLabel, ageGroupOptions } from '../lib/age'
 
 type LinkedGame = Game & { linkedPlayerName: string; linkedPlayerId: string }
 type FollowFilter = 'all' | 'followed' | 'unfollowed'
@@ -106,6 +109,7 @@ export function FollowingPage() {
   const [federation, setFederation] = useState('all')
   const [followFilter, setFollowFilter] = useState<FollowFilter>('all')
   const [infoFilter, setInfoFilter] = useState<PlayerInfoFilter>('all')
+  const [ageFilter, setAgeFilter] = useState<PlayerAgeFilter>('all')
   const [sortKey, setSortKey] = useState<FollowSortKey>('rating')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
   const [page, setPage] = useState(1)
@@ -136,6 +140,14 @@ export function FollowingPage() {
     failed: number
   } | null>(null)
   const fideAbortRef = useRef<AbortController | null>(null)
+  const [missingBirthYears, setMissingBirthYears] = useState(0)
+  const [ageSyncProgress, setAgeSyncProgress] = useState<{
+    done: number
+    total: number
+    updated: number
+    found: number
+  } | null>(null)
+  const ageAbortRef = useRef<AbortController | null>(null)
   const [linkedGamesCount, setLinkedGamesCount] = useState(0)
   const [linkedGames, setLinkedGames] = useState<LinkedGame[]>([])
   const [gamesLoadedKey, setGamesLoadedKey] = useState<string | null>(null)
@@ -150,6 +162,7 @@ export function FollowingPage() {
   useEffect(() => {
     setFollowedPlayers(db.listFollowing())
     setLinkedGamesCount(db.getFollowedGamesCount())
+    setMissingBirthYears(db.countPlayersMissingBirthYear())
   }, [db, revision])
 
   const federations = useMemo(() => db.listPlayerFederations(), [db, revision])
@@ -166,17 +179,18 @@ export function FollowingPage() {
         federation: federation === 'all' ? null : federation,
         followed: followFilter,
         info: infoFilter,
+        ageGroup: ageFilter,
         sort: sortKey,
         direction: sortDir
       }),
-    [db, revision, deferredQuery, page, pageSize, federation, followFilter, infoFilter, sortKey, sortDir]
+    [db, revision, deferredQuery, page, pageSize, federation, followFilter, infoFilter, ageFilter, sortKey, sortDir]
   )
 
   const totalPages = Math.max(1, Math.ceil(result.total / pageSize))
 
   useEffect(() => {
     setPage(1)
-  }, [deferredQuery, federation, followFilter, infoFilter, sortKey, sortDir, pageSize])
+  }, [deferredQuery, federation, followFilter, infoFilter, ageFilter, sortKey, sortDir, pageSize])
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages)
@@ -465,10 +479,45 @@ export function FollowingPage() {
     }
   }
 
+  const syncFideBirthYears = async () => {
+    if (ageSyncProgress || fideSyncProgress || bulkSyncProgress || syncingPlayerId) return
+    const controller = new AbortController()
+    ageAbortRef.current = controller
+    try {
+      const result = await db.syncFideBirthYears({
+        signal: controller.signal,
+        onProgress: (progress) => setAgeSyncProgress(progress)
+      })
+      refresh()
+      setMissingBirthYears(db.countPlayersMissingBirthYear())
+      const cancelled = controller.signal.aborted
+      showToast(
+        cancelled
+          ? isEs
+            ? `Sincronización cancelada: ${result.updated} edades actualizadas.`
+            : `Sync cancelled: ${result.updated} ages updated.`
+          : isEs
+            ? `${result.updated} edades actualizadas desde FIDE · ${result.remaining} jugadores siguen sin año.`
+            : `${result.updated} ages updated from FIDE · ${result.remaining} players still have no year.`,
+        result.updated > 0 ? 'success' : 'info'
+      )
+    } catch (error) {
+      console.error(error)
+      showToast(
+        isEs ? 'No se pudieron completar las edades desde FIDE.' : 'Could not complete ages from FIDE.',
+        'error'
+      )
+    } finally {
+      ageAbortRef.current = null
+      setAgeSyncProgress(null)
+    }
+  }
+
   useEffect(() => {
     return () => {
       bulkAbortRef.current?.abort()
       fideAbortRef.current?.abort()
+      ageAbortRef.current?.abort()
     }
   }, [])
 
@@ -587,7 +636,11 @@ export function FollowingPage() {
   )
 
   const hasFilters =
-    Boolean(deferredQuery.trim()) || federation !== 'all' || followFilter !== 'all' || infoFilter !== 'all'
+    Boolean(deferredQuery.trim()) ||
+    federation !== 'all' ||
+    followFilter !== 'all' ||
+    infoFilter !== 'all' ||
+    ageFilter !== 'all'
 
   return (
     <div className="page">
@@ -681,6 +734,39 @@ export function FollowingPage() {
               )}
             </>
           ) : null}
+          {missingBirthYears > 0 ? (
+            ageSyncProgress ? (
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={() => ageAbortRef.current?.abort()}
+              >
+                <Square size={15} />
+                {isEs ? 'Detener edades' : 'Stop ages'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={syncFideBirthYears}
+                disabled={
+                  Boolean(syncingPlayerId) ||
+                  Boolean(bulkSyncProgress) ||
+                  Boolean(fideSyncProgress)
+                }
+                title={
+                  isEs
+                    ? 'Completar el año de nacimiento desde la lista mensual de FIDE para todos los jugadores con FIDE ID. No envía datos personales.'
+                    : 'Fill birth years from the monthly FIDE list for every player with a FIDE ID. No personal data is sent.'
+                }
+              >
+                <CalendarDays size={16} />
+                {isEs
+                  ? `Completar edades FIDE (${missingBirthYears})`
+                  : `Complete FIDE ages (${missingBirthYears})`}
+              </button>
+            )
+          ) : null}
           {totalPlayers >= 2 ? (
             <>
               <Link to="/following/compare?mode=sim" className="button button--outline">
@@ -747,6 +833,40 @@ export function FollowingPage() {
           </div>
           <div className="batch-bar__controls">
             <button type="button" className="button button--outline" onClick={() => fideAbortRef.current?.abort()}>
+              <Square size={15} /> {isEs ? 'Detener' : 'Stop'}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {ageSyncProgress ? (
+        <section className="batch-bar" style={{ marginBottom: '1rem' }}>
+          <div className="batch-bar__info">
+            <span className="kicker">
+              <CalendarDays size={13} /> FIDE
+            </span>
+            <strong>
+              {isEs
+                ? `Completando edades ${ageSyncProgress.done} de ${ageSyncProgress.total} · ${ageSyncProgress.updated} actualizados · ${ageSyncProgress.found} con año`
+                : `Completing ages ${ageSyncProgress.done} of ${ageSyncProgress.total} · ${ageSyncProgress.updated} updated · ${ageSyncProgress.found} with a year`}
+            </strong>
+            <div className="progress-track">
+              <span
+                style={{
+                  width: `${Math.max(
+                    3,
+                    (ageSyncProgress.done / Math.max(1, ageSyncProgress.total)) * 100
+                  )}%`
+                }}
+              />
+            </div>
+          </div>
+          <div className="batch-bar__controls">
+            <button
+              type="button"
+              className="button button--outline"
+              onClick={() => ageAbortRef.current?.abort()}
+            >
               <Square size={15} /> {isEs ? 'Detener' : 'Stop'}
             </button>
           </div>
@@ -858,6 +978,21 @@ export function FollowingPage() {
                 </label>
 
                 <label className="follow-select-field">
+                  <Users size={13} />
+                  <span>{isEs ? 'Edad' : 'Age'}</span>
+                  <select
+                    value={ageFilter}
+                    onChange={(event) => setAgeFilter(event.target.value as PlayerAgeFilter)}
+                  >
+                    {ageGroupOptions(isEs).map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="follow-select-field">
                   <ArrowUpDown size={13} />
                   <span>{isEs ? 'Ordenar' : 'Sort'}</span>
                   <select
@@ -909,6 +1044,7 @@ export function FollowingPage() {
                     setFederation('all')
                     setFollowFilter('all')
                     setInfoFilter('all')
+                    setAgeFilter('all')
                   }}
                 >
                   {isEs ? 'Limpiar filtros' : 'Clear filters'}
@@ -976,6 +1112,8 @@ export function FollowingPage() {
                       const isPrimary = player.isPrimary
                       const fide = fideMap.get(player.id) ?? null
                       const arch = archetypeMap.get(player.id) ?? null
+                      const ageGroup = ageGroupFromBirthYear(player.birthYear ?? fide?.birthYear)
+                      const age = ageFromBirthYear(player.birthYear ?? fide?.birthYear)
                       const eloText = fide
                         ? [
                             fide.standard ? `S ${fide.standard}` : null,
@@ -1019,6 +1157,12 @@ export function FollowingPage() {
                                   <span className="follow-table__fed">
                                     <FederationFlag code={player.federation} />
                                   </span>
+                                  {ageGroup ? (
+                                    <span className="age-pill" title={isEs ? 'Categoría por edad' : 'Age category'}>
+                                      {ageGroupLabel(ageGroup, isEs)}
+                                      {age !== null ? ` · ${age}` : ''}
+                                    </span>
+                                  ) : null}
                                   {arch ? (
                                     <span className="archetype-pill archetype-pill--sm" style={{ marginRight: 6 }}>
                                       <ArchetypeIcon id={arch.id} size={11} />

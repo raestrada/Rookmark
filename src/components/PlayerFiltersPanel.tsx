@@ -37,10 +37,19 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
   }
 
   const toggleAgePreset = (maxAge: string) => {
-    if (filters.minAge === '' && filters.maxAge === maxAge) {
+    const value = String(Number(maxAge) - 1)
+    if (filters.minAge === '' && filters.maxAge === value) {
       onChange({ ...filters, minAge: '', maxAge: '' })
     } else {
-      onChange({ ...filters, minAge: '', maxAge })
+      onChange({ ...filters, minAge: '', maxAge: value })
+    }
+  }
+
+  const toggleMinAgePreset = (minAge: string) => {
+    if (filters.minAge === minAge && filters.maxAge === '') {
+      onChange({ ...filters, minAge: '', maxAge: '' })
+    } else {
+      onChange({ ...filters, minAge, maxAge: '' })
     }
   }
 
@@ -74,8 +83,8 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
       </div>
 
       <div className="filter-presets" aria-label={intl.formatMessage({ id: 'common.filters' })}>
-        {(['12', '14', '16', '18'] as const).map((age) => {
-          const active = filters.minAge === '' && filters.maxAge === age
+        {(['8', '10', '12', '14', '16', '18', '20'] as const).map((age) => {
+          const active = filters.minAge === '' && filters.maxAge === String(Number(age) - 1)
           return (
             <button
               key={age}
@@ -84,6 +93,19 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
               onClick={() => toggleAgePreset(age)}
             >
               U{age}
+            </button>
+          )
+        })}
+        {(['50', '65'] as const).map((age) => {
+          const active = filters.minAge === age && filters.maxAge === ''
+          return (
+            <button
+              key={age}
+              type="button"
+              className={`preset-chip ${active ? 'is-active' : ''}`}
+              onClick={() => toggleMinAgePreset(age)}
+            >
+              {age}+
             </button>
           )
         })}
