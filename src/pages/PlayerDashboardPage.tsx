@@ -41,8 +41,8 @@ import { createFrameBudget, paintFrame } from '../lib/asyncYield'
 import { buildReplay } from '../lib/pgn'
 import { cx, formatDate, formatDuration, formatNumber } from '../lib/utils'
 import { filterGamesByTimeControl } from '../lib/timeControl'
-import { StockfishEngine } from '../engine/stockfish'
-import { analyzeFullGame, enrichGameAnalysis, isAnalysisEnriched, type FullGameAnalysis } from '../engine/analysis'
+import { enrichGameAnalysis, isAnalysisEnriched, type FullGameAnalysis } from '../engine/analysis'
+import { runParallelAnalysis } from '../engine/parallelAnalysis'
 import {
   buildPlayerCoachingProfile,
   computeGameQualityScore,
@@ -160,10 +160,12 @@ export function PlayerDashboardPage() {
     gameTitle: string
     ply: number
     totalPlies: number
+    activeCount?: number
+    completedGames?: number
+    percent?: number
   } | null>(null)
 
-  const engineRef = useRef<StockfishEngine | null>(null)
-  const stopRef = useRef(false)
+  const batchAbortRef = useRef<AbortController | null>(null)
   const loadedPlayerIdRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
@@ -175,9 +177,7 @@ export function PlayerDashboardPage() {
       setLoadingPlayer(true)
       defaultTabSetRef.current = false
       setEngineWindow('weighted')
-      stopRef.current = true
-      engineRef.current?.destroy()
-      engineRef.current = null
+      batchAbortRef.current?.abort()
       setBatchRunning(false)
       setBatchProgress(null)
     }
@@ -271,9 +271,7 @@ export function PlayerDashboardPage() {
 
   useEffect(() => {
     return () => {
-      stopRef.current = true
-      engineRef.current?.destroy()
-      engineRef.current = null
+      batchAbortRef.current?.abort()
     }
   }, [])
 
@@ -432,10 +430,8 @@ export function PlayerDashboardPage() {
   const runBatchAnalysis = async () => {
     if (!targetGames.length || batchRunning) return
     setBatchRunning(true)
-    stopRef.current = false
-
-    const engine = new StockfishEngine()
-    engineRef.current = engine
+    const controller = new AbortController()
+    batchAbortRef.current = controller
     let completed = 0
     const actId = `batch-player-${playerId ?? 'current'}`
     beginActivity(actId, {
@@ -446,50 +442,37 @@ export function PlayerDashboardPage() {
     })
 
     try {
-      await engine.init()
       await db.batch(async () => {
-        for (let i = 0; i < targetGames.length; i += 1) {
-          if (stopRef.current) break
-          const game = targetGames[i]
-          let replay
-          try {
-            replay = buildReplay(game.pgn)
-          } catch {
-            continue
+        const result = await runParallelAnalysis({
+          games: targetGames,
+          depth,
+          signal: controller.signal,
+          onProgress: (progress) => {
+            setBatchProgress({
+              gameIndex: Math.max(1, progress.completed + 1),
+              totalGames: progress.total,
+              gameTitle:
+                progress.gameTitle ?? `${targetGames[0].white} vs ${targetGames[0].black}`,
+              ply: progress.ply,
+              totalPlies: progress.totalPlies,
+              activeCount: progress.activeCount,
+              completedGames: progress.completed,
+              percent: progress.percent
+            })
+            updateActivity(actId, {
+              detail: `${progress.completed}/${progress.total} · ${
+                progress.activeCount
+              } ${isEs ? 'en paralelo' : 'in parallel'}`,
+              percent: progress.percent
+            })
+          },
+          onResult: async (game, analysis) => {
+            await db.saveGameAnalysis(game.id, depth, analysis)
           }
-          const gameTitle = `${game.white} vs ${game.black}`
-          setBatchProgress({
-            gameIndex: i + 1,
-            totalGames: targetGames.length,
-            gameTitle,
-            ply: 0,
-            totalPlies: replay.positions.length
-          })
-          updateActivity(actId, {
-            detail: `${i + 1}/${targetGames.length} · ${gameTitle}`,
-            percent: Math.round((i / Math.max(1, targetGames.length)) * 100)
-          })
-
-          const result = await analyzeFullGame(
-            engine,
-            replay,
-            depth,
-            (current, total) => {
-              setBatchProgress({
-                gameIndex: i + 1,
-                totalGames: targetGames.length,
-                gameTitle,
-                ply: current,
-                totalPlies: total
-              })
-            },
-            () => stopRef.current
-          )
-          await db.saveGameAnalysis(game.id, depth, result)
-          completed += 1
-        }
+        })
+        completed = result.completed
       })
-      if (!stopRef.current) {
+      if (!controller.signal.aborted) {
         showToast(
           isEs
             ? `Análisis en lote completado (${completed} partidas guardadas en SQLite).`
@@ -504,8 +487,7 @@ export function PlayerDashboardPage() {
       }
     } finally {
       endActivity(actId)
-      engine.destroy()
-      engineRef.current = null
+      batchAbortRef.current = null
       setBatchRunning(false)
       setBatchProgress(null)
       if (completed > 0) refresh()
@@ -513,8 +495,7 @@ export function PlayerDashboardPage() {
   }
 
   const stopBatch = () => {
-    stopRef.current = true
-    engineRef.current?.stop()
+    batchAbortRef.current?.abort()
   }
 
   const handleFetchFide = async (overrideId?: string) => {
@@ -1366,9 +1347,13 @@ export function PlayerDashboardPage() {
           </span>
           <strong>
             {batchRunning && batchProgress
-              ? isEs
-                ? `Analizando partida ${batchProgress.gameIndex} de ${batchProgress.totalGames} · Jugada ${batchProgress.ply}/${batchProgress.totalPlies}`
-                : `Analyzing game ${batchProgress.gameIndex} of ${batchProgress.totalGames} · Move ${batchProgress.ply}/${batchProgress.totalPlies}`
+              ? (batchProgress.activeCount ?? 1) > 1
+                ? isEs
+                  ? `Analizando ${batchProgress.activeCount} partidas en paralelo · ${batchProgress.completedGames ?? 0}/${batchProgress.totalGames} terminadas`
+                  : `Analyzing ${batchProgress.activeCount} games in parallel · ${batchProgress.completedGames ?? 0}/${batchProgress.totalGames} done`
+                : isEs
+                  ? `Analizando partida ${batchProgress.gameIndex} de ${batchProgress.totalGames} · Jugada ${batchProgress.ply}/${batchProgress.totalPlies}`
+                  : `Analyzing game ${batchProgress.gameIndex} of ${batchProgress.totalGames} · Move ${batchProgress.ply}/${batchProgress.totalPlies}`
               : isEs
                 ? `${profile.analyzedGames} de ${profile.totalGames} partidas analizadas en SQLite`
                 : `${profile.analyzedGames} of ${profile.totalGames} games analyzed in SQLite`}
@@ -1379,11 +1364,7 @@ export function PlayerDashboardPage() {
               <div className="progress-track">
                 <span
                   style={{
-                    width: `${
-                      (((batchProgress.gameIndex - 1) + batchProgress.ply / Math.max(1, batchProgress.totalPlies)) /
-                        Math.max(1, batchProgress.totalGames)) *
-                      100
-                    }%`
+                    width: `${Math.max(2, batchProgress.percent ?? 0)}%`
                   }}
                 />
               </div>
