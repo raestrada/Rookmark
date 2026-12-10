@@ -180,6 +180,7 @@ export interface AutoLinkResult {
   gamesChecked: number
   gamesLinked: number
   linksAdded: number
+  playersCreated: number
   ambiguousSides: number
   unmatchedSides: number
   unlinkedBefore: number
