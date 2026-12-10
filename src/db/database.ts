@@ -29,6 +29,7 @@ import type { PersistedRound1Pairing } from '../engine/swissPairing'
 
 const IDB_NAME = 'rookmark-local'
 const IDB_STORE = 'sqlite'
+const IDB_ANALYSIS_STORE = 'analysis-journal'
 const IDB_KEY = 'main'
 
 export interface ReadOnlySqlResult {
@@ -389,10 +390,11 @@ let idbPromise: Promise<IDBDatabase> | null = null
 function openIndexedDb(): Promise<IDBDatabase> {
   if (idbPromise) return idbPromise
   idbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(IDB_NAME, 1)
+    const request = indexedDB.open(IDB_NAME, 2)
     request.onupgradeneeded = () => {
       const db = request.result
       if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE)
+      if (!db.objectStoreNames.contains(IDB_ANALYSIS_STORE)) db.createObjectStore(IDB_ANALYSIS_STORE)
     }
     request.onsuccess = () => {
       const db = request.result
@@ -434,6 +436,61 @@ async function writeStoredDatabase(bytes: Uint8Array): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(IDB_STORE, 'readwrite')
     tx.objectStore(IDB_STORE).put(bytes, IDB_KEY)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+}
+
+interface AnalysisJournalEntry {
+  gameId: string
+  depth: number
+  analysisJson: string
+  analyzedAt: string
+}
+
+/**
+ * Every finished Stockfish analysis is written here immediately, before the
+ * (potentially very large) SQLite snapshot is exported. A reload or crash
+ * during a long batch therefore never discards already-finished games.
+ */
+async function writeAnalysisJournalEntry(entry: AnalysisJournalEntry): Promise<void> {
+  if (typeof indexedDB === 'undefined') return
+  const db = await openIndexedDb()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_ANALYSIS_STORE, 'readwrite')
+    tx.objectStore(IDB_ANALYSIS_STORE).put(entry, entry.gameId)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+}
+
+async function readAnalysisJournal(): Promise<AnalysisJournalEntry[]> {
+  if (typeof indexedDB === 'undefined') return []
+  const db = await openIndexedDb()
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(IDB_ANALYSIS_STORE, 'readonly').objectStore(IDB_ANALYSIS_STORE).getAll()
+    request.onsuccess = () => resolve((request.result as AnalysisJournalEntry[] | undefined) ?? [])
+    request.onerror = () => reject(request.error)
+  })
+}
+
+async function clearAnalysisJournal(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return
+  const db = await openIndexedDb()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_ANALYSIS_STORE, 'readwrite')
+    tx.objectStore(IDB_ANALYSIS_STORE).clear()
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+}
+
+async function deleteAnalysisJournalEntry(gameId: string): Promise<void> {
+  if (typeof indexedDB === 'undefined') return
+  const db = await openIndexedDb()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_ANALYSIS_STORE, 'readwrite')
+    tx.objectStore(IDB_ANALYSIS_STORE).delete(gameId)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })
@@ -782,9 +839,33 @@ export class RookmarkDatabase {
         service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '4')`)
         mutatedOnBoot = true
       }
+      let journalApplied = 0
+      try {
+        const journal = await readAnalysisJournal()
+        for (const entry of journal) {
+          const exists = service.one<{ id: string }>(`SELECT id FROM games WHERE id = ?`, [entry.gameId])
+          if (!exists) continue
+          service.db.run(
+            `INSERT OR REPLACE INTO game_analyses(game_id, depth, analysis_json, analyzed_at)
+             VALUES (?, ?, ?, ?)`,
+            [entry.gameId, entry.depth, entry.analysisJson, entry.analyzedAt]
+          )
+          journalApplied += 1
+        }
+        if (journalApplied > 0) mutatedOnBoot = true
+      } catch {
+        // The journal is a safety net; a failed read must not block startup.
+      }
       if (mutatedOnBoot) {
         await service.persist()
         await service.flushPersist()
+        if (journalApplied > 0) {
+          try {
+            await clearAnalysisJournal()
+          } catch {
+            // Keep the journal if clearing fails; replaying it is idempotent.
+          }
+        }
       }
       if (!this.lifecycleBound && typeof window !== 'undefined' && typeof document !== 'undefined') {
         this.lifecycleBound = true
@@ -835,6 +916,10 @@ export class RookmarkDatabase {
     }
     const pending = this.pendingPersist
     if (!pending) {
+      if (this.batchDirty) {
+        this.batchDirty = false
+        return this.writeSnapshotToStorage()
+      }
       return this.persistQueue
     }
     this.pendingPersist = null
@@ -881,7 +966,12 @@ export class RookmarkDatabase {
       this.batchDepth -= 1
       if (this.batchDepth === 0 && this.batchDirty) {
         this.batchDirty = false
-        await this.persist()
+        try {
+          await this.persist()
+          await clearAnalysisJournal()
+        } catch {
+          // Keep the journal if the snapshot failed; startup replay is idempotent.
+        }
       }
     }
   }
@@ -1844,6 +1934,11 @@ export class RookmarkDatabase {
     }
     this.analysisCache.delete(id)
     this.analysisSummaryCache.delete(id)
+    try {
+      await deleteAnalysisJournalEntry(id)
+    } catch {
+      // The startup replay ignores entries for games that no longer exist.
+    }
     await this.persist()
   }
 
@@ -1871,12 +1966,20 @@ export class RookmarkDatabase {
 
   async saveGameAnalysis(gameId: string, depth: number, analysis: FullGameAnalysis): Promise<void> {
     const analyzedAt = new Date().toISOString()
+    const analysisJson = JSON.stringify(analysis)
     this.db.run(
       `INSERT OR REPLACE INTO game_analyses(game_id, depth, analysis_json, analyzed_at)
        VALUES (?, ?, ?, ?)`,
-      [gameId, depth, JSON.stringify(analysis), analyzedAt]
+      [gameId, depth, analysisJson, analyzedAt]
     )
     this.setCachedAnalysis(gameId, { depth, analyzedAt, analysis })
+    if (this.batchDepth > 0) {
+      try {
+        await writeAnalysisJournalEntry({ gameId, depth, analysisJson, analyzedAt })
+      } catch {
+        // If IndexedDB is unavailable, the regular snapshot persistence still runs.
+      }
+    }
     await this.persist()
   }
 
@@ -2852,6 +2955,11 @@ export class RookmarkDatabase {
     this.analysisCache.clear()
     this.analysisSummaryCache.clear()
     await this.flushPersist()
+    try {
+      await clearAnalysisJournal()
+    } catch {
+      // Ignore journal cleanup failures; the restored database is authoritative.
+    }
     await writeStoredDatabase(bytes)
     window.location.reload()
   }
@@ -2865,6 +2973,11 @@ export class RookmarkDatabase {
   }
 
   static async resetLocalDatabase(): Promise<void> {
+    try {
+      await clearAnalysisJournal()
+    } catch {
+      // Ignore; deleting the whole IndexedDB database below also removes it.
+    }
     await deleteStoredDatabase()
   }
 
