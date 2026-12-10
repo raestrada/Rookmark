@@ -275,23 +275,7 @@ async function handleFideProfile(id: string, debug = false, db?: D1Database): Pr
         .bind(fideId)
         .first<FideRow>()
       if (row) {
-        const profile: FideProfile = {
-          fideId,
-          name: row.name ?? null,
-          federation: row.federation ?? null,
-          federationName: null,
-          title: row.title ?? null,
-          sex: null,
-          birthYear: row.birth_year ?? null,
-          standard: row.standard ?? null,
-          rapid: row.rapid ?? null,
-          blitz: row.blitz ?? null,
-          standardLabel: row.standard ? String(row.standard) : 'Not rated',
-          rapidLabel: row.rapid ? String(row.rapid) : 'Not rated',
-          blitzLabel: row.blitz ? String(row.blitz) : 'Not rated',
-          source: 'fide-list',
-          fetchedAt: row.updated_at
-        }
+        const profile = profileFromFideRow(row)
         const response = new Response(JSON.stringify(profile), {
           headers: {
             ...CORS_HEADERS,
@@ -597,6 +581,59 @@ interface FideRow {
   updated_at: string
 }
 
+function profileFromFideRow(row: FideRow): FideProfile {
+  return {
+    fideId: row.id,
+    name: row.name ?? null,
+    federation: row.federation ?? null,
+    federationName: null,
+    title: row.title ?? null,
+    sex: null,
+    birthYear: row.birth_year ?? null,
+    standard: row.standard ?? null,
+    rapid: row.rapid ?? null,
+    blitz: row.blitz ?? null,
+    standardLabel: row.standard ? String(row.standard) : 'Not rated',
+    rapidLabel: row.rapid ? String(row.rapid) : 'Not rated',
+    blitzLabel: row.blitz ? String(row.blitz) : 'Not rated',
+    source: 'fide-list',
+    fetchedAt: row.updated_at
+  }
+}
+
+async function handleFidePlayers(request: Request, db?: D1Database): Promise<Response> {
+  if (request.method !== 'POST') return json({ error: 'method-not-allowed' }, 405)
+  if (!db) return json({ error: 'fide-db-unavailable' }, 503)
+
+  let payload: { ids?: unknown }
+  try {
+    payload = (await request.json()) as { ids?: unknown }
+  } catch {
+    return json({ error: 'invalid-json' }, 400)
+  }
+  const ids = Array.isArray(payload.ids)
+    ? [
+        ...new Set(
+          payload.ids
+            .map((value) => String(value ?? '').replace(/\D/g, ''))
+            .filter((value) => /^\d{4,12}$/.test(value))
+        )
+      ].slice(0, 500)
+    : []
+  if (!ids.length) return json({ players: [] })
+
+  const placeholders = ids.map(() => '?').join(',')
+  const result = await db
+    .prepare(
+      `SELECT id, name, federation, title, birth_year, standard, rapid, blitz, updated_at
+       FROM fide_players WHERE id IN (${placeholders})`
+    )
+    .bind(...ids)
+    .all<FideRow>()
+
+  return json({ players: (result.results ?? []).map(profileFromFideRow) })
+}
+
 interface Env {
   RATE_LIMITER?: RateLimiter
   FIDE_DB?: D1Database
@@ -669,6 +706,9 @@ export default {
     try {
       if (path === '/' || path === '/health') {
         return json({ ok: true, service: 'rookmark-proxy', version: 1 })
+      }
+      if (path === '/fide/players') {
+        return await handleFidePlayers(request, env.FIDE_DB)
       }
       if (path === '/fide/player') {
         return await handleFideProfile(
