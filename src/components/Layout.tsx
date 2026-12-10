@@ -4,7 +4,6 @@ import {
   BarChart3,
   BookOpen,
   ChevronDown,
-  Heart,
   Home,
   Languages,
   LoaderCircle,
@@ -14,6 +13,7 @@ import {
   Sparkles,
   Sun,
   Upload,
+  Users,
   X
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
@@ -30,7 +30,7 @@ const navItems = [
   { to: '/', label: 'nav.home', icon: Home, end: true },
   { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
   { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
-  { to: '/following', label: 'nav.following', icon: Heart },
+  { to: '/following', label: 'nav.following', icon: Users },
   { to: '/assistant', label: 'nav.assistant', icon: Sparkles },
   { to: '/settings', label: 'nav.settings', icon: Settings }
 ]
@@ -38,7 +38,7 @@ const navItems = [
 const mobileBottomNavItems = [
   { to: '/', label: 'nav.home', icon: Home, end: true },
   { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
-  { to: '/following', label: 'nav.following', icon: Heart },
+  { to: '/following', label: 'nav.following', icon: Users },
   { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
   { to: '/assistant', label: 'nav.assistant', icon: Sparkles }
 ]
