@@ -120,6 +120,7 @@ export function FollowingPage() {
   const [dedupePreview, setDedupePreview] = useState<PlayerDuplicatePreview | null>(null)
   const [dedupeBusy, setDedupeBusy] = useState(false)
   const [dedupeProgress, setDedupeProgress] = useState<{ done: number; total: number } | null>(null)
+  const [enrichBeforeDedupe, setEnrichBeforeDedupe] = useState(true)
   const [autoLinkBusy, setAutoLinkBusy] = useState(false)
   const [unlinkedGames, setUnlinkedGames] = useState(0)
   const [partialGames, setPartialGames] = useState(0)
@@ -151,6 +152,16 @@ export function FollowingPage() {
     found: number
   } | null>(null)
   const ageAbortRef = useRef<AbortController | null>(null)
+  const [noFideLinked, setNoFideLinked] = useState(0)
+  const [fideNameSearchProgress, setFideNameSearchProgress] = useState<{
+    done: number
+    total: number
+    assigned: number
+    ambiguous: number
+    notFound: number
+    failed: number
+  } | null>(null)
+  const fideNameSearchAbortRef = useRef<AbortController | null>(null)
   const [linkedGamesCount, setLinkedGamesCount] = useState(0)
   const [linkedGames, setLinkedGames] = useState<LinkedGame[]>([])
   const [gamesLoadedKey, setGamesLoadedKey] = useState<string | null>(null)
@@ -168,6 +179,7 @@ export function FollowingPage() {
     setMissingBirthYears(db.countPlayersMissingBirthYear())
     setUnlinkedGames(db.countUnlinkedGames())
     setPartialGames(db.countPartiallyLinkedGames())
+    setNoFideLinked(db.countPlayersWithoutFideWithGames())
   }, [db, revision])
 
   const federations = useMemo(() => db.listPlayerFederations(), [db, revision])
@@ -278,23 +290,67 @@ export function FollowingPage() {
     setDedupeOpen(true)
   }
 
+  const searchFideByName = async () => {
+    if (fideNameSearchProgress) return
+    const controller = new AbortController()
+    fideNameSearchAbortRef.current = controller
+    try {
+      const result = await db.findFideIdsByName({
+        signal: controller.signal,
+        onProgress: (progress) => setFideNameSearchProgress(progress)
+      })
+      refresh()
+      setNoFideLinked(result.remaining)
+      const cancelled = controller.signal.aborted
+      showToast(
+        cancelled
+          ? isEs
+            ? `Búsqueda cancelada: ${result.assigned} FIDE IDs asignados.`
+            : `Search cancelled: ${result.assigned} FIDE IDs assigned.`
+          : isEs
+            ? `${result.assigned} FIDE IDs encontrados · ${result.ambiguous} ambiguos · ${result.notFound} sin coincidencia.`
+            : `${result.assigned} FIDE IDs found · ${result.ambiguous} ambiguous · ${result.notFound} unmatched.`,
+        result.assigned > 0 ? 'success' : 'info'
+      )
+      if (result.assigned > 0) {
+        setDedupePreview(db.previewPlayerDuplicates())
+        setDedupeOpen(true)
+      }
+    } catch (error) {
+      console.error(error)
+      showToast(
+        isEs ? 'No se pudo buscar los FIDE IDs por nombre.' : 'Could not search FIDE IDs by name.',
+        'error'
+      )
+    } finally {
+      fideNameSearchAbortRef.current = null
+      setFideNameSearchProgress(null)
+    }
+  }
+
   const runDedupe = async () => {
     if (dedupeBusy) return
     setDedupeBusy(true)
     setDedupeProgress(null)
     try {
+      let assigned = 0
+      if (enrichBeforeDedupe) {
+        const linked = await db.autoLinkGames()
+        assigned = linked.fideIdsAssigned
+      }
       const result = await db.dedupePlayers({
         onProgress: (done, total) => setDedupeProgress({ done, total })
       })
       refresh()
+      const assignedText = assigned > 0 ? (isEs ? ` · ${assigned} FIDE IDs asignados` : ` · ${assigned} FIDE IDs assigned`) : ''
       showToast(
         result.playersRemoved > 0
           ? isEs
-            ? `${result.playersRemoved} duplicados eliminados · ${result.playersAfter} jugadores quedan en la base.`
-            : `${result.playersRemoved} duplicates removed · ${result.playersAfter} players remain.`
+            ? `${result.playersRemoved} duplicados eliminados${assignedText} · ${result.playersAfter} jugadores quedan en la base.`
+            : `${result.playersRemoved} duplicates removed${assignedText} · ${result.playersAfter} players remain.`
           : isEs
-            ? 'No se encontraron duplicados seguros.'
-            : 'No safe duplicates were found.',
+            ? `No se encontraron duplicados seguros.${assignedText}`
+            : `No safe duplicates were found.${assignedText}`,
         result.playersRemoved > 0 ? 'success' : 'info'
       )
       setDedupeOpen(false)
@@ -322,11 +378,11 @@ export function FollowingPage() {
       showToast(
         result.linksAdded > 0
           ? isEs
-            ? `${result.linksAdded} vínculos añadidos en ${result.gamesLinked} partidas · ${result.unlinkedAfter} siguen sin vínculos${result.ambiguousSides ? ` · ${result.ambiguousSides} nombres ambiguos` : ''}.`
-            : `${result.linksAdded} links added across ${result.gamesLinked} games · ${result.unlinkedAfter} still unlinked${result.ambiguousSides ? ` · ${result.ambiguousSides} ambiguous names` : ''}.`
+            ? `${result.linksAdded} vínculos añadidos en ${result.gamesLinked} partidas${result.fideIdsAssigned ? ` · ${result.fideIdsAssigned} FIDE IDs asignados` : ''} · ${result.unlinkedAfter} siguen sin vínculos.`
+            : `${result.linksAdded} links added across ${result.gamesLinked} games${result.fideIdsAssigned ? ` · ${result.fideIdsAssigned} FIDE IDs assigned` : ''} · ${result.unlinkedAfter} still unlinked.`
           : isEs
-            ? `No se encontraron vínculos nuevos. ${result.unlinkedAfter} partidas siguen sin vínculos${result.ambiguousSides ? ` · ${result.ambiguousSides} nombres ambiguos` : ''}${result.unmatchedSides ? ` · ${result.unmatchedSides} sin coincidencia` : ''}.`
-            : `No new links found. ${result.unlinkedAfter} games are still unlinked${result.ambiguousSides ? ` · ${result.ambiguousSides} ambiguous names` : ''}${result.unmatchedSides ? ` · ${result.unmatchedSides} unmatched` : ''}.`,
+            ? `No se encontraron vínculos nuevos. ${result.unlinkedAfter} partidas siguen sin vínculos${result.ambiguousSides ? ` · ${result.ambiguousSides} nombres ambiguos` : ''}${result.fideIdsAssigned ? ` · ${result.fideIdsAssigned} FIDE IDs asignados` : ''}.`
+            : `No new links found. ${result.unlinkedAfter} games are still unlinked${result.ambiguousSides ? ` · ${result.ambiguousSides} ambiguous names` : ''}${result.fideIdsAssigned ? ` · ${result.fideIdsAssigned} FIDE IDs assigned` : ''}.`,
         result.linksAdded > 0 ? 'success' : 'info'
       )
     } catch (error) {
@@ -552,6 +608,7 @@ export function FollowingPage() {
       bulkAbortRef.current?.abort()
       fideAbortRef.current?.abort()
       ageAbortRef.current?.abort()
+      fideNameSearchAbortRef.current?.abort()
     }
   }, [])
 
@@ -805,6 +862,34 @@ export function FollowingPage() {
               </button>
             )
           ) : null}
+          {noFideLinked > 0 ? (
+            fideNameSearchProgress ? (
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={() => fideNameSearchAbortRef.current?.abort()}
+              >
+                <Square size={15} />
+                {isEs ? 'Detener búsqueda FIDE' : 'Stop FIDE search'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={searchFideByName}
+                title={
+                  isEs
+                    ? 'Buscar el FIDE ID por nombre en la lista oficial para jugadores nuevos que ya tienen partidas'
+                    : 'Find the FIDE ID by name in the official list for new players who already have games'
+                }
+              >
+                <Search size={16} />
+                {isEs
+                  ? `Buscar FIDE IDs (${noFideLinked})`
+                  : `Find FIDE IDs (${noFideLinked})`}
+              </button>
+            )
+          ) : null}
           {totalPlayers >= 2 ? (
             <>
               <Link to="/following/compare?mode=sim" className="button button--outline">
@@ -904,6 +989,40 @@ export function FollowingPage() {
               type="button"
               className="button button--outline"
               onClick={() => ageAbortRef.current?.abort()}
+            >
+              <Square size={15} /> {isEs ? 'Detener' : 'Stop'}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {fideNameSearchProgress ? (
+        <section className="batch-bar" style={{ marginBottom: '1rem' }}>
+          <div className="batch-bar__info">
+            <span className="kicker">
+              <Search size={13} /> FIDE
+            </span>
+            <strong>
+              {isEs
+                ? `Buscando FIDE IDs ${fideNameSearchProgress.done} de ${fideNameSearchProgress.total} · ${fideNameSearchProgress.assigned} encontrados · ${fideNameSearchProgress.ambiguous} ambiguos · ${fideNameSearchProgress.notFound} sin coincidencia`
+                : `Finding FIDE IDs ${fideNameSearchProgress.done} of ${fideNameSearchProgress.total} · ${fideNameSearchProgress.assigned} found · ${fideNameSearchProgress.ambiguous} ambiguous · ${fideNameSearchProgress.notFound} unmatched`}
+            </strong>
+            <div className="progress-track">
+              <span
+                style={{
+                  width: `${Math.max(
+                    3,
+                    (fideNameSearchProgress.done / Math.max(1, fideNameSearchProgress.total)) * 100
+                  )}%`
+                }}
+              />
+            </div>
+          </div>
+          <div className="batch-bar__controls">
+            <button
+              type="button"
+              className="button button--outline"
+              onClick={() => fideNameSearchAbortRef.current?.abort()}
             >
               <Square size={15} /> {isEs ? 'Detener' : 'Stop'}
             </button>
@@ -1603,6 +1722,19 @@ export function FollowingPage() {
                 ? `Se fusionarán ${dedupePreview.duplicatesRemoved} jugadores en ${dedupePreview.groups.length} grupos. La base pasará de ${formatNumber(dedupePreview.playersBefore, locale)} a ${formatNumber(dedupePreview.playersAfter, locale)} jugadores.`
                 : `${dedupePreview.duplicatesRemoved} players will be merged into ${dedupePreview.groups.length} groups. The database will go from ${formatNumber(dedupePreview.playersBefore, locale)} to ${formatNumber(dedupePreview.playersAfter, locale)} players.`}
             </p>
+            <label className="batch-toggle" style={{ marginBottom: 12 }}>
+              <input
+                type="checkbox"
+                checked={enrichBeforeDedupe}
+                onChange={(event) => setEnrichBeforeDedupe(event.target.checked)}
+                disabled={dedupeBusy}
+              />
+              <span>
+                {isEs
+                  ? 'Buscar FIDE IDs en las partidas antes de fusionar'
+                  : 'Find FIDE IDs in games before merging'}
+              </span>
+            </label>
             <div className="inline-alert" style={{ marginBottom: 12 }}>
               {isEs
                 ? 'Solo se fusionan coincidencias seguras: mismo FIDE ID, o mismo nombre con federación y año compatibles. Se conservan seguidores, partidas, torneos, clubes y análisis.'

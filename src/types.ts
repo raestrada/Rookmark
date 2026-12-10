@@ -181,6 +181,7 @@ export interface AutoLinkResult {
   gamesLinked: number
   linksAdded: number
   playersCreated: number
+  fideIdsAssigned: number
   ambiguousSides: number
   unmatchedSides: number
   unlinkedBefore: number

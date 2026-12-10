@@ -224,14 +224,20 @@ export function AnalysisPage() {
             ? ` · ${result.playersCreated} jugadores creados`
             : ` · ${result.playersCreated} players created`
           : ''
+      const assigned =
+        result.fideIdsAssigned > 0
+          ? isEs
+            ? ` · ${result.fideIdsAssigned} FIDE IDs asignados`
+            : ` · ${result.fideIdsAssigned} FIDE IDs assigned`
+          : ''
       showToast(
         result.linksAdded > 0
           ? isEs
-            ? `${result.linksAdded} vínculos añadidos en ${result.gamesLinked} partidas${created} · ${result.unlinkedAfter} siguen sin vínculos.`
-            : `${result.linksAdded} links added across ${result.gamesLinked} games${created} · ${result.unlinkedAfter} still unlinked.`
+            ? `${result.linksAdded} vínculos añadidos en ${result.gamesLinked} partidas${assigned}${created} · ${result.unlinkedAfter} siguen sin vínculos.`
+            : `${result.linksAdded} links added across ${result.gamesLinked} games${assigned}${created} · ${result.unlinkedAfter} still unlinked.`
           : isEs
-            ? `No se encontraron vínculos nuevos. ${result.unlinkedAfter} partidas siguen sin vínculos${result.ambiguousSides ? ` · ${result.ambiguousSides} nombres ambiguos` : ''}${result.unmatchedSides ? ` · ${result.unmatchedSides} sin coincidencia` : ''}${created}.`
-            : `No new links found. ${result.unlinkedAfter} games are still unlinked${result.ambiguousSides ? ` · ${result.ambiguousSides} ambiguous names` : ''}${result.unmatchedSides ? ` · ${result.unmatchedSides} unmatched` : ''}${created}.`,
+            ? `No se encontraron vínculos nuevos. ${result.unlinkedAfter} partidas siguen sin vínculos${result.ambiguousSides ? ` · ${result.ambiguousSides} nombres ambiguos` : ''}${result.unmatchedSides ? ` · ${result.unmatchedSides} sin coincidencia` : ''}${assigned}${created}.`
+            : `No new links found. ${result.unlinkedAfter} games are still unlinked${result.ambiguousSides ? ` · ${result.ambiguousSides} ambiguous names` : ''}${result.unmatchedSides ? ` · ${result.unmatchedSides} unmatched` : ''}${assigned}${created}.`,
         result.linksAdded > 0 ? 'success' : 'info'
       )
     } catch (error) {

@@ -237,8 +237,25 @@ describe('game auto-linking', () => {
     expect(db.partiallyLinkedGameIds().has('g-partial')).toBe(true)
   })
 
-  it('can create missing FIDE players from PGN tags when explicitly asked', async () => {
+  it('assigns a missing FIDE ID from the PGN tags of an existing player', async () => {
     const db = await createDb()
+    const raw = (db as any).db as import('sql.js').Database
+    raw.run(`
+      INSERT INTO players VALUES
+        ('p-no-fide',NULL,'No Fide Player','no fide player','CHI',NULL,'M',NULL,NULL)
+    `)
+    raw.run(`
+      INSERT INTO games(id, tournament_id, white, black, result, pgn, source, identity_key, time_control, imported_at) VALUES
+        ('g-fide-fill', NULL, 'No Fide Player', 'Someone Else', '1-0', '[WhiteFideId "7654321"]\n1. e4 e5 1-0', 'pgn', 'fide-fill', 'standard', '2026-01-06T00:00:00Z')
+    `)
+
+    const result = await db.autoLinkGames()
+    expect(result.fideIdsAssigned).toBe(1)
+    const row = raw.exec(`SELECT fide_id FROM players WHERE id='p-no-fide'`)[0]?.values?.[0]?.[0]
+    expect(row).toBe('7654321')
+  })
+
+  it('can create missing FIDE players from PGN tags when explicitly asked', async () => {    const db = await createDb()
     const raw = (db as any).db as import('sql.js').Database
     raw.run(`
       INSERT INTO games(id, tournament_id, white, black, result, pgn, source, identity_key, time_control, imported_at) VALUES
