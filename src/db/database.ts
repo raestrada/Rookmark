@@ -1,6 +1,7 @@
 import type { Database, SqlValue } from 'sql.js'
 import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url'
 import type {
+  AutoLinkResult,
   ClubDedupeResult,
   ClubDetail,
   ClubDuplicateGroup,
@@ -94,6 +95,41 @@ function isClubTokenSubset(a: Set<string>, b: Set<string>): boolean {
   if (a.size > b.size) return false
   for (const token of a) if (!b.has(token)) return false
   return true
+}
+
+interface PlayerLinkCandidate {
+  id: string
+  name: string
+  federation: string | null
+}
+
+function parseGameFideTags(pgn: string): {
+  whiteFide: string | null
+  blackFide: string | null
+  whiteFed: string | null
+  blackFed: string | null
+} {
+  const header = pgn.slice(0, Math.min(pgn.length, 6000))
+  const tag = (pattern: RegExp): string | null => {
+    const value = header.match(pattern)?.[1]?.trim()
+    return value || null
+  }
+  const clean = (value: string | null): string | null => {
+    const digits = value?.replace(/\D/g, '') ?? ''
+    return /^\d{4,12}$/.test(digits) ? digits : null
+  }
+  return {
+    whiteFide: clean(tag(/\[WhiteFideI[dD]\s+"([^"]+)"\]/i)),
+    blackFide: clean(tag(/\[BlackFideI[dD]\s+"([^"]+)"\]/i)),
+    whiteFed:
+      tag(/\[WhiteFed\s+"([^"]+)"\]/i) ??
+      tag(/\[WhiteFederation\s+"([^"]+)"\]/i)?.toUpperCase() ??
+      null,
+    blackFed:
+      tag(/\[BlackFed\s+"([^"]+)"\]/i) ??
+      tag(/\[BlackFederation\s+"([^"]+)"\]/i)?.toUpperCase() ??
+      null
+  }
 }
 
 const IDB_NAME = 'rookmark-local'
@@ -1000,6 +1036,22 @@ export class RookmarkDatabase {
         service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('startup_cleanup_version', '1')`)
         if (dedupedPlayers > 0 || startupCleanupVersion !== '1') {
           mutatedOnBoot = true
+        }
+      }
+      const autoLinkVersion = service.one<{ value: string }>(
+        `SELECT value FROM meta WHERE key = ?`,
+        ['game_auto_link_version']
+      )?.value
+      if (autoLinkVersion !== '1') {
+        try {
+          const linked = await service.autoLinkGames()
+          if (linked.linksAdded > 0) mutatedOnBoot = true
+          service.db.run(
+            `INSERT OR REPLACE INTO meta(key, value) VALUES ('game_auto_link_version', '1')`
+          )
+          mutatedOnBoot = true
+        } catch {
+          // A failed auto-link must not block the app from opening.
         }
       }
       if (schemaVersion !== '4') {
@@ -2188,6 +2240,7 @@ export class RookmarkDatabase {
     }
 
     await this.persist()
+    if (playersRemoved > 0) await this.autoLinkGames()
     return {
       groupsMerged: groups.length,
       playersRemoved,
@@ -3443,6 +3496,207 @@ export class RookmarkDatabase {
       // If IndexedDB is unavailable, the regular snapshot persistence still runs.
     }
     await this.persist()
+  }
+
+  countUnlinkedGames(): number {
+    return (
+      this.one<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM games g
+         WHERE NOT EXISTS (SELECT 1 FROM game_player_links l WHERE l.game_id = g.id)`
+      )?.n ?? 0
+    )
+  }
+
+  async autoLinkGames(options?: {
+    onlyUnlinked?: boolean
+    onProgress?: (done: number, total: number) => void
+  }): Promise<AutoLinkResult> {
+    const unlinkedBefore = this.countUnlinkedGames()
+    const games = this.query<{
+      id: string
+      tournament_id: string | null
+      white: string
+      black: string
+      pgn: string
+    }>(
+      options?.onlyUnlinked
+        ? `SELECT id, tournament_id, white, black, pgn FROM games g
+           WHERE NOT EXISTS (SELECT 1 FROM game_player_links l WHERE l.game_id = g.id)`
+        : `SELECT id, tournament_id, white, black, pgn FROM games`
+    )
+    const result: AutoLinkResult = {
+      gamesChecked: 0,
+      gamesLinked: 0,
+      linksAdded: 0,
+      ambiguousSides: 0,
+      unmatchedSides: 0,
+      unlinkedBefore,
+      unlinkedAfter: unlinkedBefore
+    }
+    if (!games.length) return result
+
+    const players = this.query<{
+      id: string
+      name: string
+      federation: string | null
+      fide_id: string | null
+    }>(`SELECT id, name, federation, fide_id FROM players`)
+
+    const buildIndex = (
+      rows: Array<{ id: string; name: string; federation: string | null; fide_id: string | null }>
+    ): {
+      byName: Map<string, PlayerLinkCandidate[]>
+      byFide: Map<string, PlayerLinkCandidate[]>
+    } => {
+      const byName = new Map<string, PlayerLinkCandidate[]>()
+      const byFide = new Map<string, PlayerLinkCandidate[]>()
+      for (const row of rows) {
+        const candidate: PlayerLinkCandidate = {
+          id: row.id,
+          name: row.name,
+          federation: row.federation?.trim().toUpperCase() || null
+        }
+        const nameKey = dedupeNameKey(row.name)
+        if (nameKey) {
+          const list = byName.get(nameKey) ?? []
+          list.push(candidate)
+          byName.set(nameKey, list)
+        }
+        const fideId = row.fide_id?.trim()
+        if (fideId) {
+          const list = byFide.get(fideId) ?? []
+          list.push(candidate)
+          byFide.set(fideId, list)
+        }
+      }
+      return { byName, byFide }
+    }
+
+    const globalIndex = buildIndex(players)
+    const tournamentIndexes = new Map<
+      string,
+      { byName: Map<string, PlayerLinkCandidate[]>; byFide: Map<string, PlayerLinkCandidate[]> }
+    >()
+    const tournamentIndex = (tournamentId: string) => {
+      const cached = tournamentIndexes.get(tournamentId)
+      if (cached) return cached
+      const rows = this.query<{
+        id: string
+        name: string
+        federation: string | null
+        fide_id: string | null
+      }>(
+        `SELECT p.id, p.name, p.federation, p.fide_id
+         FROM tournament_players tp
+         JOIN players p ON p.id = tp.player_id
+         WHERE tp.tournament_id = ?`,
+        [tournamentId]
+      )
+      const index = buildIndex(rows)
+      tournamentIndexes.set(tournamentId, index)
+      return index
+    }
+
+    const existingLinks = new Map<string, Set<string>>()
+    for (const row of this.query<{ game_id: string; player_id: string }>(
+      `SELECT game_id, player_id FROM game_player_links`
+    )) {
+      const set = existingLinks.get(row.game_id) ?? new Set<string>()
+      set.add(row.player_id)
+      existingLinks.set(row.game_id, set)
+    }
+
+    const resolve = (
+      side: string,
+      fideTag: string | null,
+      fedTag: string | null,
+      tournamentId: string | null
+    ): { id: string | null; ambiguous: boolean } => {
+      const nameKey = dedupeNameKey(side)
+      const sources = tournamentId
+        ? [tournamentIndex(tournamentId), globalIndex]
+        : [globalIndex]
+      let candidates: PlayerLinkCandidate[] = []
+      for (const source of sources) {
+        const pool = new Map<string, PlayerLinkCandidate>()
+        if (fideTag) {
+          for (const candidate of source.byFide.get(fideTag) ?? []) pool.set(candidate.id, candidate)
+        }
+        if (nameKey) {
+          for (const candidate of source.byName.get(nameKey) ?? []) pool.set(candidate.id, candidate)
+        }
+        if (pool.size) {
+          candidates = [...pool.values()]
+          break
+        }
+      }
+
+      if (!candidates.length) return { id: null, ambiguous: false }
+      if (candidates.length === 1) {
+        const candidate = candidates[0]
+        if (
+          fedTag &&
+          candidate.federation &&
+          candidate.federation !== fedTag.toUpperCase()
+        ) {
+          return { id: null, ambiguous: false }
+        }
+        return { id: candidate.id, ambiguous: false }
+      }
+      if (fedTag) {
+        const filtered = candidates.filter(
+          (candidate) => candidate.federation === fedTag.toUpperCase()
+        )
+        if (filtered.length === 1) return { id: filtered[0].id, ambiguous: false }
+      }
+      return { id: null, ambiguous: true }
+    }
+
+    const ownTransaction = this.batchDepth === 0
+    if (ownTransaction) this.db.run('BEGIN')
+    try {
+      for (let index = 0; index < games.length; index += 1) {
+        const game = games[index]
+        result.gamesChecked += 1
+        const linked = existingLinks.get(game.id) ?? new Set<string>()
+        if (linked.size >= 2) continue
+        const tags = parseGameFideTags(game.pgn)
+        const sides: Array<{ name: string; fide: string | null; fed: string | null }> = [
+          { name: game.white, fide: tags.whiteFide, fed: tags.whiteFed },
+          { name: game.black, fide: tags.blackFide, fed: tags.blackFed }
+        ]
+        let addedForGame = 0
+        for (const side of sides) {
+          if (!side.name.trim()) continue
+          const resolved = resolve(side.name, side.fide, side.fed, game.tournament_id)
+          if (!resolved.id) {
+            if (resolved.ambiguous) result.ambiguousSides += 1
+            else result.unmatchedSides += 1
+            continue
+          }
+          if (linked.has(resolved.id)) continue
+          this.db.run(
+            `INSERT OR IGNORE INTO game_player_links(game_id, player_id, created_at) VALUES (?, ?, ?)`,
+            [game.id, resolved.id, new Date().toISOString()]
+          )
+          linked.add(resolved.id)
+          addedForGame += 1
+          result.linksAdded += 1
+        }
+        if (addedForGame > 0) result.gamesLinked += 1
+        if (index % 250 === 249 || index === games.length - 1) {
+          options?.onProgress?.(index + 1, games.length)
+        }
+      }
+      if (ownTransaction) this.db.run('COMMIT')
+    } catch (error) {
+      if (ownTransaction) this.db.run('ROLLBACK')
+      throw error
+    }
+
+    result.unlinkedAfter = this.countUnlinkedGames()
+    await this.persist()
+    return result
   }
 
   linkedPlayerIds(gameId: string): Set<string> {
