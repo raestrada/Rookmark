@@ -77,6 +77,33 @@ export interface Game {
 export type GameTimeControl = 'standard' | 'rapid' | 'blitz'
 export type GameTimeControlFilter = GameTimeControl | 'all'
 
+export interface PlayerDuplicateEntry {
+  id: string
+  name: string
+  fideId: string | null
+}
+
+export interface PlayerDuplicateGroup {
+  keeperId: string
+  keeperName: string
+  reason: 'fide' | 'name'
+  duplicates: PlayerDuplicateEntry[]
+}
+
+export interface PlayerDuplicatePreview {
+  groups: PlayerDuplicateGroup[]
+  playersBefore: number
+  playersAfter: number
+  duplicatesRemoved: number
+}
+
+export interface PlayerDedupeResult {
+  groupsMerged: number
+  playersRemoved: number
+  playersBefore: number
+  playersAfter: number
+}
+
 export interface FollowedPlayer extends Player {
   note: string | null
   followedAt: string

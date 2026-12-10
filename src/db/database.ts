@@ -13,6 +13,9 @@ import type {
   PlayerClub,
   PlayerDirectoryEntry,
   PlayerDirectorySort,
+  PlayerDuplicateGroup,
+  PlayerDuplicatePreview,
+  PlayerDedupeResult,
   PlayerFilters,
   PlayerInfoFilter,
   Tournament,
@@ -99,6 +102,18 @@ interface TournamentRow {
   source_key: string | null
   auto_update: number
   snapshots_count: number
+}
+
+interface PlayerBaseRow {
+  id: string
+  fide_id: string | null
+  name: string
+  normalized_name: string
+  federation: string | null
+  title: string | null
+  sex: string | null
+  birth_year: number | null
+  club: string | null
 }
 
 interface PlayerRow {
@@ -626,6 +641,20 @@ function asGame(row: GameRow): Game {
     lichessUrl: row.lichess_url,
     importedAt: row.imported_at,
     timeControl
+  }
+}
+
+function asPlayerBase(row: PlayerBaseRow): Player {
+  return {
+    id: row.id,
+    fideId: row.fide_id,
+    name: row.name,
+    normalizedName: row.normalized_name,
+    federation: row.federation,
+    title: row.title,
+    sex: row.sex,
+    birthYear: row.birth_year,
+    club: row.club
   }
 }
 
@@ -1499,6 +1528,442 @@ export class RookmarkDatabase {
       [playerIdValue]
     )
     return row ? asFollowedPlayer(row) : null
+  }
+
+  private buildPlayerDuplicateGroups(): Array<{
+    keeper: Player
+    duplicates: Player[]
+    reason: 'fide' | 'name'
+  }> {
+    const players = this.query<PlayerBaseRow>(
+      `SELECT id, fide_id, name, normalized_name, federation, title, sex, birth_year, club
+       FROM players`
+    ).map(asPlayerBase)
+    const followed = this.followedIds()
+    const primaryId = this.getPrimaryFavoriteId()
+    const countBy = (table: string): Map<string, number> => {
+      const rows = this.query<{ player_id: string; n: number }>(
+        `SELECT player_id, COUNT(*) AS n FROM ${table} GROUP BY player_id`
+      )
+      return new Map(rows.map((row) => [row.player_id, row.n]))
+    }
+    const gameCounts = countBy('game_player_links')
+    const tournamentCounts = countBy('tournament_players')
+    const clubCounts = countBy('player_clubs')
+
+    const score = (player: Player): number =>
+      (player.id === primaryId ? 1_000_000 : 0) +
+      (followed.has(player.id) ? 100_000 : 0) +
+      (player.fideId ? 10_000 : 0) +
+      (gameCounts.get(player.id) ?? 0) * 10 +
+      (tournamentCounts.get(player.id) ?? 0) * 2 +
+      (clubCounts.get(player.id) ?? 0)
+
+    const nameKey = (player: Player): string =>
+      normalizeName(player.name).split(/\s+/).filter(Boolean).sort().join(' ')
+    const federation = (player: Player) => (player.federation ?? '').trim().toUpperCase()
+    const federationsCompatible = (a: Player, b: Player): boolean => {
+      const fa = federation(a)
+      const fb = federation(b)
+      return !fa || !fb || fa === fb
+    }
+    const birthsCompatible = (a: Player, b: Player): boolean =>
+      a.birthYear === null || b.birthYear === null || a.birthYear === b.birthYear
+
+    const groups: Array<{ players: Player[]; reason: 'fide' | 'name' }> = []
+    const fideGroups = new Map<string, { players: Player[]; reason: 'fide' }>()
+    for (const player of players) {
+      const fideId = player.fideId?.trim()
+      if (!fideId) continue
+      const group = fideGroups.get(fideId) ?? { players: [], reason: 'fide' as const }
+      group.players.push(player)
+      fideGroups.set(fideId, group)
+    }
+    groups.push(...fideGroups.values())
+
+    const fideByName = new Map<string, Array<{ players: Player[]; reason: 'fide' }>>()
+    for (const group of fideGroups.values()) {
+      for (const player of group.players) {
+        const key = nameKey(player)
+        const list = fideByName.get(key) ?? []
+        if (!list.includes(group)) list.push(group)
+        fideByName.set(key, list)
+      }
+    }
+
+    const locals = players.filter((player) => !player.fideId?.trim())
+    const assigned = new Set<string>()
+    for (const player of locals) {
+      const candidates = (fideByName.get(nameKey(player)) ?? []).filter((group) =>
+        group.players.some(
+          (candidate) => federationsCompatible(player, candidate) && birthsCompatible(player, candidate)
+        )
+      )
+      if (candidates.length !== 1) continue
+      candidates[0].players.push(player)
+      assigned.add(player.id)
+    }
+
+    const strictGroups = new Map<string, { players: Player[]; reason: 'name' }>()
+    const clubGroups = new Map<string, { players: Player[]; reason: 'name' }>()
+    for (const player of locals) {
+      if (assigned.has(player.id)) continue
+      const fed = federation(player)
+      let group: { players: Player[]; reason: 'name' } | undefined
+      if (player.birthYear !== null) {
+        const key = `${nameKey(player)}|${fed}|${player.birthYear}`
+        group = strictGroups.get(key)
+        if (!group) {
+          group = { players: [], reason: 'name' }
+          strictGroups.set(key, group)
+          groups.push(group)
+        }
+      }
+      if (!group && player.club) {
+        const key = `${normalizeName(player.name)}|${fed}|${normalizeClubName(player.club)}`
+        const candidate = clubGroups.get(key)
+        if (candidate && candidate.players.every((other) => birthsCompatible(player, other))) {
+          group = candidate
+        } else if (!candidate) {
+          group = { players: [], reason: 'name' }
+          clubGroups.set(key, group)
+          groups.push(group)
+        }
+      }
+      if (!group) {
+        group = { players: [], reason: 'name' }
+        groups.push(group)
+      }
+      group.players.push(player)
+    }
+
+    return groups
+      .filter((group) => group.players.length > 1)
+      .map((group) => {
+        const ordered = [...group.players].sort(
+          (a, b) => score(b) - score(a) || a.name.localeCompare(b.name)
+        )
+        return {
+          keeper: ordered[0],
+          duplicates: ordered.slice(1),
+          reason: group.reason
+        }
+      })
+  }
+
+  previewPlayerDuplicates(): PlayerDuplicatePreview {
+    const groups = this.buildPlayerDuplicateGroups()
+    const playersBefore = this.one<{ n: number }>(`SELECT COUNT(*) AS n FROM players`)?.n ?? 0
+    const duplicatesRemoved = groups.reduce((sum, group) => sum + group.duplicates.length, 0)
+    return {
+      groups: groups.map((group) => ({
+        keeperId: group.keeper.id,
+        keeperName: group.keeper.name,
+        reason: group.reason,
+        duplicates: group.duplicates.map((player) => ({
+          id: player.id,
+          name: player.name,
+          fideId: player.fideId
+        }))
+      })),
+      playersBefore,
+      playersAfter: playersBefore - duplicatesRemoved,
+      duplicatesRemoved
+    }
+  }
+
+  async dedupePlayers(options?: {
+    onProgress?: (done: number, total: number) => void
+  }): Promise<PlayerDedupeResult> {
+    const groups = this.buildPlayerDuplicateGroups()
+    const playersBefore = this.one<{ n: number }>(`SELECT COUNT(*) AS n FROM players`)?.n ?? 0
+    if (!groups.length) {
+      return { groupsMerged: 0, playersRemoved: 0, playersBefore, playersAfter: playersBefore }
+    }
+
+    let playersRemoved = 0
+    const affectedTournaments = new Set<string>()
+    this.db.run('BEGIN')
+    try {
+      for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
+        const group = groups[groupIndex]
+        const keeper = { ...group.keeper }
+        let keeperFollowed = Boolean(
+          this.one(`SELECT 1 FROM follows WHERE player_id = ?`, [keeper.id])
+        )
+
+        for (const duplicate of group.duplicates) {
+          keeper.fideId = keeper.fideId ?? duplicate.fideId
+          keeper.federation = keeper.federation ?? duplicate.federation
+          keeper.title = keeper.title ?? duplicate.title
+          keeper.sex = keeper.sex ?? duplicate.sex
+          keeper.birthYear = keeper.birthYear ?? duplicate.birthYear
+          keeper.club = keeper.club ?? duplicate.club
+          if (!keeper.name.includes(',') && duplicate.name.includes(',')) {
+            keeper.name = duplicate.name
+            keeper.normalizedName = duplicate.normalizedName
+          }
+
+          const follow = this.one<{ note: string | null; created_at: string }>(
+            `SELECT note, created_at FROM follows WHERE player_id = ?`,
+            [duplicate.id]
+          )
+          if (follow && !keeperFollowed) {
+            this.db.run(
+              `INSERT OR REPLACE INTO follows(player_id, note, created_at) VALUES (?, ?, ?)`,
+              [keeper.id, follow.note, follow.created_at]
+            )
+            keeperFollowed = true
+          }
+          this.db.run(`DELETE FROM follows WHERE player_id = ?`, [duplicate.id])
+
+          this.db.run(
+            `INSERT OR IGNORE INTO game_player_links(game_id, player_id, created_at)
+             SELECT game_id, ?, created_at FROM game_player_links WHERE player_id = ?`,
+            [keeper.id, duplicate.id]
+          )
+          this.db.run(`DELETE FROM game_player_links WHERE player_id = ?`, [duplicate.id])
+
+          const tournamentRows = this.query<{
+            tournament_id: string
+            rank: number | null
+            rating_used: number | null
+            fide_rating: number | null
+            national_rating: number | null
+            points: number | null
+            performance: number | null
+            board: number | null
+            age: number | null
+            raw_json: string | null
+            snapshot_round: number | null
+          }>(
+            `SELECT tournament_id, rank, rating_used, fide_rating, national_rating, points,
+                    performance, board, age, raw_json, snapshot_round
+             FROM tournament_players WHERE player_id = ?`,
+            [duplicate.id]
+          )
+          for (const row of tournamentRows) {
+            affectedTournaments.add(row.tournament_id)
+            const existing = this.one<{
+              rank: number | null
+              rating_used: number | null
+              fide_rating: number | null
+              national_rating: number | null
+              points: number | null
+              performance: number | null
+              board: number | null
+              age: number | null
+              raw_json: string | null
+              snapshot_round: number | null
+            }>(
+              `SELECT rank, rating_used, fide_rating, national_rating, points, performance,
+                      board, age, raw_json, snapshot_round
+               FROM tournament_players WHERE tournament_id = ? AND player_id = ?`,
+              [row.tournament_id, keeper.id]
+            )
+            if (!existing) {
+              this.db.run(
+                `UPDATE tournament_players SET player_id = ? WHERE tournament_id = ? AND player_id = ?`,
+                [keeper.id, row.tournament_id, duplicate.id]
+              )
+            } else {
+              this.db.run(
+                `UPDATE tournament_players SET
+                   rank = COALESCE(rank, ?),
+                   rating_used = COALESCE(rating_used, ?),
+                   fide_rating = COALESCE(fide_rating, ?),
+                   national_rating = COALESCE(national_rating, ?),
+                   points = COALESCE(points, ?),
+                   performance = COALESCE(performance, ?),
+                   board = COALESCE(board, ?),
+                   age = COALESCE(age, ?),
+                   raw_json = CASE WHEN ? IS NOT NULL AND (raw_json IS NULL OR length(?) > length(raw_json)) THEN ? ELSE raw_json END,
+                   snapshot_round = COALESCE(snapshot_round, ?)
+                 WHERE tournament_id = ? AND player_id = ?`,
+                [
+                  row.rank,
+                  row.rating_used,
+                  row.fide_rating,
+                  row.national_rating,
+                  row.points,
+                  row.performance,
+                  row.board,
+                  row.age,
+                  row.raw_json,
+                  row.raw_json,
+                  row.raw_json,
+                  row.snapshot_round,
+                  row.tournament_id,
+                  keeper.id
+                ]
+              )
+              this.db.run(
+                `DELETE FROM tournament_players WHERE tournament_id = ? AND player_id = ?`,
+                [row.tournament_id, duplicate.id]
+              )
+            }
+          }
+
+          const clubRows = this.query<{
+            normalized_club: string
+            first_seen: string | null
+            last_seen: string | null
+            last_tournament_id: string | null
+            last_tournament_date: string | null
+            observations: number
+          }>(
+            `SELECT normalized_club, first_seen, last_seen, last_tournament_id, last_tournament_date, observations
+             FROM player_clubs WHERE player_id = ?`,
+            [duplicate.id]
+          )
+          for (const row of clubRows) {
+            const existing = this.one<{ observations: number }>(
+              `SELECT observations FROM player_clubs WHERE player_id = ? AND normalized_club = ?`,
+              [keeper.id, row.normalized_club]
+            )
+            if (!existing) {
+              this.db.run(
+                `UPDATE player_clubs SET player_id = ? WHERE player_id = ? AND normalized_club = ?`,
+                [keeper.id, duplicate.id, row.normalized_club]
+              )
+            } else {
+              this.db.run(
+                `UPDATE player_clubs SET
+                   first_seen = CASE WHEN ? IS NULL THEN first_seen WHEN first_seen IS NULL THEN ? WHEN ? < first_seen THEN ? ELSE first_seen END,
+                   last_seen = CASE WHEN ? IS NULL THEN last_seen WHEN last_seen IS NULL THEN ? WHEN ? > last_seen THEN ? ELSE last_seen END,
+                   last_tournament_id = CASE WHEN ? IS NOT NULL AND (last_tournament_date IS NULL OR ? >= last_tournament_date) THEN ? ELSE last_tournament_id END,
+                   last_tournament_date = CASE WHEN ? IS NOT NULL AND (last_tournament_date IS NULL OR ? >= last_tournament_date) THEN ? ELSE last_tournament_date END,
+                   observations = observations + ?
+                 WHERE player_id = ? AND normalized_club = ?`,
+                [
+                  row.first_seen,
+                  row.first_seen,
+                  row.first_seen,
+                  row.first_seen,
+                  row.last_seen,
+                  row.last_seen,
+                  row.last_seen,
+                  row.last_seen,
+                  row.last_tournament_id,
+                  row.last_tournament_date,
+                  row.last_tournament_id,
+                  row.last_tournament_date,
+                  row.last_tournament_date,
+                  row.last_tournament_date,
+                  row.observations,
+                  keeper.id,
+                  row.normalized_club
+                ]
+              )
+              this.db.run(
+                `DELETE FROM player_clubs WHERE player_id = ? AND normalized_club = ?`,
+                [duplicate.id, row.normalized_club]
+              )
+            }
+          }
+
+          this.db.run(
+            `UPDATE tournament_pairings SET white_player_id = ? WHERE white_player_id = ?`,
+            [keeper.id, duplicate.id]
+          )
+          this.db.run(
+            `UPDATE tournament_pairings SET black_player_id = ? WHERE black_player_id = ?`,
+            [keeper.id, duplicate.id]
+          )
+
+          const fideSetting = this.getSetting(`player_fide:${duplicate.id}`)
+          if (fideSetting) {
+            if (!this.getSetting(`player_fide:${keeper.id}`)) {
+              this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
+                `player_fide:${keeper.id}`,
+                fideSetting
+              ])
+            }
+            this.db.run(`DELETE FROM settings WHERE key = ?`, [`player_fide:${duplicate.id}`])
+          }
+
+          const duplicateHandles = this.getSetting(`player_handles:${duplicate.id}`)
+          if (duplicateHandles) {
+            const keeperHandles = this.getSetting(`player_handles:${keeper.id}`)
+            let mergedHandles = duplicateHandles
+            if (keeperHandles) {
+              try {
+                const a = JSON.parse(keeperHandles) as { lichessUser?: string | null; chessComUser?: string | null }
+                const b = JSON.parse(duplicateHandles) as { lichessUser?: string | null; chessComUser?: string | null }
+                mergedHandles = JSON.stringify({
+                  lichessUser: a.lichessUser ?? b.lichessUser ?? null,
+                  chessComUser: a.chessComUser ?? b.chessComUser ?? null
+                })
+              } catch {
+                // Keep the existing handles if one payload is malformed.
+              }
+            }
+            this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
+              `player_handles:${keeper.id}`,
+              mergedHandles
+            ])
+            this.db.run(`DELETE FROM settings WHERE key = ?`, [`player_handles:${duplicate.id}`])
+          }
+
+          this.db.run(
+            `UPDATE settings SET value = ? WHERE key = 'primary_favorite_player_id' AND value = ?`,
+            [keeper.id, duplicate.id]
+          )
+          const coachThread = this.getSetting(`ai_coach_thread:${duplicate.id}`)
+          if (coachThread) {
+            if (!this.getSetting(`ai_coach_thread:${keeper.id}`)) {
+              this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
+                `ai_coach_thread:${keeper.id}`,
+                coachThread
+              ])
+            }
+            this.db.run(`DELETE FROM settings WHERE key = ?`, [`ai_coach_thread:${duplicate.id}`])
+          }
+          this.db.run(`DELETE FROM players WHERE id = ?`, [duplicate.id])
+          playersRemoved += 1
+        }
+
+        this.db.run(
+          `UPDATE players SET fide_id = ?, name = ?, normalized_name = ?, federation = ?, title = ?, sex = ?, birth_year = ?, club = ? WHERE id = ?`,
+          [
+            keeper.fideId,
+            keeper.name,
+            normalizeName(keeper.name),
+            keeper.federation,
+            keeper.title,
+            keeper.sex,
+            keeper.birthYear,
+            keeper.club,
+            keeper.id
+          ]
+        )
+        if (groupIndex % 25 === 24 || groupIndex === groups.length - 1) {
+          options?.onProgress?.(groupIndex + 1, groups.length)
+          await new Promise((resolve) => setTimeout(resolve, 0))
+        }
+      }
+
+      for (const tournamentId of affectedTournaments) {
+        this.db.run(
+          `UPDATE tournaments SET players_count = (
+             SELECT COUNT(*) FROM tournament_players WHERE tournament_id = tournaments.id
+           ) WHERE id = ?`,
+          [tournamentId]
+        )
+      }
+      this.db.run('COMMIT')
+    } catch (error) {
+      this.db.run('ROLLBACK')
+      throw error
+    }
+
+    await this.persist()
+    return {
+      groupsMerged: groups.length,
+      playersRemoved,
+      playersBefore,
+      playersAfter: playersBefore - playersRemoved
+    }
   }
 
   private eventDate(dateText: string | null | undefined): string {
