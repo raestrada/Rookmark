@@ -160,8 +160,8 @@ export function detectOpening(
     }
     if (match) {
       return {
-        eco: headers?.ECO || entry.eco,
-        name: headers?.Opening || entry.name,
+        eco: entry.eco,
+        name: entry.name,
         family: entry.family,
         matchedPlies: entry.tokens.length
       }
