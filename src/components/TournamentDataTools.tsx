@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Globe, LoaderCircle, Square, Trophy } from 'lucide-react'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
@@ -14,7 +14,7 @@ import {
   type ChessResultsTournamentSummary
 } from '../lib/chessResultsTournaments'
 import { isUsableGame } from '../lib/onlineGames'
-import { formatDuration } from '../lib/utils'
+import { formatDuration, hashString } from '../lib/utils'
 import { Modal } from './Modal'
 
 interface TournamentDataToolsProps {
@@ -64,6 +64,49 @@ function existingTournamentTnrs(db: ReturnType<typeof useDatabase>['db']): Set<s
   return ids
 }
 
+const PLAYER_TOURNAMENT_SYNC_KEY = 'rookmark.playerTournamentSync.v1'
+
+interface PlayerTournamentSyncState {
+  key: string
+  fideIds: string[]
+  names: Record<string, string>
+  searched: string[]
+  candidates: ChessResultsTournamentSummary[]
+  imported: string[]
+  status: 'searching' | 'ready' | 'importing'
+  updatedAt: string
+}
+
+function readPlayerTournamentSync(): PlayerTournamentSyncState | null {
+  try {
+    const raw = window.localStorage.getItem(PLAYER_TOURNAMENT_SYNC_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as PlayerTournamentSyncState
+    if (!parsed?.key || !Array.isArray(parsed.fideIds) || !Array.isArray(parsed.candidates)) {
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function writePlayerTournamentSync(state: PlayerTournamentSyncState): void {
+  try {
+    window.localStorage.setItem(PLAYER_TOURNAMENT_SYNC_KEY, JSON.stringify(state))
+  } catch {
+    // A full localStorage must not stop the sync.
+  }
+}
+
+function clearPlayerTournamentSync(): void {
+  try {
+    window.localStorage.removeItem(PLAYER_TOURNAMENT_SYNC_KEY)
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function TournamentDataTools({ players }: TournamentDataToolsProps) {
   const { db, refresh } = useDatabase()
   const { locale } = useLocale()
@@ -73,6 +116,7 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
   const [tournamentBusy, setTournamentBusy] = useState(false)
   const [pgnProgress, setPgnProgress] = useState<PgnProgress | null>(null)
   const [tournamentProgress, setTournamentProgress] = useState<TournamentProgress | null>(null)
+  const [pendingSync, setPendingSync] = useState<PlayerTournamentSyncState | null>(null)
   const [confirmPrompt, setConfirmPrompt] = useState<{
     title: string
     message: string
@@ -110,6 +154,30 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
     }
     return [...byFide.values()]
   }, [players])
+
+  const eligibleKey = useMemo(
+    () => hashString(eligible.map((entry) => entry.fideId).sort().join('|')),
+    [eligible]
+  )
+
+  useEffect(() => {
+    const stored = readPlayerTournamentSync()
+    if (!stored || stored.key !== eligibleKey || !stored.fideIds.length) {
+      setPendingSync(null)
+      return
+    }
+    const searched = new Set(stored.searched)
+    const imported = new Set(stored.imported)
+    const hasWork =
+      stored.searched.length < stored.fideIds.length ||
+      stored.candidates.some((candidate) => !imported.has(candidate.tnr))
+    if (!hasWork) {
+      clearPlayerTournamentSync()
+      setPendingSync(null)
+      return
+    }
+    setPendingSync(stored)
+  }, [eligibleKey])
 
   const busy = pgnBusy || tournamentBusy
   const pgnElapsed = pgnProgress ? Math.max(0, (Date.now() - pgnProgress.startedAt) / 1000) : 0
@@ -289,70 +357,136 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
     }
   }
 
-  const syncTournaments = async () => {
+  const syncTournaments = async (resumeFromStorage = false) => {
     if (busy || !eligible.length) return
-    const confirmed = await askConfirm({
-      title: isEs ? 'Traer torneos de jugadores' : 'Fetch player tournaments',
-      message: isEs
-        ? `Se buscarán todos los torneos publicados en Chess-Results para ${eligible.length} jugadores y se importarán los que falten. Puede tardar varios minutos.`
-        : `All tournaments published on Chess-Results for ${eligible.length} players will be searched and any missing ones imported. This can take several minutes.`,
-      confirmLabel: isEs ? 'Continuar' : 'Continue',
-      cancelLabel: isEs ? 'Cancelar' : 'Cancel'
-    })
-    if (!confirmed) return
+    const stored = readPlayerTournamentSync()
+    const matching = stored?.key === eligibleKey ? stored : null
+
+    if (!resumeFromStorage) {
+      const confirmed = await askConfirm({
+        title: matching
+          ? isEs
+            ? 'Continuar búsqueda pendiente'
+            : 'Resume pending search'
+          : isEs
+            ? 'Traer torneos de jugadores'
+            : 'Fetch player tournaments',
+        message: matching
+          ? isEs
+            ? `Hay una búsqueda pendiente: ${matching.searched.length}/${matching.fideIds.length} jugadores revisados, ${matching.candidates.length} torneos encontrados y ${matching.imported.length} importados.`
+            : `A pending search exists: ${matching.searched.length}/${matching.fideIds.length} players checked, ${matching.candidates.length} tournaments found and ${matching.imported.length} imported.`
+          : isEs
+            ? `Se buscarán todos los torneos publicados en Chess-Results para ${eligible.length} jugadores y se importarán los que falten. Puede tardar varios minutos; puedes detenerlo y continuar después.`
+            : `All tournaments published on Chess-Results for ${eligible.length} players will be searched and any missing ones imported. This can take several minutes; you can stop and resume later.`,
+        confirmLabel: isEs ? 'Continuar' : 'Continue',
+        cancelLabel: isEs ? 'Cancelar' : 'Cancel'
+      })
+      if (!confirmed) return
+    }
 
     const controller = new AbortController()
     tournamentAbortRef.current = controller
     setTournamentBusy(true)
     const startedAt = Date.now()
     const existing = existingTournamentTnrs(db)
+    const searched = new Set(matching?.searched ?? [])
+    const imported = new Set(matching?.imported ?? [])
     const candidates = new Map<string, ChessResultsTournamentSummary>()
+    for (const candidate of matching?.candidates ?? []) {
+      if (!existing.has(candidate.tnr) && !imported.has(candidate.tnr)) {
+        candidates.set(candidate.tnr, candidate)
+      }
+    }
+    const names = Object.fromEntries(eligible.map((entry) => [entry.fideId, entry.player.name]))
+    let status: PlayerTournamentSyncState['status'] = matching?.status ?? 'searching'
     let failedSearch = 0
-    let imported = 0
     let failed = 0
 
+    const saveState = (nextStatus: PlayerTournamentSyncState['status']) => {
+      status = nextStatus
+      writePlayerTournamentSync({
+        key: eligibleKey,
+        fideIds: eligible.map((entry) => entry.fideId),
+        names,
+        searched: [...searched],
+        candidates: [...candidates.values()],
+        imported: [...imported],
+        status: nextStatus,
+        updatedAt: new Date().toISOString()
+      })
+    }
+
+    const reportSearch = (label: string) => {
+      setTournamentProgress({
+        phase: 'searching',
+        index: Math.min(searched.size + 1, eligible.length),
+        total: eligible.length,
+        label,
+        found: candidates.size,
+        imported: imported.size,
+        failed: failedSearch + failed,
+        startedAt
+      })
+    }
+
     try {
-      for (let index = 0; index < eligible.length; index += 1) {
-        if (controller.signal.aborted) break
-        const { player, fideId } = eligible[index]
-        setTournamentProgress({
-          phase: 'searching',
-          index: index + 1,
-          total: eligible.length,
-          label: player.name,
-          found: candidates.size,
-          imported,
-          failed,
-          startedAt
-        })
-        try {
-          const found = await fetchChessResultsTournamentsByFideId(fideId, controller.signal)
-          for (const tournament of found) {
-            if (existing.has(tournament.tnr) || candidates.has(tournament.tnr)) continue
-            candidates.set(tournament.tnr, tournament)
+      const remaining = eligible.filter((entry) => !searched.has(entry.fideId))
+      const searchWorker = async () => {
+        while (!controller.signal.aborted) {
+          const item = remaining.shift()
+          if (!item) return
+          const { player, fideId } = item
+          reportSearch(player.name)
+          try {
+            const found = await fetchChessResultsTournamentsByFideId(
+              fideId,
+              controller.signal
+            )
+            for (const tournament of found) {
+              if (
+                existing.has(tournament.tnr) ||
+                imported.has(tournament.tnr) ||
+                candidates.has(tournament.tnr)
+              ) {
+                continue
+              }
+              candidates.set(tournament.tnr, tournament)
+            }
+          } catch (reason) {
+            if (controller.signal.aborted || (reason as Error)?.name === 'AbortError') return
+            failedSearch += 1
           }
-        } catch (reason) {
-          if (controller.signal.aborted || (reason as Error)?.name === 'AbortError') break
-          failedSearch += 1
+          searched.add(fideId)
+          saveState('searching')
+          reportSearch(player.name)
+          // Three parallel workers at this interval stay within the proxy's
+          // Chess-Results rate limit.
+          await pause(1500)
         }
-        setTournamentProgress((current) =>
-          current ? { ...current, found: candidates.size, failed: failedSearch } : current
-        )
-        if (index < eligible.length - 1) await pause(300)
       }
+      await Promise.all([searchWorker(), searchWorker(), searchWorker()])
 
       if (controller.signal.aborted) {
+        saveState('searching')
+        setPendingSync(readPlayerTournamentSync())
         showToast(
           isEs
-            ? `Búsqueda de torneos cancelada. ${candidates.size} torneos nuevos encontrados.`
-            : `Tournament search cancelled. ${candidates.size} new tournaments found.`,
+            ? `Búsqueda detenida. ${searched.size}/${eligible.length} jugadores revisados y ${candidates.size} torneos encontrados. Puedes continuar después.`
+            : `Search stopped. ${searched.size}/${eligible.length} players checked and ${candidates.size} tournaments found. You can resume later.`,
           'info'
         )
         return
       }
 
-      const queue = [...candidates.values()].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
+      const mustConfirmImport = status !== 'importing'
+      saveState('ready')
+
+      const queue = [...candidates.values()]
+        .filter((candidate) => !existing.has(candidate.tnr) && !imported.has(candidate.tnr))
+        .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
       if (!queue.length) {
+        clearPlayerTournamentSync()
+        setPendingSync(null)
         showToast(
           isEs
             ? `No hay torneos nuevos para esos ${eligible.length} jugadores.`
@@ -362,24 +496,29 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
         return
       }
 
-      const importAll = await askConfirm({
-        title: isEs ? 'Importar torneos encontrados' : 'Import found tournaments',
-        message: isEs
-          ? `Se encontraron ${queue.length} torneos nuevos para los jugadores del torneo.`
-          : `${queue.length} new tournaments were found for the tournament players.`,
-        confirmLabel: isEs ? `Importar todos (${queue.length})` : `Import all (${queue.length})`,
-        cancelLabel: isEs ? 'Cancelar' : 'Cancel'
-      })
-      if (!importAll) {
-        showToast(
-          isEs
-            ? `Importación cancelada. ${queue.length} torneos nuevos quedaron sin importar.`
-            : `Import cancelled. ${queue.length} new tournaments were left unsaved.`,
-          'info'
-        )
-        return
+      if (mustConfirmImport) {
+        const importAll = await askConfirm({
+          title: isEs ? 'Importar torneos encontrados' : 'Import found tournaments',
+          message: isEs
+            ? `Se encontraron ${queue.length} torneos nuevos para los jugadores del torneo.`
+            : `${queue.length} new tournaments were found for the tournament players.`,
+          confirmLabel: isEs ? `Importar todos (${queue.length})` : `Import all (${queue.length})`,
+          cancelLabel: isEs ? 'Cancelar' : 'Cancel'
+        })
+        if (!importAll) {
+          saveState('ready')
+          setPendingSync(readPlayerTournamentSync())
+          showToast(
+            isEs
+              ? `Importación cancelada. ${queue.length} torneos nuevos quedaron pendientes; puedes continuar después.`
+              : `Import cancelled. ${queue.length} new tournaments are pending; you can resume later.`,
+            'info'
+          )
+          return
+        }
       }
 
+      saveState('importing')
       const { parseSpreadsheetBuffer } = await import('../lib/spreadsheet')
       for (let index = 0; index < queue.length; index += 1) {
         if (controller.signal.aborted) break
@@ -390,7 +529,7 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
           total: queue.length,
           label: candidate.name,
           found: queue.length,
-          imported,
+          imported: imported.size,
           failed,
           startedAt
         })
@@ -412,31 +551,40 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
             lastSourceUpdate: parsed.lastSourceUpdate,
             snapshotType: parsed.snapshotType
           })
-          imported += 1
+          imported.add(candidate.tnr)
+          existing.add(candidate.tnr)
         } catch (reason) {
           if (controller.signal.aborted || (reason as Error)?.name === 'AbortError') break
           failed += 1
         }
+        saveState('importing')
         setTournamentProgress((current) =>
-          current ? { ...current, imported, failed, phase: 'waiting' } : current
+          current ? { ...current, imported: imported.size, failed, phase: 'waiting' } : current
         )
-        if (index < queue.length - 1) await pause(600)
+        if (index < queue.length - 1 && !controller.signal.aborted) await pause(400)
       }
 
+      if (controller.signal.aborted) {
+        saveState('importing')
+        setPendingSync(readPlayerTournamentSync())
+      } else {
+        clearPlayerTournamentSync()
+        setPendingSync(null)
+      }
       await db.autoLinkGames()
       refresh()
       if (controller.signal.aborted) {
         showToast(
           isEs
-            ? `Importación de torneos cancelada: ${imported} importados${failed ? `, ${failed} fallidos` : ''}.`
-            : `Tournament import cancelled: ${imported} imported${failed ? `, ${failed} failed` : ''}.`,
+            ? `Importación detenida: ${imported.size} torneos importados${failed ? `, ${failed} fallidos` : ''}. Puedes continuar después.`
+            : `Import stopped: ${imported.size} tournaments imported${failed ? `, ${failed} failed` : ''}. You can resume later.`,
           'info'
         )
       } else {
         showToast(
           isEs
-            ? `${imported} ${imported === 1 ? 'torneo importado' : 'torneos importados'}${failed ? ` · ${failed} fallidos` : ''}.`
-            : `${imported} ${imported === 1 ? 'tournament imported' : 'tournaments imported'}${failed ? ` · ${failed} failed` : ''}.`,
+            ? `${imported.size} ${imported.size === 1 ? 'torneo importado' : 'torneos importados'}${failed ? ` · ${failed} fallidos` : ''}.`
+            : `${imported.size} ${imported.size === 1 ? 'tournament imported' : 'tournaments imported'}${failed ? ` · ${failed} failed` : ''}.`,
           failed ? 'info' : 'success'
         )
       }
@@ -445,6 +593,15 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
       setTournamentProgress(null)
       setTournamentBusy(false)
     }
+  }
+
+  const discardPendingSync = () => {
+    clearPlayerTournamentSync()
+    setPendingSync(null)
+    showToast(
+      isEs ? 'Búsqueda pendiente descartada.' : 'Pending search discarded.',
+      'info'
+    )
   }
 
   if (!players.length) return null
@@ -518,7 +675,7 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
           <button
             type="button"
             className="button button--outline button--sm"
-            onClick={syncTournaments}
+            onClick={() => syncTournaments(false)}
             disabled={busy || !eligible.length}
             title={
               isEs
@@ -531,6 +688,33 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
           </button>
         </div>
       </div>
+
+      {pendingSync && !tournamentBusy ? (
+        <div className="inline-alert inline-alert--warning" style={{ marginTop: 12 }}>
+          <Trophy size={18} />
+          <span>
+            {isEs
+              ? `Búsqueda pendiente: ${pendingSync.searched.length}/${pendingSync.fideIds.length} jugadores revisados · ${pendingSync.candidates.length} torneos encontrados · ${pendingSync.imported.length} importados.`
+              : `Pending search: ${pendingSync.searched.length}/${pendingSync.fideIds.length} players checked · ${pendingSync.candidates.length} tournaments found · ${pendingSync.imported.length} imported.`}
+          </span>
+          <button
+            type="button"
+            className="button button--outline button--sm"
+            onClick={() => syncTournaments(true)}
+            disabled={busy}
+          >
+            {isEs ? 'Continuar' : 'Resume'}
+          </button>
+          <button
+            type="button"
+            className="button button--ghost button--sm"
+            onClick={discardPendingSync}
+            disabled={busy}
+          >
+            {isEs ? 'Descartar' : 'Discard'}
+          </button>
+        </div>
+      ) : null}
 
       {pgnProgress ? (
         <div className="async-progress-panel" role="status" aria-live="polite">
