@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Globe, LoaderCircle, Square, Trophy } from 'lucide-react'
+import { ChevronDown, Globe, LoaderCircle, Square, Trophy } from 'lucide-react'
+import { useActivity } from '../contexts/ActivityContext'
+import { useConfirm } from '../contexts/ConfirmContext'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
@@ -15,10 +17,10 @@ import {
 } from '../lib/chessResultsTournaments'
 import { isUsableGame } from '../lib/onlineGames'
 import { formatDuration, hashString } from '../lib/utils'
-import { Modal } from './Modal'
 
 interface TournamentDataToolsProps {
   players: TournamentPlayer[]
+  hiddenWhenIdle?: boolean
 }
 
 type PgnPhase = 'fetching' | 'saving' | 'pausing'
@@ -107,43 +109,21 @@ function clearPlayerTournamentSync(): void {
   }
 }
 
-export function TournamentDataTools({ players }: TournamentDataToolsProps) {
+export function TournamentDataTools({ players, hiddenWhenIdle = false }: TournamentDataToolsProps) {
   const { db, refresh } = useDatabase()
   const { locale } = useLocale()
   const { showToast } = useToast()
+  const confirm = useConfirm()
+  const { beginActivity, updateActivity, endActivity } = useActivity()
   const isEs = locale.startsWith('es')
   const [pgnBusy, setPgnBusy] = useState(false)
   const [tournamentBusy, setTournamentBusy] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
   const [pgnProgress, setPgnProgress] = useState<PgnProgress | null>(null)
   const [tournamentProgress, setTournamentProgress] = useState<TournamentProgress | null>(null)
   const [pendingSync, setPendingSync] = useState<PlayerTournamentSyncState | null>(null)
-  const [confirmPrompt, setConfirmPrompt] = useState<{
-    title: string
-    message: string
-    confirmLabel: string
-    cancelLabel: string
-  } | null>(null)
-  const confirmResolverRef = useRef<((confirmed: boolean) => void) | null>(null)
   const pgnAbortRef = useRef<AbortController | null>(null)
   const tournamentAbortRef = useRef<AbortController | null>(null)
-
-  const askConfirm = (prompt: {
-    title: string
-    message: string
-    confirmLabel: string
-    cancelLabel: string
-  }) =>
-    new Promise<boolean>((resolve) => {
-      confirmResolverRef.current = resolve
-      setConfirmPrompt(prompt)
-    })
-
-  const resolveConfirm = (confirmed: boolean) => {
-    const resolve = confirmResolverRef.current
-    confirmResolverRef.current = null
-    setConfirmPrompt(null)
-    resolve?.(confirmed)
-  }
 
   const eligible = useMemo(() => {
     const byFide = new Map<string, { player: TournamentPlayer; fideId: string }>()
@@ -216,7 +196,7 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
 
   const syncPgns = async () => {
     if (busy || !eligible.length) return
-    const confirmed = await askConfirm({
+    const confirmed = await confirm({
       title: isEs ? 'Traer PGNs del torneo' : 'Fetch tournament PGNs',
       message: isEs
         ? `Se consultarán ${eligible.length} jugadores con FIDE ID en Chess-Results y se importarán todos los PGNs disponibles. Puede tardar varios minutos.`
@@ -229,6 +209,13 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
     const controller = new AbortController()
     pgnAbortRef.current = controller
     setPgnBusy(true)
+    const actId = 'tournament-data-pgns'
+    beginActivity(actId, {
+      label: isEs ? 'Chess-Results: PGNs del torneo' : 'Chess-Results: Tournament PGNs',
+      detail: `0/${eligible.length}`,
+      percent: 0,
+      onCancel: () => controller.abort()
+    })
     let added = 0
     let duplicates = 0
     let repeated = 0
@@ -252,6 +239,10 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
           repeated,
           failed,
           startedAt
+        })
+        updateActivity(actId, {
+          detail: `${index + 1}/${eligible.length} · ${player.name}`,
+          percent: Math.round(((index + 1) / Math.max(1, eligible.length)) * 100)
         })
 
         try {
@@ -351,6 +342,7 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
         )
       }
     } finally {
+      endActivity(actId)
       pgnAbortRef.current = null
       setPgnProgress(null)
       setPgnBusy(false)
@@ -363,7 +355,7 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
     const matching = stored?.key === eligibleKey ? stored : null
 
     if (!resumeFromStorage) {
-      const confirmed = await askConfirm({
+      const confirmed = await confirm({
         title: matching
           ? isEs
             ? 'Continuar búsqueda pendiente'
@@ -387,6 +379,12 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
     const controller = new AbortController()
     tournamentAbortRef.current = controller
     setTournamentBusy(true)
+    const actId = 'tournament-data-events'
+    beginActivity(actId, {
+      label: isEs ? 'Chess-Results: Torneos de jugadores' : 'Chess-Results: Player tournaments',
+      percent: 0,
+      onCancel: () => controller.abort()
+    })
     const startedAt = Date.now()
     const existing = existingTournamentTnrs(db)
     const searched = new Set(matching?.searched ?? [])
@@ -417,9 +415,14 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
     }
 
     const reportSearch = (label: string) => {
+      const idx = Math.min(searched.size + 1, eligible.length)
+      updateActivity(actId, {
+        detail: `${idx}/${eligible.length} · ${candidates.size} ${isEs ? 'encontrados' : 'found'}`,
+        percent: Math.round((searched.size / Math.max(1, eligible.length)) * 100)
+      })
       setTournamentProgress({
         phase: 'searching',
-        index: Math.min(searched.size + 1, eligible.length),
+        index: idx,
         total: eligible.length,
         label,
         found: candidates.size,
@@ -497,7 +500,7 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
       }
 
       if (mustConfirmImport) {
-        const importAll = await askConfirm({
+        const importAll = await confirm({
           title: isEs ? 'Importar torneos encontrados' : 'Import found tournaments',
           message: isEs
             ? `Se encontraron ${queue.length} torneos nuevos para los jugadores del torneo.`
@@ -523,6 +526,10 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
       for (let index = 0; index < queue.length; index += 1) {
         if (controller.signal.aborted) break
         const candidate = queue[index]
+        updateActivity(actId, {
+          detail: `${index + 1}/${queue.length} · ${candidate.name}`,
+          percent: Math.round(((index + 1) / Math.max(1, queue.length)) * 100)
+        })
         setTournamentProgress({
           phase: 'importing',
           index: index + 1,
@@ -589,6 +596,7 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
         )
       }
     } finally {
+      endActivity(actId)
       tournamentAbortRef.current = null
       setTournamentProgress(null)
       setTournamentBusy(false)
@@ -604,7 +612,7 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
     )
   }
 
-  if (!players.length) return null
+  if (!players.length || (hiddenWhenIdle && !busy)) return null
 
   const pgnStageLabel = pgnProgress
     ? pgnProgress.phase === 'fetching'
@@ -635,171 +643,163 @@ export function TournamentDataTools({ players }: TournamentDataToolsProps) {
     : ''
 
   return (
-    <section className="tournament-data-tools">
-      <div className="tournament-data-tools__head">
-        <div>
-          <span className="kicker">
-            <Globe size={13} /> Chess-Results
-          </span>
-          <h2>{isEs ? 'Completar datos de los jugadores' : 'Complete player data'}</h2>
-          <p>
-            {isEs
-              ? 'Trae desde Chess-Results los PGNs publicados de todos los jugadores del torneo y los torneos que faltan para completar sus estadísticas.'
-              : 'Fetch every published PGN for the tournament players and any missing tournaments from Chess-Results to complete their statistics.'}
-          </p>
-          <small className="tournament-data-tools__meta">
-            {eligible.length
-              ? isEs
-                ? `${eligible.length} jugadores con FIDE ID disponibles.`
-                : `${eligible.length} players with a FIDE ID available.`
-              : isEs
-                ? 'Este torneo no tiene jugadores con FIDE ID.'
-                : 'This tournament has no players with a FIDE ID.'}
-          </small>
+    <details
+      className="tournament-data-tools"
+      open={toolsOpen || busy || Boolean(pendingSync)}
+      onToggle={(event) => setToolsOpen(event.currentTarget.open)}
+    >
+      <summary className="tournament-data-tools__summary">
+        <span className="tournament-data-tools__summary-left">
+          <Globe size={15} />
+          <strong>{isEs ? 'Completar datos Chess-Results (PGNs y torneos)' : 'Complete Chess-Results player data (PGNs & events)'}</strong>
+          <span className="soft-badge">{eligible.length} FIDE</span>
+          {pendingSync ? (
+            <span className="ai-badge ai-badge--warn">
+              {isEs ? 'Pendiente' : 'Pending'}
+            </span>
+          ) : null}
+        </span>
+        <ChevronDown size={16} className="tournament-data-tools__chevron" />
+      </summary>
+
+      <div className="tournament-data-tools__body">
+        <div className="tournament-data-tools__head">
+          <div>
+            <p>
+              {isEs
+                ? 'Trae desde Chess-Results los PGNs publicados y los torneos que faltan de los jugadores con FIDE ID.'
+                : 'Fetch published PGNs and missing tournaments from Chess-Results for players with a FIDE ID.'}
+            </p>
+            {!eligible.length ? (
+              <small className="tournament-data-tools__meta">
+                {isEs ? 'Este torneo no tiene jugadores con FIDE ID.' : 'This tournament has no players with a FIDE ID.'}
+              </small>
+            ) : null}
+          </div>
+          <div className="row-actions">
+            <button
+              type="button"
+              className="button button--outline button--sm"
+              onClick={syncPgns}
+              disabled={busy || !eligible.length}
+              title={
+                isEs
+                  ? 'Descargar todos los PGNs publicados en Chess-Results para cada jugador con FIDE ID'
+                  : 'Download every PGN published on Chess-Results for each player with a FIDE ID'
+              }
+            >
+              {pgnBusy ? <LoaderCircle size={15} className="spin" /> : <Globe size={15} />}
+              {isEs ? 'Traer PGNs del torneo' : 'Fetch tournament PGNs'}
+            </button>
+            <button
+              type="button"
+              className="button button--outline button--sm"
+              onClick={() => syncTournaments(false)}
+              disabled={busy || !eligible.length}
+              title={
+                isEs
+                  ? 'Buscar e importar todos los torneos publicados de cada jugador para completar estadísticas'
+                  : 'Find and import every published tournament for each player to complete statistics'
+              }
+            >
+              {tournamentBusy ? <LoaderCircle size={15} className="spin" /> : <Trophy size={15} />}
+              {isEs ? 'Traer torneos de jugadores' : 'Fetch player tournaments'}
+            </button>
+          </div>
         </div>
-        <div className="row-actions">
-          <button
-            type="button"
-            className="button button--outline button--sm"
-            onClick={syncPgns}
-            disabled={busy || !eligible.length}
-            title={
-              isEs
-                ? 'Descargar todos los PGNs publicados en Chess-Results para cada jugador con FIDE ID'
-                : 'Download every PGN published on Chess-Results for each player with a FIDE ID'
-            }
-          >
-            {pgnBusy ? <LoaderCircle size={15} className="spin" /> : <Globe size={15} />}
-            {isEs ? 'Traer PGNs del torneo' : 'Fetch tournament PGNs'}
-          </button>
-          <button
-            type="button"
-            className="button button--outline button--sm"
-            onClick={() => syncTournaments(false)}
-            disabled={busy || !eligible.length}
-            title={
-              isEs
-                ? 'Buscar e importar todos los torneos publicados de cada jugador para completar estadísticas'
-                : 'Find and import every published tournament for each player to complete statistics'
-            }
-          >
-            {tournamentBusy ? <LoaderCircle size={15} className="spin" /> : <Trophy size={15} />}
-            {isEs ? 'Traer torneos de jugadores' : 'Fetch player tournaments'}
-          </button>
-        </div>
+
+        {pendingSync && !tournamentBusy ? (
+          <div className="inline-alert inline-alert--warning sync-resume-banner">
+            <Trophy size={18} />
+            <span className="sync-resume-banner__text">
+              {isEs
+                ? `Búsqueda pendiente: ${pendingSync.searched.length}/${pendingSync.fideIds.length} jugadores revisados · ${pendingSync.candidates.length} torneos encontrados · ${pendingSync.imported.length} importados.`
+                : `Pending search: ${pendingSync.searched.length}/${pendingSync.fideIds.length} players checked · ${pendingSync.candidates.length} tournaments found · ${pendingSync.imported.length} imported.`}
+            </span>
+            <div className="sync-resume-banner__actions">
+              <button
+                type="button"
+                className="button button--outline button--sm"
+                onClick={() => syncTournaments(true)}
+                disabled={busy}
+              >
+                {isEs ? 'Continuar' : 'Resume'}
+              </button>
+              <button
+                type="button"
+                className="button button--ghost button--sm"
+                onClick={discardPendingSync}
+                disabled={busy}
+              >
+                {isEs ? 'Descartar' : 'Discard'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {pgnProgress ? (
+          <div className="async-progress-panel" role="status" aria-live="polite">
+            <div className="async-progress-panel__head">
+              <strong>
+                {pgnProgress.index}/{pgnProgress.total} · {pgnProgress.name} · FIDE {pgnProgress.fideId}
+              </strong>
+              <span>{pgnPercent}%</span>
+            </div>
+            <div className="async-progress-bar">
+              <div className="async-progress-bar__fill" style={{ width: `${Math.max(3, pgnPercent)}%` }} />
+            </div>
+            <div className="fide-progress__meta">
+              <span>{pgnStageLabel}</span>
+              <span>
+                +{pgnProgress.added} {isEs ? 'nuevas' : 'new'} · {pgnProgress.duplicates}{' '}
+                {isEs ? 'ya existían' : 'already saved'}
+                {pgnProgress.failed ? ` · ${pgnProgress.failed} ${isEs ? 'avisos' : 'warnings'}` : ''}
+              </span>
+              <span>{formatDuration(pgnElapsed)}</span>
+              <button
+                type="button"
+                className="button button--outline button--xs"
+                onClick={() => pgnAbortRef.current?.abort()}
+              >
+                <Square size={12} /> {isEs ? 'Detener' : 'Stop'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {tournamentProgress ? (
+          <div className="async-progress-panel" role="status" aria-live="polite">
+            <div className="async-progress-panel__head">
+              <strong>
+                {tournamentProgress.index}/{tournamentProgress.total} · {tournamentProgress.label}
+              </strong>
+              <span>{tournamentPercent}%</span>
+            </div>
+            <div className="async-progress-bar">
+              <div
+                className="async-progress-bar__fill"
+                style={{ width: `${Math.max(3, tournamentPercent)}%` }}
+              />
+            </div>
+            <div className="fide-progress__meta">
+              <span>{tournamentStageLabel}</span>
+              <span>
+                {tournamentProgress.found} {isEs ? 'encontrados' : 'found'} · {tournamentProgress.imported}{' '}
+                {isEs ? 'importados' : 'imported'}
+                {tournamentProgress.failed ? ` · ${tournamentProgress.failed} ${isEs ? 'fallidos' : 'failed'}` : ''}
+              </span>
+              <span>{formatDuration(tournamentElapsed)}</span>
+              <button
+                type="button"
+                className="button button--outline button--xs"
+                onClick={() => tournamentAbortRef.current?.abort()}
+              >
+                <Square size={12} /> {isEs ? 'Detener' : 'Stop'}
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
-
-      {pendingSync && !tournamentBusy ? (
-        <div className="inline-alert inline-alert--warning" style={{ marginTop: 12 }}>
-          <Trophy size={18} />
-          <span>
-            {isEs
-              ? `Búsqueda pendiente: ${pendingSync.searched.length}/${pendingSync.fideIds.length} jugadores revisados · ${pendingSync.candidates.length} torneos encontrados · ${pendingSync.imported.length} importados.`
-              : `Pending search: ${pendingSync.searched.length}/${pendingSync.fideIds.length} players checked · ${pendingSync.candidates.length} tournaments found · ${pendingSync.imported.length} imported.`}
-          </span>
-          <button
-            type="button"
-            className="button button--outline button--sm"
-            onClick={() => syncTournaments(true)}
-            disabled={busy}
-          >
-            {isEs ? 'Continuar' : 'Resume'}
-          </button>
-          <button
-            type="button"
-            className="button button--ghost button--sm"
-            onClick={discardPendingSync}
-            disabled={busy}
-          >
-            {isEs ? 'Descartar' : 'Discard'}
-          </button>
-        </div>
-      ) : null}
-
-      {pgnProgress ? (
-        <div className="async-progress-panel" role="status" aria-live="polite">
-          <div className="async-progress-panel__head">
-            <strong>
-              {pgnProgress.index}/{pgnProgress.total} · {pgnProgress.name} · FIDE {pgnProgress.fideId}
-            </strong>
-            <span>{pgnPercent}%</span>
-          </div>
-          <div className="async-progress-bar">
-            <div className="async-progress-bar__fill" style={{ width: `${Math.max(3, pgnPercent)}%` }} />
-          </div>
-          <div className="fide-progress__meta">
-            <span>{pgnStageLabel}</span>
-            <span>
-              +{pgnProgress.added} {isEs ? 'nuevas' : 'new'} · {pgnProgress.duplicates}{' '}
-              {isEs ? 'ya existían' : 'already saved'}
-              {pgnProgress.failed ? ` · ${pgnProgress.failed} ${isEs ? 'avisos' : 'warnings'}` : ''}
-            </span>
-            <span>{formatDuration(pgnElapsed)}</span>
-            <button
-              type="button"
-              className="button button--outline button--xs"
-              onClick={() => pgnAbortRef.current?.abort()}
-            >
-              <Square size={12} /> {isEs ? 'Detener' : 'Stop'}
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {tournamentProgress ? (
-        <div className="async-progress-panel" role="status" aria-live="polite">
-          <div className="async-progress-panel__head">
-            <strong>
-              {tournamentProgress.index}/{tournamentProgress.total} · {tournamentProgress.label}
-            </strong>
-            <span>{tournamentPercent}%</span>
-          </div>
-          <div className="async-progress-bar">
-            <div
-              className="async-progress-bar__fill"
-              style={{ width: `${Math.max(3, tournamentPercent)}%` }}
-            />
-          </div>
-          <div className="fide-progress__meta">
-            <span>{tournamentStageLabel}</span>
-            <span>
-              {tournamentProgress.found} {isEs ? 'encontrados' : 'found'} · {tournamentProgress.imported}{' '}
-              {isEs ? 'importados' : 'imported'}
-              {tournamentProgress.failed ? ` · ${tournamentProgress.failed} ${isEs ? 'fallidos' : 'failed'}` : ''}
-            </span>
-            <span>{formatDuration(tournamentElapsed)}</span>
-            <button
-              type="button"
-              className="button button--outline button--xs"
-              onClick={() => tournamentAbortRef.current?.abort()}
-            >
-              <Square size={12} /> {isEs ? 'Detener' : 'Stop'}
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      <Modal
-        open={Boolean(confirmPrompt)}
-        title={confirmPrompt?.title ?? ''}
-        onClose={() => resolveConfirm(false)}
-        closeLabel={isEs ? 'Cancelar' : 'Cancel'}
-        footer={
-          <>
-            <button type="button" className="button button--ghost" onClick={() => resolveConfirm(false)}>
-              {confirmPrompt?.cancelLabel ?? (isEs ? 'Cancelar' : 'Cancel')}
-            </button>
-            <button type="button" className="button button--primary" onClick={() => resolveConfirm(true)}>
-              {confirmPrompt?.confirmLabel ?? (isEs ? 'Continuar' : 'Continue')}
-            </button>
-          </>
-        }
-      >
-        <div className="inline-alert inline-alert--warning">
-          <AlertCircle size={18} />
-          <span>{confirmPrompt?.message}</span>
-        </div>
-      </Modal>
-    </section>
+    </details>
   )
 }

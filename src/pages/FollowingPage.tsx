@@ -5,6 +5,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   CalendarDays,
+  ChevronDown,
   Globe,
   Heart,
   Link2,
@@ -13,13 +14,14 @@ import {
   Play,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Square,
   Star,
-  Swords,
   Users
 } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link } from 'react-router-dom'
+import { useActivity } from '../contexts/ActivityContext'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
@@ -101,6 +103,7 @@ export function FollowingPage() {
   const { locale } = useLocale()
   const { db, revision, refresh } = useDatabase()
   const { showToast } = useToast()
+  const { beginActivity, updateActivity, endActivity } = useActivity()
   const isEs = locale.startsWith('es')
 
   // Directory listing (includes both followed and not-yet-followed players).
@@ -110,6 +113,7 @@ export function FollowingPage() {
   const [followFilter, setFollowFilter] = useState<FollowFilter>('all')
   const [infoFilter, setInfoFilter] = useState<PlayerInfoFilter>('all')
   const [ageFilter, setAgeFilter] = useState<PlayerAgeFilter>('all')
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
   const [sortKey, setSortKey] = useState<FollowSortKey>('rating')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
   const [page, setPage] = useState(1)
@@ -294,10 +298,22 @@ export function FollowingPage() {
     if (fideNameSearchProgress) return
     const controller = new AbortController()
     fideNameSearchAbortRef.current = controller
+    const actId = 'players-find-fide-ids'
+    beginActivity(actId, {
+      label: isEs ? 'Buscando FIDE IDs por nombre' : 'Finding FIDE IDs by name',
+      percent: 0,
+      onCancel: () => controller.abort()
+    })
     try {
       const result = await db.findFideIdsByName({
         signal: controller.signal,
-        onProgress: (progress) => setFideNameSearchProgress(progress)
+        onProgress: (progress) => {
+          setFideNameSearchProgress(progress)
+          updateActivity(actId, {
+            detail: `${progress.done}/${progress.total} · ${progress.assigned} ${isEs ? 'encontrados' : 'found'}`,
+            percent: Math.round((progress.done / Math.max(1, progress.total)) * 100)
+          })
+        }
       })
       refresh()
       setNoFideLinked(result.remaining)
@@ -323,6 +339,7 @@ export function FollowingPage() {
         'error'
       )
     } finally {
+      endActivity(actId)
       fideNameSearchAbortRef.current = null
       setFideNameSearchProgress(null)
     }
@@ -473,6 +490,13 @@ export function FollowingPage() {
     bulkAbortRef.current = controller
     const queue = [...followedPlayers]
     let totalAdded = 0
+    const actId = 'players-bulk-pgns'
+    beginActivity(actId, {
+      label: isEs ? 'Buscando PGNs de seguidos' : 'Finding followed players PGNs',
+      detail: `0/${queue.length}`,
+      percent: 0,
+      onCancel: () => controller.abort()
+    })
 
     try {
       for (let i = 0; i < queue.length; i += 1) {
@@ -484,6 +508,10 @@ export function FollowingPage() {
           playerName: target.name,
           added: totalAdded,
           phase: 'broadcasts'
+        })
+        updateActivity(actId, {
+          detail: `${i + 1}/${queue.length} · ${target.name}`,
+          percent: Math.round(((i + 1) / Math.max(1, queue.length)) * 100)
         })
         try {
           const summary = await syncPlayerOnlineGames(db, target, {
@@ -514,6 +542,7 @@ export function FollowingPage() {
         totalAdded > 0 ? 'success' : 'info'
       )
     } finally {
+      endActivity(actId)
       bulkAbortRef.current = null
       setBulkSyncProgress(null)
     }
@@ -526,6 +555,13 @@ export function FollowingPage() {
     let updated = 0
     let failed = 0
     const total = fideSyncTargets.length
+    const actId = 'players-bulk-fide'
+    beginActivity(actId, {
+      label: isEs ? 'Actualizando FIDE' : 'Updating FIDE ratings',
+      detail: `0/${total}`,
+      percent: 0,
+      onCancel: () => controller.abort()
+    })
 
     try {
       for (let i = 0; i < total; i += 1) {
@@ -537,6 +573,10 @@ export function FollowingPage() {
           playerName: target.name,
           updated,
           failed
+        })
+        updateActivity(actId, {
+          detail: `${i + 1}/${total} · ${target.name}`,
+          percent: Math.round(((i + 1) / Math.max(1, total)) * 100)
         })
         try {
           const result = await refreshPlayerFideProfile(db, target.id, target.fideId, controller.signal)
@@ -564,6 +604,7 @@ export function FollowingPage() {
         : `FIDE updated: ${updated} ${updated === 1 ? 'player' : 'players'}${failed ? `, ${failed} failed` : ''}.`
       showToast(isEs ? summaryEs : summaryEn, failed === 0 && updated > 0 ? 'success' : 'info')
     } finally {
+      endActivity(actId)
       fideAbortRef.current = null
       setFideSyncProgress(null)
     }
@@ -573,10 +614,22 @@ export function FollowingPage() {
     if (ageSyncProgress || fideSyncProgress || bulkSyncProgress || syncingPlayerId) return
     const controller = new AbortController()
     ageAbortRef.current = controller
+    const actId = 'players-bulk-ages'
+    beginActivity(actId, {
+      label: isEs ? 'Completando edades FIDE' : 'Completing FIDE birth years',
+      percent: 0,
+      onCancel: () => controller.abort()
+    })
     try {
       const result = await db.syncFideBirthYears({
         signal: controller.signal,
-        onProgress: (progress) => setAgeSyncProgress(progress)
+        onProgress: (progress) => {
+          setAgeSyncProgress(progress)
+          updateActivity(actId, {
+            detail: `${progress.done}/${progress.total} · ${progress.updated} ok`,
+            percent: Math.round((progress.done / Math.max(1, progress.total)) * 100)
+          })
+        }
       })
       refresh()
       setMissingBirthYears(db.countPlayersMissingBirthYear())
@@ -598,6 +651,7 @@ export function FollowingPage() {
         'error'
       )
     } finally {
+      endActivity(actId)
       ageAbortRef.current = null
       setAgeSyncProgress(null)
     }
@@ -730,6 +784,12 @@ export function FollowingPage() {
     `${favFilter}:${gamesColorFilter}:${gamesSortOrder}:${filteredLinkedGames.length}`
   )
 
+  const extraFilterCount =
+    (federation !== 'all' ? 1 : 0) +
+    (ageFilter !== 'all' ? 1 : 0) +
+    (infoFilter !== 'all' ? 1 : 0) +
+    (followFilter === 'unfollowed' ? 1 : 0)
+  const maintenanceCount = missingBirthYears + noFideLinked
   const hasFilters =
     Boolean(deferredQuery.trim()) ||
     federation !== 'all' ||
@@ -748,165 +808,155 @@ export function FollowingPage() {
           <p>{intl.formatMessage({ id: 'following.subtitle' })}</p>
         </div>
         <div className="row-actions">
-          <PlayersHubNav />
-          <button
-            type="button"
-            className="button button--outline"
-            onClick={openDedupe}
-            disabled={dedupeBusy}
-            title={
-              isEs
-                ? 'Buscar y fusionar jugadores duplicados de forma segura'
-                : 'Find and safely merge duplicate players'
-            }
-          >
-            <GitMerge size={16} />
-            {isEs ? 'Deduplicar jugadores' : 'Merge duplicates'}
-          </button>
-          {followedPlayers.length > 0 ? (
-            <>
-              {fideSyncProgress ? (
+          {fideSyncProgress ? (
+            <button
+              type="button"
+              className="button button--outline button--sm"
+              onClick={() => fideAbortRef.current?.abort()}
+            >
+              <Square size={14} />
+              {isEs ? 'Detener FIDE' : 'Stop FIDE'}
+            </button>
+          ) : null}
+          {bulkSyncProgress ? (
+            <button
+              type="button"
+              className="button button--outline button--sm"
+              onClick={() => bulkAbortRef.current?.abort()}
+            >
+              <Square size={14} />
+              {isEs ? 'Detener PGNs' : 'Stop PGN sync'}
+            </button>
+          ) : followedPlayers.length > 0 ? (
+            <button
+              type="button"
+              className="button button--primary button--sm"
+              onClick={syncAllPlayersPgns}
+              disabled={Boolean(syncingPlayerId) || Boolean(fideSyncProgress)}
+              title={
+                isEs
+                  ? 'Buscar automáticamente partidas PGN en Chess-Results, Lichess y Chess.com para todos los jugadores seguidos'
+                  : 'Automatically search Chess-Results, Lichess, and Chess.com PGNs for every followed player'
+              }
+            >
+              <Globe size={15} />
+              {isEs
+                ? `Buscar PGNs (${followedPlayers.length})`
+                : `Find PGNs (${followedPlayers.length})`}
+            </button>
+          ) : null}
+          {ageSyncProgress ? (
+            <button
+              type="button"
+              className="button button--outline button--sm"
+              onClick={() => ageAbortRef.current?.abort()}
+            >
+              <Square size={14} />
+              {isEs ? 'Detener edades' : 'Stop ages'}
+            </button>
+          ) : null}
+          {fideNameSearchProgress ? (
+            <button
+              type="button"
+              className="button button--outline button--sm"
+              onClick={() => fideNameSearchAbortRef.current?.abort()}
+            >
+              <Square size={14} />
+              {isEs ? 'Detener búsqueda FIDE' : 'Stop FIDE search'}
+            </button>
+          ) : null}
+          {totalPlayers >= 2 ? (
+            <Link to="/following/compare?mode=sim" className="button button--outline button--sm">
+              <Play size={15} />
+              {isEs ? 'Simular' : 'Simulate'}
+            </Link>
+          ) : null}
+          <details className="action-menu">
+            <summary className="button button--outline button--sm">
+              {isEs ? 'Herramientas FIDE' : 'FIDE & data'}
+              {maintenanceCount > 0 ? <span className="soft-badge">{formatNumber(maintenanceCount, locale)}</span> : null}
+              <ChevronDown size={14} />
+            </summary>
+            <div className="action-menu__list">
+              {followedPlayers.length > 0 ? (
                 <button
                   type="button"
-                  className="button button--outline"
-                  onClick={() => fideAbortRef.current?.abort()}
-                >
-                  <Square size={15} />
-                  {isEs ? 'Detener FIDE' : 'Stop FIDE'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="button button--outline"
-                  onClick={syncAllFideRatings}
+                  className="action-menu__item"
+                  onClick={(e) => {
+                    e.currentTarget.closest('details')?.removeAttribute('open')
+                    void syncAllFideRatings()
+                  }}
                   disabled={
                     Boolean(syncingPlayerId) ||
                     Boolean(bulkSyncProgress) ||
+                    Boolean(fideSyncProgress) ||
                     fideSyncTargets.length === 0
                   }
-                  title={
-                    isEs
-                      ? 'Descargar y guardar el Elo FIDE (clásico, rápido y blitz), título, federación y año de nacimiento de todos los jugadores que sigues con FIDE ID'
-                      : 'Download and save FIDE ratings (standard, rapid, blitz), title, federation and birth year for every followed player with a FIDE ID'
-                  }
                 >
-                  <RefreshCw size={16} />
+                  <RefreshCw size={14} />
                   {isEs
-                    ? `Actualizar FIDE (${fideSyncTargets.length})`
-                    : `Update FIDE (${fideSyncTargets.length})`}
+                    ? `Actualizar Elo FIDE (${fideSyncTargets.length})`
+                    : `Update FIDE Elo (${fideSyncTargets.length})`}
                 </button>
-              )}
-              {bulkSyncProgress ? (
+              ) : null}
+              {missingBirthYears > 0 ? (
                 <button
                   type="button"
-                  className="button button--outline"
-                  onClick={() => bulkAbortRef.current?.abort()}
-                >
-                  <Square size={15} />
-                  {isEs ? 'Detener búsqueda' : 'Stop sync'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="button button--outline"
-                  onClick={syncAllPlayersPgns}
+                  className="action-menu__item"
+                  onClick={(e) => {
+                    e.currentTarget.closest('details')?.removeAttribute('open')
+                    void syncFideBirthYears()
+                  }}
                   disabled={
                     Boolean(syncingPlayerId) ||
+                    Boolean(bulkSyncProgress) ||
                     Boolean(fideSyncProgress) ||
-                    followedPlayers.length === 0
-                  }
-                  title={
-                    isEs
-                      ? 'Buscar automáticamente partidas PGN en Lichess Broadcasts (OTB), Lichess y Chess.com para todos los jugadores que sigues'
-                      : 'Automatically search Lichess Broadcasts (OTB), Lichess, and Chess.com for every followed player'
+                    Boolean(ageSyncProgress)
                   }
                 >
-                  <Globe size={16} />
+                  <CalendarDays size={14} />
                   {isEs
-                    ? `Buscar PGNs (${followedPlayers.length})`
-                    : `Find PGNs (${followedPlayers.length})`}
+                    ? `Completar edades FIDE (${missingBirthYears})`
+                    : `Complete FIDE ages (${missingBirthYears})`}
                 </button>
-              )}
-            </>
-          ) : null}
-          {missingBirthYears > 0 ? (
-            ageSyncProgress ? (
+              ) : null}
+              {noFideLinked > 0 ? (
+                <button
+                  type="button"
+                  className="action-menu__item"
+                  onClick={(e) => {
+                    e.currentTarget.closest('details')?.removeAttribute('open')
+                    void searchFideByName()
+                  }}
+                  disabled={Boolean(fideNameSearchProgress)}
+                >
+                  <Search size={14} />
+                  {isEs
+                    ? `Buscar FIDE IDs (${noFideLinked})`
+                    : `Find FIDE IDs (${noFideLinked})`}
+                </button>
+              ) : null}
               <button
                 type="button"
-                className="button button--outline"
-                onClick={() => ageAbortRef.current?.abort()}
+                className="action-menu__item"
+                onClick={(e) => {
+                  e.currentTarget.closest('details')?.removeAttribute('open')
+                  openDedupe()
+                }}
+                disabled={dedupeBusy}
               >
-                <Square size={15} />
-                {isEs ? 'Detener edades' : 'Stop ages'}
+                <GitMerge size={14} />
+                {isEs ? 'Deduplicar jugadores' : 'Merge duplicates'}
               </button>
-            ) : (
-              <button
-                type="button"
-                className="button button--outline"
-                onClick={syncFideBirthYears}
-                disabled={
-                  Boolean(syncingPlayerId) ||
-                  Boolean(bulkSyncProgress) ||
-                  Boolean(fideSyncProgress)
-                }
-                title={
-                  isEs
-                    ? 'Completar el año de nacimiento desde la lista mensual de FIDE para todos los jugadores con FIDE ID. No envía datos personales.'
-                    : 'Fill birth years from the monthly FIDE list for every player with a FIDE ID. No personal data is sent.'
-                }
-              >
-                <CalendarDays size={16} />
-                {isEs
-                  ? `Completar edades FIDE (${missingBirthYears})`
-                  : `Complete FIDE ages (${missingBirthYears})`}
-              </button>
-            )
-          ) : null}
-          {noFideLinked > 0 ? (
-            fideNameSearchProgress ? (
-              <button
-                type="button"
-                className="button button--outline"
-                onClick={() => fideNameSearchAbortRef.current?.abort()}
-              >
-                <Square size={15} />
-                {isEs ? 'Detener búsqueda FIDE' : 'Stop FIDE search'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="button button--outline"
-                onClick={searchFideByName}
-                title={
-                  isEs
-                    ? 'Buscar el FIDE ID por nombre en la lista oficial para jugadores nuevos que ya tienen partidas'
-                    : 'Find the FIDE ID by name in the official list for new players who already have games'
-                }
-              >
-                <Search size={16} />
-                {isEs
-                  ? `Buscar FIDE IDs (${noFideLinked})`
-                  : `Find FIDE IDs (${noFideLinked})`}
-              </button>
-            )
-          ) : null}
-          {totalPlayers >= 2 ? (
-            <>
-              <Link to="/following/compare?mode=sim" className="button button--outline">
-                <Play size={16} />
-                {isEs ? 'Simular partida' : 'Simulate match'}
-              </Link>
-              <Link to="/following/compare" className="button button--primary">
-                <Swords size={17} />
-                {locale.startsWith('es') ? 'Comparar (IA)' : 'Compare (AI)'}
-              </Link>
-            </>
-          ) : null}
+            </div>
+          </details>
         </div>
       </header>
 
+      <PlayersHubNav />
+
       {bulkSyncProgress ? (
-        <section className="batch-bar" style={{ marginBottom: '1rem' }}>
+        <section className="batch-bar">
           <div className="batch-bar__info">
             <span className="kicker">
               <Globe size={13} /> Lichess + Chess.com
@@ -933,7 +983,7 @@ export function FollowingPage() {
       ) : null}
 
       {fideSyncProgress ? (
-        <section className="batch-bar" style={{ marginBottom: '1rem' }}>
+        <section className="batch-bar">
           <div className="batch-bar__info">
             <span className="kicker">
               <RefreshCw size={13} /> FIDE
@@ -963,7 +1013,7 @@ export function FollowingPage() {
       ) : null}
 
       {ageSyncProgress ? (
-        <section className="batch-bar" style={{ marginBottom: '1rem' }}>
+        <section className="batch-bar">
           <div className="batch-bar__info">
             <span className="kicker">
               <CalendarDays size={13} /> FIDE
@@ -997,7 +1047,7 @@ export function FollowingPage() {
       ) : null}
 
       {fideNameSearchProgress ? (
-        <section className="batch-bar" style={{ marginBottom: '1rem' }}>
+        <section className="batch-bar">
           <div className="batch-bar__info">
             <span className="kicker">
               <Search size={13} /> FIDE
@@ -1087,67 +1137,23 @@ export function FollowingPage() {
               </label>
 
               <div className="follow-sort-controls">
-                {federations.length > 1 ? (
-                  <label className="follow-select-field">
-                    <span>{isEs ? 'País' : 'Fed'}</span>
-                    <select value={federation} onChange={(event) => setFederation(event.target.value)}>
-                      <option value="all">{isEs ? 'Todos' : 'All'}</option>
-                      {federations.map((row) => (
-                        <option key={row.federation} value={row.federation}>
-                          {row.federation} ({formatNumber(row.count, locale)})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : null}
-
-                <label className="follow-select-field">
-                  <Heart size={13} />
-                  <span>{isEs ? 'Seguimiento' : 'Follow'}</span>
-                  <select
-                    value={followFilter}
-                    onChange={(event) => setFollowFilter(event.target.value as FollowFilter)}
+                <div className="mode-switch" role="group" aria-label={isEs ? 'Seguimiento' : 'Follow filter'}>
+                  <button
+                    type="button"
+                    className={cx('mode-switch__btn', followFilter === 'all' && 'is-active')}
+                    onClick={() => setFollowFilter('all')}
                   >
-                    <option value="all">{isEs ? 'Todos' : 'All'}</option>
-                    <option value="followed">
-                      {isEs ? 'Seguidos' : 'Followed'} ({followedPlayers.length})
-                    </option>
-                    <option value="unfollowed">{isEs ? 'No seguidos' : 'Not followed'}</option>
-                  </select>
-                </label>
-
-                <label className="follow-select-field">
-                  <Globe size={13} />
-                  <span>{isEs ? 'Información' : 'Info'}</span>
-                  <select
-                    value={infoFilter}
-                    onChange={(event) => setInfoFilter(event.target.value as PlayerInfoFilter)}
+                    {isEs ? 'Todos' : 'All'}
+                  </button>
+                  <button
+                    type="button"
+                    className={cx('mode-switch__btn', followFilter === 'followed' && 'is-active')}
+                    onClick={() => setFollowFilter('followed')}
                   >
-                    <option value="all">{isEs ? 'Todos' : 'All'}</option>
-                    <option value="with">
-                      {isEs ? 'Con información' : 'With info'}
-                    </option>
-                    <option value="tournaments">{isEs ? 'Solo torneos' : 'Tournaments only'}</option>
-                    <option value="pgns">{isEs ? 'Solo PGNs' : 'PGNs only'}</option>
-                    <option value="both">{isEs ? 'Torneos y PGNs' : 'Tournaments & PGNs'}</option>
-                    <option value="without">{isEs ? 'Sin información' : 'Without info'}</option>
-                  </select>
-                </label>
-
-                <label className="follow-select-field">
-                  <Users size={13} />
-                  <span>{isEs ? 'Edad' : 'Age'}</span>
-                  <select
-                    value={ageFilter}
-                    onChange={(event) => setAgeFilter(event.target.value as PlayerAgeFilter)}
-                  >
-                    {ageGroupOptions(isEs).map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <Heart size={13} />
+                    {isEs ? 'Seguidos' : 'Followed'} ({followedPlayers.length})
+                  </button>
+                </div>
 
                 <label className="follow-select-field">
                   <ArrowUpDown size={13} />
@@ -1182,32 +1188,107 @@ export function FollowingPage() {
                 >
                   {sortDir === 'desc' ? <ArrowDown size={14} /> : <ArrowUp size={14} />}
                 </button>
+
+                <button
+                  type="button"
+                  className={cx('button button--outline button--sm', (showMoreFilters || extraFilterCount > 0) && 'is-arrow-active')}
+                  onClick={() => setShowMoreFilters((v) => !v)}
+                  aria-expanded={showMoreFilters || extraFilterCount > 0}
+                >
+                  <SlidersHorizontal size={14} />
+                  <span>{isEs ? 'Filtros' : 'Filters'}</span>
+                  {extraFilterCount > 0 ? <span className="soft-badge">{extraFilterCount}</span> : null}
+                </button>
+
+                <span className="result-count">
+                  {query !== deferredQuery ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : null}
+                  {isEs
+                    ? `${formatNumber(result.total, locale)} ${result.total === 1 ? 'jugador' : 'jugadores'}`
+                    : `${formatNumber(result.total, locale)} ${result.total === 1 ? 'player' : 'players'}`}
+                </span>
+                {hasFilters ? (
+                  <button
+                    type="button"
+                    className="button button--ghost button--sm"
+                    onClick={() => {
+                      setQuery('')
+                      setFederation('all')
+                      setFollowFilter('all')
+                      setInfoFilter('all')
+                      setAgeFilter('all')
+                    }}
+                  >
+                    {isEs ? 'Limpiar' : 'Clear'}
+                  </button>
+                ) : null}
               </div>
             </div>
 
-            <div className="toolbar" style={{ padding: 0, border: 0, background: 'transparent' }}>
-              <span className="result-count">
-                {query !== deferredQuery ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : null}
-                {isEs
-                  ? `${formatNumber(result.total, locale)} ${result.total === 1 ? 'jugador' : 'jugadores'}`
-                  : `${formatNumber(result.total, locale)} ${result.total === 1 ? 'player' : 'players'}`}
-              </span>
-              {hasFilters ? (
-                <button
-                  type="button"
-                  className="button button--ghost button--sm"
-                  onClick={() => {
-                    setQuery('')
-                    setFederation('all')
-                    setFollowFilter('all')
-                    setInfoFilter('all')
-                    setAgeFilter('all')
-                  }}
-                >
-                  {isEs ? 'Limpiar filtros' : 'Clear filters'}
-                </button>
-              ) : null}
-            </div>
+            {showMoreFilters || extraFilterCount > 0 ? (
+              <div className="follow-extra-filters">
+                {federations.length > 1 ? (
+                  <label className="follow-select-field">
+                    <span>{isEs ? 'País' : 'Fed'}</span>
+                    <select value={federation} onChange={(event) => setFederation(event.target.value)}>
+                      <option value="all">{isEs ? 'Todos' : 'All'}</option>
+                      {federations.map((row) => (
+                        <option key={row.federation} value={row.federation}>
+                          {row.federation} ({formatNumber(row.count, locale)})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+
+                <label className="follow-select-field">
+                  <Users size={13} />
+                  <span>{isEs ? 'Edad' : 'Age'}</span>
+                  <select
+                    value={ageFilter}
+                    onChange={(event) => setAgeFilter(event.target.value as PlayerAgeFilter)}
+                  >
+                    {ageGroupOptions(isEs).map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="follow-select-field">
+                  <Globe size={13} />
+                  <span>{isEs ? 'Información' : 'Info'}</span>
+                  <select
+                    value={infoFilter}
+                    onChange={(event) => setInfoFilter(event.target.value as PlayerInfoFilter)}
+                  >
+                    <option value="all">{isEs ? 'Todos' : 'All'}</option>
+                    <option value="with">
+                      {isEs ? 'Con información' : 'With info'}
+                    </option>
+                    <option value="tournaments">{isEs ? 'Solo torneos' : 'Tournaments only'}</option>
+                    <option value="pgns">{isEs ? 'Solo PGNs' : 'PGNs only'}</option>
+                    <option value="both">{isEs ? 'Torneos y PGNs' : 'Tournaments & PGNs'}</option>
+                    <option value="without">{isEs ? 'Sin información' : 'Without info'}</option>
+                  </select>
+                </label>
+
+                <label className="follow-select-field">
+                  <Heart size={13} />
+                  <span>{isEs ? 'Seguimiento' : 'Follow'}</span>
+                  <select
+                    value={followFilter}
+                    onChange={(event) => setFollowFilter(event.target.value as FollowFilter)}
+                  >
+                    <option value="all">{isEs ? 'Todos' : 'All'}</option>
+                    <option value="followed">
+                      {isEs ? 'Seguidos' : 'Followed'} ({followedPlayers.length})
+                    </option>
+                    <option value="unfollowed">{isEs ? 'No seguidos' : 'Not followed'}</option>
+                  </select>
+                </label>
+              </div>
+            ) : null}
           </div>
 
           {result.total ? (
@@ -1271,17 +1352,26 @@ export function FollowingPage() {
                       const arch = archetypeMap.get(player.id) ?? null
                       const ageGroup = ageGroupFromBirthYear(player.birthYear ?? fide?.birthYear)
                       const age = ageFromBirthYear(player.birthYear ?? fide?.birthYear)
-                      const eloText = fide
+                      const primaryElo = fide?.standard
+                        ? formatNumber(fide.standard, locale)
+                        : fide?.rapid
+                          ? `R ${fide.rapid}`
+                          : fide?.blitz
+                            ? `B ${fide.blitz}`
+                            : player.fideRating
+                              ? formatNumber(player.fideRating, locale)
+                              : '—'
+                      const secondaryEloParts = fide
                         ? [
-                            fide.standard ? `S ${fide.standard}` : null,
-                            fide.rapid ? `R ${fide.rapid}` : null,
-                            fide.blitz ? `B ${fide.blitz}` : null
-                          ]
-                            .filter(Boolean)
-                            .join(' · ') || '—'
-                        : player.fideRating
-                          ? formatNumber(player.fideRating, locale)
-                          : '—'
+                            fide.standard && fide.rapid ? `R ${fide.rapid}` : null,
+                            (fide.standard || fide.rapid) && fide.blitz ? `B ${fide.blitz}` : null
+                          ].filter(Boolean)
+                        : []
+                      const secondaryEloText = secondaryEloParts.length
+                        ? secondaryEloParts.join(' · ')
+                        : player.rating && player.rating !== player.fideRating
+                          ? `Est. ${formatNumber(player.rating, locale)}`
+                          : null
                       return (
                         <tr
                           key={player.id}
@@ -1297,17 +1387,17 @@ export function FollowingPage() {
                             <Link to={`/following/${player.id}`} className="follow-table__player">
                               <span className="follow-table__avatar">{player.name.slice(0, 1)}</span>
                               <span className="follow-table__name">
-                                <strong>
+                                <strong className="follow-table__title-line">
                                   {isPrimary ? (
-                                    <span className="primary-fav-badge" style={{ marginRight: 6 }}>
+                                    <span className="primary-fav-badge">
                                       ★ {isEs ? 'Principal' : 'Primary'}
                                     </span>
                                   ) : null}
-                                  {player.name}
+                                  <span>{player.name}</span>
                                 </strong>
-                                <small>
+                                <small className="follow-table__submeta">
                                   {player.title ? (
-                                    <span className="title-badge" style={{ marginRight: 6 }}>
+                                    <span className="title-badge">
                                       {player.title}
                                     </span>
                                   ) : null}
@@ -1321,12 +1411,14 @@ export function FollowingPage() {
                                     </span>
                                   ) : null}
                                   {arch ? (
-                                    <span className="archetype-pill archetype-pill--sm" style={{ marginRight: 6 }}>
+                                    <span className="archetype-pill archetype-pill--sm">
                                       <ArchetypeIcon id={arch.id} size={11} />
                                       {isEs ? arch.nameEs : arch.nameEn}
                                     </span>
                                   ) : null}
-                                  {player.club ?? player.latestTournament ?? (hasPlayerInfo(player) ? '—' : isEs ? 'Sin información' : 'No info')}
+                                  <span className="follow-table__club">
+                                    {player.club ?? player.latestTournament ?? (hasPlayerInfo(player) ? '—' : isEs ? 'Sin información' : 'No info')}
+                                  </span>
                                 </small>
                               </span>
                             </Link>
@@ -1335,15 +1427,13 @@ export function FollowingPage() {
                             className="follow-table__hide-mobile follow-table__col-elo"
                             title={
                               isEs
-                                ? 'Elo FIDE real. La estimación desde torneos aparece como secundaria.'
-                                : 'Real FIDE rating. The tournament estimate is shown as secondary.'
+                                ? 'Elo FIDE real (STD, con rápido/blitz o estimado secundario).'
+                                : 'Official FIDE rating (STD, with rapid/blitz or estimate below).'
                             }
                           >
                             <div className="rating-stack">
-                              <strong>{eloText}</strong>
-                              {player.rating && player.rating !== player.fideRating ? (
-                                <small>Est. {formatNumber(player.rating, locale)}</small>
-                              ) : null}
+                              <strong>{primaryElo}</strong>
+                              {secondaryEloText ? <small>{secondaryEloText}</small> : null}
                             </div>
                           </td>
                           <td
@@ -1409,14 +1499,6 @@ export function FollowingPage() {
                                   <Globe size={15} />
                                 )}
                               </button>
-                              <Link
-                                to={`/following/${player.id}`}
-                                className="icon-button"
-                                title={isEs ? 'Ver perfil' : 'Open profile'}
-                                aria-label={isEs ? 'Ver perfil' : 'Open profile'}
-                              >
-                                <ArrowRight size={16} />
-                              </Link>
                               <button
                                 type="button"
                                 className={cx('follow-button', player.isFollowed && 'is-following')}
@@ -1502,48 +1584,61 @@ export function FollowingPage() {
             </div>
             <div className="row-actions">
               <span className="result-count">
-                {gamesLoading ? linkedGamesCount : filteredLinkedGames.length}
+                {(() => {
+                  const count = gamesLoading ? linkedGamesCount : filteredLinkedGames.length
+                  return `${formatNumber(count, locale)} ${isEs ? (count === 1 ? 'partida' : 'partidas') : count === 1 ? 'game' : 'games'}`
+                })()}
               </span>
-              {unlinkedGames > 0 ? (
-                <span className="result-count">
-                  {formatNumber(unlinkedGames, locale)} {isEs ? 'sin vínculos' : 'unlinked'}
-                </span>
-              ) : null}
-              {unlinkedGames > 0 ? (
-                <Link to="/analysis?link=unlinked" className="button button--ghost button--sm">
-                  {isEs ? 'Ver sin vínculos' : 'View unlinked'}
-                </Link>
-              ) : null}
-              {partialGames > 0 ? (
-                <span className="result-count">
-                  {formatNumber(partialGames, locale)} {isEs ? 'incompletas' : 'incomplete'}
-                </span>
-              ) : null}
-              {partialGames > 0 ? (
-                <Link to="/analysis?link=partial" className="button button--ghost button--sm">
-                  {isEs ? 'Ver incompletas' : 'View incomplete'}
-                </Link>
-              ) : null}
-              <button
-                type="button"
-                className="button button--outline"
-                onClick={runAutoLink}
-                disabled={autoLinkBusy || gamesLoading}
-                title={
-                  isEs
-                    ? 'Intenta vincular las partidas por FIDE ID, nombre y torneo'
-                    : 'Try to link games by FIDE ID, name and tournament'
-                }
-              >
-                {autoLinkBusy ? <LoaderCircle size={16} className="spin" /> : <GitMerge size={16} />}
-                {autoLinkBusy
-                  ? isEs
-                    ? 'Vinculando…'
-                    : 'Linking…'
-                  : isEs
-                    ? 'Vincular automáticamente'
-                    : 'Auto-link games'}
-              </button>
+              <details className="action-menu">
+                <summary className="button button--outline button--sm">
+                  {autoLinkBusy ? <LoaderCircle size={14} className="spin" /> : <Link2 size={14} />}
+                  <span>{isEs ? 'Vínculos' : 'Linking'}</span>
+                  {unlinkedGames + partialGames > 0 ? (
+                    <span className="soft-badge">{formatNumber(unlinkedGames + partialGames, locale)}</span>
+                  ) : null}
+                  <ChevronDown size={14} />
+                </summary>
+                <div className="action-menu__list">
+                  <button
+                    type="button"
+                    className="action-menu__item"
+                    onClick={(e) => {
+                      e.currentTarget.closest('details')?.removeAttribute('open')
+                      void runAutoLink()
+                    }}
+                    disabled={autoLinkBusy || gamesLoading}
+                  >
+                    <GitMerge size={14} />
+                    {autoLinkBusy
+                      ? isEs
+                        ? 'Vinculando…'
+                        : 'Linking…'
+                      : isEs
+                        ? 'Vincular automáticamente'
+                        : 'Auto-link games'}
+                  </button>
+                  {unlinkedGames > 0 ? (
+                    <Link
+                      to="/analysis?link=unlinked"
+                      className="action-menu__item"
+                      onClick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}
+                    >
+                      <Link2 size={14} />
+                      {isEs ? `Ver sin vínculos (${unlinkedGames})` : `View unlinked (${unlinkedGames})`}
+                    </Link>
+                  ) : null}
+                  {partialGames > 0 ? (
+                    <Link
+                      to="/analysis?link=partial"
+                      className="action-menu__item"
+                      onClick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}
+                    >
+                      <Link2 size={14} />
+                      {isEs ? `Ver incompletas (${partialGames})` : `View incomplete (${partialGames})`}
+                    </Link>
+                  ) : null}
+                </div>
+              </details>
             </div>
           </div>
           {followedPlayers.length > 1 ? (
@@ -1722,7 +1817,7 @@ export function FollowingPage() {
                 ? `Se fusionarán ${dedupePreview.duplicatesRemoved} jugadores en ${dedupePreview.groups.length} grupos. La base pasará de ${formatNumber(dedupePreview.playersBefore, locale)} a ${formatNumber(dedupePreview.playersAfter, locale)} jugadores.`
                 : `${dedupePreview.duplicatesRemoved} players will be merged into ${dedupePreview.groups.length} groups. The database will go from ${formatNumber(dedupePreview.playersBefore, locale)} to ${formatNumber(dedupePreview.playersAfter, locale)} players.`}
             </p>
-            <label className="batch-toggle" style={{ marginBottom: 12 }}>
+            <label className="batch-toggle">
               <input
                 type="checkbox"
                 checked={enrichBeforeDedupe}
@@ -1735,7 +1830,7 @@ export function FollowingPage() {
                   : 'Find FIDE IDs in games before merging'}
               </span>
             </label>
-            <div className="inline-alert" style={{ marginBottom: 12 }}>
+            <div className="inline-alert inline-alert--info">
               {isEs
                 ? 'Solo se fusionan coincidencias seguras: mismo FIDE ID, o mismo nombre con federación y año compatibles. Se conservan seguidores, partidas, torneos, clubes y análisis.'
                 : 'Only safe matches are merged: same FIDE ID, or same name with compatible federation and birth year. Follows, games, tournaments, clubs and analyses are preserved.'}

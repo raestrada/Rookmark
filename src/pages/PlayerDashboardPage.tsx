@@ -1245,23 +1245,25 @@ export function PlayerDashboardPage() {
         </div>
       </header>
 
-      <div className="time-control-toolbar">
-        <span className="filter-label">{isEs ? 'Modalidad' : 'Time control'}</span>
-        <TimeControlFilter
-          value={timeControlFilter}
-          onChange={setTimeControlFilter}
-          counts={timeControlCounts}
-        />
-        <span className="time-control-toolbar__hint">
-          {timeControlFilter !== 'all' && timeFilteredGames.length === 0
-            ? isEs
-              ? 'Sin partidas en esta modalidad. Cambia a Total para ver todas.'
-              : 'No games in this time control. Switch to Total to see all.'
-            : isEs
-              ? 'Métricas y análisis calculados con la modalidad seleccionada.'
-              : 'Metrics and analysis computed for the selected time control.'}
-        </span>
-      </div>
+      {activeTab !== 'tournaments' ? (
+        <div className="time-control-toolbar">
+          <span className="filter-label">{isEs ? 'Modalidad' : 'Time control'}</span>
+          <TimeControlFilter
+            value={timeControlFilter}
+            onChange={setTimeControlFilter}
+            counts={timeControlCounts}
+          />
+          <span className="time-control-toolbar__hint">
+            {timeControlFilter !== 'all' && timeFilteredGames.length === 0
+              ? isEs
+                ? 'Sin partidas en esta modalidad. Cambia a Total para ver todas.'
+                : 'No games in this time control. Switch to Total to see all.'
+              : isEs
+                ? 'Métricas y análisis calculados con la modalidad seleccionada.'
+                : 'Metrics and analysis computed for the selected time control.'}
+          </span>
+        </div>
+      ) : null}
 
       {pgnSyncProgress ? (
         <div className="fide-progress fide-progress--inline" role="status" aria-live="polite">
@@ -1492,34 +1494,13 @@ export function PlayerDashboardPage() {
       ) : null}
 
       {profile.excludedAnomalousGames > 0 && activeTab === 'games' ? (
-        <div
-          className="anomaly-notice"
-          role="status"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '0.75rem',
-            flexWrap: 'wrap',
-            padding: '0.65rem 0.9rem',
-            borderRadius: '10px',
-            border: '1px solid rgba(217, 119, 6, 0.35)',
-            background: 'rgba(217, 119, 6, 0.08)',
-            color: 'var(--text-primary)',
-            fontSize: '0.84rem'
-          }}
-        >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-            <AlertTriangle size={15} style={{ color: '#d97706', flexShrink: 0 }} />
+        <div className="inline-alert inline-alert--warning anomaly-notice" role="status">
+          <AlertTriangle size={16} />
+          <span>
             {isEs
               ? `${profile.excludedAnomalousGames} ${profile.excludedAnomalousGames === 1 ? 'partida anómala excluida' : 'partidas anómalas excluidas'} de los promedios de Stockfish (< 8 o > 250 plies, ej. abandono temprano o bucle de tablero DGT).`
               : `${profile.excludedAnomalousGames} anomalous ${profile.excludedAnomalousGames === 1 ? 'game excluded' : 'games excluded'} from Stockfish averages (< 8 or > 250 plies, e.g., early forfeit or corrupted DGT loop).`}
           </span>
-          {activeTab !== 'games' ? (
-            <button type="button" className="button button--outline button--sm" onClick={() => setActiveTab('games')}>
-              {isEs ? 'Ver en Partidas' : 'View in Games'}
-            </button>
-          ) : null}
         </div>
       ) : null}
 
@@ -1823,79 +1804,86 @@ export function PlayerDashboardPage() {
           </div>
 
           {chessSchool ? (
-            <article className="coach-card chess-school-card">
-              <div className="coach-card__head">
-                <h3>
-                  <BookOpen size={17} /> {isEs ? 'Escuela de ajedrez' : 'Chess school'}
-                  <span className="soft-badge" style={{ marginLeft: 8 }}>
-                    {isEs ? 'Experimental' : 'Experimental'}
+            <details className="coach-card chess-school-card">
+              <summary className="chess-school-summary">
+                <div className="chess-school-summary__title">
+                  <BookOpen size={17} />
+                  <strong>{isEs ? 'Escuela de ajedrez' : 'Chess school'}</strong>
+                  <span className="soft-badge">{isEs ? 'Experimental' : 'Experimental'}</span>
+                  <span className="archetype-pill archetype-pill--sm">
+                    {isEs ? CHESS_SCHOOL_INFO[chessSchool.primary].es : CHESS_SCHOOL_INFO[chessSchool.primary].en}
                   </span>
-                </h3>
-                <span className="soft-badge">
-                  {chessSchool.confidence === 'high'
-                    ? isEs
-                      ? 'Confianza alta'
-                      : 'High confidence'
-                    : chessSchool.confidence === 'medium'
+                </div>
+                <div className="chess-school-summary__right">
+                  <span className="soft-badge">
+                    {chessSchool.confidence === 'high'
                       ? isEs
-                        ? 'Confianza media'
-                        : 'Medium confidence'
-                      : isEs
-                        ? 'Muestra inicial'
-                        : 'Early sample'}
-                </span>
-              </div>
-
-              <div className="chess-school-hero">
-                <div className="chess-school-hero__main">
-                  <span className="filter-label">
-                    {isEs ? 'Mayor afinidad' : 'Top affinity'}
+                        ? 'Confianza alta'
+                        : 'High confidence'
+                      : chessSchool.confidence === 'medium'
+                        ? isEs
+                          ? 'Confianza media'
+                          : 'Medium confidence'
+                        : isEs
+                          ? 'Muestra inicial'
+                          : 'Early sample'}
                   </span>
-                  <strong>{isEs ? CHESS_SCHOOL_INFO[chessSchool.primary].es : CHESS_SCHOOL_INFO[chessSchool.primary].en}</strong>
-                  <p>
-                    {isEs
-                      ? CHESS_SCHOOL_INFO[chessSchool.primary].descriptionEs
-                      : CHESS_SCHOOL_INFO[chessSchool.primary].descriptionEn}
-                  </p>
-                  <small>{CHESS_SCHOOL_INFO[chessSchool.primary].reference}</small>
+                  <ChevronDown size={15} className="chess-school-summary__chevron" />
                 </div>
-                <div className="chess-school-hero__secondary">
-                  <span className="filter-label">{isEs ? 'Segunda escuela' : 'Second school'}</span>
-                  <strong>{isEs ? CHESS_SCHOOL_INFO[chessSchool.secondary].es : CHESS_SCHOOL_INFO[chessSchool.secondary].en}</strong>
-                  <p>
-                    {isEs
-                      ? CHESS_SCHOOL_INFO[chessSchool.secondary].descriptionEs
-                      : CHESS_SCHOOL_INFO[chessSchool.secondary].descriptionEn}
-                  </p>
-                </div>
-              </div>
+              </summary>
 
-              <div className="chess-school-bars">
-                {chessSchool.schools.slice(0, 4).map((school) => (
-                  <div className="chess-school-row" key={school.id}>
-                    <span>{isEs ? CHESS_SCHOOL_INFO[school.id].es : CHESS_SCHOOL_INFO[school.id].en}</span>
-                    <div className="meter-track meter-track--accent">
-                      <span style={{ width: `${school.score}%` }} />
-                    </div>
-                    <strong>{school.score}</strong>
+              <div className="chess-school-body">
+                <div className="chess-school-hero">
+                  <div className="chess-school-hero__main">
+                    <span className="filter-label">
+                      {isEs ? 'Mayor afinidad' : 'Top affinity'}
+                    </span>
+                    <strong>{isEs ? CHESS_SCHOOL_INFO[chessSchool.primary].es : CHESS_SCHOOL_INFO[chessSchool.primary].en}</strong>
+                    <p>
+                      {isEs
+                        ? CHESS_SCHOOL_INFO[chessSchool.primary].descriptionEs
+                        : CHESS_SCHOOL_INFO[chessSchool.primary].descriptionEn}
+                    </p>
+                    <small>{CHESS_SCHOOL_INFO[chessSchool.primary].reference}</small>
                   </div>
-                ))}
-              </div>
+                  <div className="chess-school-hero__secondary">
+                    <span className="filter-label">{isEs ? 'Segunda escuela' : 'Second school'}</span>
+                    <strong>{isEs ? CHESS_SCHOOL_INFO[chessSchool.secondary].es : CHESS_SCHOOL_INFO[chessSchool.secondary].en}</strong>
+                    <p>
+                      {isEs
+                        ? CHESS_SCHOOL_INFO[chessSchool.secondary].descriptionEs
+                        : CHESS_SCHOOL_INFO[chessSchool.secondary].descriptionEn}
+                    </p>
+                  </div>
+                </div>
 
-              {chessSchoolEvidence.length ? (
-                <ul className="coach-insights">
-                  {chessSchoolEvidence.map((line) => (
-                    <li key={line}>{line}</li>
+                <div className="chess-school-bars">
+                  {chessSchool.schools.slice(0, 4).map((school) => (
+                    <div className="chess-school-row" key={school.id}>
+                      <span>{isEs ? CHESS_SCHOOL_INFO[school.id].es : CHESS_SCHOOL_INFO[school.id].en}</span>
+                      <div className="meter-track meter-track--accent">
+                        <span style={{ width: `${school.score}%` }} />
+                      </div>
+                      <strong>{school.score}</strong>
+                    </div>
                   ))}
-                </ul>
-              ) : null}
+                </div>
 
-              <p className="muted">
-                {isEs
-                  ? `Basado en ${chessSchool.analyzedGames} partidas analizadas. Las escuelas históricas se solapan; esto es una afinidad interpretativa, no una etiqueta definitiva.`
-                  : `Based on ${chessSchool.analyzedGames} analyzed games. Historical schools overlap; this is an interpretive affinity, not a definitive label.`}
-              </p>
-            </article>
+                {chessSchoolEvidence.length ? (
+                  <ul className="coach-insights">
+                    {chessSchoolEvidence.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                ) : null}
+
+                <p className="muted">
+                  {isEs
+                    ? `Basado en ${chessSchool.analyzedGames} partidas analizadas. Las escuelas históricas se solapan; esto es una afinidad interpretativa, no una etiqueta definitiva.`
+                    : `Based on ${chessSchool.analyzedGames} analyzed games. Historical schools overlap; this is an interpretive affinity, not a definitive label.`}
+                </p>
+              </div>
+            </details>
           ) : null}
             </>
           ) : profile.analyzedGames > 0 ? (
@@ -1908,11 +1896,11 @@ export function PlayerDashboardPage() {
                   ? `No hay partidas con fecha en ${engineWindow === '6m' ? 'los últimos 6 meses' : 'el último año'}. Cambia a Actual (ponderado) o Todo para ver el perfil completo.`
                   : `No dated analyzed games found in ${engineWindow === '6m' ? 'the last 6 months' : 'the last year'}. Switch to Current (weighted) or All time to view the full profile.`}
               </p>
-              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                <button type="button" className="btn-secondary" onClick={() => setEngineWindow('weighted')}>
+              <div className="row-actions">
+                <button type="button" className="button button--outline button--sm" onClick={() => setEngineWindow('weighted')}>
                   {isEs ? 'Ver Actual (ponderado)' : 'View Current (weighted)'}
                 </button>
-                <button type="button" className="btn-secondary" onClick={() => setEngineWindow('all')}>
+                <button type="button" className="button button--outline button--sm" onClick={() => setEngineWindow('all')}>
                   {isEs ? 'Ver Todo' : 'View All time'}
                 </button>
               </div>

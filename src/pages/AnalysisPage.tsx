@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  ChevronDown,
   ClipboardPaste,
   Clock3,
   ExternalLink,
@@ -38,7 +39,7 @@ import { fetchLichessGame } from '../lib/lichess'
 import { fetchFideProfile } from '../lib/fide'
 import { fetchChessResultsGamesByFideId, parseFideIds, politeChessResultsPause } from '../lib/chessResultsPgns'
 import { fetchLichessUserGames, isUsableGame } from '../lib/onlineGames'
-import { formatDate, formatDuration, formatNumber, normalizeName } from '../lib/utils'
+import { cx, formatDate, formatDuration, formatNumber, normalizeName } from '../lib/utils'
 import { filterGamesByTimeControl } from '../lib/timeControl'
 import { Modal } from '../components/Modal'
 import { LoadingState } from '../components/LoadingState'
@@ -941,7 +942,7 @@ export function AnalysisPage() {
             </div>
           </header>
 
-          <section className="analysis-launch-grid">
+          <section className={cx('analysis-launch-grid', games.length > 0 && 'is-compact')}>
             <button className="launch-card launch-card--accent" onClick={() => setModal('upload')}>
               <span className="launch-card__icon"><FileUp size={23} /></span>
               <strong>{intl.formatMessage({ id: 'analysis.upload' })}</strong>
@@ -974,7 +975,7 @@ export function AnalysisPage() {
             </div>
 
             {games.length > 0 && (batchRunning || pendingInScope.length > 0) ? (
-              <section className="batch-bar" style={{ marginBottom: '1rem' }}>
+              <section className="batch-bar">
                 <div className="batch-bar__info">
                   <span className="kicker">
                     <Zap size={13} /> Stockfish WASM · {isEs ? 'Atajo de análisis en lote' : 'Batch analysis shortcut'}
@@ -1093,43 +1094,81 @@ export function AnalysisPage() {
                   </option>
                 </select>
               </label>
-              <button
-                type="button"
-                className="button button--outline"
-                onClick={() => runAutoLink()}
-                disabled={autoLinkBusy}
-                title={
-                  isEs
-                    ? 'Intentar vincular todas las partidas por FIDE ID, nombre y torneo'
-                    : 'Try to link all games by FIDE ID, name and tournament'
-                }
-              >
-                {autoLinkBusy ? <LoaderCircle size={16} className="spin" /> : <Link2 size={16} />}
-                {autoLinkBusy
-                  ? isEs
-                    ? 'Vinculando…'
-                    : 'Linking…'
-                  : isEs
-                    ? 'Vincular automáticamente'
-                    : 'Auto-link games'}
-              </button>
-              {unlinkedGames > 0 || partialGames > 0 ? (
+              {(linkFilter === 'unlinked' || linkFilter === 'partial') && (unlinkedGames > 0 || partialGames > 0) ? (
                 <button
                   type="button"
-                  className="button button--ghost"
-                  onClick={() => runAutoLink(true)}
+                  className="button button--outline button--sm"
+                  onClick={() => void runAutoLink()}
                   disabled={autoLinkBusy}
-                  title={
-                    isEs
-                      ? 'Crear jugadores nuevos desde las partidas sin vínculo y vincularlas'
-                      : 'Create new players from unlinked games and link them'
-                  }
                 >
-                  <Plus size={16} />
-                  {isEs ? 'Crear jugadores faltantes y vincular' : 'Create missing players & link'}
+                  {autoLinkBusy ? <LoaderCircle size={14} className="spin" /> : <Link2 size={14} />}
+                  {autoLinkBusy
+                    ? isEs
+                      ? 'Vinculando…'
+                      : 'Linking…'
+                    : isEs
+                      ? 'Vincular'
+                      : 'Auto-link'}
                 </button>
               ) : null}
-              <span className="result-count">{filteredGames.length}</span>
+              <details className="action-menu">
+                <summary className="button button--outline button--sm">
+                  {autoLinkBusy ? <LoaderCircle size={14} className="spin" /> : <Link2 size={14} />}
+                  <span>{isEs ? 'Gestionar vínculos' : 'Link tools'}</span>
+                  {unlinkedGames + partialGames > 0 ? (
+                    <span className="soft-badge">{formatNumber(unlinkedGames + partialGames, locale)}</span>
+                  ) : null}
+                  <ChevronDown size={14} />
+                </summary>
+                <div className="action-menu__list">
+                  <button
+                    type="button"
+                    className="action-menu__item"
+                    onClick={(e) => {
+                      e.currentTarget.closest('details')?.removeAttribute('open')
+                      void runAutoLink()
+                    }}
+                    disabled={autoLinkBusy}
+                    title={
+                      isEs
+                        ? 'Intentar vincular todas las partidas por FIDE ID, nombre y torneo'
+                        : 'Try to link all games by FIDE ID, name and tournament'
+                    }
+                  >
+                    <Link2 size={14} />
+                    {autoLinkBusy
+                      ? isEs
+                        ? 'Vinculando…'
+                        : 'Linking…'
+                      : isEs
+                        ? 'Vincular automáticamente'
+                        : 'Auto-link games'}
+                  </button>
+                  {unlinkedGames > 0 || partialGames > 0 ? (
+                    <button
+                      type="button"
+                      className="action-menu__item"
+                      onClick={(e) => {
+                        e.currentTarget.closest('details')?.removeAttribute('open')
+                        void runAutoLink(true)
+                      }}
+                      disabled={autoLinkBusy}
+                      title={
+                        isEs
+                          ? 'Crear jugadores nuevos desde las partidas sin vínculo y vincularlas'
+                          : 'Create new players from unlinked games and link them'
+                      }
+                    >
+                      <Plus size={14} />
+                      {isEs ? 'Crear jugadores faltantes y vincular' : 'Create missing players & link'}
+                    </button>
+                  ) : null}
+                </div>
+              </details>
+              <span className="result-count">
+                {formatNumber(filteredGames.length, locale)}{' '}
+                {isEs ? (filteredGames.length === 1 ? 'partida' : 'partidas') : filteredGames.length === 1 ? 'game' : 'games'}
+              </span>
             </div>
 
             <PlayerFilterBar following={following} value={favFilter} onChange={setFavFilter} />

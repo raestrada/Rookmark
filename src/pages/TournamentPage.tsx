@@ -86,7 +86,7 @@ export function TournamentPage() {
   const [sortAsc, setSortAsc] = useState(true)
   const [mobileFilters, setMobileFilters] = useState(false)
   const [showDesktopFilters, setShowDesktopFilters] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1360 : true
+    typeof window !== 'undefined' ? window.innerWidth >= 1500 : true
   )
   const [selected, setSelected] = useState<TournamentPlayer | null>(null)
   const [updateOpen, setUpdateOpen] = useState(false)
@@ -659,7 +659,7 @@ export function TournamentPage() {
         </div>
       </header>
 
-      <TournamentDataTools players={players} />
+      <TournamentDataTools players={players} hiddenWhenIdle={activeTab !== 'details'} />
 
       {sourceProgress ? (
         <div className="fide-progress fide-progress--import" role="status" aria-live="polite">
@@ -806,14 +806,13 @@ export function TournamentPage() {
                     : 'Fetch up-to-date FIDE ratings for all players and calculate Round 1 boards per FIDE Swiss rules.'}
               </p>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <label className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                {isEs ? 'Mesa 1:' : 'Board 1:'}
+            <div className="row-actions">
+              <label className="follow-select-field">
+                <span>{isEs ? 'Mesa 1' : 'Board 1'}</span>
                 <select
                   value={r1ColorMode}
                   onChange={(event) => setR1ColorMode(event.target.value as 'top' | 'bottom')}
                   disabled={r1Busy}
-                  style={{ padding: '4px 6px', borderRadius: 6 }}
                 >
                   <option value="top">{isEs ? 'Parte alta con blancas' : 'Top half White'}</option>
                   <option value="bottom">{isEs ? 'Parte baja con blancas' : 'Bottom half White'}</option>
@@ -1089,12 +1088,12 @@ export function TournamentPage() {
                           {intl.formatMessage({ id: 'tournament.rating' })} {renderSortIcon('rating')}
                         </button>
                       </th>
-                      <th>
+                      <th className="standings-col--secondary">
                         <button className={sortKey === 'fide' ? 'is-sorted' : undefined} onClick={() => toggleSort('fide')}>
                           {intl.formatMessage({ id: 'tournament.eloFide' })} {renderSortIcon('fide')}
                         </button>
                       </th>
-                      <th>
+                      <th className="standings-col--secondary">
                         <button className={sortKey === 'national' ? 'is-sorted' : undefined} onClick={() => toggleSort('national')}>
                           {intl.formatMessage({ id: 'tournament.eloNational' })} {renderSortIcon('national')}
                         </button>
@@ -1146,8 +1145,8 @@ export function TournamentPage() {
                           )}
                         </td>
                         <td>{formatNumber(player.ratingUsed, locale)}</td>
-                        <td>{formatNumber(player.fideRating, locale)}</td>
-                        <td>{formatNumber(player.nationalRating, locale)}</td>
+                        <td className="standings-col--secondary">{formatNumber(player.fideRating, locale)}</td>
+                        <td className="standings-col--secondary">{formatNumber(player.nationalRating, locale)}</td>
                         <td><strong>{formatScore(player.points)}</strong></td>
                         <td>{formatNumber(player.performance, locale)}</td>
                         <td>
