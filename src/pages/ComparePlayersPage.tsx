@@ -1,6 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeft,
   Download,
   LoaderCircle,
   Play,
@@ -14,6 +13,7 @@ import {
 import { useIntl } from 'react-intl'
 import { Link, useSearchParams } from 'react-router-dom'
 import { LoadingState } from '../components/LoadingState'
+import { PlayersHubNav } from '../components/PlayersHubNav'
 
 const LiveMatchSimulator = lazy(() =>
   import('../components/LiveMatchSimulator').then((module) => ({ default: module.LiveMatchSimulator }))
@@ -391,10 +391,7 @@ export function ComparePlayersPage() {
   if (!playerA && !playerB && !following.length && db.searchPlayers('', { limit: 2 }).length < 2) {
     return (
       <div className="page">
-        <Link to="/following" className="back-link">
-          <ArrowLeft size={16} />
-          {intl.formatMessage({ id: 'nav.following' })}
-        </Link>
+        <PlayersHubNav />
         <div className="empty-state">
           <Swords size={28} />
           <h2>{isEs ? 'Necesitas al menos 2 jugadores en tu base' : 'Import at least 2 players to compare'}</h2>
@@ -510,10 +507,7 @@ export function ComparePlayersPage() {
 
   return (
     <div className="page">
-      <Link to="/following" className="back-link">
-        <ArrowLeft size={16} />
-        {intl.formatMessage({ id: 'nav.following' })}
-      </Link>
+      <PlayersHubNav />
 
       {mode === 'sim' && playerA && playerB && playerA.id !== playerB.id ? (
         <div className="sim-compact-bar">

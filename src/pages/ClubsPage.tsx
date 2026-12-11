@@ -17,6 +17,7 @@ import { FederationFlag } from '../components/FederationFlag'
 import { LoadingState } from '../components/LoadingState'
 import { Modal } from '../components/Modal'
 import { Pagination, usePagination } from '../components/Pagination'
+import { PlayersHubNav } from '../components/PlayersHubNav'
 import type { ClubDetail, ClubDuplicatePreview, ClubSummary } from '../types'
 import { formatDate, formatNumber, normalizeName } from '../lib/utils'
 import { cx } from '../lib/utils'
@@ -130,6 +131,12 @@ export function ClubsPage() {
   }, [clubs, country, query, sortKey, sortDir, locale])
 
   const pager = usePagination(filteredClubs, 25, `${query}:${country}:${sortKey}:${sortDir}`)
+  const detailPlayersPager = usePagination(detail?.players ?? [], 15, detailKey ?? '')
+
+  const handleSortSelect = (nextKey: ClubSortKey) => {
+    setSortKey(nextKey)
+    setSortDir(nextKey === 'name' ? 'asc' : 'desc')
+  }
 
   const toggleSort = (key: ClubSortKey) => {
     if (sortKey === key) setSortDir((current) => (current === 'desc' ? 'asc' : 'desc'))
@@ -224,7 +231,7 @@ export function ClubsPage() {
         <div className="row-actions">
           <button
             type="button"
-            className="button button--outline"
+            className="button button--outline button--sm"
             onClick={openDedupe}
             disabled={dedupeBusy}
             title={
@@ -233,11 +240,13 @@ export function ClubsPage() {
                 : 'Find and safely merge variants of the same club'
             }
           >
-            <GitMerge size={16} />
+            <GitMerge size={15} />
             {isEs ? 'Deduplicar clubes' : 'Merge duplicate clubs'}
           </button>
         </div>
       </header>
+
+      <PlayersHubNav />
 
       <section className="stat-strip clubs-stat-strip">
         <div className="stat-card">
@@ -262,8 +271,8 @@ export function ClubsPage() {
         </div>
       </section>
 
-      <div className="clubs-toolbar">
-        <label className="clubs-search">
+      <div className="toolbar">
+        <label className="search-field">
           <Search size={16} />
           <input
             type="search"
@@ -289,7 +298,7 @@ export function ClubsPage() {
           <span>{isEs ? 'Ordenar' : 'Sort'}</span>
           <select
             value={sortKey}
-            onChange={(event) => setSortKey(event.target.value as ClubSortKey)}
+            onChange={(event) => handleSortSelect(event.target.value as ClubSortKey)}
           >
             <option value="players">{isEs ? 'Más jugadores' : 'Most players'}</option>
             <option value="rating">{isEs ? 'Elo medio' : 'Average rating'}</option>
@@ -315,7 +324,7 @@ export function ClubsPage() {
                 {isEs ? 'Club' : 'Club'}
                 {sortIndicator('name')}
               </th>
-              <th>{isEs ? 'País' : 'Country'}</th>
+              <th className="clubs-col--hide-mobile">{isEs ? 'País' : 'Country'}</th>
               <th onClick={() => toggleSort('players')} role="button">
                 {isEs ? 'Jugadores' : 'Players'}
                 {sortIndicator('players')}
@@ -324,15 +333,15 @@ export function ClubsPage() {
                 {isEs ? 'Elo medio' : 'Avg Elo'}
                 {sortIndicator('rating')}
               </th>
-              <th onClick={() => toggleSort('age')} role="button">
+              <th className="clubs-col--hide-tablet" onClick={() => toggleSort('age')} role="button">
                 {isEs ? 'Edad media' : 'Avg age'}
                 {sortIndicator('age')}
               </th>
-              <th onClick={() => toggleSort('performance')} role="button">
+              <th className="clubs-col--hide-tablet" onClick={() => toggleSort('performance')} role="button">
                 {isEs ? 'Rendimiento' : 'Performance'}
                 {sortIndicator('performance')}
               </th>
-              <th onClick={() => toggleSort('score')} role="button">
+              <th className="clubs-col--hide-mobile" onClick={() => toggleSort('score')} role="button">
                 {isEs ? '% Puntos' : 'Score'}
                 {sortIndicator('score')}
               </th>
@@ -340,7 +349,7 @@ export function ClubsPage() {
                 {isEs ? 'Títulos' : 'Titles'}
                 {sortIndicator('titles')}
               </th>
-              <th>{isEs ? 'Podios' : 'Podiums'}</th>
+              <th className="clubs-col--hide-tablet">{isEs ? 'Podios' : 'Podiums'}</th>
             </tr>
           </thead>
           <tbody>
@@ -356,10 +365,21 @@ export function ClubsPage() {
                     <span className="club-avatar">
                       <Building2 size={15} />
                     </span>
-                    <strong>{club.name}</strong>
+                    <span className="club-link__text">
+                      <strong>{club.name}</strong>
+                      <small className="club-link__mobile-meta">
+                        {[
+                          club.country ?? null,
+                          club.averageAge !== null ? `${club.averageAge} ${isEs ? 'años' : 'y/o'}` : null,
+                          club.averageScorePercent !== null ? `${club.averageScorePercent}%` : null
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || '—'}
+                      </small>
+                    </span>
                   </button>
                 </td>
-                <td>
+                <td className="clubs-col--hide-mobile">
                   {club.country ? (
                     <span className="fed-badge">
                       <FederationFlag code={club.country} />
@@ -372,9 +392,11 @@ export function ClubsPage() {
                   <strong>{formatNumber(club.playerCount, locale)}</strong>
                 </td>
                 <td>{club.averageRating ?? '—'}</td>
-                <td>{club.averageAge ?? '—'}</td>
-                <td>{club.averagePerformance !== null ? Math.round(club.averagePerformance) : '—'}</td>
-                <td>
+                <td className="clubs-col--hide-tablet">{club.averageAge ?? '—'}</td>
+                <td className="clubs-col--hide-tablet">
+                  {club.averagePerformance !== null ? Math.round(club.averagePerformance) : '—'}
+                </td>
+                <td className="clubs-col--hide-mobile">
                   {club.averageScorePercent !== null ? `${club.averageScorePercent}%` : '—'}
                 </td>
                 <td>
@@ -383,7 +405,7 @@ export function ClubsPage() {
                     {club.titles}
                   </span>
                 </td>
-                <td>{club.podiums}</td>
+                <td className="clubs-col--hide-tablet">{club.podiums}</td>
               </tr>
               ))
             ) : (
@@ -429,20 +451,14 @@ export function ClubsPage() {
           <div className="club-detail">
             <div className="club-detail__hero">
               <div>
-                <span className="filter-label">{isEs ? 'País' : 'Country'}</span>
-                <strong>{detail.summary.country ?? '—'}</strong>
-              </div>
-              <div>
                 <span className="filter-label">{isEs ? 'Jugadores' : 'Players'}</span>
                 <strong>{formatNumber(detail.summary.playerCount, locale)}</strong>
+                {detail.summary.country ? <small>{detail.summary.country}</small> : null}
               </div>
               <div>
                 <span className="filter-label">{isEs ? 'Elo medio' : 'Average Elo'}</span>
                 <strong>{detail.summary.averageRating ?? '—'}</strong>
-              </div>
-              <div>
-                <span className="filter-label">{isEs ? 'Edad media' : 'Average age'}</span>
-                <strong>{detail.summary.averageAge ?? '—'}</strong>
+                <small>{isEs ? 'Edad media' : 'Avg age'}: {detail.summary.averageAge ?? '—'}</small>
               </div>
               <div>
                 <span className="filter-label">{isEs ? 'Rendimiento' : 'Performance'}</span>
@@ -451,31 +467,29 @@ export function ClubsPage() {
                     ? Math.round(detail.summary.averagePerformance)
                     : '—'}
                 </strong>
+                <small>
+                  {detail.summary.averageScorePercent !== null
+                    ? `${detail.summary.averageScorePercent}% ${isEs ? 'puntos' : 'score'}`
+                    : '—'}
+                </small>
               </div>
               <div>
-                <span className="filter-label">{isEs ? '% Puntos' : 'Score'}</span>
-                <strong>
-                  {detail.summary.averageScorePercent !== null
-                    ? `${detail.summary.averageScorePercent}%`
-                    : '—'}
-                </strong>
+                <span className="filter-label">{isEs ? 'Títulos' : 'Titles'}</span>
+                <strong>{detail.summary.titles}</strong>
+                <small>{detail.summary.podiums} {isEs ? 'podios' : 'podiums'}</small>
               </div>
               <div>
                 <span className="filter-label">{isEs ? 'Torneos' : 'Events'}</span>
                 <strong>{formatNumber(detail.summary.tournaments, locale)}</strong>
               </div>
               <div>
-                <span className="filter-label">{isEs ? 'Títulos' : 'Titles'}</span>
-                <strong>{detail.summary.titles}</strong>
-              </div>
-              <div>
-                <span className="filter-label">{isEs ? 'Podios' : 'Podiums'}</span>
-                <strong>{detail.summary.podiums}</strong>
+                <span className="filter-label">{isEs ? 'País' : 'Country'}</span>
+                <strong>{detail.summary.country ?? '—'}</strong>
               </div>
             </div>
 
             <h3 className="club-detail__heading">
-              <Users size={16} /> {isEs ? 'Jugadores actuales' : 'Current players'}
+              <Users size={16} /> {isEs ? 'Jugadores actuales' : 'Current players'} ({formatNumber(detail.players.length, locale)})
             </h3>
             <div className="table-scroll">
               <table className="clubs-table clubs-table--detail">
@@ -484,14 +498,14 @@ export function ClubsPage() {
                     <th className="align-left">{isEs ? 'Jugador' : 'Player'}</th>
                     <th>{isEs ? 'Edad' : 'Age'}</th>
                     <th>Elo</th>
-                    <th>{isEs ? 'Torneos' : 'Events'}</th>
-                    <th>{isEs ? 'Títulos' : 'Titles'}</th>
+                    <th className="clubs-col--hide-mobile">{isEs ? 'Torneos' : 'Events'}</th>
+                    <th className="clubs-col--hide-mobile">{isEs ? 'Títulos' : 'Titles'}</th>
                     <th>{isEs ? '% Puntos' : 'Score'}</th>
-                    <th>{isEs ? 'Rendimiento' : 'Performance'}</th>
+                    <th className="clubs-col--hide-mobile">{isEs ? 'Rendimiento' : 'Performance'}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {detail.players.slice(0, 100).map((player) => (
+                  {detailPlayersPager.pagedItems.map((player) => (
                     <tr key={player.id}>
                       <td className="align-left">
                         <button
@@ -516,14 +530,14 @@ export function ClubsPage() {
                         })()}
                       </td>
                       <td>{player.rating ?? '—'}</td>
-                      <td>{player.tournaments}</td>
-                      <td>{player.titles}</td>
+                      <td className="clubs-col--hide-mobile">{player.tournaments}</td>
+                      <td className="clubs-col--hide-mobile">{player.titles}</td>
                       <td>
                         {player.averageScorePercent !== null
                           ? `${player.averageScorePercent}%`
                           : '—'}
                       </td>
-                      <td>
+                      <td className="clubs-col--hide-mobile">
                         {player.averagePerformance !== null
                           ? Math.round(player.averagePerformance)
                           : '—'}
@@ -533,6 +547,14 @@ export function ClubsPage() {
                 </tbody>
               </table>
             </div>
+            <Pagination
+              page={detailPlayersPager.page}
+              totalPages={detailPlayersPager.totalPages}
+              totalItems={detailPlayersPager.totalItems}
+              pageSize={detailPlayersPager.pageSize}
+              onPageChange={detailPlayersPager.setPage}
+              onPageSizeChange={detailPlayersPager.setPageSize}
+            />
 
             {detail.wins.length ? (
               <>
@@ -638,7 +660,7 @@ export function ClubsPage() {
                 ? `Se fusionarán ${formatNumber(dedupePreview.clubsRemoved, locale)} variantes en ${formatNumber(dedupePreview.groups.length, locale)} clubes. La lista pasará de ${formatNumber(dedupePreview.clubsBefore, locale)} a ${formatNumber(dedupePreview.clubsAfter, locale)} clubes.`
                 : `${formatNumber(dedupePreview.clubsRemoved, locale)} variants will be merged into ${formatNumber(dedupePreview.groups.length, locale)} clubs. The list will go from ${formatNumber(dedupePreview.clubsBefore, locale)} to ${formatNumber(dedupePreview.clubsAfter, locale)} clubs.`}
             </p>
-            <div className="inline-alert" style={{ marginBottom: 12 }}>
+            <div className="inline-alert inline-alert--info">
               {isEs
                 ? 'Solo se fusionan variantes del mismo país con nombres equivalentes, truncados o con palabras genéricas de más. Se conservan jugadores, torneos, partidas y análisis. Exporta un respaldo antes: no tiene deshacer.'
                 : 'Only variants from the same country with equivalent or truncated names, or extra generic words, are merged. Players, tournaments, games and analyses are preserved. Export a backup first: there is no undo.'}

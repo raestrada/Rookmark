@@ -171,48 +171,6 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
         </div>
       </div>
 
-      <div className="filter-group">
-        <span className="filter-label">{intl.formatMessage({ id: 'tournament.eloFide' })}</span>
-        <div className="range-row">
-          <input
-            type="number"
-            inputMode="numeric"
-            placeholder="0"
-            value={filters.minFide}
-            onChange={(event) => update('minFide', event.target.value)}
-          />
-          <span>—</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            placeholder="3000"
-            value={filters.maxFide}
-            onChange={(event) => update('maxFide', event.target.value)}
-          />
-        </div>
-      </div>
-
-      <div className="filter-group">
-        <span className="filter-label">{intl.formatMessage({ id: 'tournament.eloNational' })}</span>
-        <div className="range-row">
-          <input
-            type="number"
-            inputMode="numeric"
-            placeholder="0"
-            value={filters.minNational}
-            onChange={(event) => update('minNational', event.target.value)}
-          />
-          <span>—</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            placeholder="3000"
-            value={filters.maxNational}
-            onChange={(event) => update('maxNational', event.target.value)}
-          />
-        </div>
-      </div>
-
       <label className="filter-group">
         <span className="filter-label">{intl.formatMessage({ id: 'common.federation' })}</span>
         <select value={filters.federation} onChange={(event) => update('federation', event.target.value)}>
@@ -237,23 +195,72 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
         </select>
       </label>
 
-      <label className="toggle-row">
-        <input
-          type="checkbox"
-          checked={filters.followedOnly}
-          onChange={(event) => update('followedOnly', event.target.checked)}
-        />
-        <span>{intl.formatMessage({ id: 'tournament.followedOnly' })}</span>
-      </label>
+      <details
+        className="filter-more-disclosure"
+        open={Boolean(
+          filters.minFide ||
+          filters.maxFide ||
+          filters.minNational ||
+          filters.maxNational ||
+          filters.unratedOnly
+        )}
+      >
+        <summary className="filter-more-disclosure__summary">
+          <span>{intl.formatMessage({ id: 'tournament.eloFide' })} / {intl.formatMessage({ id: 'tournament.eloNational' })}</span>
+        </summary>
+        <div className="filter-more-disclosure__body">
+          <div className="filter-group">
+            <span className="filter-label">{intl.formatMessage({ id: 'tournament.eloFide' })}</span>
+            <div className="range-row">
+              <input
+                type="number"
+                inputMode="numeric"
+                placeholder="0"
+                value={filters.minFide}
+                onChange={(event) => update('minFide', event.target.value)}
+              />
+              <span>—</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                placeholder="3000"
+                value={filters.maxFide}
+                onChange={(event) => update('maxFide', event.target.value)}
+              />
+            </div>
+          </div>
 
-      <label className="toggle-row">
-        <input
-          type="checkbox"
-          checked={filters.unratedOnly}
-          onChange={(event) => update('unratedOnly', event.target.checked)}
-        />
-        <span>{intl.formatMessage({ id: 'tournament.unrated' })}</span>
-      </label>
+          <div className="filter-group">
+            <span className="filter-label">{intl.formatMessage({ id: 'tournament.eloNational' })}</span>
+            <div className="range-row">
+              <input
+                type="number"
+                inputMode="numeric"
+                placeholder="0"
+                value={filters.minNational}
+                onChange={(event) => update('minNational', event.target.value)}
+              />
+              <span>—</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                placeholder="3000"
+                value={filters.maxNational}
+                onChange={(event) => update('maxNational', event.target.value)}
+              />
+            </div>
+          </div>
+
+          <label className="toggle-row">
+            <input
+              type="checkbox"
+              checked={filters.unratedOnly}
+              onChange={(event) => update('unratedOnly', event.target.checked)}
+            />
+            <span>{intl.formatMessage({ id: 'tournament.unrated' })}</span>
+          </label>
+        </div>
+      </details>
     </>
   )
 

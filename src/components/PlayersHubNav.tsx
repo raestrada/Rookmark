@@ -1,4 +1,4 @@
-import { Swords, Users } from 'lucide-react'
+import { Building2, Swords, Users } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 import { useIntl } from 'react-intl'
 import { useLocale } from '../contexts/LocaleContext'
@@ -16,14 +16,21 @@ export function PlayersHubNav() {
         end
         className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}
       >
-        <Users size={15} />
+        <Users size={14} />
         <span>{intl.formatMessage({ id: 'nav.following' })}</span>
+      </NavLink>
+      <NavLink
+        to="/clubs"
+        className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}
+      >
+        <Building2 size={14} />
+        <span>{intl.formatMessage({ id: 'nav.clubs' })}</span>
       </NavLink>
       <NavLink
         to="/following/compare"
         className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}
       >
-        <Swords size={15} />
+        <Swords size={14} />
         <span>{isEs ? 'Comparar y Simular' : 'Compare & Simulate'}</span>
       </NavLink>
     </nav>
