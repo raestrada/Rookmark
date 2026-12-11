@@ -245,7 +245,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     setPosSearchResult(null)
     await paintFrame()
     if (controller.signal.aborted) return
-    const allGames = db.listGames('', 5000)
+    const allGames = db.listGames('', 50000)
     setPosSearchProgress({ scanned: 0, total: allGames.length })
     try {
       const result = await searchGamesByPositionAsync(targetFen, allGames, following, {

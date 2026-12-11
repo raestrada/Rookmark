@@ -52,6 +52,8 @@ import { TimeControlBadge } from '../components/TimeControlBadge'
 
 type ModalKind = 'paste' | 'upload' | 'lichess' | 'fide' | null
 
+const LIBRARY_GAME_LIMIT = 50000
+
 type FideImportPhase = 'fetching' | 'saving' | 'pausing'
 
 interface FideImportProgress {
@@ -135,7 +137,7 @@ export function AnalysisPage() {
   const stopRef = useRef(false)
 
   useEffect(() => {
-    const list = db.listGames('', 5000)
+    const list = db.listGames('', LIBRARY_GAME_LIMIT)
     setGames(list)
     setFollowing(db.listFollowing())
     setAnalyzedIds(db.getAnalyzedGameIds())
@@ -200,6 +202,11 @@ export function AnalysisPage() {
   const pendingInScope = useMemo(
     () => baseFilteredGames.filter((g) => !analyzedIds.has(g.id)),
     [baseFilteredGames, analyzedIds]
+  )
+
+  const allPendingGames = useMemo(
+    () => games.filter((g) => !analyzedIds.has(g.id)),
+    [games, analyzedIds]
   )
 
   const isFiltered = favFilter !== 'all' || query.trim().length > 0 || timeControlFilter !== 'all' || linkFilter !== 'all'
@@ -368,9 +375,9 @@ export function AnalysisPage() {
     `${favFilter}:${colorFilter}:${sortOrder}:${query}:${onlyPendingFilter ? 'p' : 'a'}`
   )
 
-  const runBatchPending = async () => {
-    if (!pendingInScope.length || batchRunning) return
-    const queue = [...pendingInScope]
+  const runBatchAnalysis = async (queueGames: Game[]) => {
+    if (!queueGames.length || batchRunning) return
+    const queue = [...queueGames]
     const depth = BATCH_DEPTHS[batchDepthKey]
     setBatchRunning(true)
     stopRef.current = false
@@ -475,6 +482,23 @@ export function AnalysisPage() {
   const stopBatch = () => {
     stopRef.current = true
     batchAbortRef.current?.abort()
+  }
+
+  const runBatchPending = () => runBatchAnalysis(pendingInScope)
+  const runBatchAll = async () => {
+    if (!allPendingGames.length) return
+    if (allPendingGames.length > 50) {
+      const ok = await confirm({
+        title: isEs ? 'Analizar todas las pendientes' : 'Analyze all pending',
+        message: isEs
+          ? `Se analizarán ${allPendingGames.length} partidas con Stockfish. Puede tardar mucho; puedes detenerlo y continuar después.`
+          : `${allPendingGames.length} games will be analyzed with Stockfish. This can take a long time; you can stop and resume later.`,
+        confirmLabel: isEs ? 'Analizar todas' : 'Analyze all',
+        cancelLabel: intl.formatMessage({ id: 'common.cancel' })
+      })
+      if (!ok) return
+    }
+    await runBatchAnalysis(allPendingGames)
   }
 
   useEffect(() => {
@@ -974,7 +998,7 @@ export function AnalysisPage() {
               <span className="result-count">{games.length}</span>
             </div>
 
-            {games.length > 0 && (batchRunning || pendingInScope.length > 0) ? (
+            {games.length > 0 || batchRunning ? (
               <section className="batch-bar">
                 <div className="batch-bar__info">
                   <span className="kicker">
@@ -994,8 +1018,12 @@ export function AnalysisPage() {
                             ? `Analizando partida ${batchProgress.gameIndex} de ${batchProgress.totalGames} · Jugada ${batchProgress.ply}/${batchProgress.totalPlies}`
                             : `Analyzing game ${batchProgress.gameIndex} of ${batchProgress.totalGames} · Move ${batchProgress.ply}/${batchProgress.totalPlies}`
                       : isEs
-                        ? `${pendingInScope.length} ${pendingInScope.length === 1 ? 'partida pendiente' : 'partidas pendientes'} por analizar${isFiltered ? ' en el filtro actual' : ' en toda la biblioteca'}`
-                        : `${pendingInScope.length} pending ${pendingInScope.length === 1 ? 'game' : 'games'} to analyze${isFiltered ? ' in current filter' : ' across the library'}`}
+                        ? isFiltered
+                          ? `${pendingInScope.length} pendientes en el filtro · ${allPendingGames.length} en toda la biblioteca`
+                          : `${allPendingGames.length} ${allPendingGames.length === 1 ? 'partida pendiente' : 'partidas pendientes'} en toda la biblioteca`
+                        : isFiltered
+                          ? `${pendingInScope.length} pending in filter · ${allPendingGames.length} across the library`
+                          : `${allPendingGames.length} pending ${allPendingGames.length === 1 ? 'game' : 'games'} across the library`}
                   </strong>
                   {batchRunning && batchProgress ? (
                     <>
@@ -1015,8 +1043,8 @@ export function AnalysisPage() {
                   ) : (
                     <small>
                       {isEs
-                        ? 'Analiza automáticamente todas las partidas sin evaluación Stockfish y las guarda una por una en SQLite.'
-                        : 'Automatically analyzes all unanalyzed games with Stockfish and saves each one to SQLite.'}
+                        ? 'Analiza automáticamente las partidas sin evaluación Stockfish y las guarda una por una en SQLite.'
+                        : 'Automatically analyzes unanalyzed games with Stockfish and saves each one to SQLite.'}
                     </small>
                   )}
                 </div>
@@ -1035,17 +1063,44 @@ export function AnalysisPage() {
                           <option value="deep">{intl.formatMessage({ id: 'analysis.deep' })} · 16</option>
                         </select>
                       </label>
-                      <button
-                        type="button"
-                        className="button button--primary"
-                        onClick={runBatchPending}
-                        disabled={pendingInScope.length === 0}
-                      >
-                        <Zap size={16} />
-                        {isEs
-                          ? `Analizar pendientes (${pendingInScope.length})`
-                          : `Analyze pending (${pendingInScope.length})`}
-                      </button>
+                      {isFiltered ? (
+                        <>
+                          <button
+                            type="button"
+                            className="button button--outline"
+                            onClick={runBatchPending}
+                            disabled={pendingInScope.length === 0}
+                          >
+                            <Zap size={16} />
+                            {isEs
+                              ? `Analizar filtro (${pendingInScope.length})`
+                              : `Analyze filter (${pendingInScope.length})`}
+                          </button>
+                          <button
+                            type="button"
+                            className="button button--primary"
+                            onClick={runBatchAll}
+                            disabled={allPendingGames.length === 0}
+                          >
+                            <Zap size={16} />
+                            {isEs
+                              ? `Analizar todas (${allPendingGames.length})`
+                              : `Analyze all (${allPendingGames.length})`}
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="button button--primary"
+                          onClick={runBatchAll}
+                          disabled={allPendingGames.length === 0}
+                        >
+                          <Zap size={16} />
+                          {isEs
+                            ? `Analizar todas (${allPendingGames.length})`
+                            : `Analyze all (${allPendingGames.length})`}
+                        </button>
+                      )}
                     </>
                   ) : (
                     <button type="button" className="button button--outline" onClick={stopBatch}>

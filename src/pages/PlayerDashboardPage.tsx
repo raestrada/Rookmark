@@ -495,13 +495,13 @@ export function PlayerDashboardPage() {
   const depth = DEPTHS[depthKey]
 
   const targetGames = useMemo(() => {
-    if (!onlyPending) return timeFilteredGames
-    return timeFilteredGames.filter((g) => {
+    if (!onlyPending) return games
+    return games.filter((g) => {
       const cached = analyses.get(g.id)
       // Re-analyze if missing OR if cached without the new style/phase metrics
       return !cached || !cached.analysis.style || !cached.analysis.phaseStats
     })
-  }, [timeFilteredGames, analyses, onlyPending])
+  }, [games, analyses, onlyPending])
 
   const runBatchAnalysis = async () => {
     if (!targetGames.length || batchRunning) return
@@ -1419,7 +1419,7 @@ export function PlayerDashboardPage() {
       </nav>
 
       {/* Batch Stockfish Analysis Bar (shown inside Games or while batch is actively running) */}
-      {batchRunning || (activeTab === 'games' && profile.totalGames > 0) ? (
+      {batchRunning || targetGames.length > 0 ? (
       <section className="batch-bar">
         <div className="batch-bar__info">
           <span className="kicker">
@@ -1480,8 +1480,12 @@ export function PlayerDashboardPage() {
               >
                 <Zap size={16} />
                 {isEs
-                  ? `Analizar en lote (${targetGames.length})`
-                  : `Batch analyze (${targetGames.length})`}
+                  ? onlyPending
+                    ? `Analizar pendientes (${targetGames.length})`
+                    : `Analizar todas (${targetGames.length})`
+                  : onlyPending
+                    ? `Analyze pending (${targetGames.length})`
+                    : `Analyze all (${targetGames.length})`}
               </button>
             </>
           ) : (
