@@ -49,6 +49,7 @@ import { PlayerFilterBar, type FavoriteFilterValue } from '../components/PlayerF
 import { DeleteGameButton } from '../components/DeleteGameButton'
 import { Pagination, usePagination } from '../components/Pagination'
 import { TimeControlBadge } from '../components/TimeControlBadge'
+import { MasterGameSpotlight } from '../components/MasterGameSpotlight'
 
 type ModalKind = 'paste' | 'upload' | 'lichess' | 'fide' | null
 
@@ -988,6 +989,8 @@ export function AnalysisPage() {
               <span>chess-results.com</span>
             </button>
           </section>
+
+          <MasterGameSpotlight following={following} onOpenGame={openGame} />
 
           <section className="library-section">
             <div className="section-heading">

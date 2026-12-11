@@ -14609,3 +14609,309 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
     font-size: 10px;
   }
 }
+
+/* ── Master Game Spotlight (Analysis discovery) ─────────────────────────── */
+
+.master-spotlight {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
+  margin-bottom: 24px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(110% 90% at 100% 0%, color-mix(in srgb, var(--gold) 12%, transparent), transparent 60%),
+    radial-gradient(80% 70% at 0% 100%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 55%),
+    var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.master-spotlight--empty {
+  border-style: dashed;
+}
+
+.master-spotlight__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.master-spotlight__title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 680px;
+}
+
+.master-spotlight__title h2 {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  line-height: 1.25;
+}
+
+.master-spotlight__title p {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.master-spotlight__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.master-spotlight__cta {
+  white-space: nowrap;
+}
+
+.master-spotlight__controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.master-spotlight__player-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+  font-size: 0.85rem;
+}
+
+.master-spotlight__player-select > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.master-spotlight__player-select select {
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+}
+
+.master-spotlight__angles {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.master-spotlight__counter {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.master-spotlight__reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.master-spotlight__reset:hover {
+  color: var(--ink);
+  border-color: var(--ink-soft);
+}
+
+.master-spotlight__dna {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dna-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface-soft);
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.dna-pill strong {
+  color: var(--ink);
+}
+
+.dna-pill small {
+  color: var(--muted);
+}
+
+.dna-pill--archetype {
+  border-color: color-mix(in srgb, var(--gold) 45%, var(--line));
+  background: color-mix(in srgb, var(--gold) 12%, var(--surface-soft));
+}
+
+.dna-pill--focus {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-soft));
+}
+
+.master-spotlight__card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: calc(var(--radius) - 2px);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: var(--surface-raised);
+  animation: spotlightFadeIn 220ms ease-out;
+}
+
+@keyframes spotlightFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.master-spotlight__card-top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.master-spotlight__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.master-spotlight__source {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: color-mix(in srgb, var(--gold) 18%, var(--surface-soft));
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.master-spotlight__side {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.master-spotlight__match {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.master-spotlight__match h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.18rem;
+  line-height: 1.3;
+}
+
+.master-spotlight__players {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.master-spotlight__player {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.master-spotlight__player small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.game-side-dot--black {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.master-spotlight__coaching {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+}
+
+.master-spotlight__why {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ink);
+}
+
+.master-spotlight__tips {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.master-spotlight__tips-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent-strong);
+}
+
+.master-spotlight__tips ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
+.master-spotlight__card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (max-width: 680px) {
+  .master-spotlight {
+    padding: 16px;
+  }
+
+  .master-spotlight__counter {
+    margin-left: 0;
+  }
+}
