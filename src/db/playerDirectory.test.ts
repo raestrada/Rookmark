@@ -314,6 +314,19 @@ describe('player directory search', () => {
     }
   })
 
+  it('loads game summaries without PGN and fetches full games on demand', async () => {
+    const { db, raw } = await seed()
+    raw.run(
+      `INSERT INTO games(id, white, black, result, pgn, source, imported_at) VALUES ('g-summary', 'Carlsen', 'Opponent', '1-0', '1. e4 e5 1-0', 'pgn', '2026-01-01T00:00:00Z')`
+    )
+    const summaries = db.listGameSummaries('', 10)
+    expect(summaries.length).toBeGreaterThan(0)
+    expect(summaries.every((game) => game.pgn === '')).toBe(true)
+    const full = db.getGamesByIds(summaries.map((game) => game.id))
+    expect(full).toHaveLength(summaries.length)
+    expect(full.every((game) => game.pgn.length > 0)).toBe(true)
+  })
+
   it('extracts lightweight Stockfish summaries via json_extract and caches them', async () => {
     const { db, raw } = await seed()
     raw.run(

@@ -21,6 +21,10 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState(false)
   const [recovering, setRecovering] = useState(false)
+  const [loadProgress, setLoadProgress] = useState<{ percent: number; label: string }>({
+    percent: 0,
+    label: ''
+  })
 
   const intlRef = useRef(intl)
   const showToastRef = useRef(showToast)
@@ -29,7 +33,9 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true
-    RookmarkDatabase.open()
+    RookmarkDatabase.open((progress) => {
+      if (active) setLoadProgress(progress)
+    })
       .then((instance) => {
         if (!active) return
         setDb(instance)
@@ -117,11 +123,29 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
   }
 
   if (!value) {
+    const percent = Math.max(0, Math.min(100, loadProgress.percent))
+    const label = loadProgress.label || intl.formatMessage({ id: 'common.loading' })
     return (
-      <div className="app-status">
+      <div className="app-status app-status--loading">
         <img src="./icons/rookmark-mark.png" alt="" />
-        <div className="spinner" aria-label={intl.formatMessage({ id: 'common.loading' })} />
-        <p>{intl.formatMessage({ id: 'common.loading' })}</p>
+        <div className="spinner" aria-label={label} />
+        <p>{label}</p>
+        <div
+          className="app-load-bar"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+        >
+          <span style={{ width: `${percent}%` }} />
+        </div>
+        <small>
+          {percent > 10 && percent < 95
+            ? intl.locale.startsWith('es')
+              ? 'La base es grande. La primera carga puede tardar; no cierres la pestaña.'
+              : 'The database is large. The first load can take a while; do not close this tab.'
+            : `${percent}%`}
+        </small>
       </div>
     )
   }

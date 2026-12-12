@@ -192,14 +192,19 @@ export function FollowingPage() {
   }, [db, revision])
 
   const federations = useMemo(() => db.listPlayerFederations(), [db, revision])
-  const totalPlayers = useMemo(
-    () => db.searchPlayersPage('', { limit: 1 }).total,
-    [db, revision]
-  )
 
-  const result = useMemo(
-    () =>
-      db.searchPlayersPage(deferredQuery, {
+  const [result, setResult] = useState<{
+    entries: PlayerDirectoryEntry[]
+    total: number
+  }>({ entries: [], total: 0 })
+  const [directoryLoading, setDirectoryLoading] = useState(true)
+
+  useEffect(() => {
+    let active = true
+    setDirectoryLoading(true)
+    const timer = window.setTimeout(() => {
+      if (!active) return
+      const next = db.searchPlayersPage(deferredQuery, {
         limit: pageSize,
         offset: (page - 1) * pageSize,
         federation: federation === 'all' ? null : federation,
@@ -208,9 +213,17 @@ export function FollowingPage() {
         ageGroup: ageFilter,
         sort: sortKey,
         direction: sortDir
-      }),
-    [db, revision, deferredQuery, page, pageSize, federation, followFilter, infoFilter, ageFilter, sortKey, sortDir]
-  )
+      })
+      setResult(next)
+      setDirectoryLoading(false)
+    }, 0)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [db, revision, deferredQuery, page, pageSize, federation, followFilter, infoFilter, ageFilter, sortKey, sortDir])
+
+  const totalPlayers = useMemo(() => db.countPlayers(), [db, revision])
 
   const totalPages = Math.max(1, Math.ceil(result.total / pageSize))
 
@@ -1271,7 +1284,7 @@ export function FollowingPage() {
                 </button>
 
                 <span className="result-count">
-                  {query !== deferredQuery ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : null}
+                  {directoryLoading || query !== deferredQuery ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : null}
                   {isEs
                     ? `${formatNumber(result.total, locale)} ${result.total === 1 ? 'jugador' : 'jugadores'}`
                     : `${formatNumber(result.total, locale)} ${result.total === 1 ? 'player' : 'players'}`}
@@ -1361,7 +1374,17 @@ export function FollowingPage() {
             ) : null}
           </div>
 
-          {result.total ? (
+          {directoryLoading && !result.total ? (
+            <LoadingState
+              compact
+              title={isEs ? 'Cargando jugadores…' : 'Loading players…'}
+              subtitle={
+                isEs
+                  ? 'Consultando el directorio paginado en la base de datos.'
+                  : 'Querying the paginated directory in the database.'
+              }
+            />
+          ) : result.total ? (
             <>
               <div className="table-scroll">
                 <table className="follow-table">

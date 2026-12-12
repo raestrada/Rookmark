@@ -223,8 +223,8 @@ export function ClubsPage() {
           title={isEs ? 'Cargando clubes…' : 'Loading clubs…'}
           subtitle={
             isEs
-              ? 'Agregando jugadores, elo y resultados por club.'
-              : 'Aggregating players, ratings and results by club.'
+              ? 'Agregando jugadores, elo y resultados por club. La primera vez puede tardar unos segundos; después queda en caché.'
+              : 'Aggregating players, ratings and results by club. The first load can take a few seconds; it is cached afterwards.'
           }
         />
       </div>

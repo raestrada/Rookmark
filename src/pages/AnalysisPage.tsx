@@ -138,7 +138,7 @@ export function AnalysisPage() {
   const stopRef = useRef(false)
 
   useEffect(() => {
-    const list = db.listGames('', LIBRARY_GAME_LIMIT)
+    const list = db.listGameSummaries('', LIBRARY_GAME_LIMIT)
     setGames(list)
     setFollowing(db.listFollowing())
     setAnalyzedIds(db.getAnalyzedGameIds())
@@ -417,15 +417,16 @@ export function AnalysisPage() {
 
     try {
       await db.batch(async () => {
+        const fullGames = db.getGamesByIds(queue.map((item) => item.id))
         const result = await runParallelAnalysis({
-          games: queue,
+          games: fullGames,
           depth,
           signal: controller.signal,
           onProgress: (progress) => {
             setBatchProgress({
               gameIndex: Math.max(1, progress.completed + 1),
               totalGames: progress.total,
-              gameTitle: progress.gameTitle ?? `${queue[0].white} vs ${queue[0].black}`,
+              gameTitle: progress.gameTitle ?? `${fullGames[0]?.white ?? ''} vs ${fullGames[0]?.black ?? ''}`,
               ply: progress.ply,
               totalPlies: progress.totalPlies,
               activeCount: progress.activeCount,

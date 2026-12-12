@@ -919,6 +919,19 @@ export class RookmarkDatabase {
     signature: string
     groups: PlayerDuplicateGroupInternal[]
   } | null = null
+  private playerDirectoryCache = new Map<
+    string,
+    { signature: string; result: { entries: PlayerDirectoryEntry[]; total: number } }
+  >()
+  private clubSummaryCache: {
+    signature: string
+    summaries: ClubSummary[]
+  } | null = null
+  private tournamentListCache: {
+    signature: string
+    tournaments: Tournament[]
+  } | null = null
+  private dataRevision = 0
 
   private constructor(private readonly db: Database) {
     db.run(
@@ -932,26 +945,46 @@ export class RookmarkDatabase {
     )
   }
 
-  static open(): Promise<RookmarkDatabase> {
+  static open(
+    onProgress?: (progress: { percent: number; label: string }) => void
+  ): Promise<RookmarkDatabase> {
     if (this.openPromise) return this.openPromise
     this.openPromise = (async () => {
+      const report = async (percent: number, label: string) => {
+        onProgress?.({ percent, label })
+        await yieldToBrowser()
+      }
+      await report(2, 'Iniciando motor SQLite')
       const { default: initSqlJs } = await import('sql.js')
       const SQL = await initSqlJs({ locateFile: () => sqlWasmUrl })
+      await report(6, 'Motor SQLite listo')
       let bytes: Uint8Array | null = null
       try {
+        await report(8, 'Leyendo almacenamiento local')
         bytes = await readStoredDatabase()
       } catch {
         bytes = null
       }
       let sqlite: Database
       let mutatedOnBoot = !bytes
+      if (bytes) {
+        const megabytes = Math.round((bytes.length / (1024 * 1024)) * 10) / 10
+        await report(14, `Cargando base de datos (${megabytes} MB)`)
+      } else {
+        await report(14, 'Creando base de datos nueva')
+      }
       try {
         sqlite = bytes ? new SQL.Database(bytes) : new SQL.Database()
       } catch {
         sqlite = new SQL.Database()
         mutatedOnBoot = true
       }
+      // The SQLite WASM instance owns the database pages now; drop the extra
+      // JS reference so the browser can reclaim the large byte array.
+      bytes = null
+      await report(56, 'Base de datos cargada')
       const service = new RookmarkDatabase(sqlite)
+      await report(58, 'Verificando esquema')
       if (mutatedOnBoot) {
         service.db.exec(SCHEMA)
       } else {
@@ -992,6 +1025,7 @@ export class RookmarkDatabase {
         `CREATE INDEX IF NOT EXISTS idx_player_fide_aliases_player ON player_fide_aliases(player_id)`
       )
 
+      await report(66, 'Preparando índices')
       const schemaVersion = service.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, [
         'schema_version'
       ])?.value
@@ -1078,6 +1112,7 @@ export class RookmarkDatabase {
         )
         if (updated > 0) mutatedOnBoot = true
       }
+      await report(74, 'Revisando datos')
       const startupCleanupVersion = service.one<{ value: string }>(
         `SELECT value FROM meta WHERE key = ?`,
         ['startup_cleanup_version']
@@ -1098,6 +1133,7 @@ export class RookmarkDatabase {
           mutatedOnBoot = true
         }
       }
+      await report(84, 'Vinculando partidas')
       const autoLinkVersion = service.one<{ value: string }>(
         `SELECT value FROM meta WHERE key = ?`,
         ['game_auto_link_version']
@@ -1135,6 +1171,7 @@ export class RookmarkDatabase {
       } catch {
         // The journal is a safety net; a failed read must not block startup.
       }
+      await report(92, 'Guardando cambios')
       if (mutatedOnBoot) {
         await service.persist()
         await service.flushPersist()
@@ -1157,6 +1194,7 @@ export class RookmarkDatabase {
           }
         })
       }
+      await report(100, 'Listo')
       return service
     })().catch((err) => {
       this.openPromise = null
@@ -1208,6 +1246,7 @@ export class RookmarkDatabase {
   }
 
   private persist(): Promise<void> {
+    this.dataRevision += 1
     if (this.batchDepth > 0) {
       this.batchDirty = true
       return Promise.resolve()
@@ -1284,10 +1323,16 @@ export class RookmarkDatabase {
   }
 
   listTournaments(): Tournament[] {
-    return this.query<TournamentRow>(
+    const key = String(this.one<{ n: number }>('SELECT total_changes() AS n')?.n ?? this.dataRevision)
+    if (this.tournamentListCache && this.tournamentListCache.signature === key) {
+      return this.tournamentListCache.tournaments
+    }
+    const tournaments = this.query<TournamentRow>(
       `SELECT t.*, (SELECT COUNT(*) FROM tournament_snapshots s WHERE s.tournament_id = t.id) AS snapshots_count
        FROM tournaments t ORDER BY t.imported_at DESC`
     ).map(asTournament)
+    this.tournamentListCache = { signature: key, tournaments }
+    return tournaments
   }
 
   getTournament(id: string): Tournament | null {
@@ -1527,6 +1572,14 @@ export class RookmarkDatabase {
    * Paginated directory search used by the general Players page. The picker
    * still uses `searchPlayers`, which preserves its old signature and defaults.
    */
+  /**
+   * Cheap fingerprint used by the directory and club caches. It changes when
+   * players, tournament participation, links, follows or FIDE profiles change.
+   */
+  private directorySignature(): string {
+    return String(this.one<{ n: number }>('SELECT total_changes() AS n')?.n ?? this.dataRevision)
+  }
+
   searchPlayersPage(
     query = '',
     options: {
@@ -1541,6 +1594,22 @@ export class RookmarkDatabase {
       direction?: 'asc' | 'desc'
     } = {}
   ): { entries: PlayerDirectoryEntry[]; total: number } {
+    const cacheKey = JSON.stringify([
+      query,
+      options.limit ?? null,
+      options.offset ?? 0,
+      options.excludeId ?? null,
+      options.federation ?? null,
+      options.followed ?? null,
+      options.info ?? null,
+      options.ageGroup ?? null,
+      options.sort ?? null,
+      options.direction ?? null
+    ])
+    const signature = this.directorySignature()
+    const cached = this.playerDirectoryCache.get(cacheKey)
+    if (cached && cached.signature === signature) return cached.result
+
     const tokens = normalizeName(query).split(/\s+/).filter(Boolean)
     const limit = Math.max(1, Math.min(options.limit ?? (tokens.length ? 240 : 80), 500))
     const offset = Math.max(0, options.offset ?? 0)
@@ -1720,7 +1789,18 @@ export class RookmarkDatabase {
       ]
     )
 
-    return { entries: rows.map(asPlayerDirectoryEntry), total }
+    const result = { entries: rows.map(asPlayerDirectoryEntry), total }
+    this.playerDirectoryCache.set(cacheKey, { signature, result })
+    while (this.playerDirectoryCache.size > 40) {
+      const oldest = this.playerDirectoryCache.keys().next().value
+      if (oldest === undefined) break
+      this.playerDirectoryCache.delete(oldest)
+    }
+    return result
+  }
+
+  countPlayers(): number {
+    return this.one<{ n: number }>(`SELECT COUNT(*) AS n FROM players`)?.n ?? 0
   }
 
   /** Federations present in the local directory, ordered by player count. */
@@ -2561,7 +2641,15 @@ export class RookmarkDatabase {
     )
   }
 
+  private clubSummarySignature(): string {
+    return String(this.one<{ n: number }>('SELECT total_changes() AS n')?.n ?? this.dataRevision)
+  }
+
   listClubSummaries(): ClubSummary[] {
+    const signature = this.clubSummarySignature()
+    if (this.clubSummaryCache && this.clubSummaryCache.signature === signature) {
+      return this.clubSummaryCache.summaries
+    }
     const rows = this.loadClubPlayers()
     const aggregates = this.loadClubAggregates()
     const clubs = new Map<
@@ -2615,7 +2703,7 @@ export class RookmarkDatabase {
     const topKey = (counts: Map<string, number>): string | null =>
       [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null
 
-    return [...clubs.entries()].map(([key, data]) => {
+    const summaries = [...clubs.entries()].map(([key, data]) => {
       const aggregate = aggregates.get(key)
       return {
         key,
@@ -2637,6 +2725,8 @@ export class RookmarkDatabase {
         podiums: aggregate?.podiums ?? 0
       }
     })
+    this.clubSummaryCache = { signature, summaries }
+    return summaries
   }
 
   getClubDetail(key: string): ClubDetail | null {
@@ -3437,6 +3527,37 @@ export class RookmarkDatabase {
       }
     }
     return matchedIds.map((id) => byId.get(id)).filter((g): g is Game => Boolean(g))
+  }
+
+  listGameSummaries(query = '', limit = 50000): Game[] {
+    const rows = this.query<GameRow>(
+      `SELECT id, tournament_id, white, black, event, site, date, result, round,
+              '' AS pgn, source, lichess_id, lichess_url, identity_key, imported_at, time_control
+       FROM games ORDER BY imported_at DESC LIMIT ?`,
+      [limit]
+    ).map(asGame)
+    const tokens = normalizeName(query).split(/\s+/).filter(Boolean)
+    if (!tokens.length) return rows
+    return rows
+      .filter((game) => {
+        const haystack = normalizeName(`${game.white} ${game.black} ${game.event ?? ''}`)
+        return tokens.every((token) => haystack.includes(token))
+      })
+      .slice(0, limit)
+  }
+
+  getGamesByIds(ids: string[]): Game[] {
+    if (!ids.length) return []
+    const byId = new Map<string, Game>()
+    const chunkSize = 400
+    for (let offset = 0; offset < ids.length; offset += chunkSize) {
+      const chunk = ids.slice(offset, offset + chunkSize)
+      const placeholders = chunk.map(() => '?').join(', ')
+      for (const row of this.query<GameRow>(`SELECT * FROM games WHERE id IN (${placeholders})`, chunk)) {
+        byId.set(row.id, asGame(row))
+      }
+    }
+    return ids.map((id) => byId.get(id)).filter((game): game is Game => Boolean(game))
   }
 
   getGame(id: string): Game | null {
