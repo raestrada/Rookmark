@@ -124,6 +124,10 @@ export function FollowingPage() {
   const [dedupePreview, setDedupePreview] = useState<PlayerDuplicatePreview | null>(null)
   const [dedupeBusy, setDedupeBusy] = useState(false)
   const [dedupeProgress, setDedupeProgress] = useState<{ done: number; total: number } | null>(null)
+  const [dedupePreviewProgress, setDedupePreviewProgress] = useState<{
+    percent: number
+    label: string
+  } | null>(null)
   const [enrichBeforeDedupe, setEnrichBeforeDedupe] = useState(true)
   const [autoLinkBusy, setAutoLinkBusy] = useState(false)
   const [unlinkedGames, setUnlinkedGames] = useState(0)
@@ -289,9 +293,25 @@ export function FollowingPage() {
     setSortDir(next === 'name' ? 'asc' : 'desc')
   }
 
-  const openDedupe = () => {
-    setDedupePreview(db.previewPlayerDuplicates())
+  const openDedupe = async () => {
     setDedupeOpen(true)
+    setDedupePreview(null)
+    setDedupePreviewProgress({ percent: 0, label: isEs ? 'Preparando…' : 'Preparing…' })
+    try {
+      const preview = await db.previewPlayerDuplicates((progress) =>
+        setDedupePreviewProgress(progress)
+      )
+      setDedupePreview(preview)
+    } catch (error) {
+      console.error(error)
+      showToast(
+        isEs ? 'No se pudieron buscar los duplicados.' : 'Could not find duplicates.',
+        'error'
+      )
+      setDedupeOpen(false)
+    } finally {
+      setDedupePreviewProgress(null)
+    }
   }
 
   const searchFideByName = async () => {
@@ -329,8 +349,17 @@ export function FollowingPage() {
         result.assigned > 0 ? 'success' : 'info'
       )
       if (result.assigned > 0) {
-        setDedupePreview(db.previewPlayerDuplicates())
+        setDedupePreview(null)
         setDedupeOpen(true)
+        setDedupePreviewProgress({ percent: 0, label: isEs ? 'Preparando…' : 'Preparing…' })
+        try {
+          const preview = await db.previewPlayerDuplicates((progress) =>
+            setDedupePreviewProgress(progress)
+          )
+          setDedupePreview(preview)
+        } finally {
+          setDedupePreviewProgress(null)
+        }
       }
     } catch (error) {
       console.error(error)
@@ -356,7 +385,8 @@ export function FollowingPage() {
         assigned = linked.fideIdsAssigned
       }
       const result = await db.dedupePlayers({
-        onProgress: (done, total) => setDedupeProgress({ done, total })
+        onProgress: (done, total) => setDedupeProgress({ done, total }),
+        onPreviewProgress: (progress) => setDedupePreviewProgress(progress)
       })
       refresh()
       const assignedText = assigned > 0 ? (isEs ? ` · ${assigned} FIDE IDs asignados` : ` · ${assigned} FIDE IDs assigned`) : ''
@@ -381,14 +411,26 @@ export function FollowingPage() {
     } finally {
       setDedupeBusy(false)
       setDedupeProgress(null)
+      setDedupePreviewProgress(null)
     }
   }
 
   const runAutoLink = async () => {
     if (autoLinkBusy) return
     setAutoLinkBusy(true)
+    const actId = 'players-auto-link'
+    beginActivity(actId, {
+      label: isEs ? 'Vinculando partidas' : 'Linking games',
+      percent: 0
+    })
     try {
-      const result = await db.autoLinkGames()
+      const result = await db.autoLinkGames({
+        onProgress: (done, total) =>
+          updateActivity(actId, {
+            detail: `${done}/${total}`,
+            percent: Math.round((done / Math.max(1, total)) * 100)
+          })
+      })
       refresh()
       setUnlinkedGames(result.unlinkedAfter)
       setPartialGames(db.countPartiallyLinkedGames())
@@ -409,6 +451,7 @@ export function FollowingPage() {
         'error'
       )
     } finally {
+      endActivity(actId)
       setAutoLinkBusy(false)
     }
   }
@@ -1800,7 +1843,12 @@ export function FollowingPage() {
           </div>
         ) : null}
         {!dedupePreview ? (
-          <LoadingState compact title={isEs ? 'Buscando duplicados…' : 'Finding duplicates…'} />
+          <LoadingState
+            compact
+            title={isEs ? 'Buscando duplicados…' : 'Finding duplicates…'}
+            subtitle={dedupePreviewProgress?.label}
+            progress={{ percent: dedupePreviewProgress?.percent ?? 3 }}
+          />
         ) : dedupePreview.duplicatesRemoved === 0 ? (
           <div className="empty-state empty-state--compact">
             <Users size={26} />

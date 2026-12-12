@@ -229,8 +229,20 @@ export function AnalysisPage() {
       if (!ok) return
     }
     setAutoLinkBusy(true)
+    const actId = 'analysis-auto-link'
+    beginActivity(actId, {
+      label: isEs ? 'Vinculando partidas' : 'Linking games',
+      percent: 0
+    })
     try {
-      const result = await db.autoLinkGames({ createMissingPlayers })
+      const result = await db.autoLinkGames({
+        createMissingPlayers,
+        onProgress: (done, total) =>
+          updateActivity(actId, {
+            detail: `${done}/${total}`,
+            percent: Math.round((done / Math.max(1, total)) * 100)
+          })
+      })
       refresh()
       const created =
         result.playersCreated > 0
@@ -261,6 +273,7 @@ export function AnalysisPage() {
         'error'
       )
     } finally {
+      endActivity(actId)
       setAutoLinkBusy(false)
     }
   }

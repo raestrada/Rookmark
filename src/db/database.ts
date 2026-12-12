@@ -71,6 +71,11 @@ function looseDedupeNameKey(name: string): string {
     .join(' ')
 }
 
+const yieldToBrowser = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0)
+  })
+
 const CLUB_STOP_WORDS = new Set([
   'de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'da', 'do', 'das', 'dos', 'di', 'du',
   'des', 'le', 'les', 'l', 'd', 'the', 'of', 'and', 'a', 'al'
@@ -231,6 +236,12 @@ interface PlayerBaseRow {
   sex: string | null
   birth_year: number | null
   club: string | null
+}
+
+interface PlayerDuplicateGroupInternal {
+  keeper: Player
+  duplicates: Player[]
+  reason: 'fide' | 'name'
 }
 
 interface ClubPlayerInternal {
@@ -903,6 +914,10 @@ export class RookmarkDatabase {
   private batchDirty = false
   private analysisCache = new Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>()
   private analysisSummaryCache = new Map<string, GameAnalysisSummary>()
+  private playerDuplicateCache: {
+    signature: string
+    groups: PlayerDuplicateGroupInternal[]
+  } | null = null
 
   private constructor(private readonly db: Database) {
     db.run(
@@ -1748,11 +1763,41 @@ export class RookmarkDatabase {
     return row ? asFollowedPlayer(row) : null
   }
 
-  private buildPlayerDuplicateGroups(): Array<{
-    keeper: Player
-    duplicates: Player[]
-    reason: 'fide' | 'name'
-  }> {
+  private playerDuplicateSignature(): string {
+    const row = this.one<{
+      players: number
+      fides: number
+      links: number
+      tournamentPlayers: number
+      clubs: number
+      follows: number
+      ranks: number
+      ratings: number
+      names: number
+    }>(
+      `SELECT
+         (SELECT COUNT(*) FROM players) AS players,
+         (SELECT COUNT(*) FROM players WHERE fide_id IS NOT NULL AND trim(fide_id) != '') AS fides,
+         (SELECT COUNT(*) FROM game_player_links) AS links,
+         (SELECT COUNT(*) FROM tournament_players) AS tournamentPlayers,
+         (SELECT COUNT(*) FROM player_clubs) AS clubs,
+         (SELECT COUNT(*) FROM follows) AS follows,
+         (SELECT COALESCE(SUM(rank), 0) FROM tournament_players) AS ranks,
+         (SELECT COALESCE(SUM(rating_used), 0) FROM tournament_players) AS ratings,
+         (SELECT COALESCE(SUM(LENGTH(name) * 131 + LENGTH(COALESCE(fide_id, '')) * 17), 0) FROM players) AS names`
+    )
+    return row ? Object.values(row).join('|') : ''
+  }
+
+  private async buildPlayerDuplicateGroups(
+    onProgress?: (progress: { percent: number; label: string }) => void
+  ): Promise<PlayerDuplicateGroupInternal[]> {
+    const signature = this.playerDuplicateSignature()
+    if (this.playerDuplicateCache && this.playerDuplicateCache.signature === signature) {
+      onProgress?.({ percent: 100, label: 'Listo' })
+      return this.playerDuplicateCache.groups
+    }
+    onProgress?.({ percent: 2, label: 'Leyendo jugadores' })
     const players = this.query<PlayerBaseRow>(
       `SELECT id, fide_id, name, normalized_name, federation, title, sex, birth_year, club
        FROM players`
@@ -1760,6 +1805,37 @@ export class RookmarkDatabase {
     const byId = new Map(players.map((player) => [player.id, player]))
     const followed = this.followedIds()
     const primaryId = this.getPrimaryFavoriteId()
+    onProgress?.({ percent: 8, label: 'Preparando nombres' })
+    await yieldToBrowser()
+
+    const nameKeyById = new Map<string, string>()
+    const looseKeyById = new Map<string, string>()
+    const tokensById = new Map<string, string[]>()
+    for (let index = 0; index < players.length; index += 1) {
+      const player = players[index]
+      const tokens = dedupeNameTokens(player.name)
+      tokensById.set(player.id, tokens)
+      nameKeyById.set(player.id, tokens.slice().sort().join(' '))
+      looseKeyById.set(
+        player.id,
+        tokens
+          .filter((token) => token.length > 1)
+          .sort()
+          .join(' ')
+      )
+      if (index > 0 && index % 5000 === 0) {
+        onProgress?.({
+          percent: 8 + Math.round((index / Math.max(1, players.length)) * 12),
+          label: 'Preparando nombres'
+        })
+        await yieldToBrowser()
+      }
+    }
+    const nameKey = (player: Player): string => nameKeyById.get(player.id) ?? ''
+    const looseKey = (player: Player): string => looseKeyById.get(player.id) ?? ''
+
+    onProgress?.({ percent: 22, label: 'Calculando actividad' })
+    await yieldToBrowser()
     const countBy = (table: string): Map<string, number> => {
       const rows = this.query<{ player_id: string; n: number }>(
         `SELECT player_id, COUNT(*) AS n FROM ${table} GROUP BY player_id`
@@ -1769,6 +1845,7 @@ export class RookmarkDatabase {
     const gameCounts = countBy('game_player_links')
     const tournamentCounts = countBy('tournament_players')
     const clubCounts = countBy('player_clubs')
+    await yieldToBrowser()
 
     const score = (player: Player): number =>
       (player.id === primaryId ? 1_000_000 : 0) +
@@ -1839,6 +1916,8 @@ export class RookmarkDatabase {
     )
     const pairKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`)
     for (const row of evidenceRows) evidencePairs.add(pairKey(row.a, row.b))
+    onProgress?.({ percent: 30, label: 'Cruzando torneos' })
+    await yieldToBrowser()
 
     const uniqueRoots = (roots: Iterable<string> | undefined): string[] =>
       [...new Set([...(roots ?? [])].map((root) => find(root)))]
@@ -1860,17 +1939,17 @@ export class RookmarkDatabase {
         if (!player.fideId) continue
         if (strongOnly && !isStrongFideId(player.fideId)) continue
         const root = find(player.id)
-        const strictKey = dedupeNameKey(player.name)
-        const looseKey = looseDedupeNameKey(player.name)
+        const strictKey = nameKey(player)
+        const guaranteedLooseKey = looseKey(player)
         if (strictKey) {
           const list = strict.get(strictKey) ?? []
           if (!list.includes(root)) list.push(root)
           strict.set(strictKey, list)
         }
-        if (looseKey) {
-          const list = loose.get(looseKey) ?? []
+        if (guaranteedLooseKey) {
+          const list = loose.get(guaranteedLooseKey) ?? []
           if (!list.includes(root)) list.push(root)
-          loose.set(looseKey, list)
+          loose.set(guaranteedLooseKey, list)
         }
       }
       return { strict, loose }
@@ -1880,20 +1959,22 @@ export class RookmarkDatabase {
     // registration numbers. Attach them to the one strong FIDE identity with
     // the same name and federation.
     const strongAnchors = fideNameMaps(true)
+    onProgress?.({ percent: 40, label: 'Agrupando FIDE' })
+    await yieldToBrowser()
     for (const player of players) {
       if (!player.fideId || isStrongFideId(player.fideId)) continue
-      let candidates = uniqueRoots(strongAnchors.strict.get(dedupeNameKey(player.name))).filter(
+      let candidates = uniqueRoots(strongAnchors.strict.get(nameKey(player))).filter(
         (root) => componentCompatible(root, player)
       )
       if (!candidates.length) {
-        candidates = uniqueRoots(strongAnchors.loose.get(looseDedupeNameKey(player.name))).filter(
+        candidates = uniqueRoots(strongAnchors.loose.get(looseKey(player))).filter(
           (root) => componentCompatible(root, player) && componentHasEvidence(root, player)
         )
       }
       if (!candidates.length) {
         // A short ID often carries an extra middle name ("Pablo Patricio").
         // Try dropping one non-family token and looking for a unique anchor.
-        const tokens = dedupeNameTokens(player.name)
+        const tokens = tokensById.get(player.id) ?? []
         if (tokens.length >= 3) {
           const subsetRoots = new Set<string>()
           for (let index = 0; index < tokens.length; index += 1) {
@@ -1911,6 +1992,8 @@ export class RookmarkDatabase {
       }
       if (candidates.length === 1) union(player.id, candidates[0])
     }
+    onProgress?.({ percent: 55, label: 'Uniendo variantes' })
+    await yieldToBrowser()
 
     // Attach players without FIDE to the single compatible FIDE identity with
     // the same canonical name.
@@ -1918,11 +2001,11 @@ export class RookmarkDatabase {
     const assigned = new Set<string>()
     for (const player of players) {
       if (player.fideId) continue
-      let candidates = uniqueRoots(fideAnchors.strict.get(dedupeNameKey(player.name))).filter(
+      let candidates = uniqueRoots(fideAnchors.strict.get(nameKey(player))).filter(
         (root) => componentCompatible(root, player)
       )
       if (!candidates.length) {
-        candidates = uniqueRoots(fideAnchors.loose.get(looseDedupeNameKey(player.name))).filter(
+        candidates = uniqueRoots(fideAnchors.loose.get(looseKey(player))).filter(
           (root) => componentCompatible(root, player) && componentHasEvidence(root, player)
         )
       }
@@ -1931,16 +2014,18 @@ export class RookmarkDatabase {
         assigned.add(player.id)
       }
     }
+    onProgress?.({ percent: 70, label: 'Agrupando jugadores locales' })
+    await yieldToBrowser()
 
     const strictGroups = new Map<string, string[]>()
     const clubGroups = new Map<string, string[]>()
     for (const player of players) {
       if (player.fideId || assigned.has(player.id)) continue
-      const nameKey = dedupeNameKey(player.name)
+      const playerNameKey = nameKey(player)
       const fed = federation(player)
       let group: string[] | undefined
       if (player.birthYear !== null) {
-        const key = `${nameKey}|${fed}|${player.birthYear}`
+        const key = `${playerNameKey}|${fed}|${player.birthYear}`
         group = strictGroups.get(key)
         if (!group) {
           group = []
@@ -1948,7 +2033,7 @@ export class RookmarkDatabase {
         }
       }
       if (!group && player.club) {
-        const key = `${nameKey}|${fed}|${normalizeClubName(player.club)}`
+        const key = `${playerNameKey}|${fed}|${normalizeClubName(player.club)}`
         const candidate = clubGroups.get(key)
         if (
           candidate &&
@@ -1968,6 +2053,8 @@ export class RookmarkDatabase {
         if (group.length > 1) union(group[0], player.id)
       }
     }
+    onProgress?.({ percent: 85, label: 'Revisando clubes' })
+    await yieldToBrowser()
 
     const components = new Map<string, Player[]>()
     for (const player of players) {
@@ -1976,8 +2063,10 @@ export class RookmarkDatabase {
       list.push(player)
       components.set(root, list)
     }
+    onProgress?.({ percent: 92, label: 'Ordenando grupos' })
+    await yieldToBrowser()
 
-    return [...components.values()]
+    const groups = [...components.values()]
       .filter((list) => list.length > 1)
       .map((list) => {
         const ordered = [...list].sort(
@@ -1989,23 +2078,29 @@ export class RookmarkDatabase {
           reason: list.some((player) => Boolean(player.fideId)) ? ('fide' as const) : ('name' as const)
         }
       })
+    onProgress?.({ percent: 100, label: 'Listo' })
+    this.playerDuplicateCache = { signature, groups }
+    return groups
   }
 
-  previewPlayerDuplicates(): PlayerDuplicatePreview {
-    const groups = this.buildPlayerDuplicateGroups()
+  async previewPlayerDuplicates(
+    onProgress?: (progress: { percent: number; label: string }) => void
+  ): Promise<PlayerDuplicatePreview> {
+    const groups = await this.buildPlayerDuplicateGroups(onProgress)
     const playersBefore = this.one<{ n: number }>(`SELECT COUNT(*) AS n FROM players`)?.n ?? 0
     const duplicatesRemoved = groups.reduce((sum, group) => sum + group.duplicates.length, 0)
+    const previewGroups = groups.map((group) => ({
+      keeperId: group.keeper.id,
+      keeperName: group.keeper.name,
+      reason: group.reason,
+      duplicates: group.duplicates.map((player) => ({
+        id: player.id,
+        name: player.name,
+        fideId: player.fideId
+      }))
+    }))
     return {
-      groups: groups.map((group) => ({
-        keeperId: group.keeper.id,
-        keeperName: group.keeper.name,
-        reason: group.reason,
-        duplicates: group.duplicates.map((player) => ({
-          id: player.id,
-          name: player.name,
-          fideId: player.fideId
-        }))
-      })),
+      groups: previewGroups,
       playersBefore,
       playersAfter: playersBefore - duplicatesRemoved,
       duplicatesRemoved
@@ -2014,8 +2109,9 @@ export class RookmarkDatabase {
 
   async dedupePlayers(options?: {
     onProgress?: (done: number, total: number) => void
+    onPreviewProgress?: (progress: { percent: number; label: string }) => void
   }): Promise<PlayerDedupeResult> {
-    const groups = this.buildPlayerDuplicateGroups()
+    const groups = await this.buildPlayerDuplicateGroups(options?.onPreviewProgress)
     const playersBefore = this.one<{ n: number }>(`SELECT COUNT(*) AS n FROM players`)?.n ?? 0
     if (!groups.length) {
       return { groupsMerged: 0, playersRemoved: 0, playersBefore, playersAfter: playersBefore }
@@ -2321,6 +2417,7 @@ export class RookmarkDatabase {
 
     await this.persist()
     if (playersRemoved > 0) await this.autoLinkGames()
+    this.playerDuplicateCache = null
     return {
       groupsMerged: groups.length,
       playersRemoved,
@@ -2823,7 +2920,11 @@ export class RookmarkDatabase {
     return { groups: this.groupClubEntries(entries), clubsBefore: entries.length }
   }
 
-  previewClubDuplicates(): ClubDuplicatePreview {
+  async previewClubDuplicates(
+    onProgress?: (progress: { percent: number; label: string }) => void
+  ): Promise<ClubDuplicatePreview> {
+    onProgress?.({ percent: 5, label: 'Leyendo clubes' })
+    await yieldToBrowser()
     const original = [...this.loadClubDedupeEntries().values()]
     const clubsBefore = original.length
     const parent = new Map<string, string>(original.map((entry) => [entry.key, entry.key]))
@@ -2843,6 +2944,8 @@ export class RookmarkDatabase {
       if (rootA !== rootB) parent.set(rootB, rootA)
     }
 
+    onProgress?.({ percent: 25, label: 'Comparando nombres' })
+    await yieldToBrowser()
     let simulated = original
     let pending = this.groupClubEntries(simulated)
     for (let pass = 0; pass < 5 && pending.length; pass += 1) {
@@ -2866,8 +2969,15 @@ export class RookmarkDatabase {
       }
       simulated = [...merged.values()]
       pending = this.groupClubEntries(simulated)
+      onProgress?.({
+        percent: 25 + Math.round(((pass + 1) / 5) * 50),
+        label: 'Comparando nombres'
+      })
+      await yieldToBrowser()
     }
 
+    onProgress?.({ percent: 80, label: 'Revisando jugadores' })
+    await yieldToBrowser()
     const components = new Map<string, ClubDedupeEntry[]>()
     for (const entry of original) {
       const root = find(entry.key)
@@ -2879,6 +2989,7 @@ export class RookmarkDatabase {
       .filter((list) => list.length > 1)
       .map((list) => this.orderClubGroup(list))
     const clubsRemoved = groups.reduce((sum, group) => sum + group.variants.length, 0)
+    onProgress?.({ percent: 100, label: 'Listo' })
 
     return {
       groups: groups.map<ClubDuplicateGroup>((group) => ({
@@ -3876,6 +3987,7 @@ export class RookmarkDatabase {
         if (addedForGame > 0) result.gamesLinked += 1
         if (index % 250 === 249 || index === games.length - 1) {
           options?.onProgress?.(index + 1, games.length)
+          await yieldToBrowser()
         }
       }
       if (ownTransaction) this.db.run('COMMIT')

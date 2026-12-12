@@ -44,6 +44,10 @@ export function ClubsPage() {
   const [dedupePreview, setDedupePreview] = useState<ClubDuplicatePreview | null>(null)
   const [dedupeBusy, setDedupeBusy] = useState(false)
   const [dedupeProgress, setDedupeProgress] = useState<{ done: number; total: number } | null>(null)
+  const [dedupePreviewProgress, setDedupePreviewProgress] = useState<{
+    percent: number
+    label: string
+  } | null>(null)
 
   useEffect(() => {
     let active = true
@@ -149,21 +153,25 @@ export function ClubsPage() {
   const sortIndicator = (key: ClubSortKey) =>
     sortKey === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''
 
-  const openDedupe = () => {
+  const openDedupe = async () => {
     setDedupeOpen(true)
     setDedupePreview(null)
-    window.setTimeout(() => {
-      try {
-        setDedupePreview(db.previewClubDuplicates())
-      } catch (error) {
-        console.error(error)
-        showToast(
-          isEs ? 'No se pudieron buscar clubes duplicados.' : 'Could not search duplicate clubs.',
-          'error'
-        )
-        setDedupeOpen(false)
-      }
-    }, 30)
+    setDedupePreviewProgress({ percent: 0, label: isEs ? 'Preparando…' : 'Preparing…' })
+    try {
+      const preview = await db.previewClubDuplicates((progress) =>
+        setDedupePreviewProgress(progress)
+      )
+      setDedupePreview(preview)
+    } catch (error) {
+      console.error(error)
+      showToast(
+        isEs ? 'No se pudieron buscar clubes duplicados.' : 'Could not search duplicate clubs.',
+        'error'
+      )
+      setDedupeOpen(false)
+    } finally {
+      setDedupePreviewProgress(null)
+    }
   }
 
   const runDedupe = async () => {
@@ -643,7 +651,12 @@ export function ClubsPage() {
           </div>
         ) : null}
         {!dedupePreview ? (
-          <LoadingState compact title={isEs ? 'Buscando clubes duplicados…' : 'Finding duplicate clubs…'} />
+          <LoadingState
+            compact
+            title={isEs ? 'Buscando clubes duplicados…' : 'Finding duplicate clubs…'}
+            subtitle={dedupePreviewProgress?.label}
+            progress={{ percent: dedupePreviewProgress?.percent ?? 3 }}
+          />
         ) : dedupePreview.clubsRemoved === 0 ? (
           <div className="empty-state empty-state--compact">
             <Building2 size={26} />
