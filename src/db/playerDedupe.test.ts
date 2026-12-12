@@ -194,8 +194,79 @@ describe('club deduplication', () => {
   })
 })
 
-describe('game auto-linking', () => {
-  it('links by FIDE tag, exact name and avoids ambiguous names', async () => {
+describe('FIDE aliases after dedupe', () => {
+  it('keeps old short IDs pointing to the merged player on later imports', async () => {
+    const db = await createDb()
+    const raw = (db as any).db as import('sql.js').Database
+    raw.run(`
+      INSERT INTO players VALUES
+        ('fide-real','3407128','SALINAS HERRERA, Pablo','salinas herrera pablo','CHI','IM','M',NULL,NULL),
+        ('fide-short','2447','SALINAS HERRERA, Pablo Patricio','salinas herrera pablo patricio','CHI','IM','M',NULL,NULL)
+    `)
+
+    const preview = db.previewPlayerDuplicates()
+    const salinas = preview.groups.find((group) =>
+      [group.keeperName, ...group.duplicates.map((duplicate) => duplicate.name)].some((name) =>
+        name.includes('SALINAS HERRERA')
+      )
+    )
+    expect(salinas?.keeperId).toBe('fide-real')
+    expect(salinas?.duplicates.map((duplicate) => duplicate.id)).toContain('fide-short')
+
+    await db.dedupePlayers()
+    const alias = raw.exec(
+      `SELECT fide_id, player_id FROM player_fide_aliases WHERE fide_id = '2447'`
+    )[0]?.values?.[0]
+    expect(alias).toEqual(['2447', 'fide-real'])
+
+    const ensured = await db.ensureFidePlayer({
+      fideId: '2447',
+      name: 'SALINAS HERRERA, Pablo Patricio',
+      federation: 'CHI'
+    })
+    expect(ensured).toBe('fide-real')
+
+    const before = Number(raw.exec(`SELECT COUNT(*) FROM players`)[0]?.values?.[0]?.[0])
+    await db.importTournament(
+      {
+        name: 'Alias import test',
+        federation: 'CHI',
+        sheetNames: [],
+        warnings: [],
+        players: [
+          {
+            name: 'SALINAS HERRERA, Pablo Patricio',
+            fideId: '2447',
+            federation: 'CHI',
+            title: 'IM',
+            sex: null,
+            birthYear: null,
+            club: null,
+            rank: 1,
+            ratingUsed: 2500,
+            fideRating: 2500,
+            nationalRating: null,
+            points: 1,
+            performance: null,
+            board: 1,
+            raw: {}
+          }
+        ]
+      },
+      { name: 'Alias import test', dateText: '2026-01-01' }
+    )
+    const after = Number(raw.exec(`SELECT COUNT(*) FROM players`)[0]?.values?.[0]?.[0])
+    expect(after).toBe(before)
+    const importedPlayer = raw.exec(
+      `SELECT player_id FROM tournament_players tp
+       JOIN tournaments t ON t.id = tp.tournament_id
+       WHERE t.name = 'Alias import test'`
+    )[0]?.values?.[0]?.[0]
+    expect(importedPlayer).toBe('fide-real')
+  })
+})
+
+describe('game auto-linking', () => {  it('links by FIDE tag, exact name and avoids ambiguous names', async () => {
     const db = await createDb()
     const raw = (db as any).db as import('sql.js').Database
     raw.run(`

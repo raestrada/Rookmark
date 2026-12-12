@@ -16,6 +16,7 @@ export const ASSISTANT_SCHEMA_DOC = `ESQUEMA SQLITE DISPONIBLE EN ROOKMARK (solo
 - games(id, tournament_id, white, black, event, site, date, result, round, source, time_control, lichess_url, imported_at)
 - game_analyses(game_id, depth, analysis_json, analyzed_at)
 - game_player_links(game_id, player_id, created_at)
+- player_fide_aliases(fide_id, player_id)
 - follows(player_id, note, created_at)
 
 HERRAMIENTAS DISPONIBLES:
