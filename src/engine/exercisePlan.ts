@@ -14,6 +14,8 @@ export type ExerciseKind = 'weakness' | 'strength'
 export interface Exercise {
   id: string
   gameId: string
+  gameWhite: string
+  gameBlack: string
   event: string | null
   date: string | null
   opponent: string
@@ -36,6 +38,7 @@ export interface Exercise {
   openingName: string | null
   phase: GamePhase | null
   brilliant: boolean
+  source: 'player' | 'library'
 }
 
 export interface ExerciseCategoryProgress {
@@ -178,6 +181,8 @@ export function extractExercises(
         weaknesses.push({
           id: `exercise:${game.id}:${move.ply}:weakness`,
           gameId: game.id,
+          gameWhite: game.white,
+          gameBlack: game.black,
           event: game.event,
           date: game.date,
           opponent,
@@ -199,7 +204,8 @@ export function extractExercises(
           openingEco: opening?.eco ?? null,
           openingName: opening?.name ?? null,
           phase: move.phase ?? null,
-          brilliant: move.tags?.includes('brilliant') ?? false
+          brilliant: move.tags?.includes('brilliant') ?? false,
+          source: 'player'
         })
       }
 
@@ -212,6 +218,8 @@ export function extractExercises(
         strengths.push({
           id: `exercise:${game.id}:${move.ply}:strength`,
           gameId: game.id,
+          gameWhite: game.white,
+          gameBlack: game.black,
           event: game.event,
           date: game.date,
           opponent,
@@ -233,7 +241,8 @@ export function extractExercises(
           openingEco: opening?.eco ?? null,
           openingName: opening?.name ?? null,
           phase: move.phase ?? null,
-          brilliant: move.tags?.includes('brilliant') ?? false
+          brilliant: move.tags?.includes('brilliant') ?? false,
+          source: 'player'
         })
       }
     }
@@ -245,6 +254,116 @@ export function extractExercises(
         b.difficulty - a.difficulty ||
         a.moveNumber - b.moveNumber
     )
+    exercises.push(...weaknesses.slice(0, maxWeaknessesPerGame))
+    exercises.push(...strengths.slice(0, maxStrengthsPerGame))
+  }
+
+  return exercises
+}
+
+export function extractLibraryExercises(
+  games: Game[],
+  analyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>,
+  options?: { minWinDrop?: number; maxWeaknessesPerGame?: number; maxStrengthsPerGame?: number }
+): Exercise[] {
+  const minWinDrop = options?.minWinDrop ?? 10
+  const maxWeaknessesPerGame = options?.maxWeaknessesPerGame ?? 2
+  const maxStrengthsPerGame = options?.maxStrengthsPerGame ?? 2
+  const exercises: Exercise[] = []
+
+  for (const game of games) {
+    if (!game.white || !game.black || game.white === '?' || game.black === '?') continue
+    const analysis = analyses.get(game.id)?.analysis
+    if (!analysis?.moves.length) continue
+    const weaknesses: Exercise[] = []
+    const strengths: Exercise[] = []
+    const opening = analysis.opening ?? null
+
+    for (const move of analysis.moves) {
+      if (!move.fenBefore) continue
+      const side = move.color
+      const opponent = side === 'w' ? game.black : game.white
+      const playedUci = move.uci
+      const bestMoveUci = move.bestMoveUci ?? (move.classification === 'best' ? playedUci : null)
+      if (!bestMoveUci || bestMoveUci.length < 4) continue
+      const category = categoryOf(move)
+
+      if (
+        (move.classification === 'mistake' || move.classification === 'blunder') &&
+        playedUci.slice(0, 4) !== bestMoveUci.slice(0, 4) &&
+        ((move.winPercentDrop ?? 0) >= minWinDrop || (move.centipawnLoss ?? 0) >= 120)
+      ) {
+        weaknesses.push({
+          id: `library:${game.id}:${move.ply}:weakness:${side}`,
+          gameId: game.id,
+          gameWhite: game.white,
+          gameBlack: game.black,
+          event: game.event,
+          date: game.date,
+          opponent,
+          side,
+          ply: move.ply,
+          moveNumber: move.moveNumber,
+          fen: move.fenBefore,
+          playedSan: move.san,
+          playedUci,
+          bestMoveUci,
+          bestMoveSan: move.bestMoveSan,
+          classification: move.classification,
+          centipawnLoss: Math.round(move.centipawnLoss ?? 0),
+          winPercentDrop: Math.round((move.winPercentDrop ?? 0) * 10) / 10,
+          scoreBeforeWhite: move.scoreBeforeWhite ?? 0,
+          category,
+          kind: 'weakness',
+          difficulty: difficultyFor(move, 'weakness'),
+          openingEco: opening?.eco ?? null,
+          openingName: opening?.name ?? null,
+          phase: move.phase ?? null,
+          brilliant: false,
+          source: 'library'
+        })
+      }
+
+      const isStrength =
+        move.ply >= 7 &&
+        (move.classification === 'best' ||
+          (move.classification === 'good' && (move.secondBestGap ?? 0) >= 120) ||
+          (move.tags?.includes('brilliant') ?? false))
+      if (isStrength) {
+        strengths.push({
+          id: `library:${game.id}:${move.ply}:strength:${side}`,
+          gameId: game.id,
+          gameWhite: game.white,
+          gameBlack: game.black,
+          event: game.event,
+          date: game.date,
+          opponent,
+          side,
+          ply: move.ply,
+          moveNumber: move.moveNumber,
+          fen: move.fenBefore,
+          playedSan: move.san,
+          playedUci,
+          bestMoveUci: playedUci,
+          bestMoveSan: move.san,
+          classification: move.classification,
+          centipawnLoss: Math.round(move.centipawnLoss ?? 0),
+          winPercentDrop: 0,
+          scoreBeforeWhite: move.scoreBeforeWhite ?? 0,
+          category,
+          kind: 'strength',
+          difficulty: difficultyFor(move, 'strength'),
+          openingEco: opening?.eco ?? null,
+          openingName: opening?.name ?? null,
+          phase: move.phase ?? null,
+          brilliant: move.tags?.includes('brilliant') ?? false,
+          source: 'library'
+        })
+      }
+    }
+
+    weaknesses.sort((a, b) => b.winPercentDrop - a.winPercentDrop || b.difficulty - a.difficulty)
+    strengths.sort((a, b) => strengthRank(b) - strengthRank(a) || b.difficulty - a.difficulty)
     exercises.push(...weaknesses.slice(0, maxWeaknessesPerGame))
     exercises.push(...strengths.slice(0, maxStrengthsPerGame))
   }
@@ -297,6 +416,7 @@ function candidateScore(
   if (due) score += 100
   if (!entry) score += 40
   if (entry?.lastResult === 'failed' && due) score += 30
+  if (exercise.source === 'player') score += 24
   score -= difficultyPenalty * 8
   if (exercise.kind === 'weakness') score += exercise.winPercentDrop / 10
   else score += strengthRank(exercise) * 4

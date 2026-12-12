@@ -23,6 +23,7 @@ import {
   createExerciseProgress,
   difficultyLabel,
   extractExercises,
+  extractLibraryExercises,
   parseExerciseProgress,
   recordExerciseResult,
   summarizeExercises,
@@ -58,6 +59,7 @@ export function ExercisesPage() {
 
   const [pool, setPool] = useState<Exercise[]>([])
   const [loading, setLoading] = useState(false)
+  const [libraryAdded, setLibraryAdded] = useState(0)
   const [progress, setProgress] = useState<ExerciseProgress>(() => createExerciseProgress())
   const [plan, setPlan] = useState<Exercise[]>([])
   const [activeIndex, setActiveIndex] = useState(0)
@@ -91,6 +93,7 @@ export function ExercisesPage() {
     if (!player || !storageKey) {
       setPool([])
       setPlan([])
+      setLibraryAdded(0)
       return
     }
     let active = true
@@ -103,10 +106,32 @@ export function ExercisesPage() {
       if (!active) return
       const gameSummaries: Game[] = db.gameSummariesForPlayer(player.id)
       const analyses = db.getGameAnalysesMap(gameSummaries.map((game) => game.id))
-      const nextPool = extractExercises(player, gameSummaries, analyses)
+      const ownPool = extractExercises(player, gameSummaries, analyses)
+      let nextPool = ownPool
+      let added = 0
+      // If the player has few analyzed games, fill the plan with positions from
+      // the analyzed library of other players while keeping their own games first.
+      if (ownPool.length < 36) {
+        let seed = 0
+        for (const char of player.id) seed = (seed * 31 + char.charCodeAt(0)) | 0
+        const sample = db.listAnalyzedGameSamples({
+          limit: 220,
+          offset: Math.abs(seed) % 2000,
+          excludePlayerId: player.id
+        })
+        if (sample.length) {
+          const sampleAnalyses = db.getGameAnalysesMap(sample.map((game) => game.id))
+          const libraryPool = extractLibraryExercises(sample, sampleAnalyses)
+          const ownIds = new Set(ownPool.map((exercise) => exercise.id))
+          const supplemental = libraryPool.filter((exercise) => !ownIds.has(exercise.id))
+          nextPool = [...ownPool, ...supplemental]
+          added = supplemental.length
+        }
+      }
       const nextProgress = parseExerciseProgress(db.getSetting(storageKey))
       const nextPlan = buildExercisePlan(nextPool, nextProgress, 12)
       setPool(nextPool)
+      setLibraryAdded(added)
       setProgress(nextProgress)
       setPlan(nextPlan)
       setActiveIndex(0)
@@ -119,6 +144,10 @@ export function ExercisesPage() {
   }, [db, player, storageKey])
 
   const summary = useMemo(() => summarizeExercises(pool, progress), [pool, progress])
+  const ownCount = useMemo(
+    () => pool.filter((exercise) => exercise.source === 'player').length,
+    [pool]
+  )
   const activeExercise: Exercise | null = plan[activeIndex] ?? null
   const planIds = useMemo(() => new Set(plan.map((exercise) => exercise.id)), [plan])
   const hasMoreCandidates = useMemo(
@@ -324,6 +353,18 @@ export function ExercisesPage() {
           </div>
         </div>
 
+        {libraryAdded > 0 ? (
+          <p className="exercise-library-note">
+            {ownCount === 0
+              ? isEs
+                ? 'Este jugador aún no tiene partidas analizadas. El plan usa partidas de la biblioteca para que puedas entrenar igualmente.'
+                : 'This player has no analyzed games yet. The plan uses library games so you can still train.'
+              : isEs
+                ? `Se añadieron ${libraryAdded} ejercicios de la biblioteca al grupo disponible porque este jugador tiene pocas partidas analizadas. Sus propias partidas siguen teniendo prioridad.`
+                : `${libraryAdded} library exercises were added to the available pool because this player has few analyzed games. Their own games still take priority.`}
+          </p>
+        ) : null}
+
         {loading ? (
           <LoadingState
             compact
@@ -348,8 +389,8 @@ export function ExercisesPage() {
             <Target size={28} />
             <p>
               {isEs
-                ? 'Todavía no hay partidas analizadas de este jugador. Analiza partidas con Stockfish y vuelve aquí para generar ejercicios.'
-                : 'There are no analyzed games for this player yet. Analyze games with Stockfish and come back to generate exercises.'}
+                ? 'Todavía no hay partidas analizadas disponibles. Analiza partidas con Stockfish y vuelve aquí para generar ejercicios.'
+                : 'There are no analyzed games available yet. Analyze games with Stockfish and come back to generate exercises.'}
             </p>
             <Link to="/analysis" className="button button--primary button--sm">
               {isEs ? 'Ir a Análisis' : 'Go to Analysis'} <ArrowRight size={14} />
@@ -383,6 +424,15 @@ export function ExercisesPage() {
                       ? 'Refuerzo'
                       : 'Strength'}
                 </span>
+                <span className={`soft-badge exercise-source exercise-source--${activeExercise.source}`}>
+                  {activeExercise.source === 'library'
+                    ? isEs
+                      ? 'Biblioteca'
+                      : 'Library'
+                    : isEs
+                      ? 'Tu partida'
+                      : 'Your game'}
+                </span>
                 <span className="soft-badge">{difficultyLabel(activeExercise.difficulty)}</span>
                 {activeExercise.category === 'opening' && activeExercise.openingName ? (
                   <span className="soft-badge">
@@ -404,7 +454,16 @@ export function ExercisesPage() {
                 {activeExercise.side === 'w' ? '.' : '…'})
               </h3>
               <p className="muted trainer-game-info">
-                vs <strong>{activeExercise.opponent}</strong>
+                {activeExercise.source === 'library' ? (
+                  <>
+                    <strong>{activeExercise.gameWhite}</strong> vs{' '}
+                    <strong>{activeExercise.gameBlack}</strong>
+                  </>
+                ) : (
+                  <>
+                    vs <strong>{activeExercise.opponent}</strong>
+                  </>
+                )}
                 {activeExercise.event ? ` · ${activeExercise.event}` : ''} · Eval:{' '}
                 {formatEvaluation(activeExercise.scoreBeforeWhite)}
               </p>
@@ -567,6 +626,7 @@ export function ExercisesPage() {
                         <span className="trainer-queue__opp">
                           {categoryLabel(exercise.category, isEs)} ·{' '}
                           {exercise.kind === 'weakness' ? (isEs ? 'debilidad' : 'weakness') : isEs ? 'refuerzo' : 'strength'}
+                          {exercise.source === 'library' ? (isEs ? ' · biblioteca' : ' · library') : ''}
                         </span>
                         <span className={exercise.classification === 'blunder' ? 'move-glyph move-glyph--blunder' : 'move-glyph move-glyph--mistake'}>
                           {exercise.classification === 'blunder' ? '??' : exercise.kind === 'strength' ? '★' : '?'}

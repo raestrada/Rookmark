@@ -4464,6 +4464,26 @@ export class RookmarkDatabase {
     return rows.map(asGame)
   }
 
+  listAnalyzedGameSamples(options?: { limit?: number; offset?: number; excludePlayerId?: string }): Game[] {
+    const limit = Math.max(1, Math.min(options?.limit ?? 240, 1000))
+    const offset = Math.max(0, options?.offset ?? 0)
+    const excludePlayerId = options?.excludePlayerId ?? null
+    const rows = this.query<GameRow>(
+      `SELECT g.id, g.tournament_id, g.white, g.black, g.event, g.site, g.date, g.result, g.round,
+              '' AS pgn, g.source, g.lichess_id, g.lichess_url, g.identity_key, g.imported_at, g.time_control
+       FROM games g
+       JOIN game_analyses a ON a.game_id = g.id
+       WHERE ? IS NULL OR NOT EXISTS (
+         SELECT 1 FROM game_player_links l
+         WHERE l.game_id = g.id AND l.player_id = ?
+       )
+       ORDER BY g.id
+       LIMIT ? OFFSET ?`,
+      [excludePlayerId, excludePlayerId, limit, offset]
+    )
+    return rows.map(asGame)
+  }
+
   tournamentIdsForPlayer(playerIdValue: string): Set<string> {
     return new Set(
       this.query<{ tournament_id: string }>(
