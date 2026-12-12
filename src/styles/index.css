@@ -13128,10 +13128,12 @@ html[data-focus-mode='true'] .analysis-workspace .game-header__actions .button--
 }
 
 html[data-focus-mode='true'] .analysis-layout  {
+  --focus-board-max: min(calc(100dvh - 260px), 540px);
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
+  grid-template-columns: minmax(0, calc(var(--focus-board-max) + 46px)) minmax(320px, 420px);
+  justify-content: center;
   gap: 10px;
   align-items: stretch;
 }
@@ -13217,10 +13219,12 @@ html[data-focus-mode='true'] .live-sim-toolbar  {
 }
 
 html[data-focus-mode='true'] .live-sim-grid  {
+  --focus-board-max: min(calc(100dvh - 320px), 560px);
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  grid-template-columns: minmax(0, calc(var(--focus-board-max) + 46px)) minmax(300px, 380px);
+  justify-content: center;
   gap: 10px;
   align-items: stretch;
 }
@@ -13334,15 +13338,19 @@ html[data-focus-mode='true'] .trainer-stats  {
 }
 
 html[data-focus-mode='true'] .trainer-layout  {
+  --focus-board-max: min(calc(100dvh - 220px), 560px);
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 400px);
+  grid-template-columns: minmax(0, var(--focus-board-max)) minmax(300px, 400px);
+  justify-content: center;
   gap: 10px;
   align-items: stretch;
 }
 
 html[data-focus-mode='true'] .trainer-board-col  {
+  width: 100%;
+  max-width: var(--focus-board-max);
   height: 100%;
   min-height: 0;
   display: flex;
