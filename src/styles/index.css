@@ -4770,7 +4770,7 @@ h3  {
     inset-inline: 0;
     bottom: 0;
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 2px;
     padding: 5px 6px calc(5px + env(safe-area-inset-bottom));
     background: color-mix(in srgb, var(--surface) 92%, transparent);
@@ -4950,7 +4950,7 @@ html[data-force-tablet='true'] .bottom-nav  {
   inset-inline: 0;
   bottom: 0;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 2px;
   padding: 5px 6px calc(5px + env(safe-area-inset-bottom));
   background: color-mix(in srgb, var(--surface) 92%, transparent);
@@ -10623,6 +10623,88 @@ html[data-force-tablet='true'] .analysis-panel  {
   gap: 10px;
 }
 
+.exercises-summary .stat-card  {
+  grid-template-rows: auto auto auto;
+}
+
+.exercises-summary .stat-card svg  {
+  grid-row: 1 / 4;
+}
+
+.exercise-stat-note  {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.exercises-toolbar  {
+  align-items: flex-start;
+}
+
+.exercises-player  {
+  flex: 1 1 280px;
+  min-width: 220px;
+}
+
+.exercise-badge--opening  {
+  background: color-mix(in srgb, #4f8cff 18%, transparent);
+  color: #4f8cff;
+}
+
+.exercise-badge--middlegame  {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent-strong);
+}
+
+.exercise-badge--endgame  {
+  background: color-mix(in srgb, #2e9d68 18%, transparent);
+  color: #2e9d68;
+}
+
+.exercise-badge--weakness  {
+  background: color-mix(in srgb, #dc2626 12%, transparent);
+  color: #dc2626;
+}
+
+.exercise-badge--strength  {
+  background: color-mix(in srgb, #2e9d68 12%, transparent);
+  color: #2e9d68;
+}
+
+.exercise-dot  {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.exercise-dot--opening  {
+  background: #4f8cff;
+}
+
+.exercise-dot--middlegame  {
+  background: var(--accent);
+}
+
+.exercise-dot--endgame  {
+  background: #2e9d68;
+}
+
+.exercise-plan-end  {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.exercise-plan-end strong  {
+  color: var(--ink);
+}
+
 .trainer-stats  {
   display: inline-flex;
   flex-wrap: wrap;
@@ -14341,7 +14423,7 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
 @media (max-width: 640px) {
   .bottom-nav {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
   }
 

@@ -4451,6 +4451,19 @@ export class RookmarkDatabase {
     return rows.map(asGame)
   }
 
+  gameSummariesForPlayer(playerIdValue: string): Game[] {
+    const rows = this.query<GameRow>(
+      `SELECT g.id, g.tournament_id, g.white, g.black, g.event, g.site, g.date, g.result, g.round,
+              '' AS pgn, g.source, g.lichess_id, g.lichess_url, g.identity_key, g.imported_at, g.time_control
+       FROM game_player_links l
+       JOIN games g ON g.id = l.game_id
+       WHERE l.player_id = ?
+       ORDER BY COALESCE(substr(g.date, 1, 10), substr(g.imported_at, 1, 10)) DESC, g.imported_at DESC`,
+      [playerIdValue]
+    )
+    return rows.map(asGame)
+  }
+
   tournamentIdsForPlayer(playerIdValue: string): Set<string> {
     return new Set(
       this.query<{ tournament_id: string }>(
