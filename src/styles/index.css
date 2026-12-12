@@ -7408,6 +7408,93 @@ html[data-force-tablet='true'] .dash-tabs {
   line-height: 1.6;
 }
 
+.exercise-spotlight  {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 22px 26px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  background:
+    radial-gradient(640px 260px at 85% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
+    var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.exercise-spotlight__copy  {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: 820px;
+}
+
+.exercise-spotlight h2  {
+  margin: 0;
+  font-size: clamp(1.25rem, 2vw, 1.6rem);
+  line-height: 1.2;
+}
+
+.exercise-spotlight p  {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.exercise-spotlight__points  {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exercise-spotlight__points li  {
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.exercise-spotlight__cta  {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  flex: 0 0 auto;
+}
+
+.exercise-spotlight__cta small  {
+  max-width: 230px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+  text-align: right;
+}
+
+@media (max-width: 960px) {
+  .exercise-spotlight  {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 18px 20px;
+  }
+
+  .exercise-spotlight__cta  {
+    align-items: flex-start;
+  }
+
+  .exercise-spotlight__cta small  {
+    max-width: none;
+    text-align: left;
+  }
+}
+
 @media (max-width: 1080px) {
   .landing-pillars  {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -10725,6 +10812,103 @@ html[data-force-tablet='true'] .analysis-panel  {
 .exercise-source--library  {
   background: color-mix(in srgb, #8b5cf6 14%, transparent);
   color: #8b5cf6;
+}
+
+.exercise-origin-card  {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: var(--radius);
+  background:
+    radial-gradient(520px 240px at 0% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 68%),
+    var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.exercise-origin-card__icon  {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+  background: var(--surface-soft);
+  color: var(--accent-strong);
+}
+
+.exercise-origin-card__body  {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.exercise-origin-card h2  {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.2;
+}
+
+.exercise-origin-card p  {
+  margin: 0;
+  max-width: 900px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.exercise-origin-card__chips  {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.exercise-origin-card__chips span  {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.exercise-provenance  {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.exercise-provenance span  {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.exercise-provenance .is-weakness  {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.exercise-provenance .is-strength  {
+  color: #2e9d68;
+  font-weight: 700;
 }
 
 .trainer-stats  {

@@ -6,6 +6,7 @@ import {
   Brain,
   Cpu,
   Database,
+  Dumbbell,
   Heart,
   Images,
   Sparkles,
@@ -244,6 +245,38 @@ export function DashboardPage() {
           </article>
         </section>
       ) : null}
+
+      <section className="exercise-spotlight">
+        <div className="exercise-spotlight__copy">
+          <span className="kicker">
+            <Dumbbell size={13} /> {isEs ? 'Ejercicios con contexto real' : 'Exercises with real context'}
+          </span>
+          <h2>
+            {isEs
+              ? 'Entrena errores y decisiones de partidas reales, no puzzles genéricos'
+              : 'Train mistakes and decisions from real games, not generic puzzles'}
+          </h2>
+          <p>
+            {isEs
+              ? 'El plan de ejercicios se genera desde las partidas analizadas de la base que sigues. Cada posición conserva su torneo, fase, color y motivo: debilidad para corregir o refuerzo para mantener.'
+              : 'The exercise plan is generated from analyzed games in the database you follow. Every position keeps its tournament, phase, color and reason: a weakness to fix or a strength to keep.'}
+          </p>
+          <ul className="exercise-spotlight__points">
+            <li>{isEs ? 'Aperturas, medio juego y finales' : 'Openings, middlegame and endgames'}</li>
+            <li>{isEs ? 'Debilidades y refuerzos reales' : 'Real weaknesses and strengths'}</li>
+            <li>{isEs ? 'Stockfish local, sin subir partidas' : 'Local Stockfish, no uploads'}</li>
+          </ul>
+        </div>
+        <div className="exercise-spotlight__cta">
+          <Link to="/exercises" className="button button--primary">
+            <Dumbbell size={16} />
+            {isEs ? 'Abrir ejercicios' : 'Open exercises'} <ArrowRight size={15} />
+          </Link>
+          <small>
+            {isEs ? 'Basado en tus jugadores seguidos y su biblioteca.' : 'Based on your followed players and their library.'}
+          </small>
+        </div>
+      </section>
 
       {hasData && tournaments.length === 0 ? (
         <section className="empty-shelf">
