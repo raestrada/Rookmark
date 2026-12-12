@@ -2,7 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { Chess } from 'chess.js'
 import {
   ArrowRight,
+  BookOpen,
   CheckCircle2,
+  Cpu,
+  Database,
   Dumbbell,
   Eye,
   Flame,
@@ -39,6 +42,17 @@ import { PlayersHubNav } from '../components/PlayersHubNav'
 import type { FollowedPlayer, Game } from '../types'
 
 type ExerciseStatus = 'solving' | 'wrong' | 'solved' | 'revealed'
+
+function exerciseReasonLabel(exercise: Exercise, isEs: boolean): string {
+  if (exercise.kind === 'strength') {
+    if (exercise.brilliant) return isEs ? 'Jugada brillante (!!)' : 'Brilliant move (!!)'
+    if (exercise.classification === 'best') return isEs ? 'Mejor jugada (★)' : 'Best move (★)'
+    return isEs ? 'Buena decisión' : 'Good decision'
+  }
+  return exercise.classification === 'blunder'
+    ? isEs ? 'Error grave (??)' : 'Blunder (??)'
+    : isEs ? 'Error (?)' : 'Mistake (?)'
+}
 
 export function ExercisesPage() {
   const { db, revision } = useDatabase()
@@ -291,13 +305,45 @@ export function ExercisesPage() {
           <h1>{isEs ? 'Ejercicios' : 'Exercises'}</h1>
           <p>
             {isEs
-              ? 'Un plan equilibrado de aperturas, medio juego y finales generado desde tus propias partidas: refuerza lo que necesitas y mantiene tus puntos fuertes.'
-              : 'A balanced opening, middlegame and endgame plan generated from your own games: strengthen what you need while keeping your strengths sharp.'}
+              ? 'Ejercicios generados desde las partidas reales de la base que sigues: aperturas, medio juego y finales. Nada de puzzles genéricos; cada posición sale de un error o una buena decisión que ocurrió de verdad en el tablero.'
+              : 'Exercises generated from the real games in the database you follow: openings, middlegame and endgames. No generic puzzle packs; every position comes from a mistake or a good decision that actually happened over the board.'}
           </p>
         </div>
       </header>
 
       <PlayersHubNav />
+
+      <section className="exercise-origin-card">
+        <div className="exercise-origin-card__icon" aria-hidden="true">
+          <Dumbbell size={22} />
+        </div>
+        <div className="exercise-origin-card__body">
+          <span className="kicker">
+            <Database size={13} /> {isEs ? 'Basado en partidas reales' : 'Built from real games'}
+          </span>
+          <h2>
+            {isEs
+              ? 'Tu plan sale de la base que sigues, no de un banco de puzzles'
+              : 'Your plan comes from the database you follow, not a puzzle pack'}
+          </h2>
+          <p>
+            {isEs
+              ? 'Rookmark analiza las partidas con Stockfish y convierte errores y decisiones reales en ejercicios por fase. Cada posición conserva su partida, torneo, color y contexto.'
+              : 'Rookmark analyzes games with Stockfish and turns real mistakes and decisions into phase-based exercises. Every position keeps its game, tournament, color and context.'}
+          </p>
+          <div className="exercise-origin-card__chips">
+            <span>
+              <Dumbbell size={12} /> {ownCount} {isEs ? 'de sus partidas' : 'from their games'}
+            </span>
+            <span>
+              <BookOpen size={12} /> {libraryAdded} {isEs ? 'de biblioteca' : 'from the library'}
+            </span>
+            <span>
+              <Cpu size={12} /> {isEs ? 'Stockfish local' : 'Local Stockfish'}
+            </span>
+          </div>
+        </div>
+      </section>
 
       <section className="stat-strip exercises-summary">
         {summary.categories.map((category) => {
@@ -442,6 +488,21 @@ export function ExercisesPage() {
                 ) : null}
               </div>
 
+              <div className="exercise-provenance">
+                <span>
+                  <Trophy size={12} />
+                  {activeExercise.event ?? (isEs ? 'Partida analizada' : 'Analyzed game')}
+                </span>
+                <span>
+                  <Target size={12} />
+                  {categoryLabel(activeExercise.category, isEs)}
+                </span>
+                <span className={activeExercise.kind === 'weakness' ? 'is-weakness' : 'is-strength'}>
+                  {exerciseReasonLabel(activeExercise, isEs)}
+                </span>
+                {activeExercise.date ? <span>{activeExercise.date}</span> : null}
+              </div>
+
               <h3>
                 {activeExercise.kind === 'weakness'
                   ? isEs
@@ -464,8 +525,7 @@ export function ExercisesPage() {
                     vs <strong>{activeExercise.opponent}</strong>
                   </>
                 )}
-                {activeExercise.event ? ` · ${activeExercise.event}` : ''} · Eval:{' '}
-                {formatEvaluation(activeExercise.scoreBeforeWhite)}
+                {' · '}Eval: {formatEvaluation(activeExercise.scoreBeforeWhite)}
               </p>
 
               {status === 'solving' ? (

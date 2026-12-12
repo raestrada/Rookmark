@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Cpu,
   Database,
+  Dumbbell,
   GitBranch,
   Maximize2,
   Sparkles,
@@ -138,6 +139,24 @@ export function LandingShowcaseCarousel({
         ? ['Cola SRS inteligente', 'Solo blunders / color', 'Pista y solución exacta']
         : ['Smart SRS queue', 'Filter blunders & color', 'Hints & engine solution'],
       icon: Target
+    },
+    {
+      id: 'exercises-real-games',
+      image: asset('art/showcase/exercises.webp'),
+      route: '/exercises',
+      tabLabel: isEs ? 'Ejercicios Reales' : 'Real-Game Exercises',
+      eyebrow: isEs ? 'Partidas de tu base · Stockfish' : 'Your database games · Stockfish',
+      title: isEs
+        ? 'Ejercicios generados desde partidas reales, no puzzles genéricos'
+        : 'Exercises generated from real games, not generic puzzles',
+      description: isEs
+        ? 'Cada posición sale de una partida analizada de la base que sigues. El plan equilibra aperturas, medio juego y finales, distinguiendo debilidades para corregir y refuerzos para mantener.'
+        : 'Every position comes from an analyzed game in the database you follow. The plan balances openings, middlegame and endgames, separating weaknesses to fix from strengths to keep.',
+      ctaLabel: isEs ? 'Abrir ejercicios' : 'Open Exercises',
+      highlights: isEs
+        ? ['Tu partida o biblioteca', 'Torneo, fase y motivo', 'Stockfish local']
+        : ['Your game or library', 'Tournament, phase & reason', 'Local Stockfish'],
+      icon: Dumbbell
     },
     {
       id: 'analysis-workbench',
