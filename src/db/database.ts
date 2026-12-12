@@ -254,6 +254,7 @@ interface ClubPlayerInternal {
   club: string
   lastSeen: string | null
   rating: number | null
+  fideRating: number | null
   tournaments: number
   titles: number
   podiums: number
@@ -2437,6 +2438,7 @@ export class RookmarkDatabase {
       club: string
       last_seen: string | null
       rating: number | null
+      fide_rating: number | null
       tournaments: number
       titles: number
       podiums: number
@@ -2461,7 +2463,14 @@ export class RookmarkDatabase {
                 )
                 ELSE tp.max_rating
               END AS rating,
-              COALESCE(tp.tournaments, 0) AS tournaments,
+              CASE
+                WHEN json_valid(fs.value) THEN COALESCE(
+                  json_extract(fs.value, '$.standard'),
+                  json_extract(fs.value, '$.rapid'),
+                  json_extract(fs.value, '$.blitz')
+                )
+                ELSE NULLIF(tp.max_fide_rating, 0)
+              END AS fide_rating,              COALESCE(tp.tournaments, 0) AS tournaments,
               COALESCE(tp.titles, 0) AS titles,
               COALESCE(tp.podiums, 0) AS podiums,
               tp.avg_performance,
@@ -2472,6 +2481,7 @@ export class RookmarkDatabase {
        LEFT JOIN (
          SELECT tp.player_id,
                 MAX(COALESCE(tp.fide_rating, tp.rating_used, tp.national_rating)) AS max_rating,
+                MAX(tp.fide_rating) AS max_fide_rating,
                 COUNT(DISTINCT tp.tournament_id) AS tournaments,
                 COUNT(DISTINCT CASE WHEN tp.rank = 1 THEN tp.tournament_id END) AS titles,
                 COUNT(DISTINCT CASE WHEN tp.rank BETWEEN 1 AND 3 THEN tp.tournament_id END) AS podiums,
@@ -2496,6 +2506,7 @@ export class RookmarkDatabase {
       club: row.club,
       lastSeen: row.last_seen,
       rating: row.rating ?? null,
+      fideRating: row.fide_rating ?? null,
       tournaments: Number(row.tournaments ?? 0),
       titles: Number(row.titles ?? 0),
       podiums: Number(row.podiums ?? 0),
@@ -2561,6 +2572,8 @@ export class RookmarkDatabase {
         playerCount: number
         ratingSum: number
         ratingCount: number
+        fideRatingSum: number
+        fideRatingCount: number
         ageSum: number
         ageCount: number
       }
@@ -2572,6 +2585,8 @@ export class RookmarkDatabase {
         playerCount: 0,
         ratingSum: 0,
         ratingCount: 0,
+        fideRatingSum: 0,
+        fideRatingCount: 0,
         ageSum: 0,
         ageCount: 0
       }
@@ -2584,6 +2599,10 @@ export class RookmarkDatabase {
       if (row.rating !== null && row.rating > 0) {
         current.ratingSum += row.rating
         current.ratingCount += 1
+      }
+      if (row.fideRating !== null && row.fideRating > 0) {
+        current.fideRatingSum += row.fideRating
+        current.fideRatingCount += 1
       }
       const age = ageFromBirthYear(row.birthYear)
       if (age !== null) {
@@ -2605,6 +2624,9 @@ export class RookmarkDatabase {
         playerCount: data.playerCount,
         averageAge: data.ageCount ? Math.round(data.ageSum / data.ageCount) : null,
         averageRating: data.ratingCount ? Math.round(data.ratingSum / data.ratingCount) : null,
+        averageFideRating: data.fideRatingCount
+          ? Math.round(data.fideRatingSum / data.fideRatingCount)
+          : null,
         averagePerformance: aggregate?.averagePerformance ?? null,
         averageScorePercent:
           aggregate?.averageScorePercent !== null && aggregate?.averageScorePercent !== undefined
@@ -2625,6 +2647,8 @@ export class RookmarkDatabase {
     const countries = new Map<string, number>()
     let ratingSum = 0
     let ratingCount = 0
+    let fideRatingSum = 0
+    let fideRatingCount = 0
     let ageSum = 0
     let ageCount = 0
     for (const row of rows) {
@@ -2634,6 +2658,10 @@ export class RookmarkDatabase {
       if (row.rating !== null && row.rating > 0) {
         ratingSum += row.rating
         ratingCount += 1
+      }
+      if (row.fideRating !== null && row.fideRating > 0) {
+        fideRatingSum += row.fideRating
+        fideRatingCount += 1
       }
       const age = ageFromBirthYear(row.birthYear)
       if (age !== null) {
@@ -2650,6 +2678,9 @@ export class RookmarkDatabase {
       playerCount: rows.length,
       averageAge: ageCount ? Math.round(ageSum / ageCount) : null,
       averageRating: ratingCount ? Math.round(ratingSum / ratingCount) : null,
+      averageFideRating: fideRatingCount
+        ? Math.round(fideRatingSum / fideRatingCount)
+        : null,
       averagePerformance: aggregate?.averagePerformance ?? null,
       averageScorePercent:
         aggregate?.averageScorePercent !== null && aggregate?.averageScorePercent !== undefined
@@ -2668,6 +2699,7 @@ export class RookmarkDatabase {
         title: player.title,
         birthYear: player.birthYear,
         rating: player.rating,
+        fideRating: player.fideRating,
         tournaments: player.tournaments,
         titles: player.titles,
         podiums: player.podiums,

@@ -785,6 +785,48 @@ h3  {
   line-height: 1;
 }
 
+.stat-card--dual  {
+  grid-template-rows: auto auto auto;
+}
+
+.stat-card--dual svg  {
+  grid-row: 1 / 4;
+}
+
+.stat-card .stat-card__dual-row  {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text);
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.stat-card .stat-card__dual-row small  {
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.stat-card .stat-card__dual-row strong  {
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 1.05;
+}
+
+.stat-card .stat-card__dual-caption  {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
 .stat-card span  {
   color: var(--muted);
   font-size: 11px;
@@ -7562,7 +7604,7 @@ html[data-force-tablet='true'] .tournament-layout  {
 }
 
 .follow-table__col-elo  {
-  width: 136px;
+  width: 150px;
 }
 
 .follow-table__col-info  {
@@ -7689,6 +7731,41 @@ html[data-force-tablet='true'] .tournament-layout  {
   display: grid;
   gap: 1px;
   line-height: 1.2;
+}
+
+.rating-stack--pair  {
+  gap: 2px;
+}
+
+.rating-pair  {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.rating-pair__label  {
+  min-width: 30px;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rating-pair strong  {
+  font-variant-numeric: tabular-nums;
+}
+
+.rating-legend  {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.rating-legend strong  {
+  color: var(--text);
+  font-weight: 700;
 }
 
 .rating-stack small  {

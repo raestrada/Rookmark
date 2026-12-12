@@ -111,6 +111,7 @@ export interface ClubSummary {
   playerCount: number
   averageAge: number | null
   averageRating: number | null
+  averageFideRating: number | null
   averagePerformance: number | null
   averageScorePercent: number | null
   tournaments: number
@@ -125,6 +126,7 @@ export interface ClubPlayerSummary {
   title: string | null
   birthYear: number | null
   rating: number | null
+  fideRating: number | null
   tournaments: number
   titles: number
   podiums: number

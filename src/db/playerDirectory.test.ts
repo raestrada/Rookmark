@@ -255,6 +255,7 @@ describe('player directory search', () => {
     expect(oslo).toMatchObject({
       playerCount: 2,
       averageRating: 2515,
+      averageFideRating: 2515,
       tournaments: 2,
       titles: 1,
       podiums: 2
@@ -272,6 +273,9 @@ describe('player directory search', () => {
     )
     const unrated = db.listClubSummaries().find((club) => club.key === 'oslo')
     expect(unrated?.averageRating).toBe(2200)
+    expect(unrated?.averageFideRating).toBe(2200)
+    const unratedDetail = db.getClubDetail('oslo')
+    expect(unratedDetail?.players.find((player) => player.id === 'p1')?.fideRating).toBeNull()
   })
 
   it('extracts lightweight Stockfish summaries via json_extract and caches them', async () => {
