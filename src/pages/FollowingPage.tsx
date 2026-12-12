@@ -170,6 +170,7 @@ export function FollowingPage() {
     failed: number
   } | null>(null)
   const fideNameSearchAbortRef = useRef<AbortController | null>(null)
+  const autoFideRef = useRef<Set<string>>(new Set())
   const [linkedGamesCount, setLinkedGamesCount] = useState(0)
   const [linkedGames, setLinkedGames] = useState<LinkedGame[]>([])
   const [gamesLoadedKey, setGamesLoadedKey] = useState<string | null>(null)
@@ -226,6 +227,32 @@ export function FollowingPage() {
     () => db.getPlayerFideProfilesMap(result.entries.map((entry) => entry.id)),
     [db, revision, result.entries]
   )
+
+  // Fill the three FIDE ratings for the visible page in one bulk request when a
+  // player has a FIDE ID but no cached profile yet. This is what makes the
+  // Standard/Rapid/Blitz breakdown appear without a manual sync.
+  useEffect(() => {
+    const missing = result.entries.filter(
+      (entry) =>
+        entry.fideId &&
+        cleanFideId(entry.fideId) &&
+        !fideMap.has(entry.id) &&
+        !autoFideRef.current.has(entry.id)
+    )
+    if (!missing.length) return
+    for (const entry of missing) autoFideRef.current.add(entry.id)
+    let active = true
+    db.syncFideProfilesForPlayers(missing.map((entry) => entry.id), { persist: false })
+      .then((saved) => {
+        if (active && saved > 0) refresh()
+      })
+      .catch(() => {
+        for (const entry of missing) autoFideRef.current.delete(entry.id)
+      })
+    return () => {
+      active = false
+    }
+  }, [db, result.entries, fideMap, refresh])
 
   // Archetype is derived from games, so compute it lazily for the current page only.
   useEffect(() => {

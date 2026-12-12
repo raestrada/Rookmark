@@ -1,6 +1,6 @@
 import path from 'node:path'
 import initSqlJs from 'sql.js'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { RookmarkDatabase } from './database'
 
 async function openTestDb() {
@@ -276,6 +276,42 @@ describe('player directory search', () => {
     expect(unrated?.averageFideRating).toBe(2200)
     const unratedDetail = db.getClubDetail('oslo')
     expect(unratedDetail?.players.find((player) => player.id === 'p1')?.fideRating).toBeNull()
+  })
+
+  it('hydrates standard, rapid and blitz ratings in one bulk request', async () => {
+    const { db } = await seed()
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          players: [
+            {
+              fideId: '1503014',
+              name: 'Carlsen, Magnus',
+              federation: 'NOR',
+              title: 'GM',
+              birthYear: 1990,
+              standard: 2830,
+              rapid: 2800,
+              blitz: 2850
+            }
+          ]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const saved = await db.syncFideProfilesForPlayers(['p1'])
+      expect(saved).toBe(1)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(db.getPlayerFideProfile('p1')).toMatchObject({
+        standard: 2830,
+        rapid: 2800,
+        blitz: 2850
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('extracts lightweight Stockfish summaries via json_extract and caches them', async () => {
