@@ -5,6 +5,7 @@ import {
   BookOpen,
   Building2,
   ChevronDown,
+  Dumbbell,
   Home,
   Languages,
   LoaderCircle,
@@ -31,6 +32,7 @@ const navItems = [
   { to: '/', label: 'nav.home', icon: Home, end: true },
   { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
   { to: '/following', label: 'nav.following', icon: Users },
+  { to: '/exercises', label: 'nav.exercises', icon: Dumbbell },
   { to: '/clubs', label: 'nav.clubs', icon: Building2 },
   { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
   { to: '/assistant', label: 'nav.assistant', icon: Sparkles },
@@ -41,6 +43,7 @@ const mobileBottomNavItems = [
   { to: '/', label: 'nav.home', icon: Home, end: true },
   { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
   { to: '/following', label: 'nav.following', icon: Users },
+  { to: '/exercises', label: 'nav.exercises', icon: Dumbbell },
   { to: '/clubs', label: 'nav.clubs', icon: Building2 },
   { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
   { to: '/assistant', label: 'nav.assistant', icon: Sparkles }

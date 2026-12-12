@@ -3,6 +3,7 @@ import { Chess } from 'chess.js'
 import {
   ArrowRight,
   CheckCircle2,
+  Dumbbell,
   Eye,
   Flame,
   HelpCircle,
@@ -278,6 +279,9 @@ export function MistakeTrainerTab({ player, games, analyses }: MistakeTrainerTab
         </div>
 
         <div className="trainer-stats">
+          <Link to={`/exercises?player=${player.id}`} className="button button--outline button--sm">
+            <Dumbbell size={14} /> {isEs ? 'Plan completo' : 'Full plan'}
+          </Link>
           <FocusModeButton active={focusMode} onToggle={toggleFocusMode} isEs={isEs} />
           <span className="snapshot-chip">
             <Target size={12} /> {isEs ? 'Pendientes' : 'Due'}: <strong>{stats.dueCount}</strong>
