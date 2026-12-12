@@ -47,7 +47,7 @@ async function createDb(): Promise<RookmarkDatabase> {
 describe('player deduplication', () => {
   it('previews and merges safe duplicates without touching different federations', async () => {
     const db = await createDb()
-    const preview = db.previewPlayerDuplicates()
+    const preview = await db.previewPlayerDuplicates()
     expect(preview.groups).toHaveLength(1)
     expect(preview.duplicatesRemoved).toBe(2)
     expect(preview.playersBefore).toBe(5)
@@ -94,7 +94,7 @@ describe('player deduplication', () => {
         ('t2','local-m',1,2409,7.5)
     `)
 
-    const preview = db.previewPlayerDuplicates()
+    const preview = await db.previewPlayerDuplicates()
     const group = preview.groups.find((entry) =>
       [entry.keeperName, ...entry.duplicates.map((duplicate) => duplicate.name)].some((name) =>
         name.includes('PEREZ GORMAZ') || name.includes('Perez Gormaz')
@@ -126,7 +126,7 @@ describe('player deduplication', () => {
         ('fide-b','3400002','PEREZ GORMAZ Matias','perez gormaz matias','CHI','IM','M',NULL,NULL)
     `)
 
-    const preview = db.previewPlayerDuplicates()
+    const preview = await db.previewPlayerDuplicates()
     const names = preview.groups.flatMap((group) => [
       group.keeperName,
       ...group.duplicates.map((duplicate) => duplicate.name)
@@ -164,7 +164,7 @@ describe('club deduplication', () => {
         ('club-shared','Club Chile','club chile','2025-02-01','2026-07-01',2)
     `)
 
-    const preview = db.previewClubDuplicates()
+    const preview = await db.previewClubDuplicates()
     const chileGroup = preview.groups.find((group) => group.keeperName.includes('Chile'))
     expect(chileGroup).toBeDefined()
     const names = [chileGroup!.keeperName, ...chileGroup!.variants.map((variant) => variant.name)]
@@ -177,7 +177,7 @@ describe('club deduplication', () => {
     const result = await db.dedupeClubs()
     expect(result.clubsRemoved).toBe(preview.clubsRemoved)
     expect(result.clubsAfter).toBe(preview.clubsAfter)
-    const repeated = db.previewClubDuplicates()
+    const repeated = await db.previewClubDuplicates()
     expect(repeated.groups).toHaveLength(0)
 
     const sharedClub = (db as any).db.exec(
@@ -204,7 +204,7 @@ describe('FIDE aliases after dedupe', () => {
         ('fide-short','2447','SALINAS HERRERA, Pablo Patricio','salinas herrera pablo patricio','CHI','IM','M',NULL,NULL)
     `)
 
-    const preview = db.previewPlayerDuplicates()
+    const preview = await db.previewPlayerDuplicates()
     const salinas = preview.groups.find((group) =>
       [group.keeperName, ...group.duplicates.map((duplicate) => duplicate.name)].some((name) =>
         name.includes('SALINAS HERRERA')
