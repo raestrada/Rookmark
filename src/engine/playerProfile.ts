@@ -155,7 +155,17 @@ export interface PlayerGameSummary {
   reachedPhase: GamePhase | null
   plies: number | null
   anomaly: GameAnomalyReason | null
+  /** Opponent Elo taken from the PGN headers, when present. */
+  opponentElo?: number | null
   dateMs?: number | null
+}
+
+function opponentEloFromGame(game: Game, side: PlayerSide | null): number | null {
+  if (!side) return null
+  const tag = side === 'w' ? 'BlackElo' : 'WhiteElo'
+  const match = game.pgn.match(new RegExp(`\\[${tag}\\s+"(\\d{3,4})"\\]`))
+  const elo = match ? Number(match[1]) : NaN
+  return Number.isFinite(elo) && elo >= 400 && elo <= 2900 ? elo : null
 }
 
 export interface PlayerCoachingProfile {
@@ -668,11 +678,8 @@ export function buildPlayerCoachingProfile(
 
   const pgnOpponentElos: number[] = []
   for (const s of summaries) {
-    if (!s.side) continue
-    const tag = s.side === 'w' ? 'BlackElo' : 'WhiteElo'
-    const match = s.game.pgn.match(new RegExp(`\\[${tag}\\s+"(\\d{3,4})"\\]`))
-    const elo = match ? Number(match[1]) : NaN
-    if (Number.isFinite(elo) && elo >= 400 && elo <= 2900) pgnOpponentElos.push(elo)
+    const elo = opponentEloFromGame(s.game, s.side)
+    if (elo !== null) pgnOpponentElos.push(elo)
   }
   const avgOpponentElo = pgnOpponentElos.length
     ? Math.round(pgnOpponentElos.reduce((sum, v) => sum + v, 0) / pgnOpponentElos.length)
@@ -698,7 +705,10 @@ export function buildPlayerCoachingProfile(
     repertoireBlack
   })
   const evolution = computeEvolutionDeltas(allDatedSamples, window, refMs)
-  const cleanGames: PlayerGameSummary[] = summaries.map(({ weight: _w, ...rest }) => rest)
+  const cleanGames: PlayerGameSummary[] = summaries.map(({ weight: _w, ...rest }) => ({
+    ...rest,
+    opponentElo: opponentEloFromGame(rest.game, rest.side)
+  }))
 
   return {
     totalGames: summaries.length,

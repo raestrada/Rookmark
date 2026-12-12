@@ -2123,6 +2123,14 @@ export function PlayerDashboardPage() {
                   ) : null}
                   <span>{item.game.date ? formatDate(item.game.date, locale) : ''}</span>
                   <TimeControlBadge value={item.game.timeControl} isEs={isEs} />
+                  {item.opponentElo ? (
+                    <span
+                      className="soft-badge"
+                      title={isEs ? 'Elo del rival' : 'Opponent Elo'}
+                    >
+                      Elo {item.opponentElo}
+                    </span>
+                  ) : null}
                   <span className="soft-badge">{item.game.result}</span>
                   <ArrowRight size={14} />
                 </div>
