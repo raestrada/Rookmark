@@ -81,6 +81,8 @@ const CLUB_GENERIC_WORDS = new Set([
   'deportivo', 'deportiva', 'ajedrez', 'chess', 'xadrez', 'instituto'
 ])
 
+const FAMILY_NAME_SUFFIXES = new Set(['hijo', 'hija', 'jr', 'junior', 'sr', 'senior'])
+
 function clubNameTokens(name: string): string[] {
   return normalizeClubName(name)
     .split(/\s+/)
@@ -535,6 +537,11 @@ CREATE TABLE IF NOT EXISTS game_player_links (
 );
 CREATE INDEX IF NOT EXISTS idx_game_links_player ON game_player_links(player_id);
 CREATE INDEX IF NOT EXISTS idx_game_links_game ON game_player_links(game_id);
+CREATE TABLE IF NOT EXISTS player_fide_aliases (
+  fide_id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_player_fide_aliases_player ON player_fide_aliases(player_id);
 CREATE TABLE IF NOT EXISTS follows (
   player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
   note TEXT,
@@ -897,7 +904,17 @@ export class RookmarkDatabase {
   private analysisCache = new Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>()
   private analysisSummaryCache = new Map<string, GameAnalysisSummary>()
 
-  private constructor(private readonly db: Database) {}
+  private constructor(private readonly db: Database) {
+    db.run(
+      `CREATE TABLE IF NOT EXISTS player_fide_aliases (
+         fide_id TEXT PRIMARY KEY,
+         player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE
+       )`
+    )
+    db.run(
+      `CREATE INDEX IF NOT EXISTS idx_player_fide_aliases_player ON player_fide_aliases(player_id)`
+    )
+  }
 
   static open(): Promise<RookmarkDatabase> {
     if (this.openPromise) return this.openPromise
@@ -948,6 +965,16 @@ export class RookmarkDatabase {
         ensureColumn(service.db, 'games', 'time_control', "TEXT NOT NULL DEFAULT 'standard'")
       ].some(Boolean)
       if (altered) mutatedOnBoot = true
+
+      service.db.run(
+        `CREATE TABLE IF NOT EXISTS player_fide_aliases (
+           fide_id TEXT PRIMARY KEY,
+           player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE
+         )`
+      )
+      service.db.run(
+        `CREATE INDEX IF NOT EXISTS idx_player_fide_aliases_player ON player_fide_aliases(player_id)`
+      )
 
       const schemaVersion = service.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, [
         'schema_version'
@@ -1046,6 +1073,9 @@ export class RookmarkDatabase {
         service.db.run(`DELETE FROM game_analyses WHERE game_id NOT IN (SELECT id FROM games)`)
         service.db.run(
           `DELETE FROM game_player_links WHERE game_id NOT IN (SELECT id FROM games) OR player_id NOT IN (SELECT id FROM players)`
+        )
+        service.db.run(
+          `DELETE FROM player_fide_aliases WHERE player_id NOT IN (SELECT id FROM players)`
         )
         service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('startup_cleanup_version', '1')`)
         if (dedupedPlayers > 0 || startupCleanupVersion !== '1') {
@@ -1860,6 +1890,25 @@ export class RookmarkDatabase {
           (root) => componentCompatible(root, player) && componentHasEvidence(root, player)
         )
       }
+      if (!candidates.length) {
+        // A short ID often carries an extra middle name ("Pablo Patricio").
+        // Try dropping one non-family token and looking for a unique anchor.
+        const tokens = dedupeNameTokens(player.name)
+        if (tokens.length >= 3) {
+          const subsetRoots = new Set<string>()
+          for (let index = 0; index < tokens.length; index += 1) {
+            if (FAMILY_NAME_SUFFIXES.has(tokens[index])) continue
+            const key = tokens
+              .filter((_, tokenIndex) => tokenIndex !== index)
+              .sort()
+              .join(' ')
+            for (const root of uniqueRoots(strongAnchors.strict.get(key))) {
+              if (componentCompatible(root, player)) subsetRoots.add(root)
+            }
+          }
+          if (subsetRoots.size === 1) candidates = [...subsetRoots]
+        }
+      }
       if (candidates.length === 1) union(player.id, candidates[0])
     }
 
@@ -1984,12 +2033,29 @@ export class RookmarkDatabase {
         )
 
         for (const duplicate of group.duplicates) {
+          const previousKeeperFide = keeper.fideId
           if (
             !keeper.fideId ||
             (!isStrongFideId(keeper.fideId) && isStrongFideId(duplicate.fideId))
           ) {
             keeper.fideId = duplicate.fideId
           }
+          if (previousKeeperFide && previousKeeperFide !== keeper.fideId) {
+            this.db.run(
+              `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
+              [previousKeeperFide, keeper.id]
+            )
+          }
+          if (duplicate.fideId && duplicate.fideId !== keeper.fideId) {
+            this.db.run(
+              `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
+              [duplicate.fideId, keeper.id]
+            )
+          }
+          this.db.run(
+            `UPDATE player_fide_aliases SET player_id = ? WHERE player_id = ?`,
+            [keeper.id, duplicate.id]
+          )
           keeper.federation = keeper.federation ?? duplicate.federation
           keeper.title = keeper.title ?? duplicate.title
           keeper.sex = keeper.sex ?? duplicate.sex
@@ -3115,7 +3181,7 @@ export class RookmarkDatabase {
     sex?: string | null
     birthYear?: number | null
   }): Promise<string> {
-    const existing = this.one<{ id: string }>(
+    let existing = this.one<{ id: string }>(
       `SELECT p.id FROM players p
        LEFT JOIN follows f ON f.player_id = p.id
        WHERE p.fide_id = ?
@@ -3123,6 +3189,13 @@ export class RookmarkDatabase {
        LIMIT 1`,
       [input.fideId]
     )
+    if (!existing) {
+      const alias = this.one<{ player_id: string }>(
+        `SELECT player_id FROM player_fide_aliases WHERE fide_id = ?`,
+        [input.fideId]
+      )
+      if (alias) existing = { id: alias.player_id }
+    }
     // Reuse a player already imported from a tournament before this FIDE ID flow
     // created a second row. Only merge when the name (and federation, when both
     // are known) matches unambiguously, so two different people are never fused.
@@ -3147,6 +3220,27 @@ export class RookmarkDatabase {
       existing?.id ??
       nameMatchId ??
       playerId(input.fideId, input.name, input.federation ?? null, input.birthYear ?? null)
+    const existingFide = this.one<{ fide_id: string | null }>(
+      `SELECT fide_id FROM players WHERE id = ?`,
+      [id]
+    )?.fide_id
+    let incomingFide: string | null = input.fideId
+    if (existingFide && existingFide !== incomingFide) {
+      if (isStrongFideId(existingFide)) {
+        incomingFide = null
+      } else if (incomingFide) {
+        this.db.run(
+          `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
+          [existingFide, id]
+        )
+      }
+    }
+    if (incomingFide && incomingFide !== input.fideId) {
+      this.db.run(
+        `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
+        [input.fideId, id]
+      )
+    }
     this.db.run(
       `INSERT INTO players(id, fide_id, name, normalized_name, federation, title, sex, birth_year, club)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
@@ -3160,7 +3254,7 @@ export class RookmarkDatabase {
          birth_year=COALESCE(excluded.birth_year, players.birth_year)`,
       [
         id,
-        input.fideId,
+        incomingFide,
         input.name,
         normalizeName(input.name),
         input.federation ?? null,
@@ -4285,15 +4379,45 @@ export class RookmarkDatabase {
       }
 
       // Also reuse an existing global player with the same FIDE ID (preferring followed players)
+      // or the same canonical name. This avoids creating a new player when a later
+      // tournament import uses a different source ID or a missing FIDE ID.
       const globalByFide = new Map<string, string>()
-      for (const row of this.query<{ id: string; fide_id: string; is_followed: number }>(
-        `SELECT p.id, p.fide_id, CASE WHEN f.player_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed
+      const globalByName = new Map<
+        string,
+        Array<{ playerId: string; federation: string | null; birthYear: number | null }>
+      >()
+      for (const row of this.query<{
+        id: string
+        fide_id: string | null
+        name: string
+        federation: string | null
+        birth_year: number | null
+        is_followed: number
+      }>(
+        `SELECT p.id, p.fide_id, p.name, p.federation, p.birth_year,
+                CASE WHEN f.player_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed
          FROM players p
          LEFT JOIN follows f ON f.player_id = p.id
-         WHERE p.fide_id IS NOT NULL AND p.fide_id != ''
          ORDER BY is_followed DESC`
       )) {
-        if (!globalByFide.has(row.fide_id)) globalByFide.set(row.fide_id, row.id)
+        if (row.fide_id && !globalByFide.has(row.fide_id)) {
+          globalByFide.set(row.fide_id, row.id)
+        }
+        const key = dedupeNameKey(row.name)
+        if (key) {
+          const list = globalByName.get(key) ?? []
+          list.push({
+            playerId: row.id,
+            federation: row.federation,
+            birthYear: row.birth_year
+          })
+          globalByName.set(key, list)
+        }
+      }
+      for (const alias of this.query<{ fide_id: string; player_id: string }>(
+        `SELECT fide_id, player_id FROM player_fide_aliases`
+      )) {
+        if (!globalByFide.has(alias.fide_id)) globalByFide.set(alias.fide_id, alias.player_id)
       }
       const clubPlayers = new Set<string>()
 
@@ -4306,8 +4430,41 @@ export class RookmarkDatabase {
         const fideMatch = player.fideId
           ? byFideInTournament.get(player.fideId) ?? globalByFide.get(player.fideId)
           : undefined
+        const globalNameCandidates =
+          namedMatch || (player.fideId && isStrongFideId(player.fideId))
+            ? []
+            : (globalByName.get(dedupeNameKey(player.name)) ?? []).filter(
+                (candidate) =>
+                  (!player.federation ||
+                    !candidate.federation ||
+                    candidate.federation === player.federation) &&
+                  (!player.birthYear ||
+                    candidate.birthYear === null ||
+                    candidate.birthYear === player.birthYear)
+              )
+        const globalNameMatch =
+          globalNameCandidates.length === 1 ? globalNameCandidates[0] : undefined
         const computedId = playerId(player.fideId, player.name, player.federation, player.birthYear)
-        const idForPlayer = fideMatch ?? namedMatch?.playerId ?? computedId
+        const idForPlayer =
+          fideMatch ?? namedMatch?.playerId ?? globalNameMatch?.playerId ?? computedId
+        const existingPlayerFide = this.one<{ fide_id: string | null }>(
+          `SELECT fide_id FROM players WHERE id = ?`,
+          [idForPlayer]
+        )?.fide_id
+        let incomingFide = player.fideId
+        if (
+          existingPlayerFide &&
+          incomingFide &&
+          existingPlayerFide !== incomingFide &&
+          isStrongFideId(existingPlayerFide)
+        ) {
+          // Never downgrade a real FIDE ID when an alias/short ID is imported.
+          this.db.run(
+            `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
+            [incomingFide, idForPlayer]
+          )
+          incomingFide = null
+        }
         this.db.run(
           `INSERT INTO players(id, fide_id, name, normalized_name, federation, title, sex, birth_year, club)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -4321,7 +4478,7 @@ export class RookmarkDatabase {
              club=COALESCE(excluded.club, players.club)`,
           [
             idForPlayer,
-            player.fideId,
+            incomingFide,
             player.name,
             normalizedPlayerName,
             player.federation,
@@ -4439,6 +4596,7 @@ export class RookmarkDatabase {
     this.db.run(`DELETE FROM tournament_pairings WHERE tournament_id = ?`, [id])
     this.db.run(`DELETE FROM tournaments WHERE id = ?`, [id])
     this.db.run(`DELETE FROM players WHERE id NOT IN (SELECT DISTINCT player_id FROM tournament_players)`)
+    this.db.run(`DELETE FROM player_fide_aliases WHERE player_id NOT IN (SELECT id FROM players)`)
     this.db.run(`DELETE FROM player_clubs WHERE player_id NOT IN (SELECT id FROM players)`)
     this.db.run(
       `DELETE FROM settings WHERE key IN (?, ?, ?)`,
@@ -4449,7 +4607,7 @@ export class RookmarkDatabase {
 
   async clearAllData(): Promise<void> {
     this.db.exec(
-      `DELETE FROM game_player_links; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_pairings; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM player_clubs; DELETE FROM players; DELETE FROM saved_filters;`
+      `DELETE FROM game_player_links; DELETE FROM player_fide_aliases; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_pairings; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM player_clubs; DELETE FROM players; DELETE FROM saved_filters;`
     )
     this.db.exec(
       `DELETE FROM settings WHERE key IN ('primary_favorite_player_id', 'ai_sql_assistant_sessions') OR key LIKE 'player_fide:%' OR key LIKE 'ai_coach_thread:%' OR key LIKE 'ai_compare_thread:%' OR key LIKE 'ai_prep_thread:%' OR key LIKE 'ai_match_prep:%' OR key LIKE 'ai_game_commentary:%' OR key LIKE 'tournament_r1_pairing:%' OR key LIKE 'tournament_prediction:%' OR key LIKE 'tournament_scenario:%' OR key LIKE 'ai_tournament_prediction:%';`
@@ -4490,6 +4648,25 @@ export class RookmarkDatabase {
   }
 
   async savePlayerFideProfile(playerIdValue: string, profile: PlayerFideProfile): Promise<void> {
+    const existingFide = this.one<{ fide_id: string | null }>(
+      `SELECT fide_id FROM players WHERE id = ?`,
+      [playerIdValue]
+    )?.fide_id
+    let nextFide = profile.fideId || null
+    if (existingFide && nextFide && existingFide !== nextFide) {
+      if (isStrongFideId(existingFide)) {
+        this.db.run(
+          `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
+          [nextFide, playerIdValue]
+        )
+        nextFide = null
+      } else {
+        this.db.run(
+          `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
+          [existingFide, playerIdValue]
+        )
+      }
+    }
     this.db.run(
       `UPDATE players
        SET fide_id = COALESCE(?, fide_id),
@@ -4498,7 +4675,7 @@ export class RookmarkDatabase {
            title = COALESCE(?, title)
        WHERE id = ?`,
       [
-        profile.fideId || null,
+        nextFide,
         profile.birthYear ?? null,
         profile.federation ?? null,
         profile.title ?? null,
