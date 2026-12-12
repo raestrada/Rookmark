@@ -4791,6 +4791,95 @@ export class RookmarkDatabase {
     }
   }
 
+  /**
+   * Hydrates the three official FIDE ratings (standard/rapid/blitz) for the
+   * players currently visible in a list. Uses the proxy's bulk endpoint so one
+   * request covers the whole page instead of one request per player.
+   */
+  async syncFideProfilesForPlayers(
+    playerIds: string[],
+    options?: { signal?: AbortSignal; persist?: boolean }
+  ): Promise<number> {
+    if (!playerIds.length) return 0
+    const placeholders = playerIds.map(() => '?').join(',')
+    const rows = this.query<{ id: string; fide_id: string }>(
+      `SELECT id, fide_id FROM players
+       WHERE id IN (${placeholders}) AND fide_id IS NOT NULL AND trim(fide_id) != ''`,
+      playerIds
+    )
+    const pending: Array<{ playerId: string; fideId: string }> = []
+    for (const row of rows) {
+      const fideId = row.fide_id.replace(/\D/g, '')
+      if (!/^\d{4,12}$/.test(fideId)) continue
+      if (this.getSetting(`player_fide:${row.id}`)) continue
+      pending.push({ playerId: row.id, fideId })
+    }
+    if (!pending.length) return 0
+
+    const ids = [...new Set(pending.map((entry) => entry.fideId))]
+    const res = await fetch(`${ROOKMARK_PROXY_BASE}/fide/players`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ ids }),
+      signal: options?.signal
+    })
+    if (!res.ok) return 0
+    const payload = (await res.json()) as {
+      players?: Array<
+        PlayerFideProfile & {
+          fideId: string
+          updatedAt?: string
+        }
+      >
+    }
+    const byFide = new Map<string, PlayerFideProfile>()
+    for (const profile of payload.players ?? []) {
+      if (!profile?.fideId) continue
+      byFide.set(String(profile.fideId), profile)
+    }
+    if (!byFide.size) return 0
+
+    let saved = 0
+    this.db.run('BEGIN')
+    try {
+      for (const entry of pending) {
+        const profile = byFide.get(entry.fideId)
+        if (!profile) continue
+        const merged: PlayerFideProfile = {
+          fideId: entry.fideId,
+          name: profile.name ?? null,
+          federation: profile.federation ?? null,
+          title: profile.title ?? null,
+          birthYear: profile.birthYear ?? null,
+          standard: profile.standard ?? null,
+          rapid: profile.rapid ?? null,
+          blitz: profile.blitz ?? null,
+          updatedAt: profile.updatedAt ?? new Date().toISOString(),
+          unrated: !profile.standard && !profile.rapid && !profile.blitz
+        }
+        this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
+          `player_fide:${entry.playerId}`,
+          JSON.stringify(merged)
+        ])
+        this.db.run(
+          `UPDATE players SET
+             birth_year = COALESCE(birth_year, ?),
+             federation = COALESCE(federation, ?),
+             title = COALESCE(title, ?)
+           WHERE id = ?`,
+          [merged.birthYear ?? null, merged.federation ?? null, merged.title ?? null, entry.playerId]
+        )
+        saved += 1
+      }
+      this.db.run('COMMIT')
+    } catch (error) {
+      this.db.run('ROLLBACK')
+      throw error
+    }
+    if (saved > 0 && options?.persist !== false) await this.persist()
+    return saved
+  }
+
   async savePlayerFideProfile(playerIdValue: string, profile: PlayerFideProfile): Promise<void> {
     const existingFide = this.one<{ fide_id: string | null }>(
       `SELECT fide_id FROM players WHERE id = ?`,
