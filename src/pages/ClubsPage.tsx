@@ -23,7 +23,7 @@ import { formatDate, formatNumber, normalizeName } from '../lib/utils'
 import { cx } from '../lib/utils'
 import { ageFromBirthYear, ageGroupFromBirthYear, ageGroupLabel } from '../lib/age'
 
-type ClubSortKey = 'players' | 'rating' | 'age' | 'titles' | 'performance' | 'score' | 'name'
+type ClubSortKey = 'players' | 'rating' | 'fide' | 'age' | 'titles' | 'performance' | 'score' | 'name'
 
 export function ClubsPage() {
   const navigate = useNavigate()
@@ -100,10 +100,18 @@ export function ClubsPage() {
           rated.reduce((sum, club) => sum + (club.averageRating ?? 0), 0) / rated.length
         )
       : null
+    const ratedFide = clubs.filter((club) => club.averageFideRating !== null)
+    const averageFideRating = ratedFide.length
+      ? Math.round(
+          ratedFide.reduce((sum, club) => sum + (club.averageFideRating ?? 0), 0) /
+            ratedFide.length
+        )
+      : null
     return {
       clubs: clubs.length,
       players: totalPlayers,
       averageRating,
+      averageFideRating,
       titles: clubs.reduce((sum, club) => sum + club.titles, 0)
     }
   }, [clubs])
@@ -122,6 +130,7 @@ export function ClubsPage() {
         if (sortKey === 'name') return a.name.localeCompare(b.name, locale, { sensitivity: 'base' }) * dir
         const value = (club: ClubSummary) => {
           if (sortKey === 'rating') return club.averageRating ?? -1
+          if (sortKey === 'fide') return club.averageFideRating ?? -1
           if (sortKey === 'age') return club.averageAge ?? -1
           if (sortKey === 'titles') return club.titles
           if (sortKey === 'performance') return club.averagePerformance ?? -1
@@ -267,10 +276,19 @@ export function ClubsPage() {
           <strong>{formatNumber(stats.players, locale)}</strong>
           <span>{isEs ? 'Jugadores con club' : 'Players with a club'}</span>
         </div>
-        <div className="stat-card">
+        <div className="stat-card stat-card--dual">
           <BarChart3 size={18} />
-          <strong>{stats.averageRating ?? '—'}</strong>
-          <span>{isEs ? 'Elo medio por club' : 'Average club rating'}</span>
+          <span className="stat-card__dual-row">
+            <small>FIDE</small>
+            <strong>{stats.averageFideRating ?? '—'}</strong>
+          </span>
+          <span className="stat-card__dual-row">
+            <small>{isEs ? 'Real' : 'Real'}</small>
+            <strong>{stats.averageRating ?? '—'}</strong>
+          </span>
+          <span className="stat-card__dual-caption">
+            {isEs ? 'Elo medio por club' : 'Average club Elo'}
+          </span>
         </div>
         <div className="stat-card">
           <Trophy size={18} />
@@ -338,8 +356,12 @@ export function ClubsPage() {
                 {sortIndicator('players')}
               </th>
               <th onClick={() => toggleSort('rating')} role="button">
-                {isEs ? 'Elo medio' : 'Avg Elo'}
+                {isEs ? 'Elo real' : 'Real Elo'}
                 {sortIndicator('rating')}
+              </th>
+              <th onClick={() => toggleSort('fide')} role="button">
+                {isEs ? 'Elo FIDE' : 'FIDE Elo'}
+                {sortIndicator('fide')}
               </th>
               <th className="clubs-col--hide-tablet" onClick={() => toggleSort('age')} role="button">
                 {isEs ? 'Edad media' : 'Avg age'}
@@ -400,6 +422,7 @@ export function ClubsPage() {
                   <strong>{formatNumber(club.playerCount, locale)}</strong>
                 </td>
                 <td>{club.averageRating ?? '—'}</td>
+                <td>{club.averageFideRating ?? '—'}</td>
                 <td className="clubs-col--hide-tablet">{club.averageAge ?? '—'}</td>
                 <td className="clubs-col--hide-tablet">
                   {club.averagePerformance !== null ? Math.round(club.averagePerformance) : '—'}
@@ -465,8 +488,13 @@ export function ClubsPage() {
               </div>
               <div>
                 <span className="filter-label">{isEs ? 'Elo medio' : 'Average Elo'}</span>
-                <strong>{detail.summary.averageRating ?? '—'}</strong>
-                <small>{isEs ? 'Edad media' : 'Avg age'}: {detail.summary.averageAge ?? '—'}</small>
+                <strong>
+                  {detail.summary.averageFideRating ?? '—'} <small>FIDE</small>
+                </strong>
+                <small>
+                  {isEs ? 'Real' : 'Real'}: {detail.summary.averageRating ?? '—'} ·{' '}
+                  {isEs ? 'Edad media' : 'Avg age'}: {detail.summary.averageAge ?? '—'}
+                </small>
               </div>
               <div>
                 <span className="filter-label">{isEs ? 'Rendimiento' : 'Performance'}</span>
@@ -505,7 +533,8 @@ export function ClubsPage() {
                   <tr>
                     <th className="align-left">{isEs ? 'Jugador' : 'Player'}</th>
                     <th>{isEs ? 'Edad' : 'Age'}</th>
-                    <th>Elo</th>
+                    <th>{isEs ? 'Elo real' : 'Real Elo'}</th>
+                    <th>{isEs ? 'Elo FIDE' : 'FIDE Elo'}</th>
                     <th className="clubs-col--hide-mobile">{isEs ? 'Torneos' : 'Events'}</th>
                     <th className="clubs-col--hide-mobile">{isEs ? 'Títulos' : 'Titles'}</th>
                     <th>{isEs ? '% Puntos' : 'Score'}</th>
@@ -538,6 +567,7 @@ export function ClubsPage() {
                         })()}
                       </td>
                       <td>{player.rating ?? '—'}</td>
+                      <td>{player.fideRating ?? '—'}</td>
                       <td className="clubs-col--hide-mobile">{player.tournaments}</td>
                       <td className="clubs-col--hide-mobile">{player.titles}</td>
                       <td>

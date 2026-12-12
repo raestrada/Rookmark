@@ -101,6 +101,11 @@ export function PlayerDrawer({ player, followed, onClose, onToggleFollow }: Play
             <strong>{formatNumber(player.fideRating, locale)}</strong>
           </div>
           <div className="fact">
+            <Award size={17} />
+            <span>{intl.formatMessage({ id: 'tournament.rating' })}</span>
+            <strong>{formatNumber(player.ratingUsed, locale)}</strong>
+          </div>
+          <div className="fact">
             <Shield size={17} />
             <span>{intl.formatMessage({ id: 'player.national' })}</span>
             <strong>{formatNumber(player.nationalRating, locale)}</strong>

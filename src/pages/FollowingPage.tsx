@@ -1205,7 +1205,7 @@ export function FollowingPage() {
                     value={sortKey}
                     onChange={(event) => changeSort(event.target.value as FollowSortKey)}
                   >
-                    <option value="rating">{isEs ? 'Elo FIDE' : 'FIDE Elo'}</option>
+                    <option value="rating">{isEs ? 'Elo FIDE / real' : 'FIDE / real Elo'}</option>
                     <option value="name">{isEs ? 'Nombre (A–Z)' : 'Name (A–Z)'}</option>
                     <option value="tournaments">{isEs ? 'Torneos' : 'Tournaments'}</option>
                     <option value="games">{isEs ? 'Partidas PGN' : 'PGN games'}</option>
@@ -1357,8 +1357,13 @@ export function FollowingPage() {
                           type="button"
                           className={cx('follow-th-sort', sortKey === 'rating' && 'is-active')}
                           onClick={() => changeSort('rating')}
+                          title={
+                            isEs
+                              ? 'Ordena por Elo FIDE. La columna muestra también el Elo real calculado con torneos y partidas.'
+                              : 'Sorts by FIDE Elo. The column also shows the real Elo calculated from tournaments and games.'
+                          }
                         >
-                          {isEs ? 'Elo FIDE' : 'FIDE Elo'}
+                          {isEs ? 'Elo FIDE / real' : 'FIDE / real Elo'}
                           {sortKey === 'rating' ? (
                             sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
                           ) : null}
@@ -1398,23 +1403,26 @@ export function FollowingPage() {
                       const primaryElo = fide?.standard
                         ? formatNumber(fide.standard, locale)
                         : fide?.rapid
-                          ? `R ${fide.rapid}`
+                          ? `R ${formatNumber(fide.rapid, locale)}`
                           : fide?.blitz
-                            ? `B ${fide.blitz}`
+                            ? `B ${formatNumber(fide.blitz, locale)}`
                             : player.fideRating
                               ? formatNumber(player.fideRating, locale)
                               : '—'
                       const secondaryEloParts = fide
                         ? [
-                            fide.standard && fide.rapid ? `R ${fide.rapid}` : null,
-                            (fide.standard || fide.rapid) && fide.blitz ? `B ${fide.blitz}` : null
+                            fide.standard && fide.rapid ? `R ${formatNumber(fide.rapid, locale)}` : null,
+                            (fide.standard || fide.rapid) && fide.blitz
+                              ? `B ${formatNumber(fide.blitz, locale)}`
+                              : null
                           ].filter(Boolean)
                         : []
                       const secondaryEloText = secondaryEloParts.length
                         ? secondaryEloParts.join(' · ')
-                        : player.rating && player.rating !== player.fideRating
-                          ? `Est. ${formatNumber(player.rating, locale)}`
-                          : null
+                        : null
+                      const realElo = player.rating
+                        ? formatNumber(player.rating, locale)
+                        : '—'
                       return (
                         <tr
                           key={player.id}
@@ -1470,13 +1478,20 @@ export function FollowingPage() {
                             className="follow-table__hide-mobile follow-table__col-elo"
                             title={
                               isEs
-                                ? 'Elo FIDE real (STD, con rápido/blitz o estimado secundario).'
-                                : 'Official FIDE rating (STD, with rapid/blitz or estimate below).'
+                                ? 'Elo FIDE oficial arriba; Elo real calculado abajo (torneos y partidas).'
+                                : 'Official FIDE Elo on top; calculated real Elo below (tournaments and games).'
                             }
                           >
-                            <div className="rating-stack">
-                              <strong>{primaryElo}</strong>
+                            <div className="rating-stack rating-stack--pair">
+                              <span className="rating-pair">
+                                <small className="rating-pair__label">FIDE</small>
+                                <strong>{primaryElo}</strong>
+                              </span>
                               {secondaryEloText ? <small>{secondaryEloText}</small> : null}
+                              <span className="rating-pair">
+                                <small className="rating-pair__label">{isEs ? 'Real' : 'Real'}</small>
+                                <strong>{realElo}</strong>
+                              </span>
                             </div>
                           </td>
                           <td

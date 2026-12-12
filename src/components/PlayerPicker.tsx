@@ -34,7 +34,8 @@ function playerMeta(player: PickerPlayer, isEs: boolean): string {
   if (player.title) bits.push(player.title)
   if (isDirectoryEntry(player)) {
     const rating = player.fideRating ?? player.rating
-    if (rating) bits.push(`ELO ${rating}`)
+    if (player.fideRating) bits.push(`FIDE ${player.fideRating}`)
+    else if (rating) bits.push(`ELO real ${rating}`)
   }
   if (player.federation) bits.push(player.federation)
   if (player.tournamentsCount) {
@@ -46,7 +47,7 @@ function playerMeta(player: PickerPlayer, isEs: boolean): string {
 function optionMeta(player: PlayerDirectoryEntry, isEs: boolean): string {
   const bits: string[] = []
   if (player.fideRating) bits.push(`ELO FIDE ${player.fideRating}`)
-  else if (player.rating) bits.push(`ELO ${player.rating}`)
+  else if (player.rating) bits.push(`ELO real ${player.rating}`)
   if (player.club) bits.push(player.club)
   if (player.tournamentsCount) bits.push(`${player.tournamentsCount} ${isEs ? 'torneos' : 'events'}`)
   if (player.gamesCount) bits.push(`${player.gamesCount} PGN`)

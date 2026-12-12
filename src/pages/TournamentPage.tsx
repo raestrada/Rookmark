@@ -979,6 +979,7 @@ export function TournamentPage() {
                         )}
                       </span>
                       <small className="muted">
+                        {isEs ? 'Elo torneo' : 'Event Elo'}{' '}
                         {formatNumber(pairing.whiteRating, locale)} ·{' '}
                         {formatScore(pairing.whitePoints)} pts
                       </small>
@@ -1000,6 +1001,7 @@ export function TournamentPage() {
                         )}
                       </span>
                       <small className="muted">
+                        {isEs ? 'Elo torneo' : 'Event Elo'}{' '}
                         {formatNumber(pairing.blackRating, locale)} ·{' '}
                         {formatScore(pairing.blackPoints)} pts
                       </small>
@@ -1063,6 +1065,19 @@ export function TournamentPage() {
 
           {sorted.length ? (
             <>
+              <p className="rating-legend">
+                {isEs ? (
+                  <>
+                    <strong>Elo real</strong> es el que usó en el torneo (FIDE, nacional o estimado
+                    por la organización) · <strong>Elo FIDE</strong> es el oficial de la FIDE.
+                  </>
+                ) : (
+                  <>
+                    <strong>Real Elo</strong> is the one used in the tournament (FIDE, national, or
+                    organizer estimate) · <strong>FIDE Elo</strong> is the official FIDE rating.
+                  </>
+                )}
+              </p>
               <div className="table-scroll standings-table-wrap">
                 <table className="standings-table">
                   <thead>
@@ -1084,7 +1099,15 @@ export function TournamentPage() {
                         </button>
                       </th>
                       <th>
-                        <button className={sortKey === 'rating' ? 'is-sorted' : undefined} onClick={() => toggleSort('rating')}>
+                        <button
+                          className={sortKey === 'rating' ? 'is-sorted' : undefined}
+                          onClick={() => toggleSort('rating')}
+                          title={
+                            isEs
+                              ? 'Elo real con el que compitió en el torneo. El Elo FIDE oficial aparece en la columna siguiente.'
+                              : 'Real Elo used in the tournament. Official FIDE Elo is shown in the next column.'
+                          }
+                        >
                           {intl.formatMessage({ id: 'tournament.rating' })} {renderSortIcon('rating')}
                         </button>
                       </th>
@@ -1187,7 +1210,11 @@ export function TournamentPage() {
                     <div className="mobile-player-card__stats">
                       <span>
                         {intl.formatMessage({ id: 'tournament.rating' })}{' '}
-                        <strong>{formatNumber(player.ratingUsed ?? player.fideRating, locale)}</strong>
+                        <strong>{formatNumber(player.ratingUsed, locale)}</strong>
+                      </span>
+                      <span>
+                        {intl.formatMessage({ id: 'tournament.eloFide' })}{' '}
+                        <strong>{formatNumber(player.fideRating, locale)}</strong>
                       </span>
                       <span>
                         {intl.formatMessage({ id: 'tournament.age' })}{' '}
@@ -1246,9 +1273,10 @@ export function TournamentPage() {
                 <tr>
                   <th>{isEs ? 'Puesto' : 'Rank'}</th>
                   <th className="align-left">{isEs ? 'Jugador' : 'Player'}</th>
-                  <th>FIDE</th>
+                  <th>{isEs ? 'ID FIDE' : 'FIDE ID'}</th>
                   <th>{isEs ? 'Fed' : 'Fed'}</th>
-                  <th>Elo</th>
+                  <th>{intl.formatMessage({ id: 'tournament.rating' })}</th>
+                  <th>{isEs ? 'Elo FIDE' : 'FIDE Elo'}</th>
                   <th>{isEs ? 'Pts' : 'Pts'}</th>
                   <th>{isEs ? 'Perf.' : 'Perf.'}</th>
                   <th>{isEs ? 'Tab.' : 'Board'}</th>
@@ -1270,7 +1298,8 @@ export function TournamentPage() {
                           <FederationFlag code={player.federation} />
                         </span>
                       </td>
-                      <td>{formatNumber(player.ratingUsed ?? player.fideRating, locale)}</td>
+                      <td>{formatNumber(player.ratingUsed, locale)}</td>
+                      <td>{formatNumber(player.fideRating, locale)}</td>
                       <td>{formatScore(player.points)}</td>
                       <td>{formatNumber(player.performance, locale)}</td>
                       <td>{player.board ?? '—'}</td>
