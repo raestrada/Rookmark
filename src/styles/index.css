@@ -4614,6 +4614,37 @@ h3  {
   line-height: 1.65;
 }
 
+.app-status--loading  {
+  background:
+    radial-gradient(600px 400px at 50% 15%, rgba(214, 161, 91, 0.08), transparent 70%),
+    var(--bg);
+}
+
+.app-load-bar  {
+  width: min(360px, 80vw);
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.app-load-bar span  {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-strong));
+  transition: width 180ms ease;
+}
+
+.app-status small  {
+  max-width: 460px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
 .app-status--error  {
   background:
     radial-gradient(600px 400px at 50% 20%, rgba(237, 121, 93, 0.09), transparent 70%),
