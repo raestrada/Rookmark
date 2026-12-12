@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildExercisePlan, createExerciseProgress, extractExercises, recordExerciseResult } from './exercisePlan'
+import { buildExercisePlan, createExerciseProgress, extractExercises, extractLibraryExercises, recordExerciseResult } from './exercisePlan'
 import type { FullGameAnalysis } from './analysis'
 import type { FollowedPlayer, Game, MoveAnalysis } from '../types'
 
@@ -105,6 +105,16 @@ describe('exercise plan', () => {
     expect(exercises.some((exercise) => exercise.category === 'middlegame' && exercise.kind === 'strength')).toBe(true)
     expect(exercises.some((exercise) => exercise.category === 'endgame' && exercise.kind === 'weakness')).toBe(true)
     expect(exercises.every((exercise) => exercise.fen && exercise.bestMoveUci)).toBe(true)
+  })
+
+  it('extracts library exercises from other games', () => {
+    const library = extractLibraryExercises(
+      [game],
+      new Map([['g1', { depth: 12, analyzedAt: '2026-01-01T00:00:00Z', analysis }]])
+    )
+    expect(library.length).toBeGreaterThan(0)
+    expect(library.every((exercise) => exercise.source === 'library')).toBe(true)
+    expect(library.every((exercise) => exercise.id.startsWith('library:'))).toBe(true)
   })
 
   it('builds a balanced plan across phases and kinds', () => {
