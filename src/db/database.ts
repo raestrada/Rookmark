@@ -4244,7 +4244,7 @@ export class RookmarkDatabase {
          ORDER BY CASE WHEN f2.player_id IS NOT NULL THEN 0 ELSE 1 END, l2.player_id
          LIMIT 1
        )
-       ORDER BY COALESCE(g.date, g.imported_at) DESC, g.imported_at DESC
+       ORDER BY COALESCE(substr(g.date, 1, 10), substr(g.imported_at, 1, 10)) DESC, g.imported_at DESC
        LIMIT ?`,
       [limit]
     )
@@ -4324,7 +4324,7 @@ export class RookmarkDatabase {
        FROM game_player_links l
        JOIN games g ON g.id = l.game_id
        WHERE l.player_id = ?
-       ORDER BY COALESCE(g.date, g.imported_at) DESC, g.imported_at DESC`,
+       ORDER BY COALESCE(substr(g.date, 1, 10), substr(g.imported_at, 1, 10)) DESC, g.imported_at DESC`,
       [playerIdValue]
     )
     return rows.map(asGame)
@@ -4384,7 +4384,7 @@ export class RookmarkDatabase {
        JOIN games g ON g.id = l.game_id
        JOIN follows f ON f.player_id = l.player_id
        JOIN players p ON p.id = l.player_id
-       ORDER BY COALESCE(g.date, g.imported_at) DESC, g.imported_at DESC
+       ORDER BY COALESCE(substr(g.date, 1, 10), substr(g.imported_at, 1, 10)) DESC, g.imported_at DESC
        LIMIT ?`,
       [limit]
     )
