@@ -2689,6 +2689,25 @@ h3  {
   overflow-wrap: anywhere;
 }
 
+.drive-folder-link  {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.drive-folder-link a  {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-strong);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.drive-folder-link a:hover  {
+  text-decoration: underline;
+}
+
 .drive-backups  {
   display: flex;
   flex-direction: column;
