@@ -29,6 +29,7 @@ import { paintFrame } from '../lib/asyncYield'
 import { cx } from '../lib/utils'
 import { readForceTablet, saveForceTablet } from '../lib/viewMode'
 import { AiStatusStrip, useOpenRouterConfig } from '../components/AiStatusStrip'
+import { GoogleDriveBackup } from '../components/GoogleDriveBackup'
 
 function formatBytes(value: number): string {
   if (!value) return '0 MB'
@@ -257,6 +258,8 @@ export function SettingsPage() {
           </button>
         </div>
       </section>
+
+      <GoogleDriveBackup />
 
       <section className="settings-card">
         <div className="settings-card__title">
