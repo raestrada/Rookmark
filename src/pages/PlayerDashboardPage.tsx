@@ -129,6 +129,9 @@ export function PlayerDashboardPage() {
   const [player, setPlayer] = useState<FollowedPlayer | null>(null)
   const [loadingPlayer, setLoadingPlayer] = useState(true)
   const [games, setGames] = useState<Game[]>([])
+  const [gameLimit, setGameLimit] = useState(150)
+  const [totalGameCount, setTotalGameCount] = useState(0)
+  const [gamesPageLoading, setGamesPageLoading] = useState(false)
   const [tournamentHistory, setTournamentHistory] = useState<TournamentHistoryPoint[]>([])
   const [clubs, setClubs] = useState<PlayerClub[]>([])
   const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'games' | 'openings' | 'trainer' | 'prep'>('overview')
@@ -179,9 +182,13 @@ export function PlayerDashboardPage() {
       setLoadingPlayer(true)
       defaultTabSetRef.current = false
       setEngineWindow('weighted')
+      setGameLimit(150)
+      setTotalGameCount(0)
       batchAbortRef.current?.abort()
       setBatchRunning(false)
       setBatchProgress(null)
+    } else {
+      setGamesPageLoading(true)
     }
     void (async () => {
       try {
@@ -191,7 +198,8 @@ export function PlayerDashboardPage() {
         const found = db.getPlayerRecord(playerId)
         setPlayer(found)
         if (found) {
-          const playerGames = db.gamesForPlayer(found.id, 150)
+          setTotalGameCount(db.gameIdsForPlayer(found.id).size)
+          const playerGames = db.gamesForPlayer(found.id, gameLimit)
           const analysesMap = db.getGameAnalysesMap(playerGames.map((g) => g.id))
 
           // Upgrade legacy analyses once in chunks and persist back to SQLite so
@@ -240,18 +248,24 @@ export function PlayerDashboardPage() {
           setAnalyses(new Map())
           setFideProfile(null)
         }
-        if (active) setLoadingPlayer(false)
+        if (active) {
+          setLoadingPlayer(false)
+          setGamesPageLoading(false)
+        }
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') return
         console.error(err)
-        if (active) setLoadingPlayer(false)
+        if (active) {
+          setLoadingPlayer(false)
+          setGamesPageLoading(false)
+        }
       }
     })()
     return () => {
       active = false
       controller.abort()
     }
-  }, [db, playerId, revision])
+  }, [db, playerId, revision, gameLimit])
 
   useEffect(() => {
     if (!player?.fideId) return
@@ -2052,7 +2066,23 @@ export function PlayerDashboardPage() {
             <span className="kicker">PGN · {isEs ? 'Historial completo' : 'Complete archive'}</span>
             <h2>{intl.formatMessage({ id: 'following.linkedGames' })}</h2>
           </div>
-          <span className="result-count">{filteredSortedGames.length}</span>
+          <div className="row-actions">
+            <span className="result-count">{filteredSortedGames.length}</span>
+            {games.length < totalGameCount ? (
+              <button
+                type="button"
+                className="button button--outline button--sm"
+                onClick={() => setGameLimit((value) => value + 150)}
+                disabled={loadingPlayer || gamesPageLoading}
+              >
+                {loadingPlayer || gamesPageLoading
+                  ? intl.formatMessage({ id: 'common.loading' })
+                  : isEs
+                    ? `Cargar más (${Math.max(0, totalGameCount - games.length)})`
+                    : `Load more (${Math.max(0, totalGameCount - games.length)})`}
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {profile.games.length ? (
