@@ -191,7 +191,7 @@ export function PlayerDashboardPage() {
         const found = db.getPlayerRecord(playerId)
         setPlayer(found)
         if (found) {
-          const playerGames = db.gamesForPlayer(found.id)
+          const playerGames = db.gamesForPlayer(found.id, 150)
           const analysesMap = db.getGameAnalysesMap(playerGames.map((g) => g.id))
 
           // Upgrade legacy analyses once in chunks and persist back to SQLite so

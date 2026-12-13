@@ -37,15 +37,12 @@ import type {
   PlayerInfoFilter
 } from '../types'
 import {
-  buildPlayerCoachingProfile,
   computeGameQualityScore,
   detectGameAnomaly,
   detectPlayerSide,
   type GameColorFilter,
   type GameSortOrder
 } from '../engine/playerProfile'
-import { type PlayerArchetype } from '../engine/playerArchetype'
-import { ArchetypeIcon } from '../components/ArchetypeIcon'
 import { FederationFlag } from '../components/FederationFlag'
 import { GameListControls } from '../components/GameListControls'
 import { TimeControlBadge } from '../components/TimeControlBadge'
@@ -74,26 +71,6 @@ function pgnPhaseLabel(phase: OnlineSyncProgress['phase'], isEs: boolean): strin
   return isEs ? 'Guardando PGNs' : 'Saving PGNs'
 }
 
-function asFollowedRecord(entry: PlayerDirectoryEntry): FollowedPlayer {
-  return {
-    id: entry.id,
-    fideId: entry.fideId,
-    name: entry.name,
-    normalizedName: entry.normalizedName,
-    federation: entry.federation,
-    title: entry.title,
-    sex: entry.sex,
-    birthYear: entry.birthYear,
-    club: entry.club,
-    note: null,
-    followedAt: entry.followedAt ?? '',
-    tournamentsCount: entry.tournamentsCount,
-    averageScore: null,
-    averageScorePercent: entry.averageScorePercent,
-    latestTournament: entry.latestTournament
-  }
-}
-
 function hasPlayerInfo(player: PlayerDirectoryEntry): boolean {
   return player.tournamentsCount > 0 || player.gamesCount > 0
 }
@@ -119,7 +96,6 @@ export function FollowingPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
   const [togglingId, setTogglingId] = useState<string | null>(null)
-  const [archetypeMap, setArchetypeMap] = useState<Map<string, PlayerArchetype | null>>(() => new Map())
   const [dedupeOpen, setDedupeOpen] = useState(false)
   const [dedupePreview, setDedupePreview] = useState<PlayerDuplicatePreview | null>(null)
   const [dedupeBusy, setDedupeBusy] = useState(false)
@@ -266,42 +242,6 @@ export function FollowingPage() {
       active = false
     }
   }, [db, result.entries, fideMap, refresh])
-
-  // Archetype is derived from games, so compute it lazily for the current page only.
-  useEffect(() => {
-    let active = true
-    const entries = result.entries
-    setArchetypeMap(new Map())
-    if (!entries.length) return
-
-    const run = async () => {
-      const next = new Map<string, PlayerArchetype | null>()
-      const batchSize = 4
-      for (let start = 0; start < entries.length; start += batchSize) {
-        if (!active) return
-        const end = Math.min(entries.length, start + batchSize)
-        for (let index = start; index < end; index += 1) {
-          const entry = entries[index]
-          const games = db.gamesForPlayer(entry.id)
-          if (games.length >= 2) {
-            const gameAnalyses = db.getGameAnalysesMap(games.map((game) => game.id))
-            next.set(entry.id, buildPlayerCoachingProfile(asFollowedRecord(entry), games, gameAnalyses).archetype)
-          } else {
-            next.set(entry.id, null)
-          }
-        }
-        if (active) setArchetypeMap(new Map(next))
-        if (end < entries.length) {
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
-        }
-      }
-    }
-
-    void run()
-    return () => {
-      active = false
-    }
-  }, [db, revision, result.entries])
 
   useEffect(() => {
     const revKey = `${revision}`
@@ -1447,7 +1387,6 @@ export function FollowingPage() {
                     {result.entries.map((player) => {
                       const isPrimary = player.isPrimary
                       const fide = fideMap.get(player.id) ?? null
-                      const arch = archetypeMap.get(player.id) ?? null
                       const ageGroup = ageGroupFromBirthYear(player.birthYear ?? fide?.birthYear)
                       const age = ageFromBirthYear(player.birthYear ?? fide?.birthYear)
                       const primaryElo = fide?.standard
@@ -1509,12 +1448,6 @@ export function FollowingPage() {
                                     <span className="age-pill" title={isEs ? 'Categoría por edad' : 'Age category'}>
                                       {ageGroupLabel(ageGroup, isEs)}
                                       {age !== null ? ` · ${age}` : ''}
-                                    </span>
-                                  ) : null}
-                                  {arch ? (
-                                    <span className="archetype-pill archetype-pill--sm">
-                                      <ArchetypeIcon id={arch.id} size={11} />
-                                      {isEs ? arch.nameEs : arch.nameEn}
                                     </span>
                                   ) : null}
                                   <span className="follow-table__club">
