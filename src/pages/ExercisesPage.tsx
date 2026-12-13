@@ -118,7 +118,9 @@ export function ExercisesPage() {
     setSessionStreak(0)
     const timer = window.setTimeout(() => {
       if (!active) return
-      const gameSummaries: Game[] = db.gameSummariesForPlayer(player.id)
+      // Keep the bootstrap bounded: a few hundred games are plenty for a
+      // balanced plan and avoid parsing the entire analysis library on mount.
+      const gameSummaries: Game[] = db.gameSummariesForPlayer(player.id).slice(0, 120)
       const analyses = db.getGameAnalysesMap(gameSummaries.map((game) => game.id))
       const ownPool = extractExercises(player, gameSummaries, analyses)
       let nextPool = ownPool
@@ -129,7 +131,7 @@ export function ExercisesPage() {
         let seed = 0
         for (const char of player.id) seed = (seed * 31 + char.charCodeAt(0)) | 0
         const sample = db.listAnalyzedGameSamples({
-          limit: 220,
+          limit: 100,
           offset: Math.abs(seed) % 2000,
           excludePlayerId: player.id
         })

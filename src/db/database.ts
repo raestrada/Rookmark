@@ -923,6 +923,9 @@ export class RookmarkDatabase {
     string,
     { signature: string; result: { entries: PlayerDirectoryEntry[]; total: number } }
   >()
+  private statsCacheSignature: string | null = null
+  private statsCacheReady = false
+  private followingCache: { signature: string; players: FollowedPlayer[] } | null = null
   private clubSummaryCache: {
     signature: string
     summaries: ClubSummary[]
@@ -1526,34 +1529,64 @@ export class RookmarkDatabase {
   }
 
   listFollowing(playerIdFilter?: string): FollowedPlayer[] {
+    const cacheSignature = playerIdFilter ? null : this.directorySignature()
+    if (cacheSignature && this.followingCache?.signature === cacheSignature) {
+      return this.followingCache.players
+    }
     const whereClause = playerIdFilter ? `WHERE f.player_id = ?` : ''
     const params = playerIdFilter ? [playerIdFilter] : []
     const rows = this.query<FollowedPlayerRow>(
-      `SELECT p.*, f.note, f.created_at,
-        COUNT(DISTINCT tp.tournament_id) AS tournaments_count,
-        AVG(tp.points) AS average_score,
-        CASE
-          WHEN SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END) > 0
-          THEN MIN(100.0, ROUND(100.0 * SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tp.points ELSE 0 END)
-               / SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END), 1))
-          ELSE NULL
-        END AS average_score_percent,
-        (SELECT t.name FROM tournament_players tp2
-          JOIN tournaments t ON t.id = tp2.tournament_id
-          WHERE tp2.player_id = p.id ORDER BY t.imported_at DESC LIMIT 1) AS latest_tournament
+      `SELECT p.*, f.note, f.created_at
        FROM follows f
        JOIN players p ON p.id = f.player_id
-       LEFT JOIN tournament_players tp ON tp.player_id = p.id
-       LEFT JOIN tournaments tour ON tour.id = tp.tournament_id
        ${whereClause}
-       GROUP BY p.id
        ORDER BY f.created_at DESC`,
       params
     )
     const primaryId = this.getPrimaryFavoriteId()
-    const mapped = rows.map(asFollowedPlayer)
-    if (!primaryId) return mapped
-    return mapped.sort((a, b) => (a.id === primaryId ? -1 : b.id === primaryId ? 1 : 0))
+    const mapped = rows.map((row) => {
+      // Aggregate each followed player through the player_id index instead of
+      // letting SQLite scan all tournament_players for the whole directory.
+      const stats = this.one<{
+        tournaments_count: number
+        average_score: number | null
+        average_score_percent: number | null
+      }>(
+        `SELECT COUNT(DISTINCT tp.tournament_id) AS tournaments_count,
+                AVG(tp.points) AS average_score,
+                CASE
+                  WHEN SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END) > 0
+                  THEN MIN(100.0, ROUND(100.0 * SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tp.points ELSE 0 END)
+                       / SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END), 1))
+                  ELSE NULL
+                END AS average_score_percent
+         FROM tournament_players tp
+         LEFT JOIN tournaments tour ON tour.id = tp.tournament_id
+         WHERE tp.player_id = ?`,
+        [row.id]
+      )
+      const latest = this.one<{ name: string }>(
+        `SELECT t.name
+         FROM tournament_players tp
+         JOIN tournaments t ON t.id = tp.tournament_id
+         WHERE tp.player_id = ?
+         ORDER BY t.imported_at DESC
+         LIMIT 1`,
+        [row.id]
+      )
+      return asFollowedPlayer({
+        ...row,
+        tournaments_count: stats?.tournaments_count ?? 0,
+        average_score: stats?.average_score ?? null,
+        average_score_percent: stats?.average_score_percent ?? null,
+        latest_tournament: latest?.name ?? null
+      })
+    })
+    const ordered = primaryId
+      ? mapped.sort((a, b) => (a.id === primaryId ? -1 : b.id === primaryId ? 1 : 0))
+      : mapped
+    if (cacheSignature) this.followingCache = { signature: cacheSignature, players: ordered }
+    return ordered
   }
 
   /**
@@ -1578,6 +1611,66 @@ export class RookmarkDatabase {
    */
   private directorySignature(): string {
     return String(this.one<{ n: number }>('SELECT total_changes() AS n')?.n ?? this.dataRevision)
+  }
+
+  /**
+   * Materializes per-player aggregates in TEMP tables. Directory queries used
+   * to aggregate all 400k+ tournament rows for every filter change; doing it
+   * once per data revision keeps subsequent filtering/sorting responsive.
+   */
+  private ensureStatsCache(): void {
+    const signatureRow = this.one<{
+      tp: number
+      gl: number
+      tournaments: number
+      tournament_stamp: string
+      game_stamp: string
+    }>(
+      `SELECT
+         (SELECT COUNT(*) FROM tournament_players) AS tp,
+         (SELECT COUNT(*) FROM game_player_links) AS gl,
+         (SELECT COUNT(*) FROM tournaments) AS tournaments,
+         (SELECT COALESCE(MAX(imported_at), '') FROM tournaments) AS tournament_stamp,
+         (SELECT COALESCE(MAX(imported_at), '') FROM games) AS game_stamp`
+    )
+    const signature = [
+      signatureRow?.tp ?? 0,
+      signatureRow?.gl ?? 0,
+      signatureRow?.tournaments ?? 0,
+      signatureRow?.tournament_stamp ?? '',
+      signatureRow?.game_stamp ?? ''
+    ].join(':')
+    if (this.statsCacheReady && this.statsCacheSignature === signature) return
+
+    this.db.run('DROP TABLE IF EXISTS temp.player_stats')
+    this.db.run('DROP TABLE IF EXISTS temp.player_game_stats')
+    this.db.run(
+      `CREATE TEMP TABLE player_stats AS
+       SELECT tp.player_id,
+              COUNT(DISTINCT tp.tournament_id) AS tournaments_count,
+              MAX(COALESCE(tp.fide_rating, tp.rating_used, tp.national_rating)) AS rating,
+              MAX(tp.fide_rating) AS max_fide_rating,
+              MAX(tp.rating_used) AS max_rating_used,
+              CASE
+                WHEN SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END) > 0
+                THEN MIN(100.0, ROUND(100.0 * SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tp.points ELSE 0 END)
+                     / SUM(CASE WHEN tp.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END), 1))
+                ELSE NULL
+              END AS average_score_percent
+       FROM tournament_players tp
+       LEFT JOIN tournaments tour ON tour.id = tp.tournament_id
+       GROUP BY tp.player_id`
+    )
+    this.db.run('CREATE INDEX idx_player_stats_player ON player_stats(player_id)')
+    this.db.run(
+      `CREATE TEMP TABLE player_game_stats AS
+       SELECT player_id, COUNT(DISTINCT game_id) AS games_count
+       FROM game_player_links
+       GROUP BY player_id`
+    )
+    this.db.run('CREATE INDEX idx_player_game_stats_player ON player_game_stats(player_id)')
+    this.statsCacheSignature = signature
+    this.statsCacheReady = true
   }
 
   searchPlayersPage(
@@ -1609,6 +1702,7 @@ export class RookmarkDatabase {
     const signature = this.directorySignature()
     const cached = this.playerDirectoryCache.get(cacheKey)
     if (cached && cached.signature === signature) return cached.result
+    this.ensureStatsCache()
 
     const tokens = normalizeName(query).split(/\s+/).filter(Boolean)
     const limit = Math.max(1, Math.min(options.limit ?? (tokens.length ? 240 : 80), 500))
@@ -1755,27 +1849,8 @@ export class RookmarkDatabase {
        LEFT JOIN follows f ON f.player_id = p.id
        LEFT JOIN settings s ON s.key = 'primary_favorite_player_id'
        LEFT JOIN settings fs ON fs.key = 'player_fide:' || p.id
-       LEFT JOIN (
-         SELECT tp0.player_id,
-                MAX(COALESCE(tp0.fide_rating, tp0.rating_used, tp0.national_rating)) AS rating,
-                MAX(tp0.fide_rating) AS max_fide_rating,
-                MAX(tp0.rating_used) AS max_rating_used,
-                COUNT(DISTINCT tp0.tournament_id) AS tournaments_count,
-                CASE
-                  WHEN SUM(CASE WHEN tp0.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END) > 0
-                  THEN MIN(100.0, ROUND(100.0 * SUM(CASE WHEN tp0.points IS NOT NULL AND tour.total_rounds > 0 THEN tp0.points ELSE 0 END)
-                       / SUM(CASE WHEN tp0.points IS NOT NULL AND tour.total_rounds > 0 THEN tour.total_rounds ELSE 0 END), 1))
-                  ELSE NULL
-                END AS average_score_percent
-         FROM tournament_players tp0
-         LEFT JOIN tournaments tour ON tour.id = tp0.tournament_id
-         GROUP BY tp0.player_id
-       ) tp ON tp.player_id = p.id
-       LEFT JOIN (
-         SELECT player_id, COUNT(DISTINCT game_id) AS games_count
-         FROM game_player_links
-         GROUP BY player_id
-       ) gl ON gl.player_id = p.id
+       LEFT JOIN temp.player_stats tp ON tp.player_id = p.id
+       LEFT JOIN temp.player_game_stats gl ON gl.player_id = p.id
        ${where}
        ORDER BY ${orderBy}
        LIMIT ? OFFSET ?`,
@@ -4439,27 +4514,31 @@ export class RookmarkDatabase {
     })
   }
 
-  gamesForPlayer(playerIdValue: string): Game[] {
+  gamesForPlayer(playerIdValue: string, limit?: number): Game[] {
+    const capped = limit ? Math.max(1, Math.min(Math.floor(limit), 5000)) : null
     const rows = this.query<GameRow>(
       `SELECT g.*
        FROM game_player_links l
        JOIN games g ON g.id = l.game_id
        WHERE l.player_id = ?
-       ORDER BY COALESCE(substr(g.date, 1, 10), substr(g.imported_at, 1, 10)) DESC, g.imported_at DESC`,
-      [playerIdValue]
+       ORDER BY COALESCE(substr(g.date, 1, 10), substr(g.imported_at, 1, 10)) DESC, g.imported_at DESC
+       ${capped ? 'LIMIT ?' : ''}`,
+      capped ? [playerIdValue, capped] : [playerIdValue]
     )
     return rows.map(asGame)
   }
 
-  gameSummariesForPlayer(playerIdValue: string): Game[] {
+  gameSummariesForPlayer(playerIdValue: string, limit?: number): Game[] {
+    const capped = limit ? Math.max(1, Math.min(Math.floor(limit), 5000)) : null
     const rows = this.query<GameRow>(
       `SELECT g.id, g.tournament_id, g.white, g.black, g.event, g.site, g.date, g.result, g.round,
               '' AS pgn, g.source, g.lichess_id, g.lichess_url, g.identity_key, g.imported_at, g.time_control
        FROM game_player_links l
        JOIN games g ON g.id = l.game_id
        WHERE l.player_id = ?
-       ORDER BY COALESCE(substr(g.date, 1, 10), substr(g.imported_at, 1, 10)) DESC, g.imported_at DESC`,
-      [playerIdValue]
+       ORDER BY COALESCE(substr(g.date, 1, 10), substr(g.imported_at, 1, 10)) DESC, g.imported_at DESC
+       ${capped ? 'LIMIT ?' : ''}`,
+      capped ? [playerIdValue, capped] : [playerIdValue]
     )
     return rows.map(asGame)
   }
@@ -5554,6 +5633,7 @@ export class RookmarkDatabase {
       }
       this.backfillTournamentAges()
       this.db.run('COMMIT')
+      this.statsCacheReady = false
       await this.persist()
     } catch (error) {
       this.db.run('ROLLBACK')
