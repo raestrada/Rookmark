@@ -17,6 +17,7 @@ import { useToast } from '../contexts/ToastContext'
 import { useConfirm } from '../contexts/ConfirmContext'
 import { paintFrame } from '../lib/asyncYield'
 import {
+  DEFAULT_GOOGLE_DRIVE_CLIENT_ID,
   GOOGLE_DRIVE_CLIENT_ID_KEY,
   GoogleDriveAuthError,
   buildBackupFilename,
@@ -24,6 +25,7 @@ import {
   ensureRookmarkBackupFolder,
   fetchGoogleAccountEmail,
   listRookmarkBackups,
+  loadGoogleIdentityServices,
   requestGoogleAccessToken,
   uploadRookmarkBackup,
   type DriveBackupFile,
@@ -42,10 +44,11 @@ function formatBytes(value: number): string {
 
 function readStoredClientId(): string {
   const fromEnv = (import.meta.env.VITE_GOOGLE_DRIVE_CLIENT_ID ?? '').trim()
+  const fallback = fromEnv || DEFAULT_GOOGLE_DRIVE_CLIENT_ID
   try {
-    return (localStorage.getItem(GOOGLE_DRIVE_CLIENT_ID_KEY) ?? fromEnv).trim()
+    return (localStorage.getItem(GOOGLE_DRIVE_CLIENT_ID_KEY) ?? fallback).trim()
   } catch {
-    return fromEnv
+    return fallback
   }
 }
 
@@ -64,6 +67,11 @@ export function GoogleDriveBackup() {
   const [backups, setBackups] = useState<DriveBackupFile[]>([])
   const [busy, setBusy] = useState<BusyAction>(null)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    // Preload so the token popup opens directly from the user's click.
+    void loadGoogleIdentityServices().catch(() => undefined)
+  }, [])
 
   useEffect(() => {
     if (!token) return
@@ -93,8 +101,32 @@ export function GoogleDriveBackup() {
       )
       return
     }
-    const message = reason instanceof Error ? reason.message : String(reason)
-    setError(message)
+    const raw = reason instanceof Error ? reason.message : String(reason)
+    if (raw.includes('popup') || raw.includes('window')) {
+      setError(
+        isEs
+          ? 'El navegador bloqueó la ventana de Google. Permite las ventanas emergentes para este sitio e inténtalo de nuevo.'
+          : 'The browser blocked the Google window. Allow pop-ups for this site and try again.'
+      )
+      return
+    }
+    if (raw === 'google-identity-load-failed' || raw === 'google-identity-unavailable') {
+      setError(
+        isEs
+          ? 'No se pudo cargar Google Identity Services. Revisa la conexión o los bloqueadores de scripts.'
+          : 'Google Identity Services could not load. Check your connection or script blockers.'
+      )
+      return
+    }
+    if (raw.startsWith('google-drive-403')) {
+      setError(
+        isEs
+          ? 'Google Drive rechazó la petición. Comprueba que la Google Drive API está habilitada en el proyecto del Client ID.'
+          : 'Google Drive rejected the request. Check that the Google Drive API is enabled in the Client ID project.'
+      )
+      return
+    }
+    setError(raw)
   }
 
   const saveClientId = () => {
