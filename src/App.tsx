@@ -6,6 +6,7 @@ import { ThemeProvider } from './contexts/ThemeContext'
 import { DatabaseProvider } from './contexts/DatabaseContext'
 import { ToastProvider } from './contexts/ToastContext'
 import { ActivityProvider } from './contexts/ActivityContext'
+import { BusyNavigationGuard, BusyProvider } from './contexts/BusyContext'
 import { ConfirmProvider } from './contexts/ConfirmContext'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Layout } from './components/Layout'
@@ -81,34 +82,37 @@ export function App() {
       <LocaleProvider>
         <ThemeProvider>
           <ToastProvider>
-            <ActivityProvider>
-              <ConfirmProvider>
-                <DatabaseProvider>
-                <HashRouter>
-                  <ScrollToTop />
-                  <Suspense fallback={<RouteFallback />}>
-                    <Routes>
-                      <Route element={<Layout />}>
-                        <Route index element={<DashboardPage />} />
-                        <Route path="tournaments" element={<TournamentsPage />} />
-                        <Route path="tournament/:id" element={<TournamentPage />} />
-                        <Route path="analysis" element={<AnalysisPage />} />
-                        <Route path="players" element={<Navigate to="/following" replace />} />
-                        <Route path="following" element={<FollowingPage />} />
-                        <Route path="clubs" element={<ClubsPage />} />
-                        <Route path="exercises" element={<ExercisesPage />} />
-                        <Route path="following/compare" element={<ComparePlayersPage />} />
-                        <Route path="following/:playerId" element={<PlayerDashboardPage />} />
-                        <Route path="assistant" element={<SqlAssistantPage />} />
-                        <Route path="settings" element={<SettingsPage />} />
-                        <Route path="*" element={<DashboardPage />} />
-                      </Route>
-                    </Routes>
-                  </Suspense>
-                </HashRouter>
-              </DatabaseProvider>
-              </ConfirmProvider>
-            </ActivityProvider>
+            <BusyProvider>
+              <ActivityProvider>
+                <ConfirmProvider>
+                  <DatabaseProvider>
+                    <HashRouter>
+                      <BusyNavigationGuard />
+                      <ScrollToTop />
+                      <Suspense fallback={<RouteFallback />}>
+                        <Routes>
+                          <Route element={<Layout />}>
+                            <Route index element={<DashboardPage />} />
+                            <Route path="tournaments" element={<TournamentsPage />} />
+                            <Route path="tournament/:id" element={<TournamentPage />} />
+                            <Route path="analysis" element={<AnalysisPage />} />
+                            <Route path="players" element={<Navigate to="/following" replace />} />
+                            <Route path="following" element={<FollowingPage />} />
+                            <Route path="clubs" element={<ClubsPage />} />
+                            <Route path="exercises" element={<ExercisesPage />} />
+                            <Route path="following/compare" element={<ComparePlayersPage />} />
+                            <Route path="following/:playerId" element={<PlayerDashboardPage />} />
+                            <Route path="assistant" element={<SqlAssistantPage />} />
+                            <Route path="settings" element={<SettingsPage />} />
+                            <Route path="*" element={<DashboardPage />} />
+                          </Route>
+                        </Routes>
+                      </Suspense>
+                    </HashRouter>
+                  </DatabaseProvider>
+                </ConfirmProvider>
+              </ActivityProvider>
+            </BusyProvider>
           </ToastProvider>
         </ThemeProvider>
       </LocaleProvider>

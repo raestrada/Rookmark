@@ -4840,6 +4840,86 @@ h3  {
   to { transform: rotate(360deg); }
 }
 
+/* Blocking progress mask for actions that can take a few seconds. */
+.busy-overlay  {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--forest) 62%, transparent);
+  backdrop-filter: blur(3px);
+  cursor: wait;
+}
+
+.busy-overlay__card  {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(380px, 92vw);
+  padding: 24px 26px 20px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 70px rgba(7, 18, 14, 0.38);
+  text-align: center;
+}
+
+.busy-overlay__spinner  {
+  width: 34px;
+  height: 34px;
+  border-width: 3px;
+  margin-bottom: 2px;
+}
+
+.busy-overlay__card strong  {
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.busy-overlay__card span  {
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.busy-overlay__card small  {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.busy-overlay__bar  {
+  width: 100%;
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.busy-overlay__bar span  {
+  display: block;
+  height: 100%;
+  max-width: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.busy-overlay__bar span.is-indeterminate  {
+  width: 38%;
+  animation: busy-slide 1.1s ease-in-out infinite;
+}
+
+@keyframes busy-slide {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(320%); }
+}
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 1180px) {
