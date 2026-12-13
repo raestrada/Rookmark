@@ -36,6 +36,7 @@ import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import { useActivity } from '../contexts/ActivityContext'
+import { useBusyTask } from '../contexts/BusyContext'
 import type { FollowedPlayer, Game, GamePhase, GameTimeControlFilter, PlayerClub } from '../types'
 import { createFrameBudget, paintFrame } from '../lib/asyncYield'
 import { buildReplay } from '../lib/pgn'
@@ -172,6 +173,17 @@ export function PlayerDashboardPage() {
 
   const batchAbortRef = useRef<AbortController | null>(null)
   const loadedPlayerIdRef = useRef<string | undefined>(undefined)
+
+  useBusyTask(
+    loadingPlayer,
+    isEs ? 'Cargando jugador…' : 'Loading player…',
+    player?.name ?? (isEs ? 'Leyendo partidas y análisis.' : 'Reading games and analyses.')
+  )
+  useBusyTask(
+    gamesPageLoading,
+    isEs ? 'Cargando partidas…' : 'Loading games…',
+    player?.name ?? undefined
+  )
 
   useEffect(() => {
     if (!playerId) return

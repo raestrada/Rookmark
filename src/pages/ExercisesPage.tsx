@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
+import { useBusyTask } from '../contexts/BusyContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useFocusMode } from '../hooks/useFocusMode'
 import { formatEvaluation, uciToSan, type FullGameAnalysis } from '../engine/analysis'
@@ -81,6 +82,12 @@ export function ExercisesPage() {
   const [hintActive, setHintActive] = useState(false)
   const [lastAttemptSan, setLastAttemptSan] = useState<string | null>(null)
   const [sessionStreak, setSessionStreak] = useState(0)
+
+  useBusyTask(
+    loading,
+    isEs ? 'Preparando ejercicios…' : 'Preparing exercises…',
+    player?.name ?? (isEs ? 'Analizando partidas y generando el plan.' : 'Analyzing games and building the plan.')
+  )
 
   const storageKey = playerId ? `exercise_plan:${playerId}` : ''
 
