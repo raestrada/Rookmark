@@ -2636,6 +2636,141 @@ h3  {
   gap: 8px;
 }
 
+.settings-card--drive  {
+  overflow: hidden;
+}
+
+.drive-config  {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.drive-status  {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 11px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 11px;
+  background: var(--surface-soft);
+}
+
+.drive-status__dot  {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--muted);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--muted) 12%, transparent);
+}
+
+.drive-status.is-connected .drive-status__dot  {
+  background: #2e9d68;
+  box-shadow: 0 0 0 4px color-mix(in srgb, #2e9d68 16%, transparent);
+}
+
+.drive-status > div  {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.drive-status strong  {
+  font-size: 12.5px;
+}
+
+.drive-status small  {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.drive-backups  {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.drive-backup-row  {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: var(--surface-raised);
+}
+
+.drive-backup-row__meta  {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.drive-backup-row__meta strong  {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.drive-backup-row__meta small  {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.drive-empty  {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.drive-note  {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.drive-note svg  {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: #2e9d68;
+}
+
+.drive-help  {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 11px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.drive-help summary  {
+  cursor: pointer;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+
+.drive-help ol  {
+  margin: 8px 0 9px;
+  padding-inline-start: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.5;
+}
+
 .about-grid  {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
