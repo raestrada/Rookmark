@@ -14778,14 +14778,61 @@ html[data-focus-mode='true'] .board-column .board-wrap {
   }
 }
 
-html[data-force-tablet='true'] .opening-tree-layout,
-html[data-force-tablet='true'] .trainer-layout {
+html[data-force-tablet='true'] .opening-tree-layout {
+  grid-template-columns: 1fr;
+}
+
+html[data-force-tablet='true']:not([data-focus-mode='true']) .trainer-layout {
   grid-template-columns: 1fr;
 }
 
 html[data-force-tablet='true'] .clubs-col--hide-tablet {
   display: none;
 }
+
+/* Keep the exercise board and its panel side by side on 11" tablets. */
+@media (min-width: 800px) and (hover: none) and (pointer: coarse) {
+  .trainer-layout {
+    grid-template-columns: minmax(280px, min(45vw, 520px)) minmax(0, 1fr);
+  }
+
+  .trainer-board-col {
+    max-width: min(45vw, 520px);
+  }
+}
+
+@media (min-width: 800px) {
+  html[data-force-tablet='true']:not([data-focus-mode='true']) .trainer-layout {
+    grid-template-columns: minmax(280px, min(45vw, 520px)) minmax(0, 1fr);
+  }
+
+  html[data-force-tablet='true']:not([data-focus-mode='true']) .trainer-board-col {
+    max-width: min(45vw, 520px);
+  }
+}
+
+/* Fullscreen exercise layout on tablet portrait: keep the panel beside the
+   board instead of pushing the data below it. */
+@media (min-width: 760px) and (max-width: 960px) {
+  html[data-focus-mode='true'] .trainer-layout {
+    --focus-board-max: min(52vw, 560px);
+    grid-template-columns: minmax(0, var(--focus-board-max)) minmax(280px, 38vw);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  html[data-focus-mode='true'] .trainer-panel {
+    height: 100%;
+    max-height: none;
+    overflow-y: auto;
+  }
+
+  html[data-focus-mode='true'] .trainer-board-col .board-wrap {
+    max-width: min(100%, calc(100dvh - 220px), 560px);
+  }
+}
+
+/* Fullscreen exercise layout on landscape tablets wider than 960px is already
+   handled by the focus-mode rules above. */
 
 /* Phone (<= 640px) & Touch Layout Fixes */
 @media (max-width: 640px) {
