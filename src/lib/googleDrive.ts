@@ -4,6 +4,9 @@ const DRIVE_UPLOAD_ENDPOINT = 'https://www.googleapis.com/upload/drive/v3/files'
 const USERINFO_ENDPOINT = 'https://www.googleapis.com/oauth2/v3/userinfo'
 
 export const GOOGLE_DRIVE_CLIENT_ID_KEY = 'rookmark.google_drive.client_id'
+/** Public web OAuth client for rookmark.app. Safe to ship in the bundle. */
+export const DEFAULT_GOOGLE_DRIVE_CLIENT_ID =
+  '925447738867-phj3sikae9litdtflds8coddevhmfmad.apps.googleusercontent.com'
 export const GOOGLE_DRIVE_SCOPES =
   'openid email profile https://www.googleapis.com/auth/drive.file'
 
@@ -95,7 +98,9 @@ export function loadGoogleIdentityServices(): Promise<void> {
 }
 
 export async function requestGoogleAccessToken(clientId: string): Promise<GoogleAccessToken> {
-  await loadGoogleIdentityServices()
+  // When the script was preloaded, avoid an extra await before opening the
+  // popup: the browser needs the click gesture to still be active.
+  if (!window.google?.accounts?.oauth2) await loadGoogleIdentityServices()
   const oauth2 = window.google?.accounts?.oauth2
   if (!oauth2) throw new Error('google-identity-unavailable')
 
