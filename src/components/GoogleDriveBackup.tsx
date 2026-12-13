@@ -5,6 +5,7 @@ import {
   CloudDownload,
   CloudUpload,
   ExternalLink,
+  FolderOpen,
   LoaderCircle,
   LogOut,
   RefreshCw,
@@ -20,11 +21,13 @@ import {
   GoogleDriveAuthError,
   buildBackupFilename,
   downloadRookmarkBackup,
+  ensureRookmarkBackupFolder,
   fetchGoogleAccountEmail,
   listRookmarkBackups,
   requestGoogleAccessToken,
   uploadRookmarkBackup,
   type DriveBackupFile,
+  type DriveBackupFolder,
   type GoogleAccessToken
 } from '../lib/googleDrive'
 
@@ -57,6 +60,7 @@ export function GoogleDriveBackup() {
   const [editingClient, setEditingClient] = useState(() => !readStoredClientId())
   const [token, setToken] = useState<GoogleAccessToken | null>(null)
   const [email, setEmail] = useState<string | null>(null)
+  const [folder, setFolder] = useState<DriveBackupFolder | null>(null)
   const [backups, setBackups] = useState<DriveBackupFile[]>([])
   const [busy, setBusy] = useState<BusyAction>(null)
   const [error, setError] = useState<string | null>(null)
@@ -67,6 +71,7 @@ export function GoogleDriveBackup() {
     const timer = window.setTimeout(() => {
       setToken(null)
       setEmail(null)
+      setFolder(null)
       setBackups([])
       setError(isEs ? 'La sesión de Google expiró. Vuelve a conectar.' : 'Your Google session expired. Reconnect.')
     }, delay)
@@ -79,6 +84,7 @@ export function GoogleDriveBackup() {
     if (reason instanceof GoogleDriveAuthError) {
       setToken(null)
       setEmail(null)
+      setFolder(null)
       setBackups([])
       setError(
         isEs
@@ -103,12 +109,13 @@ export function GoogleDriveBackup() {
     setEditingClient(!next)
     setToken(null)
     setEmail(null)
+    setFolder(null)
     setBackups([])
     setError(null)
   }
 
-  const loadBackups = async (nextToken: GoogleAccessToken) => {
-    const files = await listRookmarkBackups(nextToken)
+  const loadBackups = async (nextToken: GoogleAccessToken, folderId?: string) => {
+    const files = await listRookmarkBackups(nextToken, folderId)
     setBackups(files)
     return files
   }
@@ -125,7 +132,9 @@ export function GoogleDriveBackup() {
       setToken(nextToken)
       const account = await fetchGoogleAccountEmail(nextToken).catch(() => null)
       setEmail(account)
-      await loadBackups(nextToken)
+      const nextFolder = await ensureRookmarkBackupFolder(nextToken)
+      setFolder(nextFolder)
+      await loadBackups(nextToken, nextFolder.backupsId)
       showToast(
         isEs ? 'Google Drive conectado correctamente.' : 'Google Drive connected successfully.',
         'success'
@@ -140,6 +149,7 @@ export function GoogleDriveBackup() {
   const disconnect = () => {
     setToken(null)
     setEmail(null)
+    setFolder(null)
     setBackups([])
     setError(null)
   }
@@ -150,8 +160,15 @@ export function GoogleDriveBackup() {
     setError(null)
     try {
       await paintFrame()
+      const targetFolder = folder ?? (await ensureRookmarkBackupFolder(token))
+      if (!folder) setFolder(targetFolder)
       const bytes = db.backup()
-      const file = await uploadRookmarkBackup(token, bytes, buildBackupFilename())
+      const file = await uploadRookmarkBackup(
+        token,
+        bytes,
+        buildBackupFilename(),
+        targetFolder.backupsId
+      )
       setBackups((current) => [file, ...current.filter((item) => item.id !== file.id)])
       showToast(
         isEs
@@ -202,7 +219,9 @@ export function GoogleDriveBackup() {
     setBusy('list')
     setError(null)
     try {
-      await loadBackups(token)
+      const targetFolder = folder ?? (await ensureRookmarkBackupFolder(token))
+      if (!folder) setFolder(targetFolder)
+      await loadBackups(token, targetFolder.backupsId)
     } catch (reason) {
       handleError(reason)
     } finally {
@@ -290,6 +309,14 @@ export function GoogleDriveBackup() {
                   ? 'Conecta tu cuenta para subir o restaurar copias.'
                   : 'Connect your account to upload or restore backups.'}
             </small>
+            {connected && folder ? (
+              <small className="drive-folder-link">
+                <FolderOpen size={12} />
+                <a href={folder.backupsUrl} target="_blank" rel="noreferrer">
+                  Rookmark/Backups <ExternalLink size={11} />
+                </a>
+              </small>
+            ) : null}
           </div>
           {connected ? (
             <button type="button" className="button button--ghost button--sm" onClick={disconnect}>
@@ -351,6 +378,17 @@ export function GoogleDriveBackup() {
             {busy === 'list' ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />}
             {busy === 'list' ? busyLabel('list') : isEs ? 'Actualizar lista' : 'Refresh list'}
           </button>
+          {connected && folder ? (
+            <a
+              className="button button--ghost button--sm"
+              href={folder.backupsUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <FolderOpen size={15} />
+              {isEs ? 'Abrir carpeta' : 'Open folder'}
+            </a>
+          ) : null}
           <button
             type="button"
             className="button button--ghost button--sm"

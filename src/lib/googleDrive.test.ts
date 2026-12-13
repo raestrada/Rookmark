@@ -13,4 +13,10 @@ describe('google drive backup helpers', () => {
     expect(query).toContain("appProperties has { key='rookmarkBackup' and value='1' }")
     expect(query).toContain('trashed=false')
   })
+
+  it('scopes the backup list to the Rookmark Backups folder', () => {
+    const query = buildBackupQuery('folder-123')
+    expect(query).toContain("'folder-123' in parents")
+    expect(query).toContain("appProperties has { key='rookmarkBackup' and value='1' }")
+  })
 })

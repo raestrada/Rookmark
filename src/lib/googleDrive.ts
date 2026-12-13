@@ -19,6 +19,14 @@ export interface DriveBackupFile {
   size: number
 }
 
+export interface DriveBackupFolder {
+  rootId: string
+  backupsId: string
+  backupsUrl: string
+}
+
+const DRIVE_FOLDER_MIME = 'application/vnd.google-apps.folder'
+
 interface GoogleTokenResponse {
   access_token?: string
   expires_in?: number
@@ -160,13 +168,82 @@ export function buildBackupFilename(date = new Date()): string {
   return `rookmark-backup-${stamp}.sqlite`
 }
 
-export function buildBackupQuery(): string {
-  return "trashed=false and appProperties has { key='rookmarkBackup' and value='1' }"
+export function buildBackupQuery(folderId?: string): string {
+  const parts = ["trashed=false", "appProperties has { key='rookmarkBackup' and value='1' }"]
+  if (folderId) parts.push(`'${folderId}' in parents`)
+  return parts.join(' and ')
 }
 
-export async function listRookmarkBackups(token: GoogleAccessToken): Promise<DriveBackupFile[]> {
+async function findFolder(
+  token: GoogleAccessToken,
+  appProperty: string,
+  parentId?: string
+): Promise<{ id: string; name: string } | null> {
+  const clauses = [
+    'trashed=false',
+    `mimeType='${DRIVE_FOLDER_MIME}'`,
+    `appProperties has { key='rookmarkFolder' and value='${appProperty}' }`
+  ]
+  if (parentId) clauses.push(`'${parentId}' in parents`)
   const params = new URLSearchParams({
-    q: buildBackupQuery(),
+    q: clauses.join(' and '),
+    pageSize: '1',
+    spaces: 'drive',
+    fields: 'files(id,name)'
+  })
+  const response = await driveFetch(`${DRIVE_FILES_ENDPOINT}?${params.toString()}`, token)
+  const data = (await response.json()) as { files?: Array<{ id?: string; name?: string }> }
+  const file = data.files?.[0]
+  return file?.id && file.name ? { id: file.id, name: file.name } : null
+}
+
+async function createFolder(
+  token: GoogleAccessToken,
+  name: string,
+  appProperty: string,
+  parentId?: string
+): Promise<{ id: string; name: string }> {
+  const response = await driveFetch(`${DRIVE_FILES_ENDPOINT}?fields=id,name`, token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+    body: JSON.stringify({
+      name,
+      mimeType: DRIVE_FOLDER_MIME,
+      appProperties: { rookmarkFolder: appProperty },
+      ...(parentId ? { parents: [parentId] } : {})
+    })
+  })
+  const data = (await response.json()) as { id?: string; name?: string }
+  if (!data.id || !data.name) throw new Error('google-drive-folder-invalid-response')
+  return { id: data.id, name: data.name }
+}
+
+/**
+ * Creates (once) the visible folder structure:
+ *   Rookmark/
+ *     Backups/
+ */
+export async function ensureRookmarkBackupFolder(
+  token: GoogleAccessToken
+): Promise<DriveBackupFolder> {
+  const root =
+    (await findFolder(token, 'root')) ?? (await createFolder(token, 'Rookmark', 'root'))
+  const backups =
+    (await findFolder(token, 'backups', root.id)) ??
+    (await createFolder(token, 'Backups', 'backups', root.id))
+  return {
+    rootId: root.id,
+    backupsId: backups.id,
+    backupsUrl: `https://drive.google.com/drive/folders/${backups.id}`
+  }
+}
+
+export async function listRookmarkBackups(
+  token: GoogleAccessToken,
+  folderId?: string
+): Promise<DriveBackupFile[]> {
+  const params = new URLSearchParams({
+    q: buildBackupQuery(folderId),
     orderBy: 'modifiedTime desc',
     pageSize: '30',
     spaces: 'drive',
@@ -191,12 +268,14 @@ export async function listRookmarkBackups(token: GoogleAccessToken): Promise<Dri
 export async function uploadRookmarkBackup(
   token: GoogleAccessToken,
   bytes: Uint8Array,
-  name = buildBackupFilename()
+  name = buildBackupFilename(),
+  folderId?: string
 ): Promise<DriveBackupFile> {
   const metadata = JSON.stringify({
     name,
     mimeType: 'application/vnd.sqlite3',
-    appProperties: { rookmarkBackup: '1' }
+    appProperties: { rookmarkBackup: '1' },
+    ...(folderId ? { parents: [folderId] } : {})
   })
   // Resumable upload: the browser streams the SQLite file without building a
   // giant multipart body in memory, which matters for large PGN libraries.
