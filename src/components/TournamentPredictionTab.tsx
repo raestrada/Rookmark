@@ -552,7 +552,7 @@ export function TournamentPredictionTab({
             }}
           >
             <Dices size={14} />
-            <span>{isEs ? 'Escenario Real' : 'Live Scenario'}</span>
+            <span>{isEs ? 'Escenario simulado' : 'Simulated scenario'}</span>
           </button>
           <button
             type="button"
@@ -806,12 +806,12 @@ export function TournamentPredictionTab({
             <div>
               <h3>
                 <Dices size={17} />{' '}
-                {isEs ? 'Escenario Real Simulado (1 torneo completo)' : 'Simulated Single-Tournament Scenario'}
+                {isEs ? 'Simulación de torneo completo (puntos proyectados)' : 'Full-Tournament Simulation (projected points)'}
               </h3>
               <p className="muted chart-sub">
                 {isEs
-                  ? 'Una corrida concreta con puntajes reales (7.5, 6.5, 6.0…), desempate Buchholz Cut-1 y batacazos posibles.'
-                  : 'One concrete tournament run with real discrete scores (7.5, 6.5, 6.0…), Buchholz Cut-1 tiebreaks, and realistic upsets.'}
+                  ? 'Una corrida simulada con puntajes proyectados (7.5, 6.5, 6.0…), desempate Buchholz Cut-1 y batacazos posibles. Estos puntos no son resultados reales del torneo.'
+                  : 'A simulated run with projected discrete scores (7.5, 6.5, 6.0…), Buchholz Cut-1 tiebreaks, and realistic upsets. These points are not actual tournament results.'}
                 {activeScenario.usedRealRound1
                   ? isEs
                     ? ' · Usa el emparejamiento real de Ronda 1.'
@@ -851,7 +851,9 @@ export function TournamentPredictionTab({
                 <tr>
                   <th>#</th>
                   <th className="align-left">{isEs ? 'Jugador' : 'Player'}</th>
-                  <th>{isEs ? 'Pts' : 'Pts'}</th>
+                  <th title={isEs ? 'Puntos simulados, no reales' : 'Simulated points, not actual results'}>
+                    {isEs ? 'Pts sim.' : 'Sim. pts'}
+                  </th>
                   <th>BH-1</th>
                   <th>{isEs ? 'G / E / P' : 'W / D / L'}</th>
                   <th>{isEs ? 'vs. Esp.' : 'vs. Exp.'}</th>
@@ -1249,8 +1251,8 @@ export function TournamentPredictionTab({
             <h4>5. {isEs ? 'Suizo Holandés FIDE, Buchholz Cut-1 y Monte Carlo vs. Escenario Real' : 'Dutch Swiss, Buchholz Cut-1 & Monte Carlo vs. Single Scenario'}</h4>
             <p>
               {isEs
-                ? 'Simula entre 2,000 y 3,000 torneos completos emparejando por grupos de puntos (mitad superior vs. mitad inferior, con balanceo de colores y Ronda 1 real bloqueada si ya fue calculada) y desempata por Buchholz Cut-1 → Buchholz → Sonneborn-Berger. Las probabilidades resumen las 3,000 corridas; la sub-pestaña "Escenario Real" muestra una corrida concreta con puntajes enteros y batacazos.'
-                : 'Runs 2,000–3,000 full Swiss tournaments using top-half vs. bottom-half score-group pairing, color balancing, locked Round 1 (when available), and Buchholz Cut-1 tiebreaks. Probabilities aggregate all runs; "Live Scenario" shows one concrete tournament outcome.'}
+                ? 'Simula entre 2,000 y 3,000 torneos completos emparejando por grupos de puntos (mitad superior vs. mitad inferior, con balanceo de colores y Ronda 1 real bloqueada si ya fue calculada) y desempata por Buchholz Cut-1 → Buchholz → Sonneborn-Berger. Las probabilidades resumen las 3,000 corridas; la sub-pestaña "Escenario simulado" muestra una corrida proyectada con puntajes y batacazos.'
+                : 'Runs 2,000–3,000 full Swiss tournaments using top-half vs. bottom-half score-group pairing, color balancing, locked Round 1 (when available), and Buchholz Cut-1 tiebreaks. Probabilities aggregate all runs; "Simulated scenario" shows one projected tournament outcome.'}
             </p>
           </div>
         </div>
