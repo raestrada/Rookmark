@@ -131,6 +131,7 @@ export function TournamentPage() {
       setFilters(EMPTY_FILTERS)
       setSelected(null)
       setPairingRound(null)
+      setPairingsSubMode('published')
     }
     setInitialLoading(false)
   }, [db, id, revision])
@@ -138,7 +139,9 @@ export function TournamentPage() {
   const isEs = locale.startsWith('es')
   const isUnstarted = tournament ? isTournamentUnstarted(tournament) : false
   const hasPublishedPairings = pairings.length > 0
-  const hasRound1Simulator = isUnstarted || Boolean(r1Pairing)
+  // Pairing calculation is useful for any tournament with players, not only
+  // for tournaments that have not started yet.
+  const hasRound1Simulator = players.length >= 2 || Boolean(r1Pairing)
   const effectivePairingsMode =
     hasPublishedPairings && hasRound1Simulator
       ? pairingsSubMode
