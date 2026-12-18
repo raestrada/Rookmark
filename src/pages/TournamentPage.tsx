@@ -659,7 +659,12 @@ export function TournamentPage() {
         </div>
       </header>
 
-      <TournamentDataTools players={players} hiddenWhenIdle={activeTab !== 'details'} />
+      <TournamentDataTools
+        players={players}
+        tournamentId={tournament.id}
+        tournamentName={tournament.name}
+        hiddenWhenIdle={activeTab !== 'details'}
+      />
 
       {sourceProgress ? (
         <div className="fide-progress fide-progress--import" role="status" aria-live="polite">
