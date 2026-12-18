@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   BarChart3,
@@ -42,6 +42,7 @@ export function DashboardPage() {
   const [importOpen, setImportOpen] = useState(false)
   const [seeding, setSeeding] = useState(false)
   const [showShowcase, setShowShowcase] = useState(false)
+  const showcaseInitializedRef = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -53,6 +54,11 @@ export function DashboardPage() {
         setStats(nextStats)
         setTournaments(nextTournaments)
         setFollowing(nextFollowing)
+        if (!showcaseInitializedRef.current) {
+          showcaseInitializedRef.current = true
+          // Open the feature tour by default in the empty landing/welcome state.
+          setShowShowcase(nextTournaments.length === 0 && nextStats.games === 0)
+        }
         setLoading(false)
       })
       .catch((err) => {
