@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FileUp,
   Heart,
+  Info,
   LoaderCircle,
   MapPin,
   RefreshCw,
@@ -138,6 +139,8 @@ export function TournamentPage() {
 
   const isEs = locale.startsWith('es')
   const isUnstarted = tournament ? isTournamentUnstarted(tournament) : false
+  const hasImportedPointsBeforeStart =
+    isUnstarted && players.some((player) => player.points !== null && player.points !== 0)
   const hasPublishedPairings = pairings.length > 0
   // Pairing calculation is useful for any tournament with players, not only
   // for tournaments that have not started yet.
@@ -706,6 +709,17 @@ export function TournamentPage() {
         </div>
       ) : null}
 
+      {hasImportedPointsBeforeStart ? (
+        <div className="inline-alert inline-alert--warning tournament-partial">
+          <Info size={16} />
+          <span>
+            {isEs
+              ? 'El torneo aún no tiene rondas jugadas, pero el archivo importado ya incluye puntos en la columna Pts. No son puntos estimados por Rookmark.'
+              : 'The tournament has no played rounds yet, but the imported file already includes points in the Pts column. They are not estimated by Rookmark.'}
+          </span>
+        </div>
+      ) : null}
+
       {uniqueSnapshots.length ? (
         <div className="snapshot-strip">
           <span className="filter-label">{intl.formatMessage({ id: 'tournament.snapshots' })}</span>
@@ -1129,7 +1143,7 @@ export function TournamentPage() {
                           {intl.formatMessage({ id: 'tournament.eloNational' })} {renderSortIcon('national')}
                         </button>
                       </th>
-                      <th>
+                      <th title={isEs ? 'Puntos reales importados del torneo' : 'Actual imported tournament points'}>
                         <button className={sortKey === 'points' ? 'is-sorted' : undefined} onClick={() => toggleSort('points')}>
                           {intl.formatMessage({ id: 'tournament.points' })} {renderSortIcon('points')}
                         </button>
