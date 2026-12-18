@@ -5348,6 +5348,41 @@ export class RookmarkDatabase {
     }
   }
 
+  /**
+   * Recomputes the stored age for every player in one tournament that has a
+   * known birth year. Unlike backfillTournamentAges, this also overwrites
+   * previously stored ages after a FIDE birth-year refresh.
+   */
+  refreshTournamentAges(tournamentIdValue: string): void {
+    this.db.run(
+      `UPDATE tournament_players
+       SET age = (
+         SELECT CASE
+           WHEN t.year IS NOT NULL THEN t.year
+           WHEN t.date_text GLOB '____-*' THEN CAST(substr(t.date_text, 1, 4) AS INTEGER)
+           ELSE CAST(substr(t.imported_at, 1, 4) AS INTEGER)
+         END
+         FROM tournaments t WHERE t.id = tournament_players.tournament_id
+       ) - (
+         SELECT p.birth_year FROM players p WHERE p.id = tournament_players.player_id
+       )
+       WHERE tournament_id = ?
+         AND EXISTS (
+           SELECT 1 FROM players p
+           WHERE p.id = tournament_players.player_id AND p.birth_year IS NOT NULL
+         )
+         AND EXISTS (
+           SELECT 1 FROM tournaments t WHERE t.id = tournament_players.tournament_id
+         )`,
+      [tournamentIdValue]
+    )
+  }
+
+  async refreshTournamentAgesAndPersist(tournamentIdValue: string): Promise<void> {
+    this.refreshTournamentAges(tournamentIdValue)
+    await this.persist()
+  }
+
   private backfillTournamentAges(playerIdValue?: string): void {
     const playerClause = playerIdValue ? 'AND player_id = ?' : ''
     this.db.run(
@@ -5632,6 +5667,7 @@ export class RookmarkDatabase {
         ])
       }
       this.backfillTournamentAges()
+      this.refreshTournamentAges(tournamentIdValue)
       this.db.run('COMMIT')
       this.statsCacheReady = false
       await this.persist()

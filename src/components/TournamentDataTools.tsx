@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, Globe, LoaderCircle, Square, Trophy } from 'lucide-react'
+import { ChevronDown, Globe, LoaderCircle, RefreshCw, Square, Trophy } from 'lucide-react'
 import { useActivity } from '../contexts/ActivityContext'
 import { useConfirm } from '../contexts/ConfirmContext'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { TournamentPlayer } from '../types'
-import { cleanFideId } from '../lib/fide'
+import { cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
+import {
+  detectTournamentTimeControl,
+  pickRatingForTimeControl
+} from '../engine/swissPairing'
 import { fetchChessResultsGamesByFideId, politeChessResultsPause } from '../lib/chessResultsPgns'
 import {
   chessResultsTournamentSourceKey,
@@ -20,6 +24,8 @@ import { formatDuration, hashString } from '../lib/utils'
 
 interface TournamentDataToolsProps {
   players: TournamentPlayer[]
+  tournamentId: string
+  tournamentName: string
   hiddenWhenIdle?: boolean
 }
 
@@ -49,6 +55,16 @@ interface TournamentProgress {
   label: string
   found: number
   imported: number
+  failed: number
+  startedAt: number
+}
+
+interface FideProgress {
+  index: number
+  total: number
+  name: string
+  fideId: string
+  updated: number
   failed: number
   startedAt: number
 }
@@ -109,7 +125,12 @@ function clearPlayerTournamentSync(): void {
   }
 }
 
-export function TournamentDataTools({ players, hiddenWhenIdle = false }: TournamentDataToolsProps) {
+export function TournamentDataTools({
+  players,
+  tournamentId,
+  tournamentName,
+  hiddenWhenIdle = false
+}: TournamentDataToolsProps) {
   const { db, refresh } = useDatabase()
   const { locale } = useLocale()
   const { showToast } = useToast()
@@ -118,12 +139,15 @@ export function TournamentDataTools({ players, hiddenWhenIdle = false }: Tournam
   const isEs = locale.startsWith('es')
   const [pgnBusy, setPgnBusy] = useState(false)
   const [tournamentBusy, setTournamentBusy] = useState(false)
+  const [fideBusy, setFideBusy] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [pgnProgress, setPgnProgress] = useState<PgnProgress | null>(null)
   const [tournamentProgress, setTournamentProgress] = useState<TournamentProgress | null>(null)
+  const [fideProgress, setFideProgress] = useState<FideProgress | null>(null)
   const [pendingSync, setPendingSync] = useState<PlayerTournamentSyncState | null>(null)
   const pgnAbortRef = useRef<AbortController | null>(null)
   const tournamentAbortRef = useRef<AbortController | null>(null)
+  const fideAbortRef = useRef<AbortController | null>(null)
 
   const eligible = useMemo(() => {
     const byFide = new Map<string, { player: TournamentPlayer; fideId: string }>()
@@ -159,10 +183,14 @@ export function TournamentDataTools({ players, hiddenWhenIdle = false }: Tournam
     setPendingSync(stored)
   }, [eligibleKey])
 
-  const busy = pgnBusy || tournamentBusy
+  const busy = pgnBusy || tournamentBusy || fideBusy
   const pgnElapsed = pgnProgress ? Math.max(0, (Date.now() - pgnProgress.startedAt) / 1000) : 0
   const tournamentElapsed = tournamentProgress
     ? Math.max(0, (Date.now() - tournamentProgress.startedAt) / 1000)
+    : 0
+  const fideElapsed = fideProgress ? Math.max(0, (Date.now() - fideProgress.startedAt) / 1000) : 0
+  const fidePercent = fideProgress
+    ? Math.min(100, Math.round((fideProgress.index / Math.max(1, fideProgress.total)) * 100))
     : 0
 
   const pgnPercent = pgnProgress
@@ -193,6 +221,177 @@ export function TournamentDataTools({ players, hiddenWhenIdle = false }: Tournam
         )
       )
     : 0
+
+  const syncFideInfo = async () => {
+    if (busy || !players.length) return
+    const confirmed = await confirm({
+      title: isEs ? 'Actualizar FIDE y edad' : 'Update FIDE & age',
+      message: eligible.length
+        ? isEs
+          ? `Se consultará la ficha FIDE de ${eligible.length} jugadores del torneo y se recalculará la edad de todos los jugadores con año de nacimiento conocido. Puede tardar unos segundos.`
+          : `FIDE profiles for ${eligible.length} tournament players will be fetched and every player with a known birth year will have their age recalculated. This may take a few seconds.`
+        : isEs
+          ? 'No hay jugadores con FIDE ID. Solo se recalculará la edad con los años de nacimiento ya guardados.'
+          : 'No players have a FIDE ID. Only ages will be recalculated from stored birth years.',
+      confirmLabel: isEs ? 'Continuar' : 'Continue',
+      cancelLabel: isEs ? 'Cancelar' : 'Cancel'
+    })
+    if (!confirmed) return
+
+    const controller = new AbortController()
+    fideAbortRef.current = controller
+    setFideBusy(true)
+    const actId = 'tournament-data-fide'
+    beginActivity(actId, {
+      label: isEs ? 'Actualizando FIDE y edad' : 'Updating FIDE & age',
+      detail: `0/${eligible.length}`,
+      percent: 0,
+      onCancel: () => controller.abort()
+    })
+    const startedAt = Date.now()
+    setFideProgress({
+      index: 0,
+      total: eligible.length,
+      name: '',
+      fideId: '',
+      updated: 0,
+      failed: 0,
+      startedAt
+    })
+    const timeControl = detectTournamentTimeControl(tournamentName)
+    const updates: Array<{
+      playerId: string
+      profile: PlayerFideProfile
+      ratingForEvent: number | null
+    }> = []
+    let updated = 0
+    let failed = 0
+
+    try {
+      const batchSize = 4
+      for (let start = 0; start < eligible.length; start += batchSize) {
+        if (controller.signal.aborted) break
+        const chunk = eligible.slice(start, start + batchSize)
+        updateActivity(actId, {
+          detail: `${Math.min(eligible.length, start + 1)}/${eligible.length} · ${chunk[0]?.player.name ?? ''}`,
+          percent: Math.round((start / Math.max(1, eligible.length)) * 100)
+        })
+        setFideProgress((current) =>
+          current
+            ? {
+                ...current,
+                index: Math.min(eligible.length, start + 1),
+                name: chunk[0]?.player.name ?? '',
+                fideId: chunk[0]?.fideId ?? ''
+              }
+            : current
+        )
+        const results = await Promise.all(
+          chunk.map(async ({ player, fideId }) => {
+            const existing = db.getPlayerFideProfile(player.id)
+            if (existing?.manual && existing.fideId === fideId) {
+              return {
+                update: {
+                  playerId: player.id,
+                  profile: existing,
+                  ratingForEvent: pickRatingForTimeControl(existing, timeControl)
+                },
+                failed: false
+              }
+            }
+            try {
+              const profile = await fetchFideProfile(fideId, controller.signal)
+              return {
+                update: {
+                  playerId: player.id,
+                  profile,
+                  ratingForEvent: pickRatingForTimeControl(profile, timeControl)
+                },
+                failed: false
+              }
+            } catch (reason) {
+              if (controller.signal.aborted || (reason as Error)?.name === 'AbortError') {
+                return null
+              }
+              if (existing && existing.fideId === fideId) {
+                return {
+                  update: {
+                    playerId: player.id,
+                    profile: existing,
+                    ratingForEvent: pickRatingForTimeControl(existing, timeControl)
+                  },
+                  failed: true
+                }
+              }
+              return { update: null, failed: true }
+            }
+          })
+        )
+        for (const result of results) {
+          if (!result) continue
+          if (result.update) updates.push(result.update)
+          if (result.failed) failed += 1
+          else if (result.update) updated += 1
+        }
+        const processed = Math.min(eligible.length, start + chunk.length)
+        setFideProgress((current) =>
+          current
+            ? {
+                ...current,
+                index: processed,
+                name: chunk[chunk.length - 1]?.player.name ?? current.name,
+                fideId: chunk[chunk.length - 1]?.fideId ?? current.fideId,
+                updated,
+                failed
+              }
+            : current
+        )
+        updateActivity(actId, {
+          detail: `${processed}/${eligible.length} · ${updated} ${isEs ? 'ok' : 'ok'} · ${failed} ${isEs ? 'fallos' : 'failed'}`,
+          percent: Math.round((processed / Math.max(1, eligible.length)) * 100)
+        })
+        if (processed < eligible.length) await pause(120)
+      }
+
+      if (updates.length) {
+        await db.applyTournamentFideUpdates(tournamentId, updates)
+      } else {
+        await db.refreshTournamentAgesAndPersist(tournamentId)
+      }
+      refresh()
+      if (controller.signal.aborted) {
+        showToast(
+          isEs
+            ? `Actualización FIDE detenida: ${updated} actualizados, ${failed} con error. Edad recalculada.`
+            : `FIDE update stopped: ${updated} updated, ${failed} failed. Ages recalculated.`,
+          'info'
+        )
+      } else if (!eligible.length) {
+        showToast(
+          isEs
+            ? 'Edad recalculada con los años de nacimiento guardados.'
+            : 'Age recalculated from stored birth years.',
+          'success'
+        )
+      } else {
+        showToast(
+          isEs
+            ? `FIDE y edad actualizados: ${updated} ${updated === 1 ? 'jugador' : 'jugadores'}${failed ? `, ${failed} con error` : ''}.`
+            : `FIDE and age updated: ${updated} ${updated === 1 ? 'player' : 'players'}${failed ? `, ${failed} failed` : ''}.`,
+          failed ? 'info' : 'success'
+        )
+      }
+    } catch (reason) {
+      if ((reason as Error)?.name !== 'AbortError') {
+        showToast(reason instanceof Error ? reason.message : String(reason), 'error')
+      }
+    } finally {
+      endActivity(actId)
+      fideAbortRef.current = null
+      setFideProgress(null)
+      setFideBusy(false)
+    }
+  }
 
   const syncPgns = async () => {
     if (busy || !eligible.length) return
@@ -651,7 +850,7 @@ export function TournamentDataTools({ players, hiddenWhenIdle = false }: Tournam
       <summary className="tournament-data-tools__summary">
         <span className="tournament-data-tools__summary-left">
           <Globe size={15} />
-          <strong>{isEs ? 'Completar datos Chess-Results (PGNs y torneos)' : 'Complete Chess-Results player data (PGNs & events)'}</strong>
+          <strong>{isEs ? 'Completar datos de jugadores (FIDE, edad, PGNs y torneos)' : 'Complete player data (FIDE, age, PGNs & events)'}</strong>
           <span className="soft-badge">{eligible.length} FIDE</span>
           {pendingSync ? (
             <span className="ai-badge ai-badge--warn">
@@ -667,16 +866,32 @@ export function TournamentDataTools({ players, hiddenWhenIdle = false }: Tournam
           <div>
             <p>
               {isEs
-                ? 'Trae desde Chess-Results los PGNs publicados y los torneos que faltan de los jugadores con FIDE ID.'
-                : 'Fetch published PGNs and missing tournaments from Chess-Results for players with a FIDE ID.'}
+                ? 'Actualiza la ficha FIDE y la edad de todos los jugadores del torneo, y trae desde Chess-Results los PGNs publicados y los torneos que falten.'
+                : 'Refresh FIDE profiles and ages for every tournament player, and fetch published PGNs and missing tournaments from Chess-Results.'}
             </p>
             {!eligible.length ? (
               <small className="tournament-data-tools__meta">
-                {isEs ? 'Este torneo no tiene jugadores con FIDE ID.' : 'This tournament has no players with a FIDE ID.'}
+                {isEs
+                  ? 'No hay FIDE ID; la edad se puede recalcular con los años de nacimiento guardados.'
+                  : 'No FIDE IDs; age can still be recalculated from stored birth years.'}
               </small>
             ) : null}
           </div>
           <div className="row-actions">
+            <button
+              type="button"
+              className="button button--outline button--sm"
+              onClick={syncFideInfo}
+              disabled={busy || !players.length}
+              title={
+                isEs
+                  ? 'Consultar la ficha FIDE de todos los jugadores del torneo y recalcular sus edades'
+                  : 'Fetch FIDE profiles for every tournament player and recalculate their ages'
+              }
+            >
+              {fideBusy ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />}
+              {isEs ? 'Actualizar FIDE y edad' : 'Update FIDE & age'}
+            </button>
             <button
               type="button"
               className="button button--outline button--sm"
@@ -732,6 +947,44 @@ export function TournamentDataTools({ players, hiddenWhenIdle = false }: Tournam
                 disabled={busy}
               >
                 {isEs ? 'Descartar' : 'Discard'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {fideProgress ? (
+          <div className="async-progress-panel" role="status" aria-live="polite">
+            <div className="async-progress-panel__head">
+              <strong>
+                {fideProgress.total
+                  ? `${fideProgress.index}/${fideProgress.total} · ${fideProgress.name || (isEs ? 'Recalculando edades…' : 'Recalculating ages…')}`
+                  : isEs
+                    ? 'Recalculando edades…'
+                    : 'Recalculating ages…'}
+              </strong>
+              <span>{fidePercent}%</span>
+            </div>
+            <div className="async-progress-bar">
+              <div
+                className="async-progress-bar__fill"
+                style={{ width: `${Math.max(3, fidePercent)}%` }}
+              />
+            </div>
+            <div className="fide-progress__meta">
+              <span>
+                {fideProgress.fideId ? `FIDE ${fideProgress.fideId}` : isEs ? 'Edad del torneo' : 'Tournament age'}
+              </span>
+              <span>
+                {fideProgress.updated} {isEs ? 'actualizados' : 'updated'}
+                {fideProgress.failed ? ` · ${fideProgress.failed} ${isEs ? 'con error' : 'failed'}` : ''}
+              </span>
+              <span>{formatDuration(fideElapsed)}</span>
+              <button
+                type="button"
+                className="button button--outline button--xs"
+                onClick={() => fideAbortRef.current?.abort()}
+              >
+                <Square size={12} /> {isEs ? 'Detener' : 'Stop'}
               </button>
             </div>
           </div>

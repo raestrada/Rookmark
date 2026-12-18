@@ -13,7 +13,7 @@ async function openTestDb() {
     CREATE TABLE player_clubs (player_id TEXT NOT NULL, club TEXT NOT NULL, normalized_club TEXT NOT NULL, first_seen TEXT, last_seen TEXT, last_tournament_id TEXT, last_tournament_date TEXT, observations INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (player_id, normalized_club));
     CREATE TABLE follows (player_id TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL);
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE tournaments (id TEXT PRIMARY KEY, name TEXT NOT NULL, imported_at TEXT NOT NULL, total_rounds INTEGER, is_demo INTEGER NOT NULL DEFAULT 0, date_text TEXT);
+    CREATE TABLE tournaments (id TEXT PRIMARY KEY, name TEXT NOT NULL, imported_at TEXT NOT NULL, total_rounds INTEGER, is_demo INTEGER NOT NULL DEFAULT 0, date_text TEXT, year INTEGER);
     CREATE TABLE tournament_players (tournament_id TEXT NOT NULL, player_id TEXT NOT NULL, rank INTEGER, rating_used INTEGER, fide_rating INTEGER, national_rating INTEGER, points REAL, performance INTEGER, board INTEGER, age INTEGER, raw_json TEXT, snapshot_round INTEGER, PRIMARY KEY (tournament_id, player_id));
     CREATE TABLE games (id TEXT PRIMARY KEY, tournament_id TEXT, white TEXT NOT NULL, black TEXT NOT NULL, event TEXT, site TEXT, date TEXT, result TEXT NOT NULL, round TEXT, pgn TEXT NOT NULL, source TEXT NOT NULL, lichess_id TEXT, lichess_url TEXT, identity_key TEXT, time_control TEXT NOT NULL DEFAULT 'standard', imported_at TEXT NOT NULL);
     CREATE TABLE game_analyses (game_id TEXT PRIMARY KEY, depth INTEGER NOT NULL, analysis_json TEXT NOT NULL, analyzed_at TEXT NOT NULL);
@@ -194,6 +194,17 @@ describe('player directory search', () => {
     const clubs = db.getPlayerClubs('p2')
     expect(clubs.map((club) => club.club)).toEqual(['Club De Ajedrez Chile', 'Lima Chess'])
     expect(db.getPlayerRecord('p2')?.club).toBe('Club De Ajedrez Chile')
+  })
+
+  it('refreshes stale tournament ages after a birth-year update', async () => {
+    const { db, raw } = await seed()
+    raw.run(`UPDATE tournament_players SET age = 99 WHERE player_id = 'p1' AND tournament_id = 't1'`)
+    raw.run(`UPDATE players SET birth_year = 2000 WHERE id = 'p1'`)
+
+    db.refreshTournamentAges('t1')
+
+    const player = db.getTournamentPlayers('t1').find((entry) => entry.id === 'p1')
+    expect(player?.age).toBe(26)
   })
 
   it('resolves non-followed players with aggregate tournament data', async () => {
