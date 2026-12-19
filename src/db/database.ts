@@ -1120,8 +1120,9 @@ export class RookmarkDatabase {
         `SELECT value FROM meta WHERE key = ?`,
         ['startup_cleanup_version']
       )?.value
-      if (mutatedOnBoot || startupCleanupVersion !== '1') {
+      if (mutatedOnBoot || startupCleanupVersion !== '2') {
         const dedupedPlayers = await service.dedupeTournamentPlayers()
+        const cleanedRosterRows = service.cleanupStaleSnapshotPlayers()
         // Remove rows left behind by older deletions. Orphan analyses can be
         // reattached to a later import with the same game id and corrupt results.
         service.db.run(`DELETE FROM game_analyses WHERE game_id NOT IN (SELECT id FROM games)`)
@@ -1131,8 +1132,8 @@ export class RookmarkDatabase {
         service.db.run(
           `DELETE FROM player_fide_aliases WHERE player_id NOT IN (SELECT id FROM players)`
         )
-        service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('startup_cleanup_version', '1')`)
-        if (dedupedPlayers > 0 || startupCleanupVersion !== '1') {
+        service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('startup_cleanup_version', '2')`)
+        if (dedupedPlayers > 0 || cleanedRosterRows > 0 || startupCleanupVersion !== '2') {
           mutatedOnBoot = true
         }
       }
@@ -3681,6 +3682,225 @@ export class RookmarkDatabase {
   }
 
   /**
+   * Older versions merged every imported snapshot into `tournament_players`.
+   * That left starting-list rows (and sometimes earlier-round rows) in the
+   * current standings after a later ranking snapshot existed, producing players
+   * with no points and duplicated place numbers. Keep the latest snapshot as
+   * the authoritative roster while preserving final-ranking rows that were
+   * carried over with the starting snapshot's metadata.
+   */
+  cleanupStaleSnapshotPlayers(): number {
+    const candidates = this.query<{
+      tournament_id: string
+      player_id: string
+      fide_id: string | null
+      name: string
+      normalized_name: string
+      points: number | null
+      performance: number | null
+      raw_json: string | null
+      snapshot_round: number
+      max_round: number
+    }>(
+      `SELECT tp.tournament_id, tp.player_id, p.fide_id, p.name, p.normalized_name,
+              tp.points, tp.performance, tp.raw_json, tp.snapshot_round,
+              (SELECT MAX(COALESCE(s.round, 0)) FROM tournament_snapshots s
+               WHERE s.tournament_id = tp.tournament_id) AS max_round
+       FROM tournament_players tp
+       JOIN players p ON p.id = tp.player_id
+       WHERE tp.snapshot_round IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM tournament_snapshots s
+           WHERE s.tournament_id = tp.tournament_id
+             AND COALESCE(s.round, 0) > tp.snapshot_round
+         )`
+    )
+    if (!candidates.length) return 0
+
+    const rawHasResults = (raw: string): boolean => {
+      if (!raw) return false
+      try {
+        const parsed = JSON.parse(raw) as { points?: unknown; performance?: unknown } | null
+        if (!parsed || typeof parsed !== 'object') return false
+        return (
+          (parsed.points !== null && parsed.points !== undefined) ||
+          (parsed.performance !== null && parsed.performance !== undefined)
+        )
+      } catch {
+        return raw.includes('"points"') || raw.includes('"performance"')
+      }
+    }
+
+    const groups = new Map<string, typeof candidates>()
+    for (const row of candidates) {
+      const list = groups.get(row.tournament_id) ?? []
+      list.push(row)
+      groups.set(row.tournament_id, list)
+    }
+    const toDelete: Array<{ tournamentId: string; playerId: string }> = []
+    const toPromote: Array<{
+      tournamentId: string
+      playerId: string
+      round: number
+      rank: number | null
+    }> = []
+    const changedTournaments = new Set<string>()
+
+    for (const [tournamentId, rows] of groups) {
+      const maxRound = Math.max(...rows.map((row) => row.max_round))
+      if (!(maxRound > 0)) continue
+      const allRows = this.query<{
+        player_id: string
+        rank: number | null
+        points: number | null
+        performance: number | null
+      }>(
+        `SELECT player_id, rank, points, performance
+         FROM tournament_players WHERE tournament_id = ?`,
+        [tournamentId]
+      )
+      const latest = this.query<{
+        player_id: string
+        fide_id: string | null
+        name: string
+        normalized_name: string
+      }>(
+        `SELECT tp.player_id, p.fide_id, p.name, p.normalized_name
+         FROM tournament_players tp
+         JOIN players p ON p.id = tp.player_id
+         WHERE tp.tournament_id = ? AND tp.snapshot_round = ?`,
+        [tournamentId, maxRound]
+      )
+      const latestFides = new Set<string>()
+      const latestNames = new Set<string>()
+      const latestKeys = new Set<string>()
+      for (const row of latest) {
+        const fide = row.fide_id?.trim()
+        if (fide) latestFides.add(fide)
+        latestNames.add(row.normalized_name)
+        latestKeys.add(dedupeNameKey(row.name))
+      }
+
+      const deleteIds = new Set<string>()
+      const promoteIds = new Set<string>()
+      for (const row of rows) {
+        const fide = row.fide_id?.trim()
+        const key = dedupeNameKey(row.name)
+        const duplicateOfLatest =
+          Boolean(fide && latestFides.has(fide)) ||
+          latestNames.has(row.normalized_name) ||
+          latestKeys.has(key)
+        const hasResults =
+          row.points !== null ||
+          row.performance !== null ||
+          rawHasResults(row.raw_json ?? '')
+
+        if (row.snapshot_round !== 0 || duplicateOfLatest || !hasResults) {
+          deleteIds.add(row.player_id)
+          toDelete.push({ tournamentId, playerId: row.player_id })
+        } else {
+          promoteIds.add(row.player_id)
+        }
+        changedTournaments.add(tournamentId)
+      }
+
+      const kept = allRows.filter((row) => !deleteIds.has(row.player_id))
+      const promoted = kept.filter((row) => promoteIds.has(row.player_id))
+      if (!promoted.length) continue
+      const usePerformance =
+        kept.every((row) => row.points === null) &&
+        kept.some((row) => row.performance !== null)
+      const metricOf = (row: { points: number | null; performance: number | null }): number | null =>
+        usePerformance ? row.performance : row.points
+      const nonPromoted = kept.filter((row) => !promoteIds.has(row.player_id))
+      const usedRanks = new Set<number>()
+      for (const row of nonPromoted) {
+        if (row.rank !== null) usedRanks.add(row.rank)
+      }
+      const anchors = nonPromoted
+        .filter((row) => row.rank !== null && metricOf(row) !== null)
+        .map((row) => ({ rank: row.rank as number, value: metricOf(row) as number }))
+      const repairedRanks = new Map<string, number>()
+      promoted.sort(
+        (a, b) =>
+          (metricOf(b) ?? Number.NEGATIVE_INFINITY) -
+            (metricOf(a) ?? Number.NEGATIVE_INFINITY) ||
+          (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER) ||
+          a.player_id.localeCompare(b.player_id)
+      )
+      for (const row of promoted) {
+        const value = metricOf(row)
+        let newRank: number | null = null
+        if (value !== null) {
+          let lower = 0
+          let upper = Number.POSITIVE_INFINITY
+          for (const anchor of anchors) {
+            if (anchor.value > value) lower = Math.max(lower, anchor.rank)
+            else if (anchor.value < value) upper = Math.min(upper, anchor.rank)
+          }
+          let candidate = Math.max(1, lower + 1)
+          while (candidate < upper && usedRanks.has(candidate)) candidate += 1
+          if (usedRanks.has(candidate)) {
+            candidate = Math.max(1, lower + 1)
+            while (usedRanks.has(candidate)) candidate += 1
+          }
+          newRank = candidate
+          usedRanks.add(newRank)
+          anchors.push({ rank: newRank, value })
+        }
+        if (newRank !== null && newRank !== row.rank) {
+          repairedRanks.set(row.player_id, newRank)
+        }
+        toPromote.push({
+          tournamentId,
+          playerId: row.player_id,
+          round: maxRound,
+          rank: repairedRanks.get(row.player_id) ?? null
+        })
+      }
+    }
+
+    if (!toDelete.length && !toPromote.length) return 0
+    this.db.run('BEGIN')
+    try {
+      for (const item of toDelete) {
+        this.db.run(`DELETE FROM tournament_players WHERE tournament_id = ? AND player_id = ?`, [
+          item.tournamentId,
+          item.playerId
+        ])
+      }
+      for (const item of toPromote) {
+        if (item.rank !== null) {
+          this.db.run(
+            `UPDATE tournament_players SET snapshot_round = ?, rank = ?
+             WHERE tournament_id = ? AND player_id = ?`,
+            [item.round, item.rank, item.tournamentId, item.playerId]
+          )
+        } else {
+          this.db.run(
+            `UPDATE tournament_players SET snapshot_round = ?
+             WHERE tournament_id = ? AND player_id = ?`,
+            [item.round, item.tournamentId, item.playerId]
+          )
+        }
+      }
+      for (const tournamentId of changedTournaments) {
+        this.db.run(
+          `UPDATE tournaments SET players_count = (
+             SELECT COUNT(*) FROM tournament_players WHERE tournament_id = tournaments.id
+           ) WHERE id = ?`,
+          [tournamentId]
+        )
+      }
+      this.db.run('COMMIT')
+    } catch (error) {
+      this.db.run('ROLLBACK')
+      throw error
+    }
+    return toDelete.length + toPromote.length
+  }
+
+  /**
    * Recomputes every stored identity key with the current (order-insensitive)
    * algorithm. Run once after upgrading so games imported before v0.9.17 stop
    * being duplicated when the only difference is the name order.
@@ -4734,6 +4954,34 @@ export class RookmarkDatabase {
         [id]
       )
       const existingPlayers = new Map(existingPlayerRows.map((row) => [row.player_id, row]))
+      const previousMaxSnapshotRound =
+        this.one<{ max_round: number | null }>(
+          `SELECT MAX(round) AS max_round FROM tournament_snapshots WHERE tournament_id = ?`,
+          [id]
+        )?.max_round ?? null
+      const existingHasResults =
+        existingPlayerRows.some((row) => row.points !== null || row.performance !== null) ||
+        (previousMaxSnapshotRound ?? -1) > 0
+      const incomingHasResults = parsed.players.some(
+        (player) => player.points !== null || player.performance !== null
+      )
+      const existingPriority = Math.max(
+        previousRound ?? -1,
+        previousMaxSnapshotRound ?? -1,
+        ...existingPlayerRows.map((row) => row.snapshot_round ?? -1),
+        existingHasResults && previousRound === null && previousMaxSnapshotRound === null ? 1 : -1
+      )
+      const incomingPriority = incomingRound ?? Number.MAX_SAFE_INTEGER
+
+      // A starting list (or any earlier round) is history once a later standings
+      // snapshot exists. Previously every snapshot was unioned into the current
+      // roster, so unmatched starting-list names created duplicate players with
+      // their starting rank (and no points) next to the final standings.
+      const replaceRoster =
+        existingPlayerRows.length === 0 ||
+        (incomingPriority >= existingPriority && (incomingHasResults || !existingHasResults))
+
+      if (replaceRoster) {
       const identities = this.query<{
         player_id: string
         fide_id: string | null
@@ -4797,6 +5045,7 @@ export class RookmarkDatabase {
         if (!globalByFide.has(alias.fide_id)) globalByFide.set(alias.fide_id, alias.player_id)
       }
       const clubPlayers = new Set<string>()
+      const seenPlayerIds = new Set<string>()
 
       for (const player of parsed.players) {
         const normalizedPlayerName = normalizeName(player.name)
@@ -4867,16 +5116,8 @@ export class RookmarkDatabase {
         )
 
         const previous = existingPlayers.get(idForPlayer)
-        const previousPriority = previous?.snapshot_round ?? -1
-        const incomingPriority = incomingRound ?? Number.MAX_SAFE_INTEGER
-        const isNewer = incomingPriority >= previousPriority
-        const pick = <T>(incomingValue: T | null, previousValue: T | null): T | null =>
-          isNewer ? incomingValue ?? previousValue : previousValue ?? incomingValue
         const ageFromBirth = year && player.birthYear ? year - player.birthYear : null
         const age = ageFromBirth ?? previous?.age ?? null
-        const snapshotRound = isNewer
-          ? incomingRound ?? previous?.snapshot_round ?? null
-          : previous?.snapshot_round ?? null
         this.db.run(
           `INSERT INTO tournament_players(
             tournament_id, player_id, rank, rating_used, fide_rating, national_rating,
@@ -4890,30 +5131,31 @@ export class RookmarkDatabase {
           [
             id,
             idForPlayer,
-            pick(player.rank, previous?.rank ?? null),
-            pick(player.ratingUsed, previous?.rating_used ?? null),
-            pick(player.fideRating, previous?.fide_rating ?? null),
-            pick(player.nationalRating, previous?.national_rating ?? null),
-            pick(player.points, previous?.points ?? null),
-            pick(player.performance, previous?.performance ?? null),
-            pick(player.board, previous?.board ?? null),
+            player.rank,
+            player.ratingUsed ?? previous?.rating_used ?? null,
+            player.fideRating ?? previous?.fide_rating ?? null,
+            player.nationalRating ?? previous?.national_rating ?? null,
+            player.points,
+            player.performance,
+            player.board,
             age,
-            isNewer ? JSON.stringify(player.raw) : previous?.raw_json ?? JSON.stringify(player.raw),
-            snapshotRound
+            JSON.stringify(player.raw),
+            incomingRound ?? null
           ]
         )
+        seenPlayerIds.add(idForPlayer)
         existingPlayers.set(idForPlayer, {
           player_id: idForPlayer,
-          rank: pick(player.rank, previous?.rank ?? null),
-          rating_used: pick(player.ratingUsed, previous?.rating_used ?? null),
-          fide_rating: pick(player.fideRating, previous?.fide_rating ?? null),
-          national_rating: pick(player.nationalRating, previous?.national_rating ?? null),
-          points: pick(player.points, previous?.points ?? null),
-          performance: pick(player.performance, previous?.performance ?? null),
-          board: pick(player.board, previous?.board ?? null),
+          rank: player.rank,
+          rating_used: player.ratingUsed ?? previous?.rating_used ?? null,
+          fide_rating: player.fideRating ?? previous?.fide_rating ?? null,
+          national_rating: player.nationalRating ?? previous?.national_rating ?? null,
+          points: player.points,
+          performance: player.performance,
+          board: player.board,
           age,
-          raw_json: isNewer ? JSON.stringify(player.raw) : previous?.raw_json ?? JSON.stringify(player.raw),
-          snapshot_round: snapshotRound
+          raw_json: JSON.stringify(player.raw),
+          snapshot_round: incomingRound ?? null
         })
         if (!namedMatch) {
           const list = byName.get(normalizedPlayerName) ?? []
@@ -4930,6 +5172,20 @@ export class RookmarkDatabase {
         }
       }
       for (const playerIdValue of clubPlayers) this.refreshPlayerClubSync(playerIdValue)
+      for (const row of existingPlayerRows) {
+        if (!seenPlayerIds.has(row.player_id)) {
+          this.db.run(
+            `DELETE FROM tournament_players WHERE tournament_id = ? AND player_id = ?`,
+            [id, row.player_id]
+          )
+        }
+      }
+      const count = this.one<{ count: number }>(
+        `SELECT COUNT(*) AS count FROM tournament_players WHERE tournament_id = ?`,
+        [id]
+      )?.count
+      this.db.run(`UPDATE tournaments SET players_count = ? WHERE id = ?`, [count ?? 0, id])
+      }
 
       if (parsed.players.length) {
         const snapshotId = `snap-${hashString(
@@ -4955,11 +5211,6 @@ export class RookmarkDatabase {
         )
       }
 
-      const count = this.one<{ count: number }>(
-        `SELECT COUNT(*) AS count FROM tournament_players WHERE tournament_id = ?`,
-        [id]
-      )?.count
-      this.db.run(`UPDATE tournaments SET players_count = ? WHERE id = ?`, [count ?? 0, id])
       this.db.run('COMMIT')
       await this.persist()
       return id
