@@ -27,6 +27,10 @@ export interface TournamentUpdateStore {
     round: number,
     pairings: ParsedPairing[]
   ): Promise<number>
+  pruneTournamentSnapshots?(
+    tournamentId: string,
+    removeRounds: number[]
+  ): Promise<boolean>
 }
 
 export interface TournamentUpdateProgress {
@@ -195,14 +199,17 @@ export async function updateTournamentFromChessResults(
     totalRounds
   }
 
+  const startImportOptions = {
+    ...baseOptions,
+    filename: `chess-results-tnr-${tnr}-start.xlsx`,
+    round: 0,
+    isFinal: false,
+    snapshotType: 'starting'
+  }
+  let startImported = false
   if (start.players.length > 0) {
-    await store.importTournament(start, {
-      ...baseOptions,
-      filename: `chess-results-tnr-${tnr}-start.xlsx`,
-      round: 0,
-      isFinal: false,
-      snapshotType: 'starting'
-    })
+    await store.importTournament(start, startImportOptions)
+    startImported = true
     snapshots += 1
   } else {
     skipped += 1
@@ -210,40 +217,32 @@ export async function updateTournamentFromChessResults(
   options.onProgress?.({ round: 0, totalRounds, snapshots, pairings })
   if (totalRounds > 0) await pause(600)
 
+  const invalidRounds = new Set<number>()
   for (let round = 1; round <= totalRounds; round += 1) {
     options.signal?.throwIfAborted()
+    let parsed: ParsedTournament | null = null
+    let snapshotFetchOk = false
     try {
-      const parsed = parseSpreadsheetBuffer(
+      parsed = parseSpreadsheetBuffer(
         await fetchSnapshot(tnr, 1, round, options.signal),
         { name: baseOptions.name, dateText: baseOptions.dateText }
       )
-      if (parsed.players.length === 0) {
-        skipped += 1
-      } else {
-        await store.importTournament(parsed, {
-          ...baseOptions,
-          name: parsed.detectedName?.trim() || baseOptions.name,
-          dateText: parsed.dateText ?? baseOptions.dateText,
-          lastSourceUpdate: parsed.lastSourceUpdate ?? baseOptions.lastSourceUpdate,
-          filename: `chess-results-tnr-${tnr}-round-${round}.xlsx`,
-          round,
-          totalRounds,
-          isFinal: round === totalRounds,
-          snapshotType: 'ranking'
-        })
-        snapshots += 1
-      }
+      snapshotFetchOk = true
     } catch (reason) {
       if (options.signal?.aborted) throw reason
       errors.push(`round-${round}: ${reason instanceof Error ? reason.message : 'error'}`)
     }
 
     await pause(400)
+    let pairingsParsed: { pairings: ParsedPairing[] } | null = null
+    let pairingsFetchOk = false
     try {
       const parsedPairings = parseChessResultsPairings(
         await fetchPairings(tnr, round, options.signal),
         round
       )
+      pairingsFetchOk = true
+      pairingsParsed = parsedPairings
       if (parsedPairings.pairings.length) {
         pairings += await store.saveTournamentPairings(
           tournament.id,
@@ -256,11 +255,66 @@ export async function updateTournamentFromChessResults(
       errors.push(`pairings-${round}: ${reason instanceof Error ? reason.message : 'error'}`)
     }
 
+    if (snapshotFetchOk && parsed) {
+      if (parsed.players.length === 0) {
+        skipped += 1
+        if (pairingsFetchOk && (pairingsParsed?.pairings.length ?? 0) === 0) {
+          invalidRounds.add(round)
+        }
+      } else {
+        // Chess-Results occasionally exposes "Rank after Round N" exports
+        // before/carrying unplayed results while the pairings for that round
+        // have no completed games. Do not turn those source placeholders into
+        // current standings.
+        const hasCompletedPairings = (pairingsParsed?.pairings.length ?? 0) > 0
+        const isFinalSnapshot = round === totalRounds && Boolean(parsed.isFinal)
+        const inconsistentSnapshot =
+          pairingsFetchOk && !hasCompletedPairings && !isFinalSnapshot
+        if (inconsistentSnapshot) {
+          skipped += 1
+          invalidRounds.add(round)
+        } else {
+          try {
+            await store.importTournament(parsed, {
+              ...baseOptions,
+              name: parsed.detectedName?.trim() || baseOptions.name,
+              dateText: parsed.dateText ?? baseOptions.dateText,
+              lastSourceUpdate: parsed.lastSourceUpdate ?? baseOptions.lastSourceUpdate,
+              filename: `chess-results-tnr-${tnr}-round-${round}.xlsx`,
+              round,
+              totalRounds,
+              isFinal: round === totalRounds,
+              snapshotType: 'ranking'
+            })
+            snapshots += 1
+          } catch (reason) {
+            if (options.signal?.aborted) throw reason
+            errors.push(`round-${round}: ${reason instanceof Error ? reason.message : 'error'}`)
+          }
+        }
+      }
+    }
+
     options.onProgress?.({ round, totalRounds, snapshots, pairings })
     if (round < totalRounds) {
       // The public proxy allows 120 requests/minute; this keeps a deep batch
       // below that limit even when many tournaments are selected.
       await pause(600)
+    }
+  }
+
+  if (startImported && invalidRounds.size && store.pruneTournamentSnapshots) {
+    try {
+      const clearedRoster = await store.pruneTournamentSnapshots(
+        tournament.id,
+        [...invalidRounds].sort((a, b) => a - b)
+      )
+      if (clearedRoster && start.players.length > 0) {
+        await store.importTournament(start, startImportOptions)
+      }
+    } catch (reason) {
+      if (options.signal?.aborted) throw reason
+      errors.push(`cleanup: ${reason instanceof Error ? reason.message : 'error'}`)
     }
   }
 

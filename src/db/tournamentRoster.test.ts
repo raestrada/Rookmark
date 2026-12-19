@@ -266,4 +266,54 @@ describe('tournament roster snapshots', () => {
       ['fide-d', 5, 9]
     ])
   })
+
+  it('prunes impossible ranking snapshots and lets the starting list rebuild the roster', async () => {
+    const db = await createDb()
+    const raw = (db as any).db as import('sql.js').Database
+    raw.run(`INSERT INTO tournaments(id,name,imported_at,players_count,current_round,total_rounds,is_final,source_key,date_text)
+             VALUES ('t3','IRT Demo','2026-12-19',1,4,6,0,'chess-results-tnr-999','2026-12-19')`)
+    raw.run(`INSERT INTO tournament_snapshots(id,tournament_id,round,is_final,snapshot_type,players_count,imported_at)
+             VALUES ('s0','t3',0,0,'starting',2,'2026-12-19'),('s4','t3',4,0,'ranking',1,'2026-12-19')`)
+    raw.run(`INSERT INTO players VALUES
+             ('fide-a','10','A, Final','a final','CHI',NULL,NULL,NULL,NULL),
+             ('fide-b','11','B, Final','b final','CHI',NULL,NULL,NULL,NULL)`)
+    raw.run(`INSERT INTO tournament_players(tournament_id,player_id,rank,points,snapshot_round)
+             VALUES ('t3','fide-a',1,4,4)`)
+
+    expect(await db.pruneTournamentSnapshots('t3', [4])).toBe(true)
+    expect(db.getTournament('t3')).toMatchObject({
+      currentRound: 0,
+      totalRounds: 6,
+      isFinal: false,
+      playersCount: 0
+    })
+    expect(db.listSnapshots('t3')).toHaveLength(1)
+
+    await db.importTournament(
+      parsedTournament(
+        [
+          parsedPlayer({ name: 'A, Final', fideId: '10', rank: 1, ratingUsed: 1800 }),
+          parsedPlayer({ name: 'B, Final', fideId: '11', rank: 2, ratingUsed: 1700 })
+        ],
+        { snapshotType: 'starting' }
+      ),
+      {
+        name: 'IRT Demo',
+        dateText: '2026-12-19',
+        sourceKey: 'chess-results-tnr-999',
+        round: 0,
+        totalRounds: 6,
+        isFinal: false,
+        snapshotType: 'starting'
+      }
+    )
+    expect(db.getTournament('t3')).toMatchObject({
+      currentRound: 0,
+      totalRounds: 6,
+      isFinal: false,
+      playersCount: 2
+    })
+    expect(db.getTournamentPlayers('t3')).toHaveLength(2)
+    expect(db.getTournamentPlayers('t3').every((player) => player.points === null)).toBe(true)
+  })
 })

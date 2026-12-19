@@ -1120,9 +1120,10 @@ export class RookmarkDatabase {
         `SELECT value FROM meta WHERE key = ?`,
         ['startup_cleanup_version']
       )?.value
-      if (mutatedOnBoot || startupCleanupVersion !== '2') {
+      if (mutatedOnBoot || startupCleanupVersion !== '3') {
         const dedupedPlayers = await service.dedupeTournamentPlayers()
         const cleanedRosterRows = service.cleanupStaleSnapshotPlayers()
+        const repairedCounts = service.normalizeTournamentPlayerCounts()
         // Remove rows left behind by older deletions. Orphan analyses can be
         // reattached to a later import with the same game id and corrupt results.
         service.db.run(`DELETE FROM game_analyses WHERE game_id NOT IN (SELECT id FROM games)`)
@@ -1132,8 +1133,13 @@ export class RookmarkDatabase {
         service.db.run(
           `DELETE FROM player_fide_aliases WHERE player_id NOT IN (SELECT id FROM players)`
         )
-        service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('startup_cleanup_version', '2')`)
-        if (dedupedPlayers > 0 || cleanedRosterRows > 0 || startupCleanupVersion !== '2') {
+        service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('startup_cleanup_version', '3')`)
+        if (
+          dedupedPlayers > 0 ||
+          cleanedRosterRows > 0 ||
+          repairedCounts > 0 ||
+          startupCleanupVersion !== '3'
+        ) {
           mutatedOnBoot = true
         }
       }
@@ -5218,6 +5224,112 @@ export class RookmarkDatabase {
       this.db.run('ROLLBACK')
       throw error
     }
+  }
+
+  /**
+   * Removes snapshots (and stale pairings) for rounds that Chess-Results no
+   * longer publishes as played. When only the starting list remains, the
+   * current roster is cleared so the caller can rebuild it from that snapshot.
+   */
+  async pruneTournamentSnapshots(
+    tournamentId: string,
+    removeRounds: number[]
+  ): Promise<boolean> {
+    const rounds = [
+      ...new Set(removeRounds.filter((round) => Number.isInteger(round) && round > 0))
+    ]
+    this.db.run('BEGIN')
+    try {
+      if (rounds.length) {
+        const placeholders = rounds.map(() => '?').join(', ')
+        this.db.run(
+          `DELETE FROM tournament_snapshots WHERE tournament_id = ? AND round IN (${placeholders})`,
+          [tournamentId, ...rounds]
+        )
+        this.db.run(
+          `DELETE FROM tournament_pairings WHERE tournament_id = ? AND round IN (${placeholders})`,
+          [tournamentId, ...rounds]
+        )
+      }
+      const remaining = this.query<{ round: number | null; is_final: number; players_count: number }>(
+        `SELECT round, is_final, players_count FROM tournament_snapshots WHERE tournament_id = ?`,
+        [tournamentId]
+      )
+      const maxRound = remaining.reduce<number | null>(
+        (max, row) =>
+          row.round === null ? max : max === null ? row.round : Math.max(max, row.round),
+        null
+      )
+      const currentRound = maxRound ?? (remaining.some((row) => row.round === 0) ? 0 : null)
+      const hasFinal = remaining.some((row) => row.is_final === 1)
+      const startingSnapshot = remaining.find((row) => row.round === 0)
+      let clearedRoster = false
+
+      if (startingSnapshot) {
+        const roster = this.one<{ total: number; stale: number; withPoints: number }>(
+          `SELECT COUNT(*) AS total,
+                  COALESCE(SUM(CASE WHEN snapshot_round IS NOT NULL AND snapshot_round > 0 THEN 1 ELSE 0 END), 0) AS stale,
+                  COALESCE(SUM(CASE WHEN points IS NOT NULL THEN 1 ELSE 0 END), 0) AS withPoints
+           FROM tournament_players WHERE tournament_id = ?`,
+          [tournamentId]
+        )
+        const hasRankingSnapshot = maxRound !== null && maxRound > 0
+        if (
+          !hasRankingSnapshot &&
+          ((roster?.total ?? 0) === 0 ||
+            (roster?.stale ?? 0) > 0 ||
+            (roster?.withPoints ?? 0) > 0 ||
+            (startingSnapshot.players_count > 0 &&
+              roster?.total !== startingSnapshot.players_count))
+        ) {
+          this.db.run(`DELETE FROM tournament_players WHERE tournament_id = ?`, [tournamentId])
+          clearedRoster = true
+        }
+      }
+
+      this.db.run(
+        `UPDATE tournaments SET current_round = ?, is_final = ? WHERE id = ?`,
+        [currentRound, hasFinal ? 1 : 0, tournamentId]
+      )
+      this.db.run(
+        `UPDATE tournaments SET players_count = (
+           SELECT COUNT(*) FROM tournament_players WHERE tournament_id = tournaments.id
+         ) WHERE id = ?`,
+        [tournamentId]
+      )
+      this.db.run('COMMIT')
+      await this.persist()
+      return clearedRoster
+    } catch (error) {
+      this.db.run('ROLLBACK')
+      throw error
+    }
+  }
+
+  normalizeTournamentPlayerCounts(): number {
+    const mismatched = this.query<{ id: string; actual: number }>(
+      `SELECT id, actual FROM (
+         SELECT t.id AS id, t.players_count AS stored, COUNT(tp.player_id) AS actual
+         FROM tournaments t
+         LEFT JOIN tournament_players tp ON tp.tournament_id = t.id
+         GROUP BY t.id
+       ) WHERE stored <> actual`
+    )
+    if (!mismatched.length) return 0
+    this.db.run('BEGIN')
+    try {
+      for (const row of mismatched) {
+        this.db.run(`UPDATE tournaments SET players_count = ? WHERE id = ?`, [
+          row.actual,
+          row.id
+        ])
+      }
+      this.db.run('COMMIT')
+    } catch (error) {
+      this.db.run('ROLLBACK')
+      throw error
+    }
+    return mismatched.length
   }
 
   async removeTournament(id: string): Promise<void> {

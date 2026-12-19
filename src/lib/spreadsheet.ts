@@ -258,7 +258,12 @@ function extractChessResultsMetadata(
   for (const sheetName of sheetNames) {
     const rows = sheetRowsMap.get(sheetName)
     if (!rows) continue
-    for (const row of rows.slice(0, 40)) {
+    // Chess-Results puts its tournament URL in the footer, which can be past
+    // row 40 on large exports. Scan the beginning and the tail without walking
+    // hundreds of player rows.
+    const head = rows.slice(0, 40)
+    const tail = rows.length > 40 ? rows.slice(-10) : []
+    for (const row of [...head, ...tail]) {
       const first = cleanText(row[0])
       if (first) lines.push(first)
     }
@@ -315,7 +320,7 @@ function extractChessResultsMetadata(
     (line) =>
       /^(Starting rank|Ranking inicial)/i.test(line) ||
       /(Final Ranking|Clasificaci[oó]n Final)/i.test(line) ||
-      /^(Ranking(?: list)? after|Clasificaci[oó]n(?: despu[eé]s)? de la ronda)\b/i.test(line) ||
+      /^(?:(?:Rank|Ranking)(?: list)? after|Clasificaci[oó]n(?: despu[eé]s)? de la ronda)\b/i.test(line) ||
       /^(?:Board[- ])?Pairings?.{0,20}\bRound\b/i.test(line) ||
       /^(?:Emparejamientos?).{0,20}\bRonda\b/i.test(line)
   )
@@ -336,7 +341,7 @@ function extractChessResultsMetadata(
       ? 'final'
       : /^(Starting rank|Ranking inicial)/i.test(snapshotLine)
         ? 'starting'
-        : /^(Ranking|Clasificaci[oó]n)/i.test(snapshotLine)
+        : /^(?:Ranking|Rank after|Clasificaci[oó]n)/i.test(snapshotLine)
           ? 'ranking'
           : 'pairings'
 
