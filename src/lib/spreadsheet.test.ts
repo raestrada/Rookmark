@@ -126,6 +126,29 @@ describe('parseSpreadsheetBuffer', () => {
     expect(parsed.snapshotType).toBe('final')
   })
 
+  it('recognizes English "Rank after Round" exports and footer metadata past row 40', () => {
+    const rows: unknown[][] = [
+      ['From the Tournament-Database of Chess-Results https://chess-results.com'],
+      ['IRT Demo 2027'],
+      ['Number of rounds : 6'],
+      ['Last update 19.12.2026 01:42:59'],
+      ['Rank after Round 3'],
+      ['Rk.', 'SNo', null, null, 'Name', 'FED', 'Rtg', 'Pts. '],
+      [1, 1, null, null, 'PEREZ DEMO, Matias', 'CHI', 2230, 2.5]
+    ]
+    while (rows.length < 45) rows.push([null, null, null, null, null, null, null])
+    rows.push(['You find all details to this tournament under  https://chess-results.com/tnr1508016.aspx?lan=1'])
+
+    const parsed = parseSpreadsheetBuffer(workbookBuffer({ Sheet1: rows }))
+    expect(parsed.players).toHaveLength(1)
+    expect(parsed.round).toBe(3)
+    expect(parsed.totalRounds).toBe(6)
+    expect(parsed.snapshotType).toBe('ranking')
+    expect(parsed.isFinal).toBe(false)
+    expect(parsed.sourceUrl).toContain('tnr1508016.aspx')
+    expect(parsed.sourceKey).toBe('chess-results-tnr-1508016')
+  })
+
   it('does not merge two different players who share a name', () => {
     const buffer = workbookBuffer({
       Players: [
