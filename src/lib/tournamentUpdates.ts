@@ -64,6 +64,40 @@ function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+const RETRYABLE_PROXY_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504])
+
+export async function fetchChessResultsWithRetry(
+  url: string,
+  init: RequestInit,
+  signal: AbortSignal | undefined,
+  label: string,
+  maxAttempts = 3
+): Promise<Response> {
+  let lastError: unknown = new Error(`${label}-fetch-failed`)
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    signal?.throwIfAborted()
+    try {
+      const response = await fetch(url, {
+        ...init,
+        signal: requestSignal(signal)
+      })
+      if (response.ok) return response
+      const error = new Error(`${label}-http-${response.status}`)
+      if (!RETRYABLE_PROXY_STATUSES.has(response.status) || attempt === maxAttempts - 1) {
+        throw error
+      }
+      lastError = error
+    } catch (reason) {
+      if (signal?.aborted || (reason as Error)?.name === 'AbortError') throw reason
+      if (reason instanceof Error && reason.message.startsWith(`${label}-http-`)) throw reason
+      lastError = reason
+      if (attempt === maxAttempts - 1) throw reason
+    }
+    await pause(650 * (attempt + 1))
+  }
+  throw lastError
+}
+
 /** Extracts the Chess-Results tournament number from an imported tournament. */
 export function chessResultsTnrFromTournament(
   tournament: Pick<Tournament, 'sourceKey' | 'sourceUrl'>
@@ -91,17 +125,17 @@ async function fetchSnapshot(
   params.set('art', String(art))
   if (round !== null) params.set('rd', String(round))
   const path = `/tnr${tnr}.aspx?${params.toString()}`
-  const response = await fetch(
+  const response = await fetchChessResultsWithRetry(
     `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(path)}`,
     {
-      signal: requestSignal(signal),
       headers: {
         Accept:
           'application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       }
-    }
+    },
+    signal,
+    'chess-results-round'
   )
-  if (!response.ok) throw new Error(`chess-results-round-http-${response.status}`)
   return response.arrayBuffer()
 }
 
@@ -121,17 +155,17 @@ async function fetchPairings(
     excel: '2010'
   })
   const path = `/tnr${tnr}.aspx?${params.toString()}`
-  const response = await fetch(
+  const response = await fetchChessResultsWithRetry(
     `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(path)}`,
     {
-      signal: requestSignal(signal),
       headers: {
         Accept:
           'application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       }
-    }
+    },
+    signal,
+    'chess-results-pairings'
   )
-  if (!response.ok) throw new Error(`chess-results-pairings-http-${response.status}`)
   return response.arrayBuffer()
 }
 

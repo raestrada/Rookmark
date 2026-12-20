@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as XLSX from 'xlsx'
-import { chessResultsTnrFromTournament, updateTournamentFromChessResults } from './tournamentUpdates'
+import {
+  chessResultsTnrFromTournament,
+  fetchChessResultsWithRetry,
+  updateTournamentFromChessResults
+} from './tournamentUpdates'
 
 describe('chessResultsTnrFromTournament', () => {
   it('reads the tournament number from the source key', () => {
@@ -136,6 +140,28 @@ describe('updateTournamentFromChessResults', () => {
     expect(imported.map((entry) => entry.round)).toEqual([0, 1])
     expect(savedPairings).toEqual([1])
     expect(pruned).toHaveLength(0)
+    vi.unstubAllGlobals()
+  })
+
+  it('retries transient proxy 502/503 responses', async () => {
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        calls += 1
+        if (calls === 1) return new Response('{"error":"upstream","status":503}', { status: 502 })
+        return new Response('ok', { status: 200 })
+      })
+    )
+    const response = await fetchChessResultsWithRetry(
+      'https://example.test/chess-results',
+      {},
+      undefined,
+      'chess-results-round',
+      2
+    )
+    expect(response.status).toBe(200)
+    expect(calls).toBe(2)
     vi.unstubAllGlobals()
   })
 })

@@ -250,8 +250,8 @@ export function TournamentPage() {
               : 'This tournament was not found on Chess-Results.'
             : message.startsWith('chess-results-')
               ? isEs
-                ? 'No se pudo descargar el torneo desde Chess-Results. Revisa la conexión e inténtalo de nuevo.'
-                : 'Could not download the tournament from Chess-Results. Check your connection and try again.'
+                ? 'Chess-Results no respondió correctamente. Inténtalo de nuevo en unos segundos.'
+                : 'Chess-Results did not respond correctly. Try again in a few seconds.'
               : message,
           'error'
         )

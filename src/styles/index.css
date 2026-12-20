@@ -15828,10 +15828,25 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
 }
 
 .fide-forecast-card__head {
+  width: 100%;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fide-forecast-card__heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
 }
 
 .fide-forecast-card__head .kicker {
@@ -15840,11 +15855,26 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
   gap: 5px;
 }
 
-.fide-forecast-card__head h2 {
-  margin: 3px 0 0;
+.fide-forecast-card__title {
   font-family: var(--font-display);
   font-size: 1.13rem;
   line-height: 1.2;
+}
+
+.fide-forecast-card__head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.fide-forecast-card__chevron {
+  color: var(--muted);
+  transition: transform 0.18s ease;
+}
+
+.fide-forecast-card__chevron.is-open {
+  transform: rotate(180deg);
 }
 
 .fide-forecast-grid {

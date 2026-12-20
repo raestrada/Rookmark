@@ -1,4 +1,5 @@
-import { Info, TrendingUp } from 'lucide-react'
+import { useState } from 'react'
+import { ChevronDown, Info, TrendingUp } from 'lucide-react'
 import type {
   FideModalityForecast,
   FideNextMonthForecast,
@@ -148,26 +149,40 @@ export function FideRatingForecastCard({
   isEs: boolean
   locale: string
 }) {
+  const [open, setOpen] = useState(false)
   const currentMonth = monthLabel(forecast.currentMonthKey, locale)
   const nextMonth = monthLabel(forecast.nextMonthKey, locale)
   return (
     <section className="fide-forecast-card">
-      <div className="fide-forecast-card__head">
-        <div>
+      <button
+        type="button"
+        className="fide-forecast-card__head"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="fide-forecast-card__heading">
           <span className="kicker">
             <TrendingUp size={13} /> {isEs ? 'Próxima lista FIDE' : 'Next FIDE list'} · {nextMonth}
           </span>
-          <h2>
+          <strong className="fide-forecast-card__title">
             {isEs
               ? 'Elo estimado para el próximo mes'
               : 'Estimated rating for next month'}
-          </h2>
-        </div>
-        <span className="soft-badge">
-          {isEs ? 'Estimación con reglas FIDE' : 'FIDE-rules estimate'}
+          </strong>
         </span>
-      </div>
+        <span className="fide-forecast-card__head-actions">
+          <span className="soft-badge">
+            {isEs ? 'Estimación con reglas FIDE' : 'FIDE-rules estimate'}
+          </span>
+          <ChevronDown
+            size={16}
+            className={open ? 'fide-forecast-card__chevron is-open' : 'fide-forecast-card__chevron'}
+          />
+        </span>
+      </button>
 
+      {open ? (
+        <>
       <div className="fide-forecast-grid">
         {MODALITIES.map(({ key, es, en }) => {
           const modalityForecast = forecast[key]
@@ -207,6 +222,8 @@ export function FideRatingForecastCard({
             : 'Not the official value: rounding, reporting and FIDE eligibility can change it.'}
         </span>
       </div>
+        </>
+      ) : null}
     </section>
   )
 }

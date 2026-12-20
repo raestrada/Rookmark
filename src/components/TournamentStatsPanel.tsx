@@ -12,7 +12,7 @@ export function TournamentStatsPanel({
   isEs: boolean
   locale: string
 }) {
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   const stats = useMemo(() => calculateTournamentStats(players), [players])
   if (!stats.players) return null
   const totalForBars = Math.max(1, stats.players)
