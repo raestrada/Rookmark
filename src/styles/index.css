@@ -15600,3 +15600,220 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
     margin-left: 0;
   }
 }
+
+.elo-delta {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.elo-delta.is-positive {
+  color: var(--success);
+}
+
+.elo-delta.is-negative {
+  color: var(--danger);
+}
+
+.pairing-elo-projection {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.tournament-stats {
+  margin: 0 0 18px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.tournament-stats__toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tournament-stats__toggle > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tournament-stats__toggle strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.94rem;
+}
+
+.tournament-stats__toggle small {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.tournament-stats__chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.18s ease;
+}
+
+.tournament-stats__chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.tournament-stats__body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0 16px 16px;
+}
+
+.tournament-stats__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.tournament-stats__cards > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+.tournament-stats__cards span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.tournament-stats__cards strong {
+  font-size: 1.35rem;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.tournament-stats__cards small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.tournament-stats__bands h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 0 0 9px;
+  font-size: 0.88rem;
+}
+
+.tournament-stats__bands h4 small {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 0.75rem;
+}
+
+.rating-band-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rating-band {
+  display: grid;
+  grid-template-columns: 92px minmax(80px, 1fr) 72px;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.82rem;
+}
+
+.rating-band__label {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rating-band__track {
+  height: 9px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+  overflow: hidden;
+}
+
+.rating-band__fill {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.rating-band__fill.is-unrated {
+  background: var(--muted);
+}
+
+.rating-band__value {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rating-band__value small {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.tournament-stats__federations {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tournament-stats__federations > span:first-child {
+  margin-right: 3px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 680px) {
+  .tournament-stats__body {
+    padding: 0 12px 12px;
+  }
+
+  .tournament-stats__cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tournament-stats__cards strong {
+    font-size: 1.15rem;
+  }
+
+  .rating-band {
+    grid-template-columns: 82px minmax(60px, 1fr) 60px;
+    gap: 7px;
+    font-size: 0.77rem;
+  }
+}

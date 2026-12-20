@@ -279,8 +279,11 @@ describe('tournament roster snapshots', () => {
              ('fide-b','11','B, Final','b final','CHI',NULL,NULL,NULL,NULL)`)
     raw.run(`INSERT INTO tournament_players(tournament_id,player_id,rank,points,snapshot_round)
              VALUES ('t3','fide-a',1,4,4)`)
+    raw.run(`INSERT INTO tournament_pairings(id,tournament_id,round,board,white_name,black_name,result,imported_at)
+             VALUES ('p4','t3',4,1,'A, Final','B, Final','*','2026-12-19'),
+                    ('p5','t3',5,1,'A, Final','B, Final','*','2026-12-19')`)
 
-    expect(await db.pruneTournamentSnapshots('t3', [4])).toBe(true)
+    expect(await db.pruneTournamentSnapshots('t3', [4], [5])).toBe(true)
     expect(db.getTournament('t3')).toMatchObject({
       currentRound: 0,
       totalRounds: 6,
@@ -288,6 +291,7 @@ describe('tournament roster snapshots', () => {
       playersCount: 0
     })
     expect(db.listSnapshots('t3')).toHaveLength(1)
+    expect(db.listTournamentPairings('t3').map((pairing) => pairing.round)).toEqual([4])
 
     await db.importTournament(
       parsedTournament(
