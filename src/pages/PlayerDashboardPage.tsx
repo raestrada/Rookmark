@@ -65,6 +65,7 @@ import { formatStrengthTrend } from '../engine/strengthModel'
 import { estimateNextMonthFideRating } from '../engine/fideRatingForecast'
 import { buildTournamentProfile } from '../engine/tournamentProfile'
 import { FideRatingForecastCard } from '../components/FideRatingForecastCard'
+import { PlayerTournamentTools } from '../components/PlayerTournamentTools'
 import { GameListControls } from '../components/GameListControls'
 import type { TournamentHistoryPoint } from '../components/PlayerEvolutionCharts'
 import { TournamentRecord } from '../components/TournamentRecord'
@@ -2053,6 +2054,13 @@ export function PlayerDashboardPage() {
       {/* Tournament score, results & evolution charts */}
       {activeTab === 'tournaments' ? (
         <div className="player-tournaments-stack">
+          <PlayerTournamentTools
+            player={{ id: player.id, name: player.name }}
+            fideId={safeFideId}
+            tournamentCount={tournamentProfile.totalTournaments}
+            isEs={isEs}
+            onRequestFideId={() => setFideEditorOpen(true)}
+          />
           <TournamentRecord profile={tournamentProfile} pgnAvgOpponentElo={profile.avgOpponentElo} />
           <section className="evolution-subpanel">
             <div className="section-heading">

@@ -16,6 +16,46 @@ interface PlayerTournamentsResponse {
   tournaments?: ChessResultsTournamentSummary[]
 }
 
+function requestSignal(signal?: AbortSignal, timeoutMs = 45000): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
+}
+
+const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504])
+
+async function fetchWithRetry(
+  url: string,
+  init: RequestInit,
+  signal: AbortSignal | undefined,
+  label: string,
+  timeoutMs: number,
+  maxAttempts = 3
+): Promise<Response> {
+  let lastError: unknown = new Error(`${label}-fetch-failed`)
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    signal?.throwIfAborted()
+    try {
+      const response = await fetch(url, {
+        ...init,
+        signal: requestSignal(signal, timeoutMs)
+      })
+      if (response.ok) return response
+      const error = new Error(`${label}-http-${response.status}`)
+      if (!RETRYABLE_STATUSES.has(response.status) || attempt === maxAttempts - 1) {
+        throw error
+      }
+      lastError = error
+    } catch (reason) {
+      if (signal?.aborted || (reason as Error)?.name === 'AbortError') throw reason
+      if (reason instanceof Error && reason.message.startsWith(`${label}-http-`)) throw reason
+      lastError = reason
+      if (attempt === maxAttempts - 1) throw reason
+    }
+    await new Promise((resolve) => setTimeout(resolve, 650 * (attempt + 1)))
+  }
+  throw lastError
+}
+
 export function chessResultsTournamentSourceKey(tnr: string): string {
   return `chess-results-tnr-${tnr}`
 }
@@ -29,14 +69,13 @@ export async function fetchChessResultsTournamentsByFideId(
   fideId: string,
   signal?: AbortSignal
 ): Promise<ChessResultsTournamentSummary[]> {
-  const response = await fetch(
+  const response = await fetchWithRetry(
     `${ROOKMARK_PROXY_BASE}/chess-results/player-tournaments?fide=${encodeURIComponent(fideId)}`,
-    {
-      signal: signal ?? AbortSignal.timeout(30000),
-      headers: { Accept: 'application/json' }
-    }
+    { headers: { Accept: 'application/json' } },
+    signal,
+    'chess-results-tournaments',
+    30000
   )
-  if (!response.ok) throw new Error(`chess-results-tournaments-http-${response.status}`)
   const data = (await response.json()) as PlayerTournamentsResponse
   return Array.isArray(data.tournaments) ? data.tournaments : []
 }
@@ -48,16 +87,17 @@ export async function fetchChessResultsTournamentExport(
 ): Promise<ArrayBuffer> {
   if (!/^\d+$/.test(tnr)) throw new Error('invalid-tnr')
   const path = `/tnr${tnr}.aspx?lan=1&zeilen=0&turdet=YES&flag=30&prt=4&excel=2010`
-  const response = await fetch(
+  const response = await fetchWithRetry(
     `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(path)}`,
     {
-      signal: signal ?? AbortSignal.timeout(45000),
       headers: {
         Accept:
           'application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       }
-    }
+    },
+    signal,
+    'chess-results-export',
+    45000
   )
-  if (!response.ok) throw new Error(`chess-results-export-http-${response.status}`)
   return response.arrayBuffer()
 }
