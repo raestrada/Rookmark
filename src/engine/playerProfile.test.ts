@@ -309,4 +309,88 @@ describe('buildPlayerCoachingProfile time windows and evolution', () => {
     expect(weighted.evolution!.acplDelta!).toBeLessThan(-20)
     expect(weighted.evolution!.phases.opening!).toBeGreaterThan(10)
   })
+
+  it('aggregates competitive process and humanLens summaries in buildPlayerCoachingProfile', () => {
+    const player = makePlayer()
+    const g1 = makeGame('h1', player.name, 'Rival X', '0-1')
+    const base = makeAnalysis(40, 62, 74, 1)
+    const moves = base.moves.map((m) =>
+      m.ply === 11
+        ? { ...m, scoreBeforeWhite: 220, scoreAfterWhite: -300, centipawnLoss: 520, winPercentDrop: 38, classification: 'blunder' as const, phase: 'middlegame' as const }
+        : { ...m, scoreBeforeWhite: 180, scoreAfterWhite: 180, centipawnLoss: 8, winPercentDrop: 0.4, classification: 'good' as const, phase: 'middlegame' as const }
+    )
+    const enriched: FullGameAnalysis = {
+      ...base,
+      moves,
+      opening: null,
+      humanLens: {
+        version: 1,
+        analyzedAt: '2026-12-20T00:00:00Z',
+        eloGrid: [800, 1200, 1600, 2000, 2450],
+        white: {
+          evaluatedMoves: 16,
+          maiaBlitzElo: 1630,
+          maiaCeilingBlitzElo: 1920,
+          otbEquivalentElo: 1390,
+          otbCeilingElo: 1610,
+          saturatedTop: false,
+          logLikelihoodSum: [-26, -24, -22, -23, -25],
+          ceilingLogLikelihoodSum: [-22, -20, -18, -17, -18],
+          ceilingMoves: 13,
+          match1600Pct: 50,
+          matureMoves: 2,
+          creativeMoves: 1,
+          venomMoves: 1
+        },
+        black: {
+          evaluatedMoves: 16,
+          maiaBlitzElo: 1500,
+          maiaCeilingBlitzElo: 1550,
+          otbEquivalentElo: 1290,
+          otbCeilingElo: 1330,
+          saturatedTop: false,
+          logLikelihoodSum: [-28, -26, -25, -26, -29],
+          ceilingLogLikelihoodSum: [-24, -22, -21, -22, -24],
+          ceilingMoves: 13,
+          match1600Pct: 44,
+          matureMoves: 0,
+          creativeMoves: 0,
+          venomMoves: 0
+        },
+        moves: [
+          {
+            ply: 16,
+            moveNumber: 8,
+            color: 'w',
+            san: 'f3',
+            uci: 'f2f3',
+            probAt1200: 0.03,
+            probAt1600: 0.09,
+            probAt2450: 0.24,
+            maturityRatio: 8,
+            humanWinPctAfter: 62,
+            sfWinPctAfter: 46,
+            practicalVenom: 16,
+            tags: ['mature', 'creative', 'venom']
+          }
+        ]
+      }
+    }
+
+    const analyses = new Map([['h1', { depth: 12, analyzedAt: '2026-12-20T00:00:00Z', analysis: enriched }]])
+    const profile = buildPlayerCoachingProfile(player, [g1], analyses, { window: 'all' })
+
+    expect(profile.process.advantagedGames).toBe(1)
+    expect(profile.process.advantageRate).toBe(100)
+    expect(profile.process.letSlipGames).toBe(1)
+    expect(profile.process.blunderAnatomy.byContext.winning).toBe(1)
+    expect(profile.process.blunderTaxCp).toBeGreaterThan(20)
+    expect(profile.humanLens).not.toBeNull()
+    expect(profile.humanLens!.auditedGames).toBe(1)
+    expect(profile.humanLens!.matureMoves).toBe(2)
+    expect(profile.humanLens!.creativeMoves).toBe(1)
+    expect(profile.humanLens!.venomMoves).toBe(1)
+    expect(profile.humanLens!.featuredMoves[0].san).toBe('f3')
+    expect(profile.humanLens!.otbCeilingElo!).toBeGreaterThan(profile.humanLens!.otbEquivalentElo!)
+  })
 })

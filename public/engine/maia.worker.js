@@ -256,6 +256,41 @@ self.onmessage = async (event) => {
         )
         break
       }
+
+      case 'inference-batch': {
+        if (!session) {
+          throw new Error('Maia model is not initialized')
+        }
+        const batchSize = Number(msg.batchSize || 0)
+        if (!Number.isInteger(batchSize) || batchSize <= 0) {
+          throw new Error('Invalid Maia batchSize')
+        }
+        const ORT = ensureOrt()
+        const feeds = {
+          tokens: new ORT.Tensor('float32', new Float32Array(msg.tokens), [batchSize, 64, 12]),
+          elo_self: new ORT.Tensor('float32', new Float32Array(msg.eloSelf), [batchSize]),
+          elo_oppo: new ORT.Tensor('float32', new Float32Array(msg.eloOppo), [batchSize])
+        }
+        const out = await session.run(feeds)
+        const logitsMove = new Float32Array(out.logits_move.data)
+        const logitsValue = new Float32Array(out.logits_value.data)
+        feeds.tokens?.dispose?.()
+        feeds.elo_self?.dispose?.()
+        feeds.elo_oppo?.dispose?.()
+        out.logits_move?.dispose?.()
+        out.logits_value?.dispose?.()
+        postMessage(
+          {
+            type: 'inference-batch-result',
+            id: msg.id,
+            batchSize,
+            logitsMove: logitsMove.buffer,
+            logitsValue: logitsValue.buffer
+          },
+          [logitsMove.buffer, logitsValue.buffer]
+        )
+        break
+      }
     }
   } catch (err) {
     postMessage({

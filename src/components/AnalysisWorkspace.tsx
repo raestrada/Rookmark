@@ -55,6 +55,8 @@ import {
   type FullGameAnalysis
 } from '../engine/analysis'
 import { detectOpening, getBookPlyCount } from '../engine/openings'
+import { MaiaEngine, type MaiaSnapshot } from '../engine/maiaEngine'
+import { analyzeGameHumanLens, type HumanMoveInsight, type HumanMoveTag } from '../engine/humanLens'
 import { findLichessMasterGame, type LichessMasterMatch } from '../lib/lichess'
 import { Chessboard, EvaluationBar, type BoardArrow } from './Chessboard'
 import { GameAiCommentator } from './GameAiCommentator'
@@ -152,8 +154,13 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const { db, refresh, revision } = useDatabase()
   const { showToast } = useToast()
   const engineRef = useRef<StockfishEngine | null>(null)
+  const maiaRef = useRef<MaiaEngine | null>(null)
+  const humanLensStopRef = useRef(false)
   const stopRef = useRef(false)
   const [engineState, setEngineState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [humanLensBusy, setHumanLensBusy] = useState(false)
+  const [humanLensStage, setHumanLensStage] = useState<'idle' | 'downloading' | 'running'>('idle')
+  const [humanLensPct, setHumanLensPct] = useState(0)
   const [currentPly, setCurrentPly] = useState(0)
   const [boardOrientation, setBoardOrientation] = useState<'white' | 'black'>('white')
   const [evaluation, setEvaluation] = useState<{ fen: string; data: EngineEvaluation } | null>(null)
@@ -224,9 +231,121 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
 
   useEffect(() => {
     return () => {
+      humanLensStopRef.current = true
+      maiaRef.current?.destroy()
+      maiaRef.current = null
       posSearchAbortRef.current?.abort()
     }
   }, [])
+
+  const humanMoveMap = useMemo(() => {
+    const map = new Map<number, HumanMoveInsight>()
+    for (const m of analysis?.humanLens?.moves ?? []) {
+      map.set(m.ply, m)
+    }
+    return map
+  }, [analysis?.humanLens])
+
+  const humanBadgeTitle = (hm: HumanMoveInsight): string => {
+    const parts: string[] = []
+    if (hm.tags.includes('mature')) {
+      parts.push(
+        isEs
+          ? `Madura: 1200=${Math.round(hm.probAt1200 * 100)}% → 2450=${Math.round(hm.probAt2450 * 100)}% (${hm.maturityRatio}x)`
+          : `Mature: 1200=${Math.round(hm.probAt1200 * 100)}% → 2450=${Math.round(hm.probAt2450 * 100)}% (${hm.maturityRatio}x)`
+      )
+    }
+    if (hm.tags.includes('creative')) {
+      parts.push(
+        isEs
+          ? `Creativa: solo ${Math.round(hm.probAt1200 * 100)}% a 1200 la ve`
+          : `Creative: only ${Math.round(hm.probAt1200 * 100)}% at 1200 find it`
+      )
+    }
+    if (hm.tags.includes('venom') && hm.practicalVenom !== null) {
+      parts.push(
+        isEs
+          ? `Veneno práctico: +${hm.practicalVenom}% presión humana vs Stockfish`
+          : `Practical venom: +${hm.practicalVenom}% human pressure vs Stockfish`
+      )
+    }
+    return parts.join(' · ')
+  }
+
+  const humanTagGlyph = (tag: HumanMoveTag) => (tag === 'mature' ? '✦' : tag === 'creative' ? '◆' : '▲')
+
+  const ensureMaiaReady = async (maia: MaiaEngine): Promise<void> => {
+    let downloadStarted = false
+    await new Promise<void>((resolve, reject) => {
+      const unsub = maia.subscribe((snap: MaiaSnapshot) => {
+        if (snap.status === 'ready') {
+          unsub()
+          resolve()
+        } else if (snap.status === 'error') {
+          unsub()
+          reject(new Error(snap.error || 'Maia init error'))
+        } else if (snap.status === 'no-cache' && !downloadStarted) {
+          downloadStarted = true
+          setHumanLensStage('downloading')
+          setHumanLensPct(0)
+          maia.download()
+        } else if (snap.status === 'downloading') {
+          setHumanLensStage('downloading')
+          setHumanLensPct(snap.progress)
+        }
+      })
+      const cur = maia.getSnapshot()
+      if (cur.status === 'idle' || cur.status === 'error') {
+        maia.init()
+      }
+    })
+  }
+
+  const runHumanLensAudit = async () => {
+    if (!analysis || humanLensBusy) return
+    humanLensStopRef.current = false
+    setHumanLensBusy(true)
+    setHumanLensStage('running')
+    setHumanLensPct(0)
+    try {
+      if (!maiaRef.current) {
+        maiaRef.current = new MaiaEngine()
+      }
+      await ensureMaiaReady(maiaRef.current)
+      if (humanLensStopRef.current) return
+      setHumanLensStage('running')
+      setHumanLensPct(0)
+      const lens = await analyzeGameHumanLens(maiaRef.current, analysis, {
+        bookPlies,
+        timeControl: game.timeControl ?? 'standard',
+        onProgress: (done, total) => setHumanLensPct(total > 0 ? Math.round((done / total) * 100) : 0),
+        shouldStop: () => humanLensStopRef.current
+      })
+      const updated: FullGameAnalysis = { ...analysis, humanLens: lens }
+      await db.saveGameAnalysis(game.id, analysisMeta?.depth ?? analysis.depth ?? depth, updated)
+      setAnalysis(updated)
+      showToast(
+        isEs
+          ? 'Lente Humano Maia-3 guardado en SQLite.'
+          : 'Maia-3 Human Lens saved to SQLite.',
+        'success'
+      )
+    } catch (error) {
+      if (String((error as Error)?.message) !== 'human-lens-stopped') {
+        console.error(error)
+        showToast(
+          isEs
+            ? 'No se pudo completar el análisis Maia-3.'
+            : 'Could not complete Maia-3 analysis.',
+          'error'
+        )
+      }
+    } finally {
+      setHumanLensBusy(false)
+      setHumanLensStage('idle')
+      setHumanLensPct(0)
+    }
+  }
 
   const closePositionSearch = () => {
     posSearchAbortRef.current?.abort()
@@ -1313,6 +1432,16 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                                 {DISPLAY_MOVE_GLYPH[wCat]}
                               </em>
                             ) : null}
+                            {(() => {
+                              const hm = humanMoveMap.get(pair.white!.ply)
+                              if (!hm || hm.tags.length === 0) return null
+                              const lead = hm.tags[0]
+                              return (
+                                <em className={`human-tag human-tag--${lead}`} title={humanBadgeTitle(hm)}>
+                                  {humanTagGlyph(lead)}
+                                </em>
+                              )
+                            })()}
                             {pair.white.analyzed ? (
                               <small>{formatEvaluation(pair.white.analyzed.scoreAfterWhite ?? pair.white.analyzed.scoreBeforeWhite)}</small>
                             ) : null}
@@ -1336,6 +1465,16 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                                 {DISPLAY_MOVE_GLYPH[bCat]}
                               </em>
                             ) : null}
+                            {(() => {
+                              const hm = humanMoveMap.get(pair.black!.ply)
+                              if (!hm || hm.tags.length === 0) return null
+                              const lead = hm.tags[0]
+                              return (
+                                <em className={`human-tag human-tag--${lead}`} title={humanBadgeTitle(hm)}>
+                                  {humanTagGlyph(lead)}
+                                </em>
+                              )
+                            })()}
                             {pair.black.analyzed ? (
                               <small>{formatEvaluation(pair.black.analyzed.scoreAfterWhite ?? pair.black.analyzed.scoreBeforeWhite)}</small>
                             ) : null}
@@ -1461,6 +1600,129 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                       </div>
                     ))}
                   </div>
+
+                  <section className="human-lens-panel">
+                    <div className="human-lens-panel__head">
+                      <div>
+                        <span className="kicker">Maia-3 ONNX · {isEs ? 'Lente Humano' : 'Human Lens'}</span>
+                        <h4>{isEs ? 'Comprensión humana y jugadas destacadas' : 'Human understanding & highlights'}</h4>
+                      </div>
+                      {!humanLensBusy ? (
+                        <button
+                          type="button"
+                          className="button button--outline button--sm"
+                          onClick={runHumanLensAudit}
+                        >
+                          <Sparkles size={13} />
+                          {analysis.humanLens
+                            ? isEs ? 'Recalcular' : 'Recompute'
+                            : isEs ? 'Auditar con Maia-3 (~3 s)' : 'Audit with Maia-3 (~3s)'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="button button--outline button--sm"
+                          onClick={() => {
+                            humanLensStopRef.current = true
+                          }}
+                        >
+                          <Square size={12} /> {isEs ? 'Detener' : 'Stop'}
+                        </button>
+                      )}
+                    </div>
+
+                    {humanLensBusy ? (
+                      <div className="human-lens-progress">
+                        <div className="human-lens-progress__meta">
+                          <span>
+                            {humanLensStage === 'downloading'
+                              ? isEs ? 'Descargando modelo Maia-3 (45 MB, una sola vez)…' : 'Downloading Maia-3 model (45 MB, once)…'
+                              : isEs ? 'Evaluando jugadas en Maia-3…' : 'Evaluating moves with Maia-3…'}
+                          </span>
+                          <strong>{humanLensPct}%</strong>
+                        </div>
+                        <div className="progress-track">
+                          <span style={{ width: `${Math.max(2, humanLensPct)}%` }} />
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {analysis.humanLens ? (
+                      <>
+                        <div className="human-lens-sides">
+                          {(
+                            [
+                              { label: intl.formatMessage({ id: 'analysis.white' }), data: analysis.humanLens.white },
+                              { label: intl.formatMessage({ id: 'analysis.black' }), data: analysis.humanLens.black }
+                            ] as const
+                          ).map(({ label, data }) => (
+                            <article className="human-lens-side" key={label}>
+                              <span className="human-lens-side__label">{label}</span>
+                              <strong>
+                                {data.saturatedTop
+                                  ? '≥1900'
+                                  : data.otbEquivalentElo !== null
+                                    ? `~${data.otbEquivalentElo}`
+                                    : '—'}
+                                {data.otbCeilingElo !== null && !data.saturatedTop ? (
+                                  <small className="human-lens-side__ceil">
+                                    {isEs ? 'Techo' : 'Ceil'} {data.otbCeilingElo}
+                                  </small>
+                                ) : null}
+                              </strong>
+                              <div className="human-lens-side__tags">
+                                {data.saturatedTop ? (
+                                  <span className="human-chip">{isEs ? 'Techo Maia' : 'Maia ceiling'}</span>
+                                ) : null}
+                                <span className="human-chip human-chip--mature">✦ {data.matureMoves}</span>
+                                <span className="human-chip human-chip--creative">◆ {data.creativeMoves}</span>
+                                <span className="human-chip human-chip--venom">▲ {data.venomMoves}</span>
+                              </div>
+                            </article>
+                          ))}
+                        </div>
+
+                        {(() => {
+                          const gems = analysis.humanLens!.moves.filter((m) => m.tags.length > 0).slice(0, 8)
+                          if (!gems.length) return null
+                          return (
+                            <div className="human-gems-row">
+                              {gems.map((m) => {
+                                const lead = m.tags[0]
+                                const detail =
+                                  lead === 'venom' && m.practicalVenom !== null
+                                    ? `+${m.practicalVenom}%`
+                                    : `${Math.round(m.probAt1200 * 100)}→${Math.round(m.probAt2450 * 100)}%`
+                                return (
+                                  <button
+                                    type="button"
+                                    key={m.ply}
+                                    className={`human-gem-btn human-gem-btn--${lead}`}
+                                    onClick={() => setCurrentPly(m.ply)}
+                                    title={humanBadgeTitle(m)}
+                                  >
+                                    <em>{humanTagGlyph(lead)}</em>
+                                    <strong>
+                                      {m.moveNumber}
+                                      {m.color === 'w' ? '.' : '…'}
+                                      {m.san}
+                                    </strong>
+                                    <small>{detail}</small>
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          )
+                        })()}
+                      </>
+                    ) : !humanLensBusy ? (
+                      <p className="human-lens-panel__hint">
+                        {isEs
+                          ? 'Cruza Stockfish (verdad objetiva) con Maia-3 (expectativa humana 600–2600) para detectar jugadas maduras, creativas y presión práctica.'
+                          : 'Cross-references Stockfish (objective truth) with Maia-3 (human expectation 600–2600) to highlight mature, creative, and high-pressure moves.'}
+                      </p>
+                    ) : null}
+                  </section>
                 </>
               ) : (
                 <div className="empty-state empty-state--compact">

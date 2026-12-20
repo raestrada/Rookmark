@@ -241,6 +241,27 @@ export function decodeMaiaOutputs(
   return { moves, wdlWhite }
 }
 
+export function decodeMaiaBatchOutputs(
+  logitsMoveBatch: Float32Array,
+  logitsValueBatch: Float32Array,
+  encodedBatch: Array<{ isMirrored: boolean; legalIndices: MaiaLegalCandidate[] }>
+): MaiaEvaluation[] {
+  const results: MaiaEvaluation[] = []
+  for (let i = 0; i < encodedBatch.length; i += 1) {
+    const item = encodedBatch[i]
+    if (item.legalIndices.length === 0) {
+      results.push({ moves: [], wdlWhite: { whiteWin: 0, draw: 1, blackWin: 0 } })
+      continue
+    }
+    const moveStart = i * MAIA_MOVE_SPACE_SIZE
+    const valStart = i * 3
+    const logitsMove = logitsMoveBatch.subarray(moveStart, moveStart + MAIA_MOVE_SPACE_SIZE)
+    const logitsValue = logitsValueBatch.subarray(valStart, valStart + 3)
+    results.push(decodeMaiaOutputs(logitsMove, logitsValue, item.legalIndices, item.isMirrored))
+  }
+  return results
+}
+
 interface PendingEval {
   resolve: (value: { logitsMove: Float32Array; logitsValue: Float32Array }) => void
   reject: (reason: Error) => void
@@ -336,7 +357,10 @@ export class MaiaEngine {
         } else {
           this.updateSnapshot({ status: 'error', error: message })
         }
-      } else if (msg.type === 'inference-result' && typeof msg.id === 'number') {
+      } else if (
+        (msg.type === 'inference-result' || msg.type === 'inference-batch-result') &&
+        typeof msg.id === 'number'
+      ) {
         const entry = this.pending.get(msg.id)
         if (entry && msg.logitsMove && msg.logitsValue) {
           this.pending.delete(msg.id)
@@ -423,6 +447,93 @@ export class MaiaEngine {
       })
       this.scheduleIdleSuspend()
       return decodeMaiaOutputs(raw.logitsMove, raw.logitsValue, legalIndices, isMirrored)
+    })
+    this.queue = task.catch(() => undefined)
+    return task
+  }
+
+  evaluateBatch(
+    items: Array<{ fen: string; eloSelf: number; eloOppo: number }>,
+    chunkSize = 20
+  ): Promise<MaiaEvaluation[]> {
+    this.clearIdleTimer()
+    const task = this.queue.then(async () => {
+      if (items.length === 0) return []
+      if (this.snapshot.status !== 'ready') {
+        throw new Error('Maia model is not ready yet.')
+      }
+      const worker = this.ensureWorker()
+      const safeChunk = Math.max(1, Math.min(64, Math.floor(chunkSize)))
+      const results: MaiaEvaluation[] = new Array(items.length)
+      const emptyEval: MaiaEvaluation = { moves: [], wdlWhite: { whiteWin: 0, draw: 1, blackWin: 0 } }
+
+      const runnable: Array<{
+        outIndex: number
+        tokens: Float32Array
+        isMirrored: boolean
+        legalIndices: MaiaLegalCandidate[]
+        eloSelf: number
+        eloOppo: number
+      }> = []
+
+      for (let i = 0; i < items.length; i += 1) {
+        const entry = items[i]
+        const encoded = encodeFenToMaiaTokens(entry.fen)
+        if (encoded.legalIndices.length === 0) {
+          results[i] = emptyEval
+        } else {
+          runnable.push({
+            outIndex: i,
+            tokens: encoded.tokens,
+            isMirrored: encoded.isMirrored,
+            legalIndices: encoded.legalIndices,
+            eloSelf: entry.eloSelf,
+            eloOppo: entry.eloOppo
+          })
+        }
+      }
+
+      for (let start = 0; start < runnable.length; start += safeChunk) {
+        const slice = runnable.slice(start, start + safeChunk)
+        const bsz = slice.length
+        const tokensPacked = new Float32Array(bsz * 64 * 12)
+        const eloSelfPacked = new Float32Array(bsz)
+        const eloOppoPacked = new Float32Array(bsz)
+
+        for (let b = 0; b < bsz; b += 1) {
+          tokensPacked.set(slice[b].tokens, b * 64 * 12)
+          eloSelfPacked[b] = slice[b].eloSelf
+          eloOppoPacked[b] = slice[b].eloOppo
+        }
+
+        const id = ++this.reqSeq
+        const raw = await new Promise<{ logitsMove: Float32Array; logitsValue: Float32Array }>((resolve, reject) => {
+          this.pending.set(id, { resolve, reject })
+          worker.postMessage(
+            {
+              type: 'inference-batch',
+              id,
+              batchSize: bsz,
+              tokens: tokensPacked.buffer,
+              eloSelf: eloSelfPacked.buffer,
+              eloOppo: eloOppoPacked.buffer
+            },
+            [tokensPacked.buffer, eloSelfPacked.buffer, eloOppoPacked.buffer]
+          )
+        })
+
+        const decoded = decodeMaiaBatchOutputs(
+          raw.logitsMove,
+          raw.logitsValue,
+          slice.map((s) => ({ isMirrored: s.isMirrored, legalIndices: s.legalIndices }))
+        )
+        for (let b = 0; b < bsz; b += 1) {
+          results[slice[b].outIndex] = decoded[b]
+        }
+      }
+
+      this.scheduleIdleSuspend()
+      return results
     })
     this.queue = task.catch(() => undefined)
     return task

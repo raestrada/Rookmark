@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   MAIA_MOVE_SPACE_SIZE,
+  decodeMaiaBatchOutputs,
   decodeMaiaOutputs,
   encodeFenToMaiaTokens,
   maiaIndexToUci,
@@ -73,5 +74,32 @@ describe('maiaEngine', () => {
     // Black win probability should be highest since isMirrored=true and pWin was highest
     expect(decoded.wdlWhite.blackWin).toBeGreaterThan(0.85)
     expect(decoded.wdlWhite.whiteWin + decoded.wdlWhite.draw + decoded.wdlWhite.blackWin).toBeCloseTo(1.0, 5)
+  })
+
+  it('decodes batched Maia outputs across mixed White and Black positions', () => {
+    const startpos = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+    const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+    const encW = encodeFenToMaiaTokens(startpos)
+    const encB = encodeFenToMaiaTokens(afterE4)
+
+    const logitsMoveBatch = new Float32Array(2 * MAIA_MOVE_SPACE_SIZE).fill(-6)
+    logitsMoveBatch[uciToMaiaIndex('e2e4')!] = 5.0
+    logitsMoveBatch[MAIA_MOVE_SPACE_SIZE + uciToMaiaIndex(mirrorMoveUci('c7c5'))!] = 4.5
+
+    const logitsValueBatch = new Float32Array([
+      -1, 0, 3, // White winning
+      -1, 0, 3  // Black (STM, mirrored) winning
+    ])
+
+    const decoded = decodeMaiaBatchOutputs(logitsMoveBatch, logitsValueBatch, [
+      { isMirrored: encW.isMirrored, legalIndices: encW.legalIndices },
+      { isMirrored: encB.isMirrored, legalIndices: encB.legalIndices }
+    ])
+
+    expect(decoded).toHaveLength(2)
+    expect(decoded[0].moves[0].uci).toBe('e2e4')
+    expect(decoded[0].wdlWhite.whiteWin).toBeGreaterThan(0.85)
+    expect(decoded[1].moves[0].uci).toBe('c7c5')
+    expect(decoded[1].wdlWhite.blackWin).toBeGreaterThan(0.85)
   })
 })

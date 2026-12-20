@@ -116,6 +116,28 @@ const profile: PlayerCoachingProfile = {
     { eco: 'C50', name: 'Italian Game', family: 'open', games: 4, wins: 2, draws: 1, losses: 1, scorePercent: 62.5, avgAccuracy: 84 }
   ],
   repertoireBlack: [],
+  process: {
+    trimmedAcpl85: 15.4,
+    blunderTaxCp: 34.8,
+    medianCpl: 2,
+    cleanMoveRate: 84.3,
+    robustAccuracy85: 89.2,
+    ceilingSfElo: 1730,
+    growthGapElo: 225,
+    advantagedGames: 11,
+    advantageRate: 61,
+    convertedWins: 7,
+    conversionRate: 64,
+    letSlipGames: 3,
+    blunderAnatomy: {
+      total: 10,
+      byPhase: { opening: 1, middlegame: 8, endgame: 1 },
+      byContext: { winning: 4, equal: 4, losing: 2 }
+    },
+    coachDiagnosisEs: null,
+    coachDiagnosisEn: null
+  },
+  humanLens: null,
   games: [
     {
       game: {
