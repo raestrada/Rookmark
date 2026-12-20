@@ -43,6 +43,7 @@ import {
   formatNumber,
   formatScore,
   normalizeName,
+  playerId,
   safeExternalUrl
 } from '../lib/utils'
 import {
@@ -69,6 +70,7 @@ import {
 import { cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
 import { ageGroupFromAge, ageGroupLabel } from '../lib/age'
 import { updateTournamentFromChessResults } from '../lib/tournamentUpdates'
+import { computeRoundPerformance, performanceForPlayer } from '../engine/roundPerformance'
 import { ImportDialog } from '../components/ImportDialog'
 import { Modal } from '../components/Modal'
 import { LoadingState } from '../components/LoadingState'
@@ -509,6 +511,28 @@ export function TournamentPage() {
           : 0
       ),
     [pairings, eloRoster, snapshotOpen]
+  )
+  const standingsPerformance = useMemo(
+    () =>
+      computeRoundPerformance(
+        pairings,
+        players,
+        tournament?.currentRound && tournament.currentRound > 0 ? tournament.currentRound : null
+      ),
+    [pairings, players, tournament?.currentRound]
+  )
+  const snapshotPerformance = useMemo(
+    () =>
+      computeRoundPerformance(
+        pairings,
+        players,
+        snapshotOpen
+          ? snapshotOpen.isFinal
+            ? null
+            : snapshotOpen.round ?? null
+          : 0
+      ),
+    [pairings, players, snapshotOpen]
   )
   const formatSignedElo = (value: number | null): string => {
     if (value === null) return '—'
@@ -1303,6 +1327,8 @@ export function TournamentPage() {
                       const isFollowing = followed.has(player.id)
                       const isPrimary = primaryFavoriteId === player.id
                       const eloDelta = eloChangeForPlayer(standingsEloChanges, player)
+                      const performance =
+                        player.performance ?? performanceForPlayer(standingsPerformance, player)
                       return (
                       <tr key={player.id} className={isPrimary ? 'is-primary-favorite-row' : isFollowing ? 'is-followed-row' : undefined}>
                         <td>
@@ -1343,7 +1369,7 @@ export function TournamentPage() {
                         <td>
                           <span className={eloDeltaClass(eloDelta)}>{formatSignedElo(eloDelta)}</span>
                         </td>
-                        <td>{formatNumber(player.performance, locale)}</td>
+                        <td>{formatNumber(performance, locale)}</td>
                         <td>
                           <button
                             className={`follow-button ${isFollowing ? 'is-following' : ''}`}
@@ -1474,6 +1500,12 @@ export function TournamentPage() {
               <tbody>
                 {snapshotPager.pagedItems.map((player, index) => {
                   const eloDelta = eloChangeForPlayer(snapshotEloChanges, { name: player.name })
+                  const performance =
+                    player.performance ??
+                    performanceForPlayer(snapshotPerformance, {
+                      id: playerId(player.fideId, player.name, player.federation, player.birthYear),
+                      name: player.name
+                    })
                   return (
                     <tr key={`${player.name}-${player.fideId ?? index}`}>
                       <td>{player.rank ?? '—'}</td>
@@ -1495,7 +1527,7 @@ export function TournamentPage() {
                       <td>
                         <span className={eloDeltaClass(eloDelta)}>{formatSignedElo(eloDelta)}</span>
                       </td>
-                      <td>{formatNumber(player.performance, locale)}</td>
+                      <td>{formatNumber(performance, locale)}</td>
                       <td>{player.board ?? '—'}</td>
                     </tr>
                   )
