@@ -319,5 +319,11 @@ describe('tournament roster snapshots', () => {
     })
     expect(db.getTournamentPlayers('t3')).toHaveLength(2)
     expect(db.getTournamentPlayers('t3').every((player) => player.points === null)).toBe(true)
+    expect(
+      db.getPlayerPairingHistory('fide-a').map((pairing) => ({
+        round: pairing.round,
+        result: pairing.result
+      }))
+    ).toEqual([{ round: 4, result: '*' }])
   })
 })

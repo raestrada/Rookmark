@@ -37,7 +37,14 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import { useActivity } from '../contexts/ActivityContext'
 import { useBusyTask } from '../contexts/BusyContext'
-import type { FollowedPlayer, Game, GamePhase, GameTimeControlFilter, PlayerClub } from '../types'
+import type {
+  FollowedPlayer,
+  Game,
+  GamePhase,
+  GameTimeControlFilter,
+  PlayerClub,
+  PlayerPairingHistory
+} from '../types'
 import { createFrameBudget, paintFrame } from '../lib/asyncYield'
 import { buildReplay } from '../lib/pgn'
 import { cx, formatDate, formatDuration, formatNumber } from '../lib/utils'
@@ -55,7 +62,9 @@ import {
   type ProfileTimeWindow
 } from '../engine/playerProfile'
 import { formatStrengthTrend } from '../engine/strengthModel'
+import { estimateNextMonthFideRating } from '../engine/fideRatingForecast'
 import { buildTournamentProfile } from '../engine/tournamentProfile'
+import { FideRatingForecastCard } from '../components/FideRatingForecastCard'
 import { GameListControls } from '../components/GameListControls'
 import type { TournamentHistoryPoint } from '../components/PlayerEvolutionCharts'
 import { TournamentRecord } from '../components/TournamentRecord'
@@ -134,6 +143,7 @@ export function PlayerDashboardPage() {
   const [totalGameCount, setTotalGameCount] = useState(0)
   const [gamesPageLoading, setGamesPageLoading] = useState(false)
   const [tournamentHistory, setTournamentHistory] = useState<TournamentHistoryPoint[]>([])
+  const [ratingPairings, setRatingPairings] = useState<PlayerPairingHistory[]>([])
   const [clubs, setClubs] = useState<PlayerClub[]>([])
   const [activeTab, setActiveTab] = useState<'overview' | 'tournaments' | 'games' | 'openings' | 'trainer' | 'prep'>('overview')
   const [prepSubMode, setPrepSubMode] = useState<'match' | 'ai'>('match')
@@ -242,6 +252,7 @@ export function PlayerDashboardPage() {
           setGames(playerGames)
           setAnalyses(analysesMap)
           setTournamentHistory(db.getPlayerTournamentHistory(found.id))
+          setRatingPairings(db.getPlayerPairingHistory(found.id))
           setClubs(db.getPlayerClubs(found.id))
           const savedFide = db.getPlayerFideProfile(found.id)
           setFideProfile(savedFide)
@@ -256,6 +267,7 @@ export function PlayerDashboardPage() {
         } else {
           setGames([])
           setTournamentHistory([])
+          setRatingPairings([])
           setClubs([])
           setAnalyses(new Map())
           setFideProfile(null)
@@ -482,6 +494,35 @@ export function PlayerDashboardPage() {
         birthYear: fideProfile?.birthYear ?? player?.birthYear ?? null
       }),
     [profile, fideProfile, tournamentProfile.averagePerformance, tournamentHistory, player?.birthYear]
+  )
+
+  const nextMonthForecast = useMemo(
+    () =>
+      estimateNextMonthFideRating({
+        player: {
+          id: player?.id ?? '',
+          name: player?.name ?? '',
+          birthYear: fideProfile?.birthYear ?? player?.birthYear ?? null
+        },
+        profile: fideProfile
+          ? {
+              standard: fideProfile.standard,
+              rapid: fideProfile.rapid,
+              blitz: fideProfile.blitz
+            }
+          : null,
+        tournaments: tournamentHistory,
+        pairings: ratingPairings,
+        now: new Date()
+      }),
+    [
+      player?.id,
+      player?.name,
+      player?.birthYear,
+      fideProfile,
+      tournamentHistory,
+      ratingPairings
+    ]
   )
 
   const defaultTabSetRef = useRef(false)
@@ -1270,6 +1311,14 @@ export function PlayerDashboardPage() {
           </div>
         </div>
       </header>
+
+      {player && (safeFideId || fideProfile || nextMonthForecast.hasAnyGames || tournamentHistory.length > 0) ? (
+        <FideRatingForecastCard
+          forecast={nextMonthForecast}
+          isEs={isEs}
+          locale={locale}
+        />
+      ) : null}
 
       {activeTab !== 'tournaments' ? (
         <div className="time-control-toolbar">

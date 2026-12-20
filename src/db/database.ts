@@ -27,6 +27,7 @@ import type {
   PlayerDedupeResult,
   PlayerFilters,
   PlayerInfoFilter,
+  PlayerPairingHistory,
   Tournament,
   TournamentPairing,
   TournamentPlayer,
@@ -4738,6 +4739,56 @@ export class RookmarkDatabase {
         federation: row.federation ?? null
       }
     })
+  }
+
+  getPlayerPairingHistory(playerIdValue: string): PlayerPairingHistory[] {
+    const rows = this.query<{
+      id: string
+      tournament_id: string
+      tournament_name: string
+      date_text: string | null
+      round: number
+      board: number | null
+      white_name: string
+      black_name: string
+      white_rating: number | null
+      black_rating: number | null
+      white_player_id: string | null
+      black_player_id: string | null
+      result: string
+    }>(
+      `SELECT p.id, p.tournament_id, t.name AS tournament_name, t.date_text,
+              p.round, p.board, p.white_name, p.black_name, p.white_rating, p.black_rating,
+              p.white_player_id, p.black_player_id, p.result
+       FROM tournament_pairings p
+       JOIN tournaments t ON t.id = p.tournament_id
+       JOIN tournament_players tp ON tp.tournament_id = p.tournament_id AND tp.player_id = ?
+       JOIN players pl ON pl.id = tp.player_id
+       WHERE p.round > 0
+         AND (
+           p.white_player_id = tp.player_id
+           OR p.black_player_id = tp.player_id
+           OR p.white_name = pl.name
+           OR p.black_name = pl.name
+         )
+       ORDER BY t.date_text DESC, p.round ASC, p.board ASC`,
+      [playerIdValue]
+    )
+    return rows.map((row) => ({
+      id: row.id,
+      tournamentId: row.tournament_id,
+      tournamentName: row.tournament_name,
+      dateText: row.date_text ?? null,
+      round: row.round,
+      board: row.board ?? null,
+      whiteName: row.white_name,
+      blackName: row.black_name,
+      whiteRating: row.white_rating ?? null,
+      blackRating: row.black_rating ?? null,
+      whitePlayerId: row.white_player_id ?? null,
+      blackPlayerId: row.black_player_id ?? null,
+      result: row.result
+    }))
   }
 
   gamesForPlayer(playerIdValue: string, limit?: number): Game[] {

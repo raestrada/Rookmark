@@ -359,6 +359,22 @@ export interface TournamentPairing extends ParsedPairing {
   importedAt: string
 }
 
+export interface PlayerPairingHistory {
+  id: string
+  tournamentId: string
+  tournamentName: string
+  dateText: string | null
+  round: number
+  board: number | null
+  whiteName: string
+  blackName: string
+  whiteRating: number | null
+  blackRating: number | null
+  whitePlayerId: string | null
+  blackPlayerId: string | null
+  result: string
+}
+
 export interface PlayerFilters {
   query: string
   minAge: string
