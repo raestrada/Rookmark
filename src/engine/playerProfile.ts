@@ -5,6 +5,16 @@ import { enrichGameAnalysis, isAnalysisEnriched, type FullGameAnalysis } from '.
 import { classifyPlayerArchetype, type PlayerArchetype } from './playerArchetype'
 import type { OpeningFamily } from './openings'
 import {
+  computePlayerCompetitiveProcess,
+  estimateMaiaEloFromLogLikelihood,
+  maiaBlitzToOtbElo,
+  MAIA_LENS_ELO_GRID,
+  type FeaturedHumanMove,
+  type PlayerCompetitiveProcess,
+  type PlayerHumanLensSummary,
+  type ProcessGameInput
+} from './humanLens'
+import {
   computeGameRecencyWeight,
   computeRecencyWeightedStockfishElo,
   estimateEloFromAcpl,
@@ -209,6 +219,8 @@ export interface PlayerCoachingProfile {
   timeWindow?: ProfileTimeWindow
   evolution?: ProfileEvolutionDeltas | null
   unfilteredTotalGames?: number
+  process: PlayerCompetitiveProcess
+  humanLens: PlayerHumanLensSummary | null
 }
 
 function nameTokens(name: string): string[] {
@@ -400,6 +412,17 @@ export function buildPlayerCoachingProfile(
 
   const summaries: Array<PlayerGameSummary & { weight: number }> = []
   const allDatedSamples: DatedAnalyzedSample[] = []
+  const processInputs: ProcessGameInput[] = []
+  const hlLlSum = MAIA_LENS_ELO_GRID.map(() => 0)
+  const hlCeilLlSum = MAIA_LENS_ELO_GRID.map(() => 0)
+  let hlAuditedGames = 0
+  let hlEvaluatedMoves = 0
+  let hlCeilingMoves = 0
+  let hlMatched1600 = 0
+  let hlMature = 0
+  let hlCreative = 0
+  let hlVenom = 0
+  const hlFeatured: FeaturedHumanMove[] = []
 
   const phaseAccs: Record<GamePhase, WeightedValue[]> = { opening: [], middlegame: [], endgame: [] }
   const phaseAcpls: Record<GamePhase, WeightedValue[]> = { opening: [], middlegame: [], endgame: [] }
@@ -541,6 +564,52 @@ export function buildPlayerCoachingProfile(
 
       if (enriched.reachedPhase) {
         reachedDistribution[enriched.reachedPhase] += 1
+      }
+
+      processInputs.push({
+        side,
+        outcome,
+        acpl,
+        moves: enriched.moves
+      })
+
+      if (enriched.humanLens) {
+        const sideLens = isWhite ? enriched.humanLens.white : enriched.humanLens.black
+        if (sideLens.evaluatedMoves > 0) {
+          hlAuditedGames += 1
+          hlEvaluatedMoves += sideLens.evaluatedMoves
+          hlCeilingMoves += sideLens.ceilingMoves
+          hlMature += sideLens.matureMoves
+          hlCreative += sideLens.creativeMoves
+          hlVenom += sideLens.venomMoves
+          if (sideLens.match1600Pct !== null) {
+            hlMatched1600 += (sideLens.match1600Pct / 100) * sideLens.evaluatedMoves
+          }
+          for (let k = 0; k < MAIA_LENS_ELO_GRID.length; k += 1) {
+            hlLlSum[k] += sideLens.logLikelihoodSum[k] ?? 0
+            hlCeilLlSum[k] += sideLens.ceilingLogLikelihoodSum[k] ?? 0
+          }
+          const opponent = isWhite ? game.black : game.white
+          for (const hm of enriched.humanLens.moves) {
+            if (hm.color === side && hm.tags.length > 0) {
+              hlFeatured.push({
+                gameId: game.id,
+                date: game.date ?? null,
+                opponent,
+                outcome,
+                ply: hm.ply,
+                moveNumber: hm.moveNumber,
+                color: hm.color,
+                san: hm.san,
+                probAt1200: hm.probAt1200,
+                probAt2450: hm.probAt2450,
+                maturityRatio: hm.maturityRatio,
+                practicalVenom: hm.practicalVenom,
+                tags: hm.tags
+              })
+            }
+          }
+        }
       }
 
       if (sidePhases) {
@@ -710,6 +779,49 @@ export function buildPlayerCoachingProfile(
     opponentElo: opponentEloFromGame(rest.game, rest.side)
   }))
 
+  const process = computePlayerCompetitiveProcess(processInputs, estimatedElo)
+  let humanLens: PlayerHumanLensSummary | null = null
+  if (hlAuditedGames > 0 && hlEvaluatedMoves > 0) {
+    const allEst = estimateMaiaEloFromLogLikelihood(hlLlSum, hlEvaluatedMoves)
+    const ceilEst = estimateMaiaEloFromLogLikelihood(hlCeilLlSum, Math.max(1, hlCeilingMoves))
+    const tc = games.every((g) => g.timeControl === 'blitz')
+      ? 'blitz'
+      : games.every((g) => g.timeControl === 'rapid')
+        ? 'rapid'
+        : 'standard'
+    const featuredMoves = [...hlFeatured]
+      .sort((a, b) => {
+        const scoreA =
+          (a.tags.includes('creative') ? 2.5 : 0) +
+          (a.tags.includes('mature') ? Math.min(8, a.maturityRatio) : 0) +
+          (a.tags.includes('venom') ? (a.practicalVenom ?? 0) * 0.35 : 0)
+        const scoreB =
+          (b.tags.includes('creative') ? 2.5 : 0) +
+          (b.tags.includes('mature') ? Math.min(8, b.maturityRatio) : 0) +
+          (b.tags.includes('venom') ? (b.practicalVenom ?? 0) * 0.35 : 0)
+        return scoreB - scoreA
+      })
+      .slice(0, 8)
+    humanLens = {
+      auditedGames: hlAuditedGames,
+      eligibleGames: analyzedGames,
+      evaluatedMoves: hlEvaluatedMoves,
+      maiaBlitzElo: allEst.maiaElo,
+      maiaCeilingBlitzElo: ceilEst.maiaElo,
+      otbEquivalentElo: allEst.maiaElo !== null ? maiaBlitzToOtbElo(allEst.maiaElo, tc) : null,
+      otbCeilingElo: ceilEst.maiaElo !== null ? maiaBlitzToOtbElo(ceilEst.maiaElo, tc) : null,
+      saturatedTop: allEst.saturatedTop,
+      match1600Pct: Math.round((hlMatched1600 / hlEvaluatedMoves) * 1000) / 10,
+      matureMoves: hlMature,
+      creativeMoves: hlCreative,
+      venomMoves: hlVenom,
+      matureRate: Math.round((hlMature / hlEvaluatedMoves) * 1000) / 10,
+      creativeRate: Math.round((hlCreative / hlEvaluatedMoves) * 1000) / 10,
+      venomRate: Math.round((hlVenom / hlEvaluatedMoves) * 1000) / 10,
+      featuredMoves
+    }
+  }
+
   return {
     totalGames: summaries.length,
     analyzedGames,
@@ -740,6 +852,8 @@ export function buildPlayerCoachingProfile(
     games: cleanGames,
     timeWindow: window,
     evolution,
-    unfilteredTotalGames: games.length
+    unfilteredTotalGames: games.length,
+    process,
+    humanLens
   }
 }

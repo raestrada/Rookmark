@@ -3,6 +3,7 @@ import type { EngineEvaluation, EngineLine, GamePhase, MoveAnalysis, MoveTag } f
 import type { GameReplay } from '../lib/pgn'
 import type { StockfishEngine } from './stockfish'
 import { detectOpening, type DetectedOpening } from './openings'
+import type { HumanGameLens } from './humanLens'
 
 export interface PhaseMetrics {
   moves: number
@@ -62,6 +63,7 @@ export interface FullGameAnalysis {
     white: StyleMetrics
     black: StyleMetrics
   }
+  humanLens?: HumanGameLens
 }
 
 export type MoveClassification = MoveAnalysis['classification']
