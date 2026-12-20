@@ -36,7 +36,22 @@ import type {
   TournamentPlayer,
   TournamentSnapshot
 } from '../types'
-import { cx, formatDate, formatDuration, formatNumber, formatScore, safeExternalUrl } from '../lib/utils'
+import {
+  cx,
+  formatDate,
+  formatDuration,
+  formatNumber,
+  formatScore,
+  normalizeName,
+  safeExternalUrl
+} from '../lib/utils'
+import {
+  computeCumulativeEloChanges,
+  eloChangeForPlayer,
+  pairingEloInfo,
+  roundRatingDelta
+} from '../lib/eloChange'
+import { TournamentStatsPanel } from '../components/TournamentStatsPanel'
 import {
   EMPTY_FILTERS,
   PlayerFiltersPanel,
@@ -459,6 +474,66 @@ export function TournamentPage() {
     () => (snapshotOpen ? db.getSnapshotPlayers(snapshotOpen.id) : []),
     [db, revision, snapshotOpen]
   )
+  const eloRoster = useMemo(
+    () =>
+      players.map((player) => ({
+        id: player.id,
+        name: player.name,
+        ratingUsed: player.ratingUsed,
+        age: player.age
+      })),
+    [players]
+  )
+  const rosterByName = useMemo(
+    () => new Map(players.map((player) => [normalizeName(player.name), player])),
+    [players]
+  )
+  const standingsEloChanges = useMemo(
+    () =>
+      computeCumulativeEloChanges(
+        pairings,
+        eloRoster,
+        tournament?.currentRound && tournament.currentRound > 0 ? tournament.currentRound : null
+      ),
+    [pairings, eloRoster, tournament?.currentRound]
+  )
+  const snapshotEloChanges = useMemo(
+    () =>
+      computeCumulativeEloChanges(
+        pairings,
+        eloRoster,
+        snapshotOpen
+          ? snapshotOpen.isFinal
+            ? null
+            : snapshotOpen.round ?? null
+          : 0
+      ),
+    [pairings, eloRoster, snapshotOpen]
+  )
+  const formatSignedElo = (value: number | null): string => {
+    if (value === null) return '—'
+    const rounded = roundRatingDelta(value)
+    const magnitude = formatNumber(Math.abs(rounded), locale)
+    if (rounded > 0) return `+${magnitude}`
+    if (rounded < 0) return `−${magnitude}`
+    return magnitude
+  }
+  const pairingEloFor = (pairing: TournamentPairing) => {
+    const whiteRoster = rosterByName.get(normalizeName(pairing.whiteName))
+    const blackRoster = rosterByName.get(normalizeName(pairing.blackName))
+    return pairingEloInfo(pairing, {
+      white: pairing.whiteRating ?? whiteRoster?.ratingUsed ?? null,
+      black: pairing.blackRating ?? blackRoster?.ratingUsed ?? null,
+      whiteAge: whiteRoster?.age ?? null,
+      blackAge: blackRoster?.age ?? null
+    })
+  }
+  const eloDeltaClass = (value: number | null) =>
+    value === null || value === 0
+      ? 'elo-delta'
+      : value > 0
+        ? 'elo-delta is-positive'
+        : 'elo-delta is-negative'
   const pairingRounds = useMemo(
     () => [...new Set(pairings.map((pairing) => pairing.round))].sort((a, b) => b - a),
     [pairings]
@@ -476,6 +551,11 @@ export function TournamentPage() {
             .sort((a, b) => (a.board ?? 9999) - (b.board ?? 9999)),
     [pairings, currentPairingRound]
   )
+  const currentPendingPairingCount = useMemo(
+    () => currentPairings.filter((pairing) => pairing.result === '*').length,
+    [currentPairings]
+  )
+
   const pairingsPager = usePagination(currentPairings, 25, `${tournament?.id ?? ''}:${currentPairingRound ?? ''}`)
   const sortedSnapshotPlayers = useMemo(
     () => [...snapshotPlayers].sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999)),
@@ -971,6 +1051,9 @@ export function TournamentPage() {
             </div>
             <span className="result-count">
               {currentPairings.length} {isEs ? 'partidas' : 'games'}
+              {currentPendingPairingCount > 0
+                ? ` · ${currentPendingPairingCount} ${isEs ? 'pendientes' : 'pending'}`
+                : ''}
             </span>
           </div>
           <div className="table-scroll standings-table-wrap">
@@ -984,7 +1067,12 @@ export function TournamentPage() {
                 </tr>
               </thead>
               <tbody>
-                {pairingsPager.pagedItems.map((pairing) => (
+                {pairingsPager.pagedItems.map((pairing) => {
+                  const eloInfo = pairingEloFor(pairing)
+                  const pending = pairing.result === '*'
+                  const whiteProjection = eloInfo.white.projection
+                  const blackProjection = eloInfo.black.projection
+                  return (
                   <tr key={pairing.id}>
                     <td>{pairing.board ?? '—'}</td>
                     <td className="align-left">
@@ -1004,10 +1092,34 @@ export function TournamentPage() {
                         {isEs ? 'Elo torneo' : 'Event Elo'}{' '}
                         {formatNumber(pairing.whiteRating, locale)} ·{' '}
                         {formatScore(pairing.whitePoints)} pts
+                        {eloInfo.white.actual !== null ? (
+                          <>
+                            {' '}·{' '}
+                            <span
+                              className={eloDeltaClass(eloInfo.white.actual)}
+                              title={
+                                isEs
+                                  ? `Cambio de Elo estimado (K=${eloInfo.white.projection?.k ?? 20}) para este resultado; no es el cambio oficial FIDE.`
+                                  : `Estimated Elo change (K=${eloInfo.white.projection?.k ?? 20}) for this result; not the official FIDE change.`
+                              }
+                            >
+                              {isEs ? 'ΔElo est.' : 'Est. ΔElo'} {formatSignedElo(eloInfo.white.actual)}
+                            </span>
+                          </>
+                        ) : null}
                       </small>
+                      {pending && whiteProjection ? (
+                        <small className="pairing-elo-projection">
+                          {isEs ? 'Elo si gana' : 'Elo if win'} {formatSignedElo(whiteProjection.win)} ·{' '}
+                          {isEs ? 'tablas' : 'draw'} {formatSignedElo(whiteProjection.draw)} ·{' '}
+                          {isEs ? 'pierde' : 'loss'} {formatSignedElo(whiteProjection.loss)}
+                        </small>
+                      ) : null}
                     </td>
                     <td>
-                      <strong>{pairing.result}</strong>
+                      <strong className={pending ? 'muted' : undefined}>
+                        {pending ? (isEs ? 'Pendiente' : 'Pending') : pairing.result}
+                      </strong>
                     </td>
                     <td className="align-left">
                       <span className="title-row" style={{ justifyContent: 'flex-start' }}>
@@ -1026,10 +1138,33 @@ export function TournamentPage() {
                         {isEs ? 'Elo torneo' : 'Event Elo'}{' '}
                         {formatNumber(pairing.blackRating, locale)} ·{' '}
                         {formatScore(pairing.blackPoints)} pts
+                        {eloInfo.black.actual !== null ? (
+                          <>
+                            {' '}·{' '}
+                            <span
+                              className={eloDeltaClass(eloInfo.black.actual)}
+                              title={
+                                isEs
+                                  ? `Cambio de Elo estimado (K=${eloInfo.black.projection?.k ?? 20}) para este resultado; no es el cambio oficial FIDE.`
+                                  : `Estimated Elo change (K=${eloInfo.black.projection?.k ?? 20}) for this result; not the official FIDE change.`
+                              }
+                            >
+                              {isEs ? 'ΔElo est.' : 'Est. ΔElo'} {formatSignedElo(eloInfo.black.actual)}
+                            </span>
+                          </>
+                        ) : null}
                       </small>
+                      {pending && blackProjection ? (
+                        <small className="pairing-elo-projection">
+                          {isEs ? 'Elo si gana' : 'Elo if win'} {formatSignedElo(blackProjection.win)} ·{' '}
+                          {isEs ? 'tablas' : 'draw'} {formatSignedElo(blackProjection.draw)} ·{' '}
+                          {isEs ? 'pierde' : 'loss'} {formatSignedElo(blackProjection.loss)}
+                        </small>
+                      ) : null}
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -1045,6 +1180,8 @@ export function TournamentPage() {
       ) : null}
 
       {activeTab === 'details' ? (
+      <>
+      <TournamentStatsPanel players={players} isEs={isEs} locale={locale} />
       <div className={cx('tournament-layout', !showDesktopFilters && 'tournament-layout--no-filters')}>
         <PlayerFiltersPanel
           players={players}
@@ -1148,6 +1285,15 @@ export function TournamentPage() {
                           {intl.formatMessage({ id: 'tournament.points' })} {renderSortIcon('points')}
                         </button>
                       </th>
+                      <th
+                        title={
+                          isEs
+                            ? 'Cambio de Elo estimado a partir de los resultados de los emparejamientos importados (K según Elo/edad). No es el cambio oficial FIDE.'
+                            : 'Estimated Elo change from imported pairing results (K based on rating/age). Not the official FIDE change.'
+                        }
+                      >
+                        {isEs ? 'ΔElo est.' : 'Est. ΔElo'}
+                      </th>
                       <th>{intl.formatMessage({ id: 'tournament.performance' })}</th>
                       <th><span className="sr-only">{intl.formatMessage({ id: 'player.follow' })}</span></th>
                     </tr>
@@ -1156,6 +1302,7 @@ export function TournamentPage() {
                     {standingsPager.pagedItems.map((player) => {
                       const isFollowing = followed.has(player.id)
                       const isPrimary = primaryFavoriteId === player.id
+                      const eloDelta = eloChangeForPlayer(standingsEloChanges, player)
                       return (
                       <tr key={player.id} className={isPrimary ? 'is-primary-favorite-row' : isFollowing ? 'is-followed-row' : undefined}>
                         <td>
@@ -1193,6 +1340,9 @@ export function TournamentPage() {
                         <td className="standings-col--secondary">{formatNumber(player.fideRating, locale)}</td>
                         <td className="standings-col--secondary">{formatNumber(player.nationalRating, locale)}</td>
                         <td><strong>{formatScore(player.points)}</strong></td>
+                        <td>
+                          <span className={eloDeltaClass(eloDelta)}>{formatSignedElo(eloDelta)}</span>
+                        </td>
                         <td>{formatNumber(player.performance, locale)}</td>
                         <td>
                           <button
@@ -1214,6 +1364,7 @@ export function TournamentPage() {
                 {standingsPager.pagedItems.map((player) => {
                   const isFollowing = followed.has(player.id)
                   const isPrimary = primaryFavoriteId === player.id
+                  const eloDelta = eloChangeForPlayer(standingsEloChanges, player)
                   return (
                   <article className={`mobile-player-card ${isPrimary ? 'is-primary-favorite-row' : isFollowing ? 'is-followed-row' : ''}`} key={player.id}>
                     <button className="player-cell" onClick={() => setSelected(player)}>
@@ -1246,6 +1397,12 @@ export function TournamentPage() {
                             : '—'}
                         </strong>
                       </span>
+                      {eloDelta !== null ? (
+                        <span>
+                          {isEs ? 'ΔElo est.' : 'Est. ΔElo'}{' '}
+                          <strong className={eloDeltaClass(eloDelta)}>{formatSignedElo(eloDelta)}</strong>
+                        </span>
+                      ) : null}
                     </div>
                     <button
                       className={`follow-button ${isFollowing ? 'is-following' : ''}`}
@@ -1278,6 +1435,7 @@ export function TournamentPage() {
           )}
         </section>
       </div>
+      </>
       ) : null}
 
       <Modal
@@ -1300,12 +1458,23 @@ export function TournamentPage() {
                   <th>{intl.formatMessage({ id: 'tournament.rating' })}</th>
                   <th>{isEs ? 'Elo FIDE' : 'FIDE Elo'}</th>
                   <th>{isEs ? 'Pts' : 'Pts'}</th>
+                  <th
+                    title={
+                      isEs
+                        ? 'Cambio de Elo estimado acumulado hasta este corte (solo partidas con resultado).'
+                        : 'Estimated cumulative Elo change through this snapshot (completed games only).'
+                    }
+                  >
+                    {isEs ? 'ΔElo est.' : 'Est. ΔElo'}
+                  </th>
                   <th>{isEs ? 'Perf.' : 'Perf.'}</th>
                   <th>{isEs ? 'Tab.' : 'Board'}</th>
                 </tr>
               </thead>
               <tbody>
-                {snapshotPager.pagedItems.map((player, index) => (
+                {snapshotPager.pagedItems.map((player, index) => {
+                  const eloDelta = eloChangeForPlayer(snapshotEloChanges, { name: player.name })
+                  return (
                     <tr key={`${player.name}-${player.fideId ?? index}`}>
                       <td>{player.rank ?? '—'}</td>
                       <td className="align-left">
@@ -1323,10 +1492,14 @@ export function TournamentPage() {
                       <td>{formatNumber(player.ratingUsed, locale)}</td>
                       <td>{formatNumber(player.fideRating, locale)}</td>
                       <td>{formatScore(player.points)}</td>
+                      <td>
+                        <span className={eloDeltaClass(eloDelta)}>{formatSignedElo(eloDelta)}</span>
+                      </td>
                       <td>{formatNumber(player.performance, locale)}</td>
                       <td>{player.board ?? '—'}</td>
                     </tr>
-                  ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>

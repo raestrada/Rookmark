@@ -89,7 +89,7 @@ export function parseChessResultsPairings(
       const whiteName = cleanText(row[whiteIndex])
       const blackName = cleanText(row[blackIndex])
       const result = normalizeResult(cleanText(row[resultIndex]))
-      if (!whiteName || !blackName || result === '*') continue
+      if (!whiteName || !blackName) continue
       pairings.push({
         round,
         board: parseIntOrNull(row[0]),

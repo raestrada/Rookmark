@@ -39,7 +39,7 @@ describe('parseChessResultsPairings', () => {
     expect(result.pairings[1].result).toBe('1/2-1/2')
   })
 
-  it('normalizes forfeits and skips unplayed boards', () => {
+  it('keeps scheduled boards without results as pending and normalizes forfeits', () => {
     const buffer = workbookBuffer([
       ['Round 1'],
       ['Bo.', 'White', 'Result', 'Black'],
@@ -50,6 +50,11 @@ describe('parseChessResultsPairings', () => {
 
     const result = parseChessResultsPairings(buffer, 1)
 
-    expect(result.pairings.map((pairing) => pairing.result)).toEqual(['1-0', '0-1'])
+    expect(result.pairings.map((pairing) => pairing.result)).toEqual(['1-0', '0-1', '*'])
+    expect(result.pairings[2]).toMatchObject({
+      whiteName: 'Player E',
+      blackName: 'Player F',
+      result: '*'
+    })
   })
 })

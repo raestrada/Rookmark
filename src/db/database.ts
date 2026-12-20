@@ -5233,10 +5233,14 @@ export class RookmarkDatabase {
    */
   async pruneTournamentSnapshots(
     tournamentId: string,
-    removeRounds: number[]
+    removeRounds: number[],
+    removePairingRounds: number[] = []
   ): Promise<boolean> {
     const rounds = [
       ...new Set(removeRounds.filter((round) => Number.isInteger(round) && round > 0))
+    ]
+    const pairingRounds = [
+      ...new Set(removePairingRounds.filter((round) => Number.isInteger(round) && round > 0))
     ]
     this.db.run('BEGIN')
     try {
@@ -5246,9 +5250,12 @@ export class RookmarkDatabase {
           `DELETE FROM tournament_snapshots WHERE tournament_id = ? AND round IN (${placeholders})`,
           [tournamentId, ...rounds]
         )
+      }
+      if (pairingRounds.length) {
+        const placeholders = pairingRounds.map(() => '?').join(', ')
         this.db.run(
           `DELETE FROM tournament_pairings WHERE tournament_id = ? AND round IN (${placeholders})`,
-          [tournamentId, ...rounds]
+          [tournamentId, ...pairingRounds]
         )
       }
       const remaining = this.query<{ round: number | null; is_final: number; players_count: number }>(

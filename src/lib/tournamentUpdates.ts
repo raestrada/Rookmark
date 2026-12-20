@@ -29,7 +29,8 @@ export interface TournamentUpdateStore {
   ): Promise<number>
   pruneTournamentSnapshots?(
     tournamentId: string,
-    removeRounds: number[]
+    removeRounds: number[],
+    removePairingRounds?: number[]
   ): Promise<boolean>
 }
 
@@ -218,6 +219,7 @@ export async function updateTournamentFromChessResults(
   if (totalRounds > 0) await pause(600)
 
   const invalidRounds = new Set<number>()
+  const noPairingRounds = new Set<number>()
   for (let round = 1; round <= totalRounds; round += 1) {
     options.signal?.throwIfAborted()
     let parsed: ParsedTournament | null = null
@@ -249,6 +251,8 @@ export async function updateTournamentFromChessResults(
           round,
           parsedPairings.pairings
         )
+      } else {
+        noPairingRounds.add(round)
       }
     } catch (reason) {
       if (options.signal?.aborted) throw reason
@@ -266,7 +270,9 @@ export async function updateTournamentFromChessResults(
         // before/carrying unplayed results while the pairings for that round
         // have no completed games. Do not turn those source placeholders into
         // current standings.
-        const hasCompletedPairings = (pairingsParsed?.pairings.length ?? 0) > 0
+        const hasCompletedPairings = (pairingsParsed?.pairings ?? []).some(
+          (pairing) => pairing.result !== '*'
+        )
         const isFinalSnapshot = round === totalRounds && Boolean(parsed.isFinal)
         const inconsistentSnapshot =
           pairingsFetchOk && !hasCompletedPairings && !isFinalSnapshot
@@ -303,11 +309,16 @@ export async function updateTournamentFromChessResults(
     }
   }
 
-  if (startImported && invalidRounds.size && store.pruneTournamentSnapshots) {
+  if (
+    startImported &&
+    (invalidRounds.size || noPairingRounds.size) &&
+    store.pruneTournamentSnapshots
+  ) {
     try {
       const clearedRoster = await store.pruneTournamentSnapshots(
         tournament.id,
-        [...invalidRounds].sort((a, b) => a - b)
+        [...invalidRounds].sort((a, b) => a - b),
+        [...noPairingRounds].sort((a, b) => a - b)
       )
       if (clearedRoster && start.players.length > 0) {
         await store.importTournament(start, startImportOptions)

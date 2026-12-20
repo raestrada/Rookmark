@@ -67,21 +67,27 @@ function pairingsBuffer(result: string | null): ArrayBuffer {
 
 function createStore() {
   const imported: Array<{ round: number; players: number }> = []
-  const pruned: number[][] = []
+  const pruned: Array<{ rounds: number[]; pairingRounds: number[] }> = []
+  const savedPairings: number[] = []
   const store = {
     async importTournament(parsed: { players: unknown[] }, options: { round?: number | null }) {
       imported.push({ round: options.round ?? -1, players: parsed.players.length })
       return 'trn-demo'
     },
-    async saveTournamentPairings() {
-      return 0
+    async saveTournamentPairings(_tournamentId: string, round: number) {
+      savedPairings.push(round)
+      return 1
     },
-    async pruneTournamentSnapshots(_tournamentId: string, rounds: number[]) {
-      pruned.push(rounds)
+    async pruneTournamentSnapshots(
+      _tournamentId: string,
+      rounds: number[],
+      pairingRounds: number[] = []
+    ) {
+      pruned.push({ rounds, pairingRounds })
       return true
     }
   }
-  return { store, imported, pruned }
+  return { store, imported, pruned, savedPairings }
 }
 
 function tournament() {
@@ -112,21 +118,23 @@ function stubChessResultsFetch(result: string | null) {
 describe('updateTournamentFromChessResults', () => {
   it('ignores ranking exports whose pairings have no completed games and prunes stale rounds', async () => {
     stubChessResultsFetch(null)
-    const { store, imported, pruned } = createStore()
+    const { store, imported, pruned, savedPairings } = createStore()
     const result = await updateTournamentFromChessResults(store, tournament())
     expect(result.snapshots).toBe(1)
     expect(result.skipped).toBe(1)
     expect(imported.every((entry) => entry.round === 0)).toBe(true)
-    expect(pruned).toContainEqual([1])
+    expect(savedPairings).toEqual([1])
+    expect(pruned).toContainEqual({ rounds: [1], pairingRounds: [] })
     vi.unstubAllGlobals()
   })
 
   it('imports ranking exports once the round pairings contain completed games', async () => {
     stubChessResultsFetch('1-0')
-    const { store, imported, pruned } = createStore()
+    const { store, imported, pruned, savedPairings } = createStore()
     const result = await updateTournamentFromChessResults(store, tournament())
     expect(result.snapshots).toBe(2)
     expect(imported.map((entry) => entry.round)).toEqual([0, 1])
+    expect(savedPairings).toEqual([1])
     expect(pruned).toHaveLength(0)
     vi.unstubAllGlobals()
   })
