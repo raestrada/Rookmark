@@ -2,12 +2,20 @@ import { Chess } from 'chess.js'
 import type { GamePhase, GameTimeControl, MoveAnalysis } from '../types'
 import { computeLichessAccuracy, type FullGameAnalysis } from './analysis'
 import type { MaiaEngine, MaiaEvaluation } from './maiaEngine'
+import { normalizeFenKey } from './positionSearch'
 import { estimateEloFromAcpl } from './strengthModel'
 
-export const HUMAN_LENS_VERSION = 1
+export const HUMAN_LENS_VERSION = 2
 export const MAIA_LENS_ELO_GRID = [800, 1200, 1600, 2000, 2450] as const
 
 export type HumanMoveTag = 'mature' | 'creative' | 'venom'
+export type PracticalMoveVerdict = 'practical_rescue' | 'anti_prep_exit' | 'missed_handbrake'
+
+export interface LensBookMoveStat {
+  san: string
+  games: number
+  scorePercent: number
+}
 
 export interface BlunderAnatomy {
   total: number
@@ -51,10 +59,15 @@ export interface HumanMoveInsight {
   probAt1600: number
   probAt2450: number
   maturityRatio: number
+  humanWinPctBefore?: number | null
   humanWinPctAfter: number | null
+  humanWinDelta?: number | null
   sfWinPctAfter: number | null
   practicalVenom: number | null
   tags: HumanMoveTag[]
+  practicalVerdict?: PracticalMoveVerdict | null
+  practicalReasonEs?: string | null
+  practicalReasonEn?: string | null
 }
 
 export interface HumanSideSummary {
@@ -71,6 +84,10 @@ export interface HumanSideSummary {
   matureMoves: number
   creativeMoves: number
   venomMoves: number
+  practicalRescues?: number
+  antiPrepExits?: number
+  missedHandbrakes?: number
+  practicalAccuracy?: number | null
 }
 
 export interface HumanGameLens {
@@ -475,6 +492,96 @@ export function classifyHumanMoveTags(params: {
   return tags
 }
 
+export function classifyPracticalMoveVerdict(params: {
+  ply: number
+  color: 'w' | 'b'
+  san: string
+  classification: MoveAnalysis['classification']
+  bestMoveSan: string | null
+  scoreBeforeWhite: number
+  scoreAfterWhite: number | null
+  centipawnLoss: number | null
+  winPercentDrop: number | null
+  probAt1600: number
+  humanWinPctAfter: number | null
+  humanWinDelta: number | null
+  practicalVenom: number | null
+  exitedOpponentBook: boolean
+}): {
+  verdict: PracticalMoveVerdict | null
+  reasonEs: string | null
+  reasonEn: string | null
+} {
+  const drop = params.winPercentDrop ?? 0
+  const cpl = params.centipawnLoss ?? 0
+  const absBefore = Math.abs(params.scoreBeforeWhite)
+  const moverBefore = params.color === 'w' ? params.scoreBeforeWhite : -params.scoreBeforeWhite
+  const moverAfter =
+    params.scoreAfterWhite !== null
+      ? params.color === 'w'
+        ? params.scoreAfterWhite
+        : -params.scoreAfterWhite
+      : moverBefore
+
+  // 1. Missed handbrake: clearly winning (>= +1.80) and squandered lead instead of consolidating
+  if (moverBefore >= 180 && (drop >= 12 || moverAfter < 85)) {
+    const rec = params.bestMoveSan ? ` (${params.bestMoveSan})` : ''
+    return {
+      verdict: 'missed_handbrake',
+      reasonEs: `Faltó freno de mano: con ventaja clara (+${(moverBefore / 100).toFixed(1)}), se dejó escapar iniciativa en lugar de consolidar${rec}.`,
+      reasonEn: `Missed handbrake: with a clear advantage (+${(moverBefore / 100).toFixed(1)}), the lead slipped instead of consolidating${rec}.`
+    }
+  }
+
+  // 2. Healthy anti-prep / out-of-book exit
+  const rareHealthySideline =
+    params.classification === 'inaccuracy' &&
+    params.probAt1600 <= 0.08 &&
+    (params.humanWinPctAfter ?? 0) >= 48
+
+  if (
+    params.ply <= 24 &&
+    drop >= 1.5 &&
+    drop <= 6.0 &&
+    cpl <= 55 &&
+    absBefore < 250 &&
+    (params.exitedOpponentBook || rareHealthySideline)
+  ) {
+    if (params.exitedOpponentBook) {
+      return {
+        verdict: 'anti_prep_exit',
+        reasonEs: `Desviación sana: saca al rival de su repertorio conocido perdiendo solo ${(cpl / 100).toFixed(2)} para el módulo.`,
+        reasonEn: `Healthy anti-prep exit: takes the opponent out of book while conceding only ${(cpl / 100).toFixed(2)} to the engine.`
+      }
+    }
+    return {
+      verdict: 'anti_prep_exit',
+      reasonEs: `Variante anti-teoría sana: solo ${Math.round(params.probAt1600 * 100)}% la espera a nivel 1600 y mantiene juego práctico.`,
+      reasonEn: `Healthy sideline: only ${Math.round(params.probAt1600 * 100)}% expected at 1600 while preserving practical play.`
+    }
+  }
+
+  // 3. Practical rescue: Stockfish flagged ?! / mild drop, yet human expected score stays strong/venomous
+  const isRescuableSfFlag = params.classification === 'inaccuracy' || (drop >= 3.0 && drop <= 9.5)
+  const venomBoost = params.practicalVenom ?? 0
+  const humanDelta = params.humanWinDelta ?? -99
+  if (
+    isRescuableSfFlag &&
+    cpl <= 85 &&
+    absBefore < 380 &&
+    (params.humanWinPctAfter ?? 0) >= 51 &&
+    (venomBoost >= 10.0 || (humanDelta >= -1.5 && venomBoost >= 6.0))
+  ) {
+    return {
+      verdict: 'practical_rescue',
+      reasonEs: `Buena decisión práctica: aunque Stockfish marca −${(cpl / 100).toFixed(2)}, en Maia sostiene ${Math.round(params.humanWinPctAfter ?? 0)}% esperado (+${round1(venomBoost)}% presión).`,
+      reasonEn: `Good practical choice: although Stockfish docks ${(cpl / 100).toFixed(2)}, Maia keeps ${Math.round(params.humanWinPctAfter ?? 0)}% expected score (+${round1(venomBoost)}% pressure).`
+    }
+  }
+
+  return { verdict: null, reasonEs: null, reasonEn: null }
+}
+
 function emptySideSummary(): HumanSideSummary {
   return {
     evaluatedMoves: 0,
@@ -489,13 +596,24 @@ function emptySideSummary(): HumanSideSummary {
     match1600Pct: null,
     matureMoves: 0,
     creativeMoves: 0,
-    venomMoves: 0
+    venomMoves: 0,
+    practicalRescues: 0,
+    antiPrepExits: 0,
+    missedHandbrakes: 0,
+    practicalAccuracy: null
   }
 }
 
 function finalizeSideSummary(
-  entries: Array<{ drop: number; llVec: number[]; match1600: boolean; tags: HumanMoveTag[] }>,
-  timeControl: GameTimeControl
+  entries: Array<{
+    drop: number
+    llVec: number[]
+    match1600: boolean
+    tags: HumanMoveTag[]
+    verdict: PracticalMoveVerdict | null
+  }>,
+  timeControl: GameTimeControl,
+  practicalAccuracy: number | null
 ): HumanSideSummary {
   if (entries.length === 0) return emptySideSummary()
 
@@ -504,6 +622,9 @@ function finalizeSideSummary(
   let matureMoves = 0
   let creativeMoves = 0
   let venomMoves = 0
+  let practicalRescues = 0
+  let antiPrepExits = 0
+  let missedHandbrakes = 0
 
   for (const e of entries) {
     for (let k = 0; k < MAIA_LENS_ELO_GRID.length; k += 1) {
@@ -513,6 +634,9 @@ function finalizeSideSummary(
     if (e.tags.includes('mature')) matureMoves += 1
     if (e.tags.includes('creative')) creativeMoves += 1
     if (e.tags.includes('venom')) venomMoves += 1
+    if (e.verdict === 'practical_rescue') practicalRescues += 1
+    if (e.verdict === 'anti_prep_exit') antiPrepExits += 1
+    if (e.verdict === 'missed_handbrake') missedHandbrakes += 1
   }
 
   const sortedByDrop = [...entries].sort((a, b) => a.drop - b.drop)
@@ -543,7 +667,11 @@ function finalizeSideSummary(
     match1600Pct: round1((matches / entries.length) * 100),
     matureMoves,
     creativeMoves,
-    venomMoves
+    venomMoves,
+    practicalRescues,
+    antiPrepExits,
+    missedHandbrakes,
+    practicalAccuracy
   }
 }
 
@@ -563,22 +691,59 @@ function hasAnyLegalMove(fen: string): boolean {
   }
 }
 
+function nearestGridIndex(targetElo: number): number {
+  let best = 0
+  let bestDist = Infinity
+  for (let i = 0; i < MAIA_LENS_ELO_GRID.length; i += 1) {
+    const d = Math.abs(MAIA_LENS_ELO_GRID[i] - targetElo)
+    if (d < bestDist) {
+      bestDist = d
+      best = i
+    }
+  }
+  return best
+}
+
+function computePracticalAccuracyForSide(
+  moves: MoveAnalysis[],
+  color: 'w' | 'b',
+  rescuedPlies: Set<number>
+): number | null {
+  const sideMoves = moves.filter((m) => m.color === color && m.scoreAfterWhite !== null)
+  if (sideMoves.length === 0) return null
+  const adjusted = moves.map((m) => {
+    if (m.color !== color || !rescuedPlies.has(m.ply)) return m
+    return {
+      ...m,
+      winPercentDrop: m.winPercentDrop !== null ? m.winPercentDrop * 0.35 : m.winPercentDrop
+    }
+  })
+  return round1(computeLichessAccuracy(adjusted, color, moves))
+}
+
 /**
  * Runs Maia-3 ONNX in batched mode over a Stockfish-analyzed game to produce
- * human-aligned Elo estimates, ceiling Elo, and move-level insights (mature, creative, venom).
+ * human-aligned Elo estimates, ceiling Elo, move-level insights (mature, creative, venom),
+ * and Phase 2 practical verdicts (practical_rescue, anti_prep_exit, missed_handbrake).
  */
 export async function analyzeGameHumanLens(
-  maia: MaiaEngine,
+  maia: Pick<MaiaEngine, 'evaluateBatch'>,
   analysis: FullGameAnalysis,
   options?: {
     bookPlies?: number
     timeControl?: GameTimeControl
+    whiteOpponentMaiaElo?: number
+    blackOpponentMaiaElo?: number
+    whiteOpponentBook?: Map<string, LensBookMoveStat[]>
+    blackOpponentBook?: Map<string, LensBookMoveStat[]>
     onProgress?: (done: number, total: number) => void
     shouldStop?: () => boolean
   }
 ): Promise<HumanGameLens> {
   const minPly = Math.max(6, options?.bookPlies ?? 0)
   const timeControl: GameTimeControl = options?.timeControl ?? 'standard'
+  const whiteOppElo = clamp(Math.round(options?.whiteOpponentMaiaElo ?? 1600), 600, 2600)
+  const blackOppElo = clamp(Math.round(options?.blackOpponentMaiaElo ?? 1600), 600, 2600)
   const eligibleMoves = analysis.moves.filter((m) => m.ply > minPly && m.fenBefore && hasAtLeastTwoLegalMoves(m.fenBefore))
 
   if (eligibleMoves.length === 0) {
@@ -593,16 +758,25 @@ export async function analyzeGameHumanLens(
   }
 
   const beforeFenSet = new Set<string>()
-  const afterFenSet = new Set<string>()
+  const afterRequests = new Map<string, { fen: string; elo: number }>()
   for (const m of eligibleMoves) {
     beforeFenSet.add(m.fenBefore)
-    if (m.fenAfter && Math.abs(m.scoreBeforeWhite) < 400 && (m.winPercentDrop ?? 99) <= 8 && hasAnyLegalMove(m.fenAfter)) {
-      afterFenSet.add(m.fenAfter)
+    if (m.fenAfter && Math.abs(m.scoreBeforeWhite) < 400 && (m.winPercentDrop ?? 99) <= 10 && hasAnyLegalMove(m.fenAfter)) {
+      const oppElo = m.color === 'w' ? whiteOppElo : blackOppElo
+      const key = `${m.fenAfter}|${oppElo}`
+      if (!afterRequests.has(key)) {
+        afterRequests.set(key, { fen: m.fenAfter, elo: oppElo })
+      }
     }
   }
 
   const beforeFens = [...beforeFenSet]
-  const extraAfterFens = [...afterFenSet].filter((f) => !beforeFenSet.has(f))
+  const extraAfterItems = [...afterRequests.entries()].map(([key, val]) => ({
+    key,
+    fen: val.fen,
+    eloSelf: val.elo,
+    eloOppo: val.elo
+  }))
 
   const beforeItems: Array<{ fen: string; eloSelf: number; eloOppo: number }> = []
   for (const fen of beforeFens) {
@@ -611,8 +785,7 @@ export async function analyzeGameHumanLens(
     }
   }
 
-  const afterItems = extraAfterFens.map((fen) => ({ fen, eloSelf: 1600, eloOppo: 1600 }))
-  const totalInferences = beforeItems.length + afterItems.length
+  const totalInferences = beforeItems.length + extraAfterItems.length
   let completed = 0
   options?.onProgress?.(0, totalInferences)
 
@@ -628,27 +801,32 @@ export async function analyzeGameHumanLens(
   }
 
   const beforeMap = new Map<string, MaiaEvaluation[]>()
-  const expectedWhiteAt1600 = new Map<string, number>()
+  const expectedWhiteAtKey = new Map<string, number>()
   const nElos = MAIA_LENS_ELO_GRID.length
   for (let i = 0; i < beforeFens.length; i += 1) {
     const evals = beforeEvals.slice(i * nElos, (i + 1) * nElos)
     const fen = beforeFens[i]
     beforeMap.set(fen, evals)
-    const wdl1600 = evals[2]?.wdlWhite
-    if (wdl1600) {
-      expectedWhiteAt1600.set(fen, (wdl1600.whiteWin + 0.5 * wdl1600.draw) * 100)
+    for (let k = 0; k < nElos; k += 1) {
+      const wdl = evals[k]?.wdlWhite
+      if (wdl) {
+        expectedWhiteAtKey.set(`${fen}|${MAIA_LENS_ELO_GRID[k]}`, (wdl.whiteWin + 0.5 * wdl.draw) * 100)
+      }
     }
   }
 
-  if (afterItems.length > 0) {
-    for (let i = 0; i < afterItems.length; i += chunkItems) {
+  if (extraAfterItems.length > 0) {
+    for (let i = 0; i < extraAfterItems.length; i += chunkItems) {
       if (options?.shouldStop?.()) throw new Error('human-lens-stopped')
-      const slice = afterItems.slice(i, i + chunkItems)
-      const out = await maia.evaluateBatch(slice, chunkItems)
+      const slice = extraAfterItems.slice(i, i + chunkItems)
+      const out = await maia.evaluateBatch(
+        slice.map((s) => ({ fen: s.fen, eloSelf: s.eloSelf, eloOppo: s.eloOppo })),
+        chunkItems
+      )
       for (let j = 0; j < slice.length; j += 1) {
         const wdl = out[j]?.wdlWhite
         if (wdl) {
-          expectedWhiteAt1600.set(slice[j].fen, (wdl.whiteWin + 0.5 * wdl.draw) * 100)
+          expectedWhiteAtKey.set(slice[j].key, (wdl.whiteWin + 0.5 * wdl.draw) * 100)
         }
       }
       completed += slice.length
@@ -656,8 +834,22 @@ export async function analyzeGameHumanLens(
     }
   }
 
-  const whiteEntries: Array<{ drop: number; llVec: number[]; match1600: boolean; tags: HumanMoveTag[] }> = []
-  const blackEntries: Array<{ drop: number; llVec: number[]; match1600: boolean; tags: HumanMoveTag[] }> = []
+  const whiteEntries: Array<{
+    drop: number
+    llVec: number[]
+    match1600: boolean
+    tags: HumanMoveTag[]
+    verdict: PracticalMoveVerdict | null
+  }> = []
+  const blackEntries: Array<{
+    drop: number
+    llVec: number[]
+    match1600: boolean
+    tags: HumanMoveTag[]
+    verdict: PracticalMoveVerdict | null
+  }> = []
+  const whiteRescuedPlies = new Set<number>()
+  const blackRescuedPlies = new Set<number>()
   const insights: HumanMoveInsight[] = []
 
   for (const m of eligibleMoves) {
@@ -674,17 +866,42 @@ export async function analyzeGameHumanLens(
     const probAt2450 = probs[4] ?? 0
     const maturityRatio = round1(probAt2450 / Math.max(MAIA_LOG_PROB_FLOOR, probAt1200))
 
+    const oppElo = m.color === 'w' ? whiteOppElo : blackOppElo
+    const oppGridElo = MAIA_LENS_ELO_GRID[nearestGridIndex(oppElo)]
+    const whiteHumanBefore = expectedWhiteAtKey.get(`${m.fenBefore}|${oppGridElo}`)
+    const humanWinPctBefore =
+      whiteHumanBefore !== undefined
+        ? round1(m.color === 'w' ? whiteHumanBefore : 100 - whiteHumanBefore)
+        : null
+
     let humanWinPctAfter: number | null = null
+    let humanWinDelta: number | null = null
     let sfWinPctAfter: number | null = null
     let practicalVenom: number | null = null
 
-    if (m.fenAfter && m.scoreAfterWhite !== null && Math.abs(m.scoreBeforeWhite) < 400 && (m.winPercentDrop ?? 99) <= 8) {
-      const whiteHumanAfter = expectedWhiteAt1600.get(m.fenAfter)
+    if (m.fenAfter && m.scoreAfterWhite !== null && Math.abs(m.scoreBeforeWhite) < 400 && (m.winPercentDrop ?? 99) <= 10) {
+      const whiteHumanAfter = expectedWhiteAtKey.get(`${m.fenAfter}|${oppElo}`)
       if (whiteHumanAfter !== undefined) {
         humanWinPctAfter = round1(m.color === 'w' ? whiteHumanAfter : 100 - whiteHumanAfter)
+        if (humanWinPctBefore !== null) {
+          humanWinDelta = round1(humanWinPctAfter - humanWinPctBefore)
+        }
         const sfWhiteAfter = sfWinPercentWhite(m.scoreAfterWhite)
         sfWinPctAfter = round1(m.color === 'w' ? sfWhiteAfter : 100 - sfWhiteAfter)
         practicalVenom = round1(humanWinPctAfter - sfWinPctAfter)
+      }
+    }
+
+    const oppBook = m.color === 'w' ? options?.whiteOpponentBook : options?.blackOpponentBook
+    let exitedOpponentBook = false
+    if (oppBook && oppBook.size > 0 && m.ply <= 24) {
+      const beforeKey = normalizeFenKey(m.fenBefore)
+      const afterKey = m.fenAfter ? normalizeFenKey(m.fenAfter) : null
+      const movesAtBefore = oppBook.get(beforeKey) ?? []
+      const matched = movesAtBefore.find((b) => b.san === m.san)
+      const repliesAtAfter = afterKey ? oppBook.get(afterKey) ?? [] : []
+      if (movesAtBefore.length > 0 && !matched && repliesAtAfter.length === 0) {
+        exitedOpponentBook = true
       }
     }
 
@@ -696,12 +913,35 @@ export async function analyzeGameHumanLens(
       practicalVenom
     })
 
+    const practical = classifyPracticalMoveVerdict({
+      ply: m.ply,
+      color: m.color,
+      san: m.san,
+      classification: m.classification,
+      bestMoveSan: m.bestMoveSan,
+      scoreBeforeWhite: m.scoreBeforeWhite,
+      scoreAfterWhite: m.scoreAfterWhite,
+      centipawnLoss: m.centipawnLoss,
+      winPercentDrop: m.winPercentDrop,
+      probAt1600,
+      humanWinPctAfter,
+      humanWinDelta,
+      practicalVenom,
+      exitedOpponentBook
+    })
+
+    if (practical.verdict === 'practical_rescue' || practical.verdict === 'anti_prep_exit') {
+      if (m.color === 'w') whiteRescuedPlies.add(m.ply)
+      else blackRescuedPlies.add(m.ply)
+    }
+
     const bucket = m.color === 'w' ? whiteEntries : blackEntries
     bucket.push({
       drop: m.winPercentDrop ?? 0,
       llVec,
       match1600,
-      tags
+      tags,
+      verdict: practical.verdict
     })
 
     insights.push({
@@ -714,19 +954,27 @@ export async function analyzeGameHumanLens(
       probAt1600: round4(probAt1600),
       probAt2450: round4(probAt2450),
       maturityRatio,
+      humanWinPctBefore,
       humanWinPctAfter,
+      humanWinDelta,
       sfWinPctAfter,
       practicalVenom,
-      tags
+      tags,
+      practicalVerdict: practical.verdict,
+      practicalReasonEs: practical.reasonEs,
+      practicalReasonEn: practical.reasonEn
     })
   }
+
+  const whitePracticalAcc = computePracticalAccuracyForSide(analysis.moves, 'w', whiteRescuedPlies)
+  const blackPracticalAcc = computePracticalAccuracyForSide(analysis.moves, 'b', blackRescuedPlies)
 
   return {
     version: HUMAN_LENS_VERSION,
     analyzedAt: new Date().toISOString(),
     eloGrid: [...MAIA_LENS_ELO_GRID],
-    white: finalizeSideSummary(whiteEntries, timeControl),
-    black: finalizeSideSummary(blackEntries, timeControl),
+    white: finalizeSideSummary(whiteEntries, timeControl, whitePracticalAcc),
+    black: finalizeSideSummary(blackEntries, timeControl, blackPracticalAcc),
     moves: insights
   }
 }
