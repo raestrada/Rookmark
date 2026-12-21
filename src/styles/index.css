@@ -9706,7 +9706,7 @@ button.player-id-chip:hover  {
 
 .analysis-tabs  {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
   padding: 4px;
   border-radius: 12px;
@@ -9747,6 +9747,12 @@ button.player-id-chip:hover  {
   color: var(--accent-strong);
   border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
   background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+.analysis-tab--compass.is-active  {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 42%, var(--line));
+  background: color-mix(in srgb, var(--success) 8%, var(--surface));
 }
 
 .analysis-tab__badge  {
@@ -16979,5 +16985,438 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
 
   .compass-manual-grid {
     grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ---------- Dedicated Whole-Game Compass Tab ---------- */
+
+.compass-teaser-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--success) 32%, var(--line));
+  background: color-mix(in srgb, var(--success) 6%, var(--surface-soft));
+}
+
+.compass-teaser-card h4 {
+  margin: 2px 0 3px;
+  font-size: 0.94rem;
+}
+
+.compass-teaser-card p {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.compass-game-report {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.compass-game-header {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.compass-game-header__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.compass-game-header__top h4 {
+  margin: 2px 0 0;
+  font-size: 0.98rem;
+}
+
+.compass-upgrade-note {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(217, 169, 78, 0.14);
+  border: 1px solid rgba(217, 169, 78, 0.36);
+  color: #8f6410;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.compass-exec-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 36%, var(--surface));
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.48;
+}
+
+.compass-exec-banner svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent-strong);
+}
+
+.compass-exec-banner p {
+  margin: 0;
+}
+
+.compass-game-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.compass-game-side-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.compass-game-side-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.compass-game-side-card__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.compass-style-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.compass-game-side-card__hero {
+  display: grid;
+  grid-template-columns: 1.25fr 0.9fr;
+  gap: 8px;
+}
+
+.compass-game-side-card__hero > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.compass-game-side-card__hero .is-right {
+  text-align: right;
+  align-items: flex-end;
+}
+
+.compass-game-side-card__hero small {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.compass-game-side-card__hero strong {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.compass-delta-pill {
+  font-family: var(--font-sans, inherit);
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
+.compass-delta-pill.is-up {
+  color: var(--success);
+  background: rgba(46, 125, 91, 0.14);
+}
+
+.compass-delta-pill.is-down {
+  color: var(--danger);
+  background: rgba(201, 67, 59, 0.12);
+}
+
+.compass-meter-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.compass-meter-row__top {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  margin-bottom: 3px;
+}
+
+.compass-meter-row__top span {
+  color: var(--muted);
+}
+
+.compass-meter-row__top strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.compass-xpts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.compass-xpts-row strong {
+  color: var(--ink);
+}
+
+.compass-dual-graph-card,
+.compass-section-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.compass-section-card h4 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.compass-dual-graph__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.compass-dual-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.legend-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend-dot::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.legend-dot--human::before {
+  background: var(--success);
+}
+
+.legend-dot--sf::before {
+  background: var(--muted);
+  border-top: 2px dashed var(--muted);
+  height: 0;
+}
+
+.compass-dual-graph svg {
+  height: 118px;
+}
+
+.compass-gap-area {
+  fill: color-mix(in srgb, var(--success) 16%, transparent);
+}
+
+.compass-sf-line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.6;
+  stroke-dasharray: 4 3;
+}
+
+.compass-human-line {
+  fill: none;
+  stroke: var(--success);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.compass-dual-caption {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.compass-taxonomy-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.compass-taxonomy-row {
+  display: grid;
+  grid-template-columns: 58px 1fr 58px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-soft);
+  font-size: 12px;
+}
+
+.compass-taxonomy-row strong {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.compass-taxonomy-row span {
+  text-align: center;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.compass-phase-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.compass-phase-table th,
+.compass-phase-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: center;
+}
+
+.compass-phase-table th {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.compass-highlights-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compass-highlight-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line-soft);
+  background: var(--surface-soft);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 130ms ease, background 130ms ease;
+}
+
+.compass-highlight-card:hover {
+  border-color: var(--accent);
+  background: var(--surface-raised);
+}
+
+.compass-highlight-card__glyph {
+  flex: 0 0 auto;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.compass-highlight-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.compass-highlight-card__body strong {
+  font-size: 12px;
+}
+
+.compass-highlight-card__body small {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.38;
+}
+
+.compass-highlight-card--positive { border-inline-start: 3px solid var(--success); }
+.compass-highlight-card--info { border-inline-start: 3px solid #2f80ed; }
+.compass-highlight-card--warning { border-inline-start: 3px solid #d9a94e; }
+.compass-highlight-card--danger { border-inline-start: 3px solid var(--danger); }
+
+[data-theme='dark'] .compass-upgrade-note {
+  color: #e6be6a;
+}
+
+@media (max-width: 680px) {
+  .analysis-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .compass-game-sides {
+    grid-template-columns: 1fr;
+  }
+
+  .compass-teaser-card {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

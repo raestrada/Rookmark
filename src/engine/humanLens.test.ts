@@ -186,6 +186,7 @@ describe('humanLens', () => {
           color: 'w',
           san: 'e4',
           uci: 'e7e5',
+          bestMoveUci: 'e7e5',
           fenBefore,
           fenAfter,
           scoreBeforeWhite: 10,
@@ -223,10 +224,71 @@ describe('humanLens', () => {
     }
 
     const lens = await analyzeGameHumanLens(mockMaia, full, { bookPlies: 6 })
-    expect(lens.version).toBe(2)
+    expect(lens.version).toBe(3)
     expect(lens.white.practicalRescues).toBe(1)
     expect(lens.white.practicalAccuracy).not.toBeNull()
     expect(lens.white.practicalAccuracy!).toBeGreaterThan(80)
     expect(lens.moves[0].practicalVerdict).toBe('practical_rescue')
+    expect(lens.moves[0].bestMoveProb1600).toBeCloseTo(0.35, 2)
+    expect(lens.moves[0].humanWinPctBefore).not.toBeNull()
+    expect(lens.moves[0].humanWinPctAfter).not.toBeNull()
+    expect(lens.moves[0].humanWinDelta).not.toBeNull()
+  })
+
+  it('computes continuous humanWinPct and normalized policy entropy across high-advantage moves', async () => {
+    const fenBefore = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+    const fenAfter = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2'
+    const full: FullGameAnalysis = {
+      moves: [
+        makeMove({
+          ply: 12,
+          color: 'w',
+          san: 'e4',
+          uci: 'e7e5',
+          bestMoveUci: 'e7e5',
+          fenBefore,
+          fenAfter,
+          scoreBeforeWhite: 620,
+          scoreAfterWhite: 640,
+          centipawnLoss: 0,
+          winPercentDrop: 0,
+          classification: 'best'
+        })
+      ],
+      whiteAccuracy: 95,
+      blackAccuracy: 70,
+      whiteAcpl: 10,
+      blackAcpl: 80,
+      whiteBlunders: 0,
+      blackBlunders: 1,
+      whiteMistakes: 0,
+      blackMistakes: 0,
+      whiteInaccuracies: 0,
+      blackInaccuracies: 0,
+      keyMoment: null,
+      depth: 12
+    }
+
+    const mockMaia = {
+      evaluateBatch: async (items: Array<{ fen: string; eloSelf: number }>): Promise<MaiaEvaluation[]> =>
+        items.map((item) => ({
+          moves: [
+            { index: 0, uci: 'e7e5', san: 'e5', from: 'e7', to: 'e5', prob: 0.7 },
+            { index: 1, uci: 'c7c5', san: 'c5', from: 'c7', to: 'c5', prob: 0.3 }
+          ],
+          wdlWhite:
+            item.fen === fenAfter
+              ? { whiteWin: 0.85, draw: 0.1, blackWin: 0.05 }
+              : { whiteWin: item.eloSelf >= 2000 ? 0.82 : 0.76, draw: 0.12, blackWin: 0.12 }
+        }))
+    }
+
+    const lens = await analyzeGameHumanLens(mockMaia, full, { bookPlies: 6, whiteOpponentMaiaElo: 1800 })
+    const ins = lens.moves[0]
+    expect(ins.policyEntropy1600).toBeGreaterThan(0.8)
+    expect(ins.policyEntropy1600).toBeLessThanOrEqual(1)
+    expect(ins.humanWinPctBefore).toBeCloseTo(85, 0)
+    expect(ins.humanWinPctAfter).toBeCloseTo(90, 0)
+    expect(ins.bestMoveProb1600).toBeCloseTo(0.7, 2)
   })
 })
