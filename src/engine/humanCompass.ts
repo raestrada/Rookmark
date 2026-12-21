@@ -1,9 +1,9 @@
 import { Chess, type Move } from 'chess.js'
-import type { EngineEvaluation, FollowedPlayer, Game, GameTimeControl } from '../types'
+import type { EngineEvaluation, FollowedPlayer, Game, GamePhase, GameTimeControl, MoveAnalysis } from '../types'
 import { estimateCombinedElo, type PlayerFideProfile } from '../lib/fide'
-import { formatEvaluation, lineToWhite, type FullGameAnalysis } from './analysis'
+import { computeLichessAccuracy, formatEvaluation, lineToWhite, type FullGameAnalysis } from './analysis'
 import { classifyChessSchool, type ChessSchoolId } from './chessSchool'
-import { sfWinPercentWhite } from './humanLens'
+import { sfWinPercentWhite, type HumanGameLens, type HumanMoveInsight } from './humanLens'
 import type { MaiaEngine, MaiaEvaluation } from './maiaEngine'
 import { buildPlayerOpeningTree, type OpeningTreeNode } from './openingTree'
 import type { ArchetypeId } from './playerArchetype'
@@ -1129,5 +1129,800 @@ export async function evaluateHumanCompassPosition(params: {
     moverOtbElo: moverProfile.targetOtbElo,
     defenderOtbElo: defenderProfile.targetOtbElo,
     candidates: finalized
+  }
+}
+
+/* ============================================================================
+ * Whole-Game Human Compass Analytics (Maia-3 WDL + Regan Difficulty + xPts)
+ * ============================================================================ */
+
+export interface CompassTimelinePoint {
+  ply: number
+  moveNumber: number
+  color: 'w' | 'b'
+  san: string
+  sfWhitePct: number
+  humanWhitePct: number
+  venomGapWhite: number
+}
+
+export interface CompassPhaseGameMetrics {
+  moves: number
+  practicalAccuracy: number | null
+  sfAccuracy: number | null
+  avgDifficulty: number | null
+  avgVenom: number | null
+  unforcedErrors: number
+  inducedErrors: number
+}
+
+export type CompassDifficultyTier = 'low' | 'moderate' | 'high' | 'extreme'
+export type CompassConversionStatus = 'converted' | 'let_slip' | 'held' | 'comeback' | 'neutral'
+
+export interface CompassSideGameMetrics {
+  evaluatedMoves: number
+  sfAccuracy: number
+  practicalAccuracy: number
+  accuracyDelta: number
+  otbEquivalentElo: number | null
+  otbCeilingElo: number | null
+  saturatedTop: boolean
+  difficultyIndex: number
+  difficultyTier: CompassDifficultyTier
+  pressureIndex: number
+  avgPositiveVenom: number
+  tightropesCreated: number
+  ownExpectedPtsDelta: number
+  opponentGiftsPts: number
+  peakHumanPct: number
+  conversionStatus: CompassConversionStatus
+  intuitiveRatePct: number
+  hardFinds: number
+  matureMoves: number
+  creativeMoves: number
+  venomMoves: number
+  rescuedDecisions: number
+  inducedErrors: number
+  unforcedErrors: number
+  missedHandbrakes: number
+  gameStyleEs: string
+  gameStyleEn: string
+  phases: Record<GamePhase, CompassPhaseGameMetrics>
+}
+
+export type CompassHighlightKind =
+  | 'theory_exit'
+  | 'max_venom'
+  | 'hard_find'
+  | 'practical_rescue'
+  | 'missed_handbrake'
+  | 'human_trap'
+  | 'unforced_blunder'
+
+export interface CompassGameHighlight {
+  ply: number
+  moveNumber: number
+  color: 'w' | 'b'
+  san: string
+  kind: CompassHighlightKind
+  tone: 'positive' | 'info' | 'warning' | 'danger'
+  titleEs: string
+  titleEn: string
+  detailEs: string
+  detailEn: string
+}
+
+export interface CompassGameReport {
+  lensVersion: number
+  timeline: CompassTimelinePoint[]
+  white: CompassSideGameMetrics
+  black: CompassSideGameMetrics
+  highlights: CompassGameHighlight[]
+  executiveSummaryEs: string
+  executiveSummaryEn: string
+}
+
+function round2(v: number): number {
+  return Math.round(v * 100) / 100
+}
+
+function difficultyTierFromIndex(idx: number): CompassDifficultyTier {
+  if (idx >= 68) return 'extreme'
+  if (idx >= 50) return 'high'
+  if (idx >= 32) return 'moderate'
+  return 'low'
+}
+
+/**
+ * Estimates human positional difficulty (0..100) inspired by Ken Regan's IPR model:
+ * combines Maia-1600 invisibility of Stockfish's best move, policy entropy, and
+ * Stockfish's secondBestGap sharpness.
+ */
+function computeMoveDifficulty(move: MoveAnalysis, insight: HumanMoveInsight | undefined): number {
+  const gap = clamp(move.secondBestGap ?? 0, 0, 260)
+  const gapTerm = clamp(gap / 180, 0, 1)
+  if (!insight) {
+    return round1(100 * clamp(0.25 + 0.45 * gapTerm, 0, 1))
+  }
+  const bestProb =
+    insight.bestMoveProb1600 !== null && insight.bestMoveProb1600 !== undefined
+      ? insight.bestMoveProb1600
+      : move.classification === 'best'
+        ? insight.probAt1600
+        : null
+  const invisibility = bestProb !== null ? 1 - clamp(bestProb, 0, 1) : 1 - clamp(insight.probAt1600, 0, 1)
+  const entropy =
+    insight.policyEntropy1600 !== null && insight.policyEntropy1600 !== undefined
+      ? clamp(insight.policyEntropy1600, 0, 1)
+      : 0.45
+  return round1(100 * clamp(0.55 * invisibility + 0.25 * entropy + 0.20 * gapTerm, 0, 1))
+}
+
+function deriveGameStyleLabel(m: {
+  pressureIndex: number
+  tightropesCreated: number
+  intuitiveRatePct: number
+  hardFinds: number
+  creativeMoves: number
+  matureMoves: number
+  unforcedErrors: number
+  missedHandbrakes: number
+  conversionStatus: CompassConversionStatus
+}): { es: string; en: string } {
+  if (m.pressureIndex >= 58 || m.tightropesCreated >= 5) {
+    return { es: 'Creador de presión', en: 'Pressure generator' }
+  }
+  if (m.hardFinds >= 3 || m.creativeMoves >= 3) {
+    return { es: 'Calculador creativo', en: 'Creative calculator' }
+  }
+  if (m.conversionStatus === 'let_slip' || m.missedHandbrakes >= 2) {
+    return { es: 'Iniciativa sin cierre', en: 'Unconverted edge' }
+  }
+  if (m.matureMoves >= 4 && m.unforcedErrors <= 1) {
+    return { es: 'Posicional maduro', en: 'Mature positional' }
+  }
+  if (m.intuitiveRatePct >= 58 && m.unforcedErrors <= 2) {
+    return { es: 'Sólido e intuitivo', en: 'Solid & intuitive' }
+  }
+  if (m.unforcedErrors >= 4) {
+    return { es: 'Volátil / Irregular', en: 'Volatile / Uneven' }
+  }
+  return { es: 'Equilibrado práctico', en: 'Practical all-rounder' }
+}
+
+function computeSideConversionStatus(
+  peakHumanPct: number,
+  minHumanPct: number,
+  finalHumanPct: number,
+  gameResult: string | null | undefined,
+  color: 'w' | 'b'
+): CompassConversionStatus {
+  const clean = (gameResult ?? '').trim()
+  const won = (color === 'w' && clean === '1-0') || (color === 'b' && clean === '0-1')
+  const lost = (color === 'w' && clean === '0-1') || (color === 'b' && clean === '1-0')
+  const drew = clean === '1/2-1/2' || clean === '½-½'
+
+  if (peakHumanPct >= 72) {
+    if (won) return 'converted'
+    if (drew || lost) return 'let_slip'
+  }
+  if (minHumanPct <= 28 && (won || drew)) {
+    return 'comeback'
+  }
+  if (!won && !lost && drew) return 'held'
+  if (finalHumanPct >= 65 && won) return 'converted'
+  return 'neutral'
+}
+
+function computePhasePracticalAcc(
+  phaseMoves: MoveAnalysis[],
+  allMoves: MoveAnalysis[],
+  color: 'w' | 'b',
+  rescuedPlies: Set<number>
+): number | null {
+  if (phaseMoves.length === 0) return null
+  const adjustedAll = allMoves.map((m) => {
+    if (m.color !== color || !rescuedPlies.has(m.ply)) return m
+    return {
+      ...m,
+      winPercentDrop: m.winPercentDrop !== null ? m.winPercentDrop * 0.35 : m.winPercentDrop
+    }
+  })
+  const subset = adjustedAll.filter((m) => phaseMoves.some((p) => p.ply === m.ply))
+  return round1(computeLichessAccuracy(subset, color, adjustedAll))
+}
+
+function buildSideMetrics(params: {
+  color: 'w' | 'b'
+  allMoves: MoveAnalysis[]
+  insightByPly: Map<number, HumanMoveInsight>
+  difficultyByPly: Map<number, number>
+  lens: HumanGameLens
+  gameResult?: string | null
+}): CompassSideGameMetrics {
+  const { color, allMoves, insightByPly, difficultyByPly, lens, gameResult } = params
+  const sideSummary = color === 'w' ? lens.white : lens.black
+  const sideMoves = allMoves.filter((m) => m.color === color)
+  const sfAccuracy = round1(computeLichessAccuracy(sideMoves, color, allMoves))
+
+  const rescuedPlies = new Set<number>()
+  let diffSum = 0
+  let diffCount = 0
+  let posVenomSum = 0
+  let posVenomCount = 0
+  let tightropesCreated = 0
+  let ownExpectedPtsDelta = 0
+  let opponentGiftsPts = 0
+  let peakHumanPct = 50
+  let minHumanPct = 50
+  let finalHumanPct = 50
+  let intuitiveHits = 0
+  let evaluatedMoves = 0
+  let hardFinds = 0
+  let rescuedDecisions = 0
+  let inducedErrors = 0
+  let unforcedErrors = 0
+  let missedHandbrakes = 0
+
+  const phaseBuckets: Record<
+    GamePhase,
+    {
+      moves: MoveAnalysis[]
+      diffs: number[]
+      venoms: number[]
+      unforced: number
+      induced: number
+    }
+  > = {
+    opening: { moves: [], diffs: [], venoms: [], unforced: 0, induced: 0 },
+    middlegame: { moves: [], diffs: [], venoms: [], unforced: 0, induced: 0 },
+    endgame: { moves: [], diffs: [], venoms: [], unforced: 0, induced: 0 }
+  }
+
+  for (let i = 0; i < allMoves.length; i += 1) {
+    const m = allMoves[i]
+    const ins = insightByPly.get(m.ply)
+    const afterWhiteHuman =
+      ins?.humanWinPctAfter !== null && ins?.humanWinPctAfter !== undefined
+        ? m.color === 'w'
+          ? ins.humanWinPctAfter
+          : 100 - ins.humanWinPctAfter
+        : m.scoreAfterWhite !== null
+          ? sfWinPercentWhite(m.scoreAfterWhite)
+          : sfWinPercentWhite(m.scoreBeforeWhite)
+    const beforeWhiteHuman =
+      ins?.humanWinPctBefore !== null && ins?.humanWinPctBefore !== undefined
+        ? m.color === 'w'
+          ? ins.humanWinPctBefore
+          : 100 - ins.humanWinPctBefore
+        : sfWinPercentWhite(m.scoreBeforeWhite)
+
+    const sideAfter = color === 'w' ? afterWhiteHuman : 100 - afterWhiteHuman
+    const sideBefore = color === 'w' ? beforeWhiteHuman : 100 - beforeWhiteHuman
+    if (sideAfter > peakHumanPct) peakHumanPct = sideAfter
+    if (sideAfter < minHumanPct) minHumanPct = sideAfter
+    finalHumanPct = sideAfter
+
+    if (m.color !== color) {
+      // Opponent's move: positive gain for us counts as an opponent gift in xPts
+      const gift = sideAfter - sideBefore
+      if (ins && gift >= 2.0) {
+        opponentGiftsPts += gift / 100
+      }
+      continue
+    }
+
+    const phase: GamePhase = m.phase ?? 'middlegame'
+    const pb = phaseBuckets[phase]
+    pb.moves.push(m)
+
+    if (ins) {
+      evaluatedMoves += 1
+      const moveDiff = difficultyByPly.get(m.ply) ?? 50
+      diffSum += moveDiff
+      diffCount += 1
+      pb.diffs.push(moveDiff)
+
+      if (ins.probAt1600 >= 0.20) intuitiveHits += 1
+
+      if (ins.humanWinDelta !== null && ins.humanWinDelta !== undefined) {
+        ownExpectedPtsDelta += ins.humanWinDelta / 100
+      } else {
+        ownExpectedPtsDelta += (sideAfter - sideBefore) / 100
+      }
+
+      if (ins.practicalVenom !== null) {
+        pb.venoms.push(ins.practicalVenom)
+        if ((m.winPercentDrop ?? 99) <= 6.0 && ins.practicalVenom > 0) {
+          posVenomSum += ins.practicalVenom
+          posVenomCount += 1
+        }
+      }
+
+      // Check if this sound move forced the opponent into a tightrope on the very next ply
+      if ((m.winPercentDrop ?? 99) <= 6.0) {
+        const nextMove = allMoves[i + 1]
+        if (nextMove && nextMove.color !== color) {
+          const nextIns = insightByPly.get(nextMove.ply)
+          const nextDiff = difficultyByPly.get(nextMove.ply) ?? 0
+          const oppBestProb = nextIns?.bestMoveProb1600 ?? null
+          if (nextDiff >= 62 || (oppBestProb !== null && oppBestProb <= 0.18)) {
+            tightropesCreated += 1
+          }
+        }
+      }
+
+      // Regan-style hard find: accurate choice in a position where humans rarely spot SF's best
+      const bestRefProb = ins.bestMoveProb1600 ?? ins.probAt1600
+      if ((m.winPercentDrop ?? 99) <= 2.5 && Math.abs(m.scoreBeforeWhite) < 450 && bestRefProb <= 0.12) {
+        hardFinds += 1
+      }
+
+      const isRescued = ins.practicalVerdict === 'practical_rescue' || ins.practicalVerdict === 'anti_prep_exit'
+      if (isRescued) {
+        rescuedDecisions += 1
+        rescuedPlies.add(m.ply)
+      }
+      if (ins.practicalVerdict === 'missed_handbrake') {
+        missedHandbrakes += 1
+      }
+
+      const isSfError =
+        m.classification === 'inaccuracy' || m.classification === 'mistake' || m.classification === 'blunder'
+      if (isSfError && !isRescued) {
+        const isComplexOrTempting =
+          moveDiff >= 58 ||
+          (ins.bestMoveProb1600 !== null && ins.bestMoveProb1600 !== undefined && ins.bestMoveProb1600 < 0.22) ||
+          ins.probAt1600 >= 0.24
+        if (isComplexOrTempting) {
+          inducedErrors += 1
+          pb.induced += 1
+        } else {
+          unforcedErrors += 1
+          pb.unforced += 1
+        }
+      }
+    }
+  }
+
+  const practicalAccuracy =
+    sideSummary.practicalAccuracy !== null && sideSummary.practicalAccuracy !== undefined
+      ? round1(sideSummary.practicalAccuracy)
+      : round1(
+          computeLichessAccuracy(
+            allMoves.map((m) =>
+              m.color === color && rescuedPlies.has(m.ply)
+                ? { ...m, winPercentDrop: m.winPercentDrop !== null ? m.winPercentDrop * 0.35 : m.winPercentDrop }
+                : m
+            ),
+            color,
+            allMoves
+          )
+        )
+
+  const difficultyIndex = diffCount > 0 ? round1(diffSum / diffCount) : 50
+  const avgPositiveVenom = posVenomCount > 0 ? round1(posVenomSum / posVenomCount) : 0
+  const tightropeRate = evaluatedMoves > 0 ? tightropesCreated / evaluatedMoves : 0
+  const pressureIndex = clamp(round1(avgPositiveVenom * 3.8 + tightropeRate * 115), 0, 100)
+  const intuitiveRatePct = evaluatedMoves > 0 ? round1((intuitiveHits / evaluatedMoves) * 100) : 0
+
+  const conversionStatus = computeSideConversionStatus(peakHumanPct, minHumanPct, finalHumanPct, gameResult, color)
+  const style = deriveGameStyleLabel({
+    pressureIndex,
+    tightropesCreated,
+    intuitiveRatePct,
+    hardFinds,
+    creativeMoves: sideSummary.creativeMoves,
+    matureMoves: sideSummary.matureMoves,
+    unforcedErrors,
+    missedHandbrakes,
+    conversionStatus
+  })
+
+  const buildPhaseRow = (phase: GamePhase): CompassPhaseGameMetrics => {
+    const b = phaseBuckets[phase]
+    if (b.moves.length === 0) {
+      return {
+        moves: 0,
+        practicalAccuracy: null,
+        sfAccuracy: null,
+        avgDifficulty: null,
+        avgVenom: null,
+        unforcedErrors: 0,
+        inducedErrors: 0
+      }
+    }
+    return {
+      moves: b.moves.length,
+      sfAccuracy: round1(computeLichessAccuracy(b.moves, color, allMoves)),
+      practicalAccuracy: computePhasePracticalAcc(b.moves, allMoves, color, rescuedPlies),
+      avgDifficulty: b.diffs.length ? round1(b.diffs.reduce((s, v) => s + v, 0) / b.diffs.length) : null,
+      avgVenom: b.venoms.length ? round1(b.venoms.reduce((s, v) => s + v, 0) / b.venoms.length) : null,
+      unforcedErrors: b.unforced,
+      inducedErrors: b.induced
+    }
+  }
+
+  return {
+    evaluatedMoves,
+    sfAccuracy,
+    practicalAccuracy,
+    accuracyDelta: round1(practicalAccuracy - sfAccuracy),
+    otbEquivalentElo: sideSummary.otbEquivalentElo,
+    otbCeilingElo: sideSummary.otbCeilingElo,
+    saturatedTop: sideSummary.saturatedTop,
+    difficultyIndex,
+    difficultyTier: difficultyTierFromIndex(difficultyIndex),
+    pressureIndex,
+    avgPositiveVenom,
+    tightropesCreated,
+    ownExpectedPtsDelta: round2(ownExpectedPtsDelta),
+    opponentGiftsPts: round2(opponentGiftsPts),
+    peakHumanPct: round1(peakHumanPct),
+    conversionStatus,
+    intuitiveRatePct,
+    hardFinds,
+    matureMoves: sideSummary.matureMoves,
+    creativeMoves: sideSummary.creativeMoves,
+    venomMoves: sideSummary.venomMoves,
+    rescuedDecisions,
+    inducedErrors,
+    unforcedErrors,
+    missedHandbrakes,
+    gameStyleEs: style.es,
+    gameStyleEn: style.en,
+    phases: {
+      opening: buildPhaseRow('opening'),
+      middlegame: buildPhaseRow('middlegame'),
+      endgame: buildPhaseRow('endgame')
+    }
+  }
+}
+
+function buildHighlights(
+  allMoves: MoveAnalysis[],
+  insightByPly: Map<number, HumanMoveInsight>,
+  difficultyByPly: Map<number, number>
+): CompassGameHighlight[] {
+  const candidates: Array<CompassGameHighlight & { priority: number }> = []
+  const usedPlies = new Set<number>()
+
+  const pushUnique = (item: CompassGameHighlight & { priority: number }) => {
+    if (usedPlies.has(item.ply)) return
+    usedPlies.add(item.ply)
+    candidates.push(item)
+  }
+
+  const moveLabel = (m: MoveAnalysis) => `${m.moveNumber}${m.color === 'w' ? '.' : '…'}${m.san}`
+
+  // 1. First anti-prep / theory exit
+  for (const m of allMoves) {
+    const ins = insightByPly.get(m.ply)
+    if (ins?.practicalVerdict === 'anti_prep_exit') {
+      pushUnique({
+        ply: m.ply,
+        moveNumber: m.moveNumber,
+        color: m.color,
+        san: m.san,
+        kind: 'theory_exit',
+        tone: 'info',
+        titleEs: 'Desviación anti-teoría',
+        titleEn: 'Anti-prep exit',
+        detailEs: `${moveLabel(m)} · ${ins.practicalReasonEs ?? 'Salida sana de la preparación conocida.'}`,
+        detailEn: `${moveLabel(m)} · ${ins.practicalReasonEn ?? 'Healthy exit from known prep.'}`,
+        priority: 85
+      })
+      break
+    }
+  }
+
+  // 2. Top practical venom spike
+  let bestVenom: { m: MoveAnalysis; ins: HumanMoveInsight } | null = null
+  for (const m of allMoves) {
+    const ins = insightByPly.get(m.ply)
+    if (!ins || ins.practicalVenom === null || (m.winPercentDrop ?? 99) > 6) continue
+    if (!bestVenom || ins.practicalVenom > (bestVenom.ins.practicalVenom ?? -99)) {
+      bestVenom = { m, ins }
+    }
+  }
+  if (bestVenom && (bestVenom.ins.practicalVenom ?? 0) >= 8) {
+    const v = round1(bestVenom.ins.practicalVenom ?? 0)
+    pushUnique({
+      ply: bestVenom.m.ply,
+      moveNumber: bestVenom.m.moveNumber,
+      color: bestVenom.m.color,
+      san: bestVenom.m.san,
+      kind: 'max_venom',
+      tone: 'positive',
+      titleEs: 'Pico de veneno práctico',
+      titleEn: 'Peak practical venom',
+      detailEs: `${moveLabel(bestVenom.m)} · +${v}% sobre Stockfish (${Math.round(bestVenom.ins.humanWinPctAfter ?? 50)}% esperado humano).`,
+      detailEn: `${moveLabel(bestVenom.m)} · +${v}% vs Stockfish (${Math.round(bestVenom.ins.humanWinPctAfter ?? 50)}% human expected).`,
+      priority: 95
+    })
+  }
+
+  // 3. Top Regan hard finds (up to 2)
+  const hardList = allMoves
+    .map((m) => ({ m, ins: insightByPly.get(m.ply), diff: difficultyByPly.get(m.ply) ?? 0 }))
+    .filter(
+      (x): x is { m: MoveAnalysis; ins: HumanMoveInsight; diff: number } =>
+        Boolean(x.ins) &&
+        (x.m.winPercentDrop ?? 99) <= 2.5 &&
+        Math.abs(x.m.scoreBeforeWhite) < 450 &&
+        (x.ins!.bestMoveProb1600 ?? x.ins!.probAt1600) <= 0.12
+    )
+    .sort((a, b) => b.diff - a.diff)
+  for (const h of hardList.slice(0, 2)) {
+    const bp = Math.round((h.ins.bestMoveProb1600 ?? h.ins.probAt1600) * 100)
+    pushUnique({
+      ply: h.m.ply,
+      moveNumber: h.m.moveNumber,
+      color: h.m.color,
+      san: h.m.san,
+      kind: 'hard_find',
+      tone: 'positive',
+      titleEs: 'Hallazgo difícil (Regan)',
+      titleEn: 'Hard find (Regan)',
+      detailEs: `${moveLabel(h.m)} · Solo ${bp}% la encuentra a 1600 (dificultad ${Math.round(h.diff)}/100).`,
+      detailEn: `${moveLabel(h.m)} · Only ${bp}% spot it at 1600 (difficulty ${Math.round(h.diff)}/100).`,
+      priority: 90
+    })
+  }
+
+  // 4. Practical rescue
+  const rescue = allMoves
+    .map((m) => ({ m, ins: insightByPly.get(m.ply) }))
+    .filter((x) => x.ins?.practicalVerdict === 'practical_rescue')
+    .sort((a, b) => (b.ins?.practicalVenom ?? 0) - (a.ins?.practicalVenom ?? 0))[0]
+  if (rescue?.ins) {
+    pushUnique({
+      ply: rescue.m.ply,
+      moveNumber: rescue.m.moveNumber,
+      color: rescue.m.color,
+      san: rescue.m.san,
+      kind: 'practical_rescue',
+      tone: 'positive',
+      titleEs: 'Rescate práctico',
+      titleEn: 'Practical rescue',
+      detailEs: `${moveLabel(rescue.m)} · ${rescue.ins.practicalReasonEs ?? ''}`,
+      detailEn: `${moveLabel(rescue.m)} · ${rescue.ins.practicalReasonEn ?? ''}`,
+      priority: 82
+    })
+  }
+
+  // 5. Missed handbrake
+  const hb = allMoves
+    .map((m) => ({ m, ins: insightByPly.get(m.ply) }))
+    .filter((x) => x.ins?.practicalVerdict === 'missed_handbrake')
+    .sort((a, b) => (b.m.winPercentDrop ?? 0) - (a.m.winPercentDrop ?? 0))[0]
+  if (hb?.ins) {
+    pushUnique({
+      ply: hb.m.ply,
+      moveNumber: hb.m.moveNumber,
+      color: hb.m.color,
+      san: hb.m.san,
+      kind: 'missed_handbrake',
+      tone: 'warning',
+      titleEs: 'Faltó freno de mano',
+      titleEn: 'Missed handbrake',
+      detailEs: `${moveLabel(hb.m)} · ${hb.ins.practicalReasonEs ?? ''}`,
+      detailEn: `${moveLabel(hb.m)} · ${hb.ins.practicalReasonEn ?? ''}`,
+      priority: 92
+    })
+  }
+
+  // 6. Key human trap (biggest induced mistake/blunder)
+  const trap = allMoves
+    .map((m) => ({ m, ins: insightByPly.get(m.ply), diff: difficultyByPly.get(m.ply) ?? 0 }))
+    .filter(
+      (x) =>
+        Boolean(x.ins) &&
+        (x.m.classification === 'mistake' || x.m.classification === 'blunder') &&
+        (x.diff >= 58 || (x.ins?.bestMoveProb1600 ?? 1) < 0.22)
+    )
+    .sort((a, b) => (b.m.winPercentDrop ?? 0) - (a.m.winPercentDrop ?? 0))[0]
+  if (trap?.ins) {
+    pushUnique({
+      ply: trap.m.ply,
+      moveNumber: trap.m.moveNumber,
+      color: trap.m.color,
+      san: trap.m.san,
+      kind: 'human_trap',
+      tone: 'warning',
+      titleEs: 'Error inducido por complejidad',
+      titleEn: 'Complexity-induced error',
+      detailEs: `${moveLabel(trap.m)} · Caída −${Math.round(trap.m.winPercentDrop ?? 0)}% en posición muy difícil (${Math.round(trap.diff)}/100).`,
+      detailEn: `${moveLabel(trap.m)} · Drop −${Math.round(trap.m.winPercentDrop ?? 0)}% in a very tough position (${Math.round(trap.diff)}/100).`,
+      priority: 80
+    })
+  }
+
+  // 7. Biggest unforced blunder
+  const unforced = allMoves
+    .map((m) => ({ m, ins: insightByPly.get(m.ply), diff: difficultyByPly.get(m.ply) ?? 0 }))
+    .filter(
+      (x) =>
+        Boolean(x.ins) &&
+        (x.m.classification === 'blunder' || x.m.classification === 'mistake') &&
+        x.diff < 58 &&
+        (x.ins?.bestMoveProb1600 ?? 1) >= 0.22
+    )
+    .sort((a, b) => (b.m.winPercentDrop ?? 0) - (a.m.winPercentDrop ?? 0))[0]
+  if (unforced?.ins) {
+    pushUnique({
+      ply: unforced.m.ply,
+      moveNumber: unforced.m.moveNumber,
+      color: unforced.m.color,
+      san: unforced.m.san,
+      kind: 'unforced_blunder',
+      tone: 'danger',
+      titleEs: 'Error no forzado',
+      titleEn: 'Unforced error',
+      detailEs: `${moveLabel(unforced.m)} · Desliz evitable (−${Math.round(unforced.m.winPercentDrop ?? 0)}%) con dificultad ${Math.round(unforced.diff)}/100.`,
+      detailEn: `${moveLabel(unforced.m)} · Avoidable slip (−${Math.round(unforced.m.winPercentDrop ?? 0)}%) at difficulty ${Math.round(unforced.diff)}/100.`,
+      priority: 88
+    })
+  }
+
+  return candidates
+    .sort((a, b) => b.priority - a.priority)
+    .slice(0, 8)
+    .sort((a, b) => a.ply - b.ply)
+    .map(({ priority: _p, ...rest }) => rest)
+}
+
+function buildExecutiveSummary(
+  white: CompassSideGameMetrics,
+  black: CompassSideGameMetrics,
+  whiteName: string,
+  blackName: string
+): { es: string; en: string } {
+  const wShort = whiteName.split(',')[0].trim() || 'Blancas'
+  const bShort = blackName.split(',')[0].trim() || 'Negras'
+
+  const partsEs: string[] = []
+  const partsEn: string[] = []
+
+  // Practical pressure leader
+  const pGap = white.pressureIndex - black.pressureIndex
+  if (Math.abs(pGap) >= 10) {
+    const leader = pGap > 0 ? wShort : bShort
+    const leadM = pGap > 0 ? white : black
+    partsEs.push(
+      `${leader} impuso la mayor presión práctica (${Math.round(leadM.pressureIndex)}/100, ${leadM.tightropesCreated} cuerdas flojas creadas).`
+    )
+    partsEn.push(
+      `${leader} applied the stronger practical pressure (${Math.round(leadM.pressureIndex)}/100, ${leadM.tightropesCreated} tightropes created).`
+    )
+  } else {
+    partsEs.push(
+      `Duelo muy parejo en presión práctica (${Math.round(white.pressureIndex)} vs ${Math.round(black.pressureIndex)}/100).`
+    )
+    partsEn.push(
+      `Evenly fought in practical pressure (${Math.round(white.pressureIndex)} vs ${Math.round(black.pressureIndex)}/100).`
+    )
+  }
+
+  // Error story: unforced vs induced vs missed handbrake
+  const totalUnforced = white.unforcedErrors + black.unforcedErrors
+  const totalInduced = white.inducedErrors + black.inducedErrors
+  if (white.missedHandbrakes > 0 || black.missedHandbrakes > 0) {
+    const whoEs =
+      white.missedHandbrakes >= black.missedHandbrakes ? wShort : bShort
+    const count = Math.max(white.missedHandbrakes, black.missedHandbrakes)
+    partsEs.push(
+      `El cierre fue decisivo: ${whoEs} dejó pasar ${count} momento${count === 1 ? '' : 's'} de freno de mano con ventaja clara.`
+    )
+    partsEn.push(
+      `Conversion decided the game: ${whoEs} missed ${count} handbrake moment${count === 1 ? '' : 's'} with a clear lead.`
+    )
+  } else if (totalInduced > totalUnforced) {
+    partsEs.push(
+      `La mayoría de los errores fueron inducidos por complejidad (${totalInduced} vs ${totalUnforced} no forzados): partida de alto desgaste humano.`
+    )
+    partsEn.push(
+      `Most errors were induced by complexity (${totalInduced} vs ${totalUnforced} unforced): a tough human battle.`
+    )
+  } else if (totalUnforced > 0) {
+    partsEs.push(
+      `Los errores no forzados (${totalUnforced} en posiciones manejables) pesaron más que la dificultad táctica.`
+    )
+    partsEn.push(
+      `Unforced slips (${totalUnforced} in manageable positions) outweighed tactical difficulty.`
+    )
+  }
+
+  // Rescued decisions note
+  const totalRescued = white.rescuedDecisions + black.rescuedDecisions
+  if (totalRescued > 0) {
+    partsEs.push(
+      `Maia-3 rescató ${totalRescued} decisión${totalRescued === 1 ? '' : 'es'} práctica${totalRescued === 1 ? '' : 's'} que Stockfish penalizó por centipeones.`
+    )
+    partsEn.push(
+      `Maia-3 rescued ${totalRescued} practical decision${totalRescued === 1 ? '' : 's'} that Stockfish docked on centipawns.`
+    )
+  }
+
+  return {
+    es: partsEs.join(' '),
+    en: partsEn.join(' ')
+  }
+}
+
+/**
+ * Produces a complete whole-game analytical report combining Stockfish evaluations
+ * with Maia-3 human expectations, Ken Regan-style positional difficulty, expected
+ * points (xPts), error taxonomy, phase breakdown, and narrative highlights.
+ * Backward compatible with v1/v2 `HumanGameLens` objects.
+ */
+export function buildCompassGameReport(params: {
+  analysis: FullGameAnalysis
+  humanLens: HumanGameLens
+  gameResult?: string | null
+  whiteName?: string
+  blackName?: string
+}): CompassGameReport {
+  const { analysis, humanLens, gameResult } = params
+  const whiteName = params.whiteName ?? 'Blancas'
+  const blackName = params.blackName ?? 'Negras'
+
+  const insightByPly = new Map<number, HumanMoveInsight>()
+  for (const ins of humanLens.moves) {
+    insightByPly.set(ins.ply, ins)
+  }
+
+  const difficultyByPly = new Map<number, number>()
+  const timeline: CompassTimelinePoint[] = []
+
+  for (const m of analysis.moves) {
+    const ins = insightByPly.get(m.ply)
+    difficultyByPly.set(m.ply, computeMoveDifficulty(m, ins))
+
+    const sfWhitePct = round1(sfWinPercentWhite(m.scoreAfterWhite ?? m.scoreBeforeWhite))
+    const humanWhitePct =
+      ins?.humanWinPctAfter !== null && ins?.humanWinPctAfter !== undefined
+        ? round1(m.color === 'w' ? ins.humanWinPctAfter : 100 - ins.humanWinPctAfter)
+        : sfWhitePct
+
+    timeline.push({
+      ply: m.ply,
+      moveNumber: m.moveNumber,
+      color: m.color,
+      san: m.san,
+      sfWhitePct,
+      humanWhitePct,
+      venomGapWhite: round1(humanWhitePct - sfWhitePct)
+    })
+  }
+
+  const white = buildSideMetrics({
+    color: 'w',
+    allMoves: analysis.moves,
+    insightByPly,
+    difficultyByPly,
+    lens: humanLens,
+    gameResult
+  })
+  const black = buildSideMetrics({
+    color: 'b',
+    allMoves: analysis.moves,
+    insightByPly,
+    difficultyByPly,
+    lens: humanLens,
+    gameResult
+  })
+
+  const highlights = buildHighlights(analysis.moves, insightByPly, difficultyByPly)
+  const exec = buildExecutiveSummary(white, black, whiteName, blackName)
+
+  return {
+    lensVersion: humanLens.version,
+    timeline,
+    white,
+    black,
+    highlights,
+    executiveSummaryEs: exec.es,
+    executiveSummaryEn: exec.en
   }
 }

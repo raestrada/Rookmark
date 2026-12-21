@@ -66,6 +66,7 @@ import {
 } from '../engine/humanLens'
 import {
   buildCompassActorFromDbPlayer,
+  buildCompassGameReport,
   buildManualCompassActor,
   COMPASS_INTENT_LABELS,
   COMPASS_INTENT_ORDER,
@@ -74,6 +75,8 @@ import {
   type CompassBadge,
   type CompassCandidate,
   type CompassEvaluationResult,
+  type CompassGameReport,
+  type CompassHighlightKind,
   type CompassIntent
 } from '../engine/humanCompass'
 import { ARCHETYPE_LABELS, type ArchetypeId } from '../engine/playerArchetype'
@@ -230,6 +233,32 @@ function buildVariationFromUci(baseFen: string, pv: string[], evalLabel: string)
   }
 }
 
+function compassHighlightGlyph(kind: CompassHighlightKind): string {
+  switch (kind) {
+    case 'theory_exit':
+      return '📕'
+    case 'max_venom':
+      return '▲'
+    case 'hard_find':
+      return '★'
+    case 'practical_rescue':
+      return '✓'
+    case 'missed_handbrake':
+      return '🛑'
+    case 'human_trap':
+      return '⚡'
+    case 'unforced_blunder':
+      return '💥'
+  }
+}
+
+function compassDifficultyLabel(tier: 'low' | 'moderate' | 'high' | 'extreme', isEs: boolean): string {
+  if (tier === 'extreme') return isEs ? 'Extrema' : 'Extreme'
+  if (tier === 'high') return isEs ? 'Alta' : 'High'
+  if (tier === 'moderate') return isEs ? 'Media' : 'Moderate'
+  return isEs ? 'Baja' : 'Low'
+}
+
 export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const intl = useIntl()
   const { locale } = useLocale()
@@ -268,7 +297,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const posSearchAbortRef = useRef<AbortController | null>(null)
   const [following, setFollowing] = useState<FollowedPlayer[]>([])
   const [linkedIds, setLinkedIds] = useState<Set<string>>(new Set())
-  const [activeTab, setActiveTab] = useState<'moves' | 'report' | 'ai'>('moves')
+  const [activeTab, setActiveTab] = useState<'moves' | 'report' | 'compass' | 'ai'>('moves')
   const [arrowMode, setArrowMode] = useState<'top3' | 'best' | 'off'>('top3')
   const [hoveredLine, setHoveredLine] = useState<number | null>(null)
   const [previewBetter, setPreviewBetter] = useState(false)
@@ -433,8 +462,9 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     })
   }
 
-  const runHumanLensAudit = async () => {
-    if (!analysis || humanLensBusy) return
+  const runHumanLensAudit = async (overrideAnalysis?: FullGameAnalysis) => {
+    const targetAnalysis = overrideAnalysis ?? analysis
+    if (!targetAnalysis || humanLensBusy) return
     humanLensStopRef.current = false
     setHumanLensBusy(true)
     setHumanLensStage('running')
@@ -447,7 +477,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       setHumanLensPct(0)
       const whiteActor = mySide === 'w' ? selfProfile : oppProfile
       const blackActor = mySide === 'b' ? selfProfile : oppProfile
-      const lens = await analyzeGameHumanLens(maia, analysis, {
+      const lens = await analyzeGameHumanLens(maia, targetAnalysis, {
         bookPlies,
         timeControl: game.timeControl ?? 'standard',
         whiteOpponentMaiaElo: blackActor.maiaElo,
@@ -457,13 +487,13 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
         onProgress: (done, total) => setHumanLensPct(total > 0 ? Math.round((done / total) * 100) : 0),
         shouldStop: () => humanLensStopRef.current
       })
-      const updated: FullGameAnalysis = { ...analysis, humanLens: lens }
-      await db.saveGameAnalysis(game.id, analysisMeta?.depth ?? analysis.depth ?? depth, updated)
+      const updated: FullGameAnalysis = { ...targetAnalysis, humanLens: lens }
+      await db.saveGameAnalysis(game.id, analysisMeta?.depth ?? targetAnalysis.depth ?? depth, updated)
       setAnalysis(updated)
       showToast(
         isEs
-          ? 'Lente Humano Maia-3 guardado en SQLite.'
-          : 'Maia-3 Human Lens saved to SQLite.',
+          ? 'Compás Humano (Maia-3) guardado en SQLite.'
+          : 'Human Compass (Maia-3) saved to SQLite.',
         'success'
       )
     } catch (error) {
@@ -792,8 +822,8 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     URL.revokeObjectURL(url)
   }
 
-  const runAnalysis = async () => {
-    if (!replay || !engineRef.current) return
+  const executeStockfishAnalysis = async (): Promise<FullGameAnalysis | null> => {
+    if (!replay || !engineRef.current) return null
     setAnalyzing(true)
     setAnalysisStartedAt(Date.now())
     setAnalysis(null)
@@ -832,14 +862,31 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
         showToast(intl.formatMessage({ id: 'analysis.cacheFailed' }), 'error')
       }
       showToast(intl.formatMessage({ id: 'analysis.complete' }), 'success')
+      return result
     } catch (error) {
       if (String((error as Error)?.message) !== 'analysis-stopped') {
         console.error(error)
         showToast(intl.formatMessage({ id: 'errors.engineFailed' }), 'error')
       }
+      return null
     } finally {
       endActivity(actId)
       setAnalyzing(false)
+    }
+  }
+
+  const runAnalysis = () => {
+    void executeStockfishAnalysis()
+  }
+
+  const runFullCompassGameAnalysis = async () => {
+    if (analysis) {
+      await runHumanLensAudit(analysis)
+      return
+    }
+    const sf = await executeStockfishAnalysis()
+    if (sf && !stopRef.current) {
+      await runHumanLensAudit(sf)
     }
   }
 
@@ -1061,6 +1108,202 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       setMasterState('none')
     }
   }
+
+  const compassGameReport = useMemo<CompassGameReport | null>(() => {
+    if (!analysis || !analysis.humanLens) return null
+    return buildCompassGameReport({
+      analysis,
+      humanLens: analysis.humanLens,
+      gameResult: game.result,
+      whiteName: game.white,
+      blackName: game.black
+    })
+  }, [analysis, game.result, game.white, game.black])
+
+  const renderCompassMatchupControls = () => (
+    <>
+      <div className="compass-toolbar">
+        <div className="compass-matchup">
+          <span className="compass-matchup__pill">
+            {mySide === 'w' ? '♔' : '♚'} <strong>{selfProfile.name.split(',')[0]}</strong>{' '}
+            <small>{selfProfile.targetOtbElo}</small>
+          </span>
+          <button
+            type="button"
+            className="compass-swap-btn"
+            onClick={() => setMySide((s) => (s === 'w' ? 'b' : 'w'))}
+            title={isEs ? 'Invertir mis colores' : 'Swap my side'}
+          >
+            <ArrowLeftRight size={12} />
+          </button>
+          <span className="compass-matchup__pill">
+            {mySide === 'w' ? '♚' : '♔'} <strong>{oppProfile.name.split(',')[0]}</strong>{' '}
+            <small>{oppProfile.targetOtbElo}</small>
+          </span>
+        </div>
+        <button
+          type="button"
+          className={cx('button button--outline button--xs', compassConfigOpen && 'is-arrow-active')}
+          onClick={() => setCompassConfigOpen((v) => !v)}
+        >
+          <SlidersHorizontal size={12} /> {isEs ? 'Configurar' : 'Configure'}
+        </button>
+      </div>
+
+      {compassConfigOpen ? (
+        <div className="compass-config-drawer">
+          <div className="compass-config-col">
+            <div className="compass-config-col__head">
+              <strong>{isEs ? 'Yo' : 'Me'} ({mySide === 'w' ? '♔' : '♚'})</strong>
+              <select
+                value={selfMode}
+                onChange={(e) => setSelfMode(e.target.value as 'db' | 'manual')}
+              >
+                <option value="db">{isEs ? 'Jugador BD' : 'DB Player'}</option>
+                <option value="manual">{isEs ? 'Manual' : 'Manual'}</option>
+              </select>
+            </div>
+            {selfMode === 'db' ? (
+              <PlayerPicker
+                value={selfPlayerId}
+                onChange={setSelfPlayerId}
+                followed={following}
+                excludeId={oppMode === 'db' ? oppPlayerId : undefined}
+                size="sm"
+                placeholder={isEs ? 'Elegir jugador…' : 'Pick player…'}
+              />
+            ) : (
+              <div className="compass-manual-grid">
+                <label>
+                  <span>Elo OTB</span>
+                  <input
+                    type="number"
+                    min={650}
+                    max={2600}
+                    step={25}
+                    value={selfManualElo}
+                    onChange={(e) => setSelfManualElo(Number(e.target.value) || 1500)}
+                  />
+                </label>
+                <label>
+                  <span>{isEs ? 'Arquetipo' : 'Archetype'}</span>
+                  <select
+                    value={selfManualArchetype}
+                    onChange={(e) => setSelfManualArchetype(e.target.value as ArchetypeId)}
+                  >
+                    {ARCHETYPE_OPTIONS.map((id) => (
+                      <option key={id} value={id}>
+                        {isEs ? ARCHETYPE_LABELS[id].es : ARCHETYPE_LABELS[id].en}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>{isEs ? 'Escuela' : 'School'}</span>
+                  <select
+                    value={selfManualSchool}
+                    onChange={(e) => setSelfManualSchool(e.target.value as ChessSchoolId)}
+                  >
+                    {SCHOOL_OPTIONS.map((id) => (
+                      <option key={id} value={id}>
+                        {isEs ? CHESS_SCHOOL_INFO[id].es : CHESS_SCHOOL_INFO[id].en}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            <small className="compass-actor-meta">
+              {isEs ? 'Techo' : 'Ceil'} {selfProfile.ceilingOtbElo} · Maia {selfProfile.maiaElo}
+              {selfProfile.needsConversionBrake
+                ? isEs
+                  ? ' · 🛑 Freno auto'
+                  : ' · 🛑 Auto-brake'
+                : ''}
+            </small>
+          </div>
+
+          <div className="compass-config-col">
+            <div className="compass-config-col__head">
+              <strong>{isEs ? 'Rival' : 'Opponent'} ({mySide === 'w' ? '♚' : '♔'})</strong>
+              <select
+                value={oppMode}
+                onChange={(e) => setOppMode(e.target.value as 'auto' | 'db' | 'manual')}
+              >
+                <option value="auto">{isEs ? 'Espejo Elo' : 'Mirror Elo'}</option>
+                <option value="db">{isEs ? 'Jugador BD' : 'DB Player'}</option>
+                <option value="manual">{isEs ? 'Manual' : 'Manual'}</option>
+              </select>
+            </div>
+            {oppMode === 'db' ? (
+              <PlayerPicker
+                value={oppPlayerId}
+                onChange={setOppPlayerId}
+                followed={following}
+                excludeId={selfMode === 'db' ? selfPlayerId : undefined}
+                size="sm"
+                placeholder={isEs ? 'Elegir rival…' : 'Pick opponent…'}
+              />
+            ) : oppMode === 'manual' ? (
+              <div className="compass-manual-grid">
+                <label>
+                  <span>Elo OTB</span>
+                  <input
+                    type="number"
+                    min={650}
+                    max={2600}
+                    step={25}
+                    value={oppManualElo}
+                    onChange={(e) => setOppManualElo(Number(e.target.value) || 1500)}
+                  />
+                </label>
+                <label>
+                  <span>{isEs ? 'Arquetipo' : 'Archetype'}</span>
+                  <select
+                    value={oppManualArchetype}
+                    onChange={(e) => setOppManualArchetype(e.target.value as ArchetypeId)}
+                  >
+                    {ARCHETYPE_OPTIONS.map((id) => (
+                      <option key={id} value={id}>
+                        {isEs ? ARCHETYPE_LABELS[id].es : ARCHETYPE_LABELS[id].en}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>{isEs ? 'Escuela' : 'School'}</span>
+                  <select
+                    value={oppManualSchool}
+                    onChange={(e) => setOppManualSchool(e.target.value as ChessSchoolId)}
+                  >
+                    {SCHOOL_OPTIONS.map((id) => (
+                      <option key={id} value={id}>
+                        {isEs ? CHESS_SCHOOL_INFO[id].es : CHESS_SCHOOL_INFO[id].en}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            ) : (
+              <p className="compass-mirror-note">
+                {isEs
+                  ? `Usa Elo ${selfProfile.targetOtbElo} equilibrado como referencia.`
+                  : `Uses balanced Elo ${selfProfile.targetOtbElo} as reference.`}
+              </p>
+            )}
+            <small className="compass-actor-meta">
+              Maia {oppProfile.maiaElo}
+              {oppProfile.bookPositionsCount > 0
+                ? isEs
+                  ? ` · ${oppProfile.bookPositionsCount} pos. libro`
+                  : ` · ${oppProfile.bookPositionsCount} book pos.`
+                : ''}
+            </small>
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
 
   const activeMove = currentPly > 0 ? replay?.moves[currentPly - 1] : null
   const lastMove = activeMove ? { from: activeMove.from, to: activeMove.to } : null
@@ -1618,7 +1861,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             </div>
           ) : null}
 
-          {/* Focused 3-Tab Navigation (reduces cognitive load on desktop & mobile) */}
+          {/* Focused 4-Tab Navigation */}
           <div className="analysis-tabs" role="tablist">
             <button
               type="button"
@@ -1628,7 +1871,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
               onClick={() => setActiveTab('moves')}
             >
               <ListOrdered size={14} />
-              <span>{isEs ? 'Jugadas y Motor' : 'Moves & Engine'}</span>
+              <span>{isEs ? 'Jugadas' : 'Moves'}</span>
             </button>
             <button
               type="button"
@@ -1638,10 +1881,25 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
               onClick={() => setActiveTab('report')}
             >
               <BarChart3 size={14} />
-              <span>{isEs ? 'Resumen' : 'Summary'}</span>
+              <span>Stockfish</span>
               {analysis ? (
                 <em className="analysis-tab__badge">
                   {Math.round(analysis.whiteAccuracy)}% / {Math.round(analysis.blackAccuracy)}%
+                </em>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'compass'}
+              className={cx('analysis-tab analysis-tab--compass', activeTab === 'compass' && 'is-active')}
+              onClick={() => setActiveTab('compass')}
+            >
+              <Compass size={14} />
+              <span>{isEs ? 'Compás' : 'Compass'}</span>
+              {compassGameReport ? (
+                <em className="analysis-tab__badge">
+                  {Math.round(compassGameReport.white.practicalAccuracy)}% / {Math.round(compassGameReport.black.practicalAccuracy)}%
                 </em>
               ) : null}
             </button>
@@ -1653,7 +1911,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
               onClick={() => setActiveTab('ai')}
             >
               <GraduationCap size={14} />
-              <span>{isEs ? 'Comentarista GM IA' : 'GM AI Commentator'}</span>
+              <span>{isEs ? 'GM IA' : 'GM AI'}</span>
             </button>
           </div>
 
@@ -1768,186 +2026,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                   </>
                 ) : (
                   <div className="compass-panel">
-                    <div className="compass-toolbar">
-                      <div className="compass-matchup">
-                        <span className="compass-matchup__pill">
-                          {mySide === 'w' ? '♔' : '♚'} <strong>{selfProfile.name.split(',')[0]}</strong>{' '}
-                          <small>{selfProfile.targetOtbElo}</small>
-                        </span>
-                        <button
-                          type="button"
-                          className="compass-swap-btn"
-                          onClick={() => setMySide((s) => (s === 'w' ? 'b' : 'w'))}
-                          title={isEs ? 'Invertir mis colores' : 'Swap my side'}
-                        >
-                          <ArrowLeftRight size={12} />
-                        </button>
-                        <span className="compass-matchup__pill">
-                          {mySide === 'w' ? '♚' : '♔'} <strong>{oppProfile.name.split(',')[0]}</strong>{' '}
-                          <small>{oppProfile.targetOtbElo}</small>
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className={cx('button button--outline button--xs', compassConfigOpen && 'is-arrow-active')}
-                        onClick={() => setCompassConfigOpen((v) => !v)}
-                      >
-                        <SlidersHorizontal size={12} /> {isEs ? 'Configurar' : 'Configure'}
-                      </button>
-                    </div>
-
-                    {compassConfigOpen ? (
-                      <div className="compass-config-drawer">
-                        <div className="compass-config-col">
-                          <div className="compass-config-col__head">
-                            <strong>{isEs ? 'Yo' : 'Me'} ({mySide === 'w' ? '♔' : '♚'})</strong>
-                            <select
-                              value={selfMode}
-                              onChange={(e) => setSelfMode(e.target.value as 'db' | 'manual')}
-                            >
-                              <option value="db">{isEs ? 'Jugador BD' : 'DB Player'}</option>
-                              <option value="manual">{isEs ? 'Manual' : 'Manual'}</option>
-                            </select>
-                          </div>
-                          {selfMode === 'db' ? (
-                            <PlayerPicker
-                              value={selfPlayerId}
-                              onChange={setSelfPlayerId}
-                              followed={following}
-                              excludeId={oppMode === 'db' ? oppPlayerId : undefined}
-                              size="sm"
-                              placeholder={isEs ? 'Elegir jugador…' : 'Pick player…'}
-                            />
-                          ) : (
-                            <div className="compass-manual-grid">
-                              <label>
-                                <span>Elo OTB</span>
-                                <input
-                                  type="number"
-                                  min={650}
-                                  max={2600}
-                                  step={25}
-                                  value={selfManualElo}
-                                  onChange={(e) => setSelfManualElo(Number(e.target.value) || 1500)}
-                                />
-                              </label>
-                              <label>
-                                <span>{isEs ? 'Arquetipo' : 'Archetype'}</span>
-                                <select
-                                  value={selfManualArchetype}
-                                  onChange={(e) => setSelfManualArchetype(e.target.value as ArchetypeId)}
-                                >
-                                  {ARCHETYPE_OPTIONS.map((id) => (
-                                    <option key={id} value={id}>
-                                      {isEs ? ARCHETYPE_LABELS[id].es : ARCHETYPE_LABELS[id].en}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                              <label>
-                                <span>{isEs ? 'Escuela' : 'School'}</span>
-                                <select
-                                  value={selfManualSchool}
-                                  onChange={(e) => setSelfManualSchool(e.target.value as ChessSchoolId)}
-                                >
-                                  {SCHOOL_OPTIONS.map((id) => (
-                                    <option key={id} value={id}>
-                                      {isEs ? CHESS_SCHOOL_INFO[id].es : CHESS_SCHOOL_INFO[id].en}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            </div>
-                          )}
-                          <small className="compass-actor-meta">
-                            {isEs ? 'Techo' : 'Ceil'} {selfProfile.ceilingOtbElo} · Maia {selfProfile.maiaElo}
-                            {selfProfile.needsConversionBrake
-                              ? isEs
-                                ? ' · 🛑 Freno auto'
-                                : ' · 🛑 Auto-brake'
-                              : ''}
-                          </small>
-                        </div>
-
-                        <div className="compass-config-col">
-                          <div className="compass-config-col__head">
-                            <strong>{isEs ? 'Rival' : 'Opponent'} ({mySide === 'w' ? '♚' : '♔'})</strong>
-                            <select
-                              value={oppMode}
-                              onChange={(e) => setOppMode(e.target.value as 'auto' | 'db' | 'manual')}
-                            >
-                              <option value="auto">{isEs ? 'Espejo Elo' : 'Mirror Elo'}</option>
-                              <option value="db">{isEs ? 'Jugador BD' : 'DB Player'}</option>
-                              <option value="manual">{isEs ? 'Manual' : 'Manual'}</option>
-                            </select>
-                          </div>
-                          {oppMode === 'db' ? (
-                            <PlayerPicker
-                              value={oppPlayerId}
-                              onChange={setOppPlayerId}
-                              followed={following}
-                              excludeId={selfMode === 'db' ? selfPlayerId : undefined}
-                              size="sm"
-                              placeholder={isEs ? 'Elegir rival…' : 'Pick opponent…'}
-                            />
-                          ) : oppMode === 'manual' ? (
-                            <div className="compass-manual-grid">
-                              <label>
-                                <span>Elo OTB</span>
-                                <input
-                                  type="number"
-                                  min={650}
-                                  max={2600}
-                                  step={25}
-                                  value={oppManualElo}
-                                  onChange={(e) => setOppManualElo(Number(e.target.value) || 1500)}
-                                />
-                              </label>
-                              <label>
-                                <span>{isEs ? 'Arquetipo' : 'Archetype'}</span>
-                                <select
-                                  value={oppManualArchetype}
-                                  onChange={(e) => setOppManualArchetype(e.target.value as ArchetypeId)}
-                                >
-                                  {ARCHETYPE_OPTIONS.map((id) => (
-                                    <option key={id} value={id}>
-                                      {isEs ? ARCHETYPE_LABELS[id].es : ARCHETYPE_LABELS[id].en}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                              <label>
-                                <span>{isEs ? 'Escuela' : 'School'}</span>
-                                <select
-                                  value={oppManualSchool}
-                                  onChange={(e) => setOppManualSchool(e.target.value as ChessSchoolId)}
-                                >
-                                  {SCHOOL_OPTIONS.map((id) => (
-                                    <option key={id} value={id}>
-                                      {isEs ? CHESS_SCHOOL_INFO[id].es : CHESS_SCHOOL_INFO[id].en}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            </div>
-                          ) : (
-                            <p className="compass-mirror-note">
-                              {isEs
-                                ? `Usa Elo ${selfProfile.targetOtbElo} equilibrado como referencia.`
-                                : `Uses balanced Elo ${selfProfile.targetOtbElo} as reference.`}
-                            </p>
-                          )}
-                          <small className="compass-actor-meta">
-                            Maia {oppProfile.maiaElo}
-                            {oppProfile.bookPositionsCount > 0
-                              ? isEs
-                                ? ` · ${oppProfile.bookPositionsCount} pos. libro`
-                                : ` · ${oppProfile.bookPositionsCount} book pos.`
-                              : ''}
-                          </small>
-                        </div>
-                      </div>
-                    ) : null}
+                    {renderCompassMatchupControls()}
 
                     <div className="compass-intents" role="group" aria-label={isEs ? 'Intención estratégica' : 'Intent'}>
                       {COMPASS_INTENT_ORDER.map((id) => (
@@ -2337,149 +2416,31 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                     ))}
                   </div>
 
-                  <section className="human-lens-panel">
-                    <div className="human-lens-panel__head">
-                      <div>
-                        <span className="kicker">Maia-3 ONNX · {isEs ? 'Lente Humano' : 'Human Lens'}</span>
-                        <h4>{isEs ? 'Comprensión humana y jugadas destacadas' : 'Human understanding & highlights'}</h4>
-                      </div>
-                      {!humanLensBusy ? (
-                        <button
-                          type="button"
-                          className="button button--outline button--sm"
-                          onClick={runHumanLensAudit}
-                        >
-                          <Sparkles size={13} />
-                          {analysis.humanLens
-                            ? isEs ? 'Recalcular' : 'Recompute'
-                            : isEs ? 'Auditar con Maia-3 (~3 s)' : 'Audit with Maia-3 (~3s)'}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="button button--outline button--sm"
-                          onClick={() => {
-                            humanLensStopRef.current = true
-                          }}
-                        >
-                          <Square size={12} /> {isEs ? 'Detener' : 'Stop'}
-                        </button>
-                      )}
-                    </div>
-
-                    {humanLensBusy ? (
-                      <div className="human-lens-progress">
-                        <div className="human-lens-progress__meta">
-                          <span>
-                            {humanLensStage === 'downloading'
-                              ? isEs ? 'Descargando modelo Maia-3 (45 MB, una sola vez)…' : 'Downloading Maia-3 model (45 MB, once)…'
-                              : isEs ? 'Evaluando jugadas en Maia-3…' : 'Evaluating moves with Maia-3…'}
-                          </span>
-                          <strong>{humanLensPct}%</strong>
-                        </div>
-                        <div className="progress-track">
-                          <span style={{ width: `${Math.max(2, humanLensPct)}%` }} />
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {analysis.humanLens ? (
-                      <>
-                        <div className="human-lens-sides">
-                          {(
-                            [
-                              { label: intl.formatMessage({ id: 'analysis.white' }), data: analysis.humanLens.white },
-                              { label: intl.formatMessage({ id: 'analysis.black' }), data: analysis.humanLens.black }
-                            ] as const
-                          ).map(({ label, data }) => (
-                            <article className="human-lens-side" key={label}>
-                              <span className="human-lens-side__label">{label}</span>
-                              <strong>
-                                {data.saturatedTop
-                                  ? '≥1900'
-                                  : data.otbEquivalentElo !== null
-                                    ? `~${data.otbEquivalentElo}`
-                                    : '—'}
-                                {data.otbCeilingElo !== null && !data.saturatedTop ? (
-                                  <small className="human-lens-side__ceil">
-                                    {isEs ? 'Techo' : 'Ceil'} {data.otbCeilingElo}
-                                  </small>
-                                ) : null}
-                              </strong>
-                              <div className="human-lens-side__tags">
-                                {data.saturatedTop ? (
-                                  <span className="human-chip">{isEs ? 'Techo Maia' : 'Maia ceiling'}</span>
-                                ) : null}
-                                <span className="human-chip human-chip--mature">✦ {data.matureMoves}</span>
-                                <span className="human-chip human-chip--creative">◆ {data.creativeMoves}</span>
-                                <span className="human-chip human-chip--venom">▲ {data.venomMoves}</span>
-                                {data.practicalAccuracy !== null && data.practicalAccuracy !== undefined ? (
-                                  <span className="human-chip human-chip--practical">
-                                    {isEs ? 'Prác.' : 'Prac.'} {Math.round(data.practicalAccuracy)}%
-                                  </span>
-                                ) : null}
-                                {(data.practicalRescues ?? 0) > 0 ? (
-                                  <span className="human-chip human-chip--rescue">✓ {data.practicalRescues}</span>
-                                ) : null}
-                                {(data.antiPrepExits ?? 0) > 0 ? (
-                                  <span className="human-chip human-chip--antiprep">📕 {data.antiPrepExits}</span>
-                                ) : null}
-                                {(data.missedHandbrakes ?? 0) > 0 ? (
-                                  <span className="human-chip human-chip--handbrake">🛑 {data.missedHandbrakes}</span>
-                                ) : null}
-                              </div>
-                            </article>
-                          ))}
-                        </div>
-
-                        {(() => {
-                          const gems = analysis.humanLens!.moves
-                            .filter((m) => m.tags.length > 0 || Boolean(m.practicalVerdict))
-                            .slice(0, 10)
-                          if (!gems.length) return null
-                          return (
-                            <div className="human-gems-row">
-                              {gems.map((m) => {
-                                const hasVerdict = Boolean(m.practicalVerdict)
-                                const lead = m.tags[0]
-                                const vm = m.practicalVerdict ? practicalVerdictMeta(m.practicalVerdict, isEs) : null
-                                const cls = lead ? lead : vm ? `practical-${vm.cls}` : 'mature'
-                                const glyph = lead ? humanTagGlyph(lead) : vm?.glyph ?? '✦'
-                                const detail =
-                                  lead === 'venom' && m.practicalVenom !== null
-                                    ? `+${m.practicalVenom}%`
-                                    : hasVerdict && m.humanWinPctAfter !== null
-                                      ? `${Math.round(m.humanWinPctAfter)}%`
-                                      : `${Math.round(m.probAt1200 * 100)}→${Math.round(m.probAt2450 * 100)}%`
-                                return (
-                                  <button
-                                    type="button"
-                                    key={m.ply}
-                                    className={`human-gem-btn human-gem-btn--${cls}`}
-                                    onClick={() => setCurrentPly(m.ply)}
-                                    title={humanBadgeTitle(m)}
-                                  >
-                                    <em>{glyph}</em>
-                                    <strong>
-                                      {m.moveNumber}
-                                      {m.color === 'w' ? '.' : '…'}
-                                      {m.san}
-                                    </strong>
-                                    <small>{detail}</small>
-                                  </button>
-                                )
-                              })}
-                            </div>
-                          )
-                        })()}
-                      </>
-                    ) : !humanLensBusy ? (
-                      <p className="human-lens-panel__hint">
+                  <section className="compass-teaser-card">
+                    <div>
+                      <span className="kicker">Stockfish × Maia-3 · {isEs ? 'Análisis Humano' : 'Human Analysis'}</span>
+                      <h4>
+                        {compassGameReport
+                          ? isEs
+                            ? `Precisión práctica: ${Math.round(compassGameReport.white.practicalAccuracy)}% / ${Math.round(compassGameReport.black.practicalAccuracy)}%`
+                            : `Practical accuracy: ${Math.round(compassGameReport.white.practicalAccuracy)}% / ${Math.round(compassGameReport.black.practicalAccuracy)}%`
+                          : isEs
+                            ? 'Mira la partida completa desde ojos humanos'
+                            : 'See the whole game through human eyes'}
+                      </h4>
+                      <p>
                         {isEs
-                          ? 'Cruza Stockfish (verdad objetiva) con Maia-3 (expectativa humana 600–2600) para detectar jugadas maduras, creativas y presión práctica.'
-                          : 'Cross-references Stockfish (objective truth) with Maia-3 (human expectation 600–2600) to highlight mature, creative, and high-pressure moves.'}
+                          ? 'Dificultad (Regan), presión y veneno práctico, balance xPts, curva dual Maia vs Stockfish y taxonomía de errores.'
+                          : 'Difficulty (Regan), practical pressure & venom, xPts balance, dual Maia vs Stockfish curve, and error taxonomy.'}
                       </p>
-                    ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      className="button button--primary button--sm"
+                      onClick={() => setActiveTab('compass')}
+                    >
+                      <Compass size={14} /> {isEs ? 'Abrir Compás' : 'Open Compass'}
+                    </button>
                   </section>
                 </>
               ) : (
@@ -2528,7 +2489,432 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             </div>
           ) : null}
 
-          {/* TAB 3: Didactic GM AI Commentator */}
+          {/* TAB 3: Whole-Game Human Compass Analysis */}
+          {activeTab === 'compass' ? (
+            <div className="analysis-tab-pane compass-game-report">
+              <section className="compass-game-header">
+                <div className="compass-game-header__top">
+                  <div>
+                    <span className="kicker">Stockfish × Maia-3 · {isEs ? 'Informe de Partida' : 'Game Report'}</span>
+                    <h4>{isEs ? 'Análisis Humano de la Partida Completa' : 'Whole-Game Human Analysis'}</h4>
+                  </div>
+                  {!humanLensBusy && !analyzing ? (
+                    <button
+                      type="button"
+                      className={cx(
+                        'button button--sm',
+                        !analysis || !analysis.humanLens || analysis.humanLens.version < 3
+                          ? 'button--primary'
+                          : 'button--outline'
+                      )}
+                      disabled={!analysis && engineState !== 'ready'}
+                      onClick={() => void runFullCompassGameAnalysis()}
+                    >
+                      <Compass size={14} />
+                      {!analysis
+                        ? isEs
+                          ? 'Analizar partida (SF + Maia-3)'
+                          : 'Analyze game (SF + Maia-3)'
+                        : !analysis.humanLens
+                          ? isEs
+                            ? 'Auditar con Maia-3 (~3 s)'
+                            : 'Audit with Maia-3 (~3s)'
+                          : analysis.humanLens.version < 3
+                            ? isEs
+                              ? 'Actualizar a Compás v3'
+                              : 'Upgrade to Compass v3'
+                            : isEs
+                              ? 'Recalcular'
+                              : 'Recompute'}
+                    </button>
+                  ) : humanLensBusy ? (
+                    <button
+                      type="button"
+                      className="button button--outline button--sm"
+                      onClick={() => {
+                        humanLensStopRef.current = true
+                      }}
+                    >
+                      <Square size={12} /> {isEs ? 'Detener' : 'Stop'}
+                    </button>
+                  ) : null}
+                </div>
+
+                {renderCompassMatchupControls()}
+
+                {humanLensBusy ? (
+                  <div className="human-lens-progress">
+                    <div className="human-lens-progress__meta">
+                      <span>
+                        {humanLensStage === 'downloading'
+                          ? isEs
+                            ? 'Descargando modelo Maia-3 (45 MB, una sola vez)…'
+                            : 'Downloading Maia-3 model (45 MB, once)…'
+                          : isEs
+                            ? 'Calculando expectativa humana, dificultad y presión…'
+                            : 'Computing human expectation, difficulty & pressure…'}
+                      </span>
+                      <strong>{humanLensPct}%</strong>
+                    </div>
+                    <div className="progress-track">
+                      <span style={{ width: `${Math.max(2, humanLensPct)}%` }} />
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+
+              {compassGameReport ? (
+                <>
+                  {compassGameReport.lensVersion < 3 ? (
+                    <div className="compass-upgrade-note">
+                      {isEs
+                        ? 'Esta partida tiene un análisis Maia-3 anterior (v' +
+                          compassGameReport.lensVersion +
+                          '). Pulsa “Actualizar a Compás v3” para ver la curva humana completa y dificultad Regan exacta.'
+                        : 'This game uses an earlier Maia-3 snapshot (v' +
+                          compassGameReport.lensVersion +
+                          '). Click “Upgrade to Compass v3” for the full human curve and exact Regan difficulty.'}
+                    </div>
+                  ) : null}
+
+                  <div className="compass-exec-banner">
+                    <Sparkles size={15} />
+                    <p>
+                      {isEs
+                        ? compassGameReport.executiveSummaryEs
+                        : compassGameReport.executiveSummaryEn}
+                    </p>
+                  </div>
+
+                  {/* Side-by-Side Whole-Game Cards */}
+                  <div className="compass-game-sides">
+                    {(
+                      [
+                        {
+                          key: 'w',
+                          label: `${isEs ? 'Blancas' : 'White'} · ${game.white.split(',')[0]}`,
+                          m: compassGameReport.white
+                        },
+                        {
+                          key: 'b',
+                          label: `${isEs ? 'Negras' : 'Black'} · ${game.black.split(',')[0]}`,
+                          m: compassGameReport.black
+                        }
+                      ] as const
+                    ).map(({ key, label, m }) => (
+                      <article className="compass-game-side-card" key={key}>
+                        <div className="compass-game-side-card__head">
+                          <span className="compass-game-side-card__label">
+                            <span
+                              className={`game-side-dot ${
+                                key === 'b' ? 'game-side-dot--black' : 'game-side-dot--white'
+                              }`}
+                            />
+                            {label}
+                          </span>
+                          <span className="compass-style-pill">
+                            {isEs ? m.gameStyleEs : m.gameStyleEn}
+                          </span>
+                        </div>
+
+                        <div className="compass-game-side-card__hero">
+                          <div>
+                            <small>{isEs ? 'Precisión Práctica' : 'Practical Acc.'}</small>
+                            <strong>
+                              {m.practicalAccuracy}%
+                              <em
+                                className={cx(
+                                  'compass-delta-pill',
+                                  m.accuracyDelta > 0 && 'is-up',
+                                  m.accuracyDelta < 0 && 'is-down'
+                                )}
+                              >
+                                {m.accuracyDelta > 0 ? `+${m.accuracyDelta}` : `${m.accuracyDelta}`} vs SF
+                              </em>
+                            </strong>
+                            <small className="muted">Stockfish {m.sfAccuracy}%</small>
+                          </div>
+                          <div className="is-right">
+                            <small>{isEs ? 'Elo Humano' : 'Human Elo'}</small>
+                            <strong>
+                              {m.saturatedTop
+                                ? '≥1900'
+                                : m.otbEquivalentElo !== null
+                                  ? `~${m.otbEquivalentElo}`
+                                  : '—'}
+                            </strong>
+                            <small className="muted">
+                              {m.saturatedTop
+                                ? isEs
+                                  ? 'Techo Maia'
+                                  : 'Maia cap'
+                                : m.otbCeilingElo !== null
+                                  ? `${isEs ? 'Techo' : 'Ceil'} ${m.otbCeilingElo}`
+                                  : '—'}
+                            </small>
+                          </div>
+                        </div>
+
+                        <div className="compass-meter-stack">
+                          <div className="compass-meter-row">
+                            <div className="compass-meter-row__top">
+                              <span>{isEs ? 'Dificultad enfrentada' : 'Difficulty faced'}</span>
+                              <strong>
+                                {Math.round(m.difficultyIndex)}/100 · {compassDifficultyLabel(m.difficultyTier, isEs)}
+                              </strong>
+                            </div>
+                            <div className="meter-track">
+                              <span style={{ width: `${m.difficultyIndex}%` }} />
+                            </div>
+                          </div>
+                          <div className="compass-meter-row">
+                            <div className="compass-meter-row__top">
+                              <span>{isEs ? 'Presión / Veneno creado' : 'Pressure / Venom'}</span>
+                              <strong>
+                                {Math.round(m.pressureIndex)}/100 · {m.tightropesCreated}{' '}
+                                {isEs ? 'cuerdas flojas' : 'tightropes'}
+                              </strong>
+                            </div>
+                            <div className="meter-track meter-track--accent">
+                              <span style={{ width: `${m.pressureIndex}%` }} />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="compass-xpts-row">
+                          <span>
+                            {isEs ? 'Mérito' : 'Own'} xPts:{' '}
+                            <strong>
+                              {m.ownExpectedPtsDelta >= 0 ? '+' : ''}
+                              {m.ownExpectedPtsDelta.toFixed(2)}
+                            </strong>
+                          </span>
+                          <span>
+                            {isEs ? 'Regalos' : 'Gifts'}: <strong>+{m.opponentGiftsPts.toFixed(2)}</strong>
+                          </span>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+
+                  {/* Dual Interactive Curve: Maia-3 Human Expected Score vs Stockfish Win% */}
+                  {compassGameReport.timeline.length > 1 ? (() => {
+                    const pts = compassGameReport.timeline
+                    const n = pts.length
+                    const toCoords = (vals: number[]) =>
+                      vals
+                        .map((v, idx) => `${(idx / Math.max(1, n - 1)) * 600},${100 - Math.max(2, Math.min(98, v))}`)
+                        .join(' ')
+                    const sfLine = toCoords(pts.map((p) => p.sfWhitePct))
+                    const huLine = toCoords(pts.map((p) => p.humanWhitePct))
+                    const huBack = [...pts]
+                      .reverse()
+                      .map((p, rIdx) => {
+                        const idx = n - 1 - rIdx
+                        return `${(idx / Math.max(1, n - 1)) * 600},${100 - Math.max(2, Math.min(98, p.sfWhitePct))}`
+                      })
+                      .join(' ')
+                    const gapPolygon = `${huLine} ${huBack}`
+                    const activeIdx = currentPly > 0 ? Math.min(n - 1, currentPly - 1) : null
+                    const activePt = activeIdx !== null ? pts[activeIdx] : null
+
+                    return (
+                      <section className="compass-dual-graph-card">
+                        <div className="compass-dual-graph__head">
+                          <strong>
+                            {isEs
+                              ? 'Curva Dual: Expectativa Humana vs Stockfish'
+                              : 'Dual Curve: Human Expected Score vs Stockfish'}
+                          </strong>
+                          <div className="compass-dual-legend">
+                            <span className="legend-dot legend-dot--human">
+                              Maia-3 {isEs ? 'Humano' : 'Human'}
+                            </span>
+                            <span className="legend-dot legend-dot--sf">Stockfish</span>
+                          </div>
+                        </div>
+                        <div
+                          className="eval-graph eval-graph--interactive compass-dual-graph"
+                          onClick={(e) => {
+                            const rect = e.currentTarget.getBoundingClientRect()
+                            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+                            const targetIdx = Math.max(0, Math.min(n - 1, Math.round(ratio * (n - 1))))
+                            setCurrentPly(pts[targetIdx].ply)
+                          }}
+                          title={isEs ? 'Clic para saltar a cualquier jugada' : 'Click to jump to any move'}
+                        >
+                          <div className="eval-graph__labels">
+                            <span>100%</span>
+                            <span>50%</span>
+                            <span>0%</span>
+                          </div>
+                          <svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
+                            <line x1="0" y1="50" x2="600" y2="50" className="graph-mid" />
+                            <polygon points={gapPolygon} className="compass-gap-area" />
+                            <polyline points={sfLine} className="compass-sf-line" />
+                            <polyline points={huLine} className="compass-human-line" />
+                            {activeIdx !== null ? (
+                              <line
+                                x1={(activeIdx / Math.max(1, n - 1)) * 600}
+                                y1="0"
+                                x2={(activeIdx / Math.max(1, n - 1)) * 600}
+                                y2="100"
+                                className="graph-cursor"
+                              />
+                            ) : null}
+                          </svg>
+                        </div>
+                        {activePt ? (
+                          <small className="compass-dual-caption">
+                            {activePt.moveNumber}
+                            {activePt.color === 'w' ? '.' : '…'}
+                            {activePt.san} · Maia {Math.round(activePt.humanWhitePct)}% vs SF{' '}
+                            {Math.round(activePt.sfWhitePct)}% ({isEs ? 'brecha' : 'gap'}{' '}
+                            {activePt.venomGapWhite >= 0 ? '+' : ''}
+                            {activePt.venomGapWhite}%)
+                          </small>
+                        ) : null}
+                      </section>
+                    )
+                  })() : null}
+
+                  {/* Decision & Error Taxonomy */}
+                  <section className="compass-section-card">
+                    <h4>{isEs ? 'Radiografía de decisiones y errores' : 'Decision & error taxonomy'}</h4>
+                    <div className="compass-taxonomy-table">
+                      {(
+                        [
+                          {
+                            label: isEs ? '★ Hallazgos difíciles (Regan)' : '★ Hard finds (Regan)',
+                            w: compassGameReport.white.hardFinds,
+                            b: compassGameReport.black.hardFinds
+                          },
+                          {
+                            label: isEs ? '✦ Maduras / ◆ Creativas / ▲ Veneno' : '✦ Mature / ◆ Creative / ▲ Venom',
+                            w: `${compassGameReport.white.matureMoves}/${compassGameReport.white.creativeMoves}/${compassGameReport.white.venomMoves}`,
+                            b: `${compassGameReport.black.matureMoves}/${compassGameReport.black.creativeMoves}/${compassGameReport.black.venomMoves}`
+                          },
+                          {
+                            label: isEs ? '✓ Rescates prácticos / Anti-teoría' : '✓ Rescues / Anti-prep',
+                            w: compassGameReport.white.rescuedDecisions,
+                            b: compassGameReport.black.rescuedDecisions
+                          },
+                          {
+                            label: isEs ? '⚡ Errores inducidos (complejidad)' : '⚡ Complexity-induced errors',
+                            w: compassGameReport.white.inducedErrors,
+                            b: compassGameReport.black.inducedErrors
+                          },
+                          {
+                            label: isEs ? '💥 Errores no forzados (simples)' : '💥 Unforced errors (simple)',
+                            w: compassGameReport.white.unforcedErrors,
+                            b: compassGameReport.black.unforcedErrors
+                          },
+                          {
+                            label: isEs ? '🛑 Faltó freno de mano' : '🛑 Missed handbrakes',
+                            w: compassGameReport.white.missedHandbrakes,
+                            b: compassGameReport.black.missedHandbrakes
+                          },
+                          {
+                            label: isEs ? '🌊 Fluidez intuitiva (Top Maia)' : '🌊 Intuitive flow (Top Maia)',
+                            w: `${Math.round(compassGameReport.white.intuitiveRatePct)}%`,
+                            b: `${Math.round(compassGameReport.black.intuitiveRatePct)}%`
+                          }
+                        ] as const
+                      ).map((row) => (
+                        <div className="compass-taxonomy-row" key={row.label}>
+                          <strong>{row.w}</strong>
+                          <span>{row.label}</span>
+                          <strong>{row.b}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  {/* Phase-by-Phase Practical Table */}
+                  <section className="compass-section-card">
+                    <h4>{isEs ? 'Desglose práctico por fases' : 'Phase-by-phase breakdown'}</h4>
+                    <div className="table-scroll">
+                      <table className="compass-phase-table">
+                        <thead>
+                          <tr>
+                            <th className="align-left">{isEs ? 'Fase' : 'Phase'}</th>
+                            <th>{isEs ? 'Blancas (Prác. / Dif.)' : 'White (Prac. / Diff.)'}</th>
+                            <th>{isEs ? 'Negras (Prác. / Dif.)' : 'Black (Prac. / Diff.)'}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(
+                            [
+                              { id: 'opening', es: 'Apertura', en: 'Opening' },
+                              { id: 'middlegame', es: 'Medio juego', en: 'Middlegame' },
+                              { id: 'endgame', es: 'Final', en: 'Endgame' }
+                            ] as const
+                          ).map((ph) => {
+                            const wm = compassGameReport.white.phases[ph.id]
+                            const bm = compassGameReport.black.phases[ph.id]
+                            if (wm.moves === 0 && bm.moves === 0) return null
+                            const fmt = (pm: typeof wm) =>
+                              pm.moves === 0
+                                ? '—'
+                                : `${Math.round(pm.practicalAccuracy ?? 0)}% · ${
+                                    pm.avgDifficulty !== null ? Math.round(pm.avgDifficulty) : '—'
+                                  } ${isEs ? 'dif' : 'diff'}${
+                                    pm.unforcedErrors > 0 ? ` · ${pm.unforcedErrors} NF` : ''
+                                  }`
+                            return (
+                              <tr key={ph.id}>
+                                <td className="align-left">
+                                  <strong>{isEs ? ph.es : ph.en}</strong>
+                                </td>
+                                <td>{fmt(wm)}</td>
+                                <td>{fmt(bm)}</td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+
+                  {/* Narrative Highlights */}
+                  {compassGameReport.highlights.length > 0 ? (
+                    <section className="compass-section-card">
+                      <h4>{isEs ? 'Hitos humanos de la partida' : 'Key human story moments'}</h4>
+                      <div className="compass-highlights-list">
+                        {compassGameReport.highlights.map((h) => (
+                          <button
+                            type="button"
+                            key={`${h.kind}-${h.ply}`}
+                            className={`compass-highlight-card compass-highlight-card--${h.tone}`}
+                            onClick={() => setCurrentPly(h.ply)}
+                          >
+                            <span className="compass-highlight-card__glyph">
+                              {compassHighlightGlyph(h.kind)}
+                            </span>
+                            <div className="compass-highlight-card__body">
+                              <strong>{isEs ? h.titleEs : h.titleEn}</strong>
+                              <small>{isEs ? h.detailEs : h.detailEn}</small>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  ) : null}
+                </>
+              ) : !humanLensBusy && !analyzing ? (
+                <div className="empty-state empty-state--compact">
+                  <Compass size={26} />
+                  <p>
+                    {isEs
+                      ? 'Evalúa toda la partida con Stockfish × Maia-3 para obtener dificultad ajustada (Regan), presión práctica, balance xPts, curva dual y los hitos humanos clave.'
+                      : 'Analyze the whole game with Stockfish × Maia-3 to unlock difficulty-adjusted metrics (Regan), practical pressure, xPts balance, dual curves, and key human highlights.'}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* TAB 4: Didactic GM AI Commentator */}
           {activeTab === 'ai' ? (
             <div className="analysis-tab-pane">
               <GameAiCommentator

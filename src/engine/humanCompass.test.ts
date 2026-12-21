@@ -6,10 +6,12 @@ import type { MaiaEvaluation } from './maiaEngine'
 import { maiaBlitzToOtbElo } from './humanLens'
 import {
   buildCompassActorFromDbPlayer,
+  buildCompassGameReport,
   buildManualCompassActor,
   evaluateHumanCompassPosition,
   otbToMaiaBlitzElo
 } from './humanCompass'
+import type { HumanGameLens } from './humanLens'
 import { normalizeFenKey } from './positionSearch'
 
 function makeMaiaEval(
@@ -336,5 +338,190 @@ describe('humanCompass', () => {
     expect(res.candidates[0].badges).toContain('handbrake')
     // d4 dropped winning lead (< +85 cp) so must not be in safe corridor
     expect(res.candidates.find((c) => c.san === 'd4')?.inSafeCorridor).toBe(false)
+  })
+
+  it('builds a whole-game Compass report with difficulty, error taxonomy, xPts, and v1 backward compatibility', () => {
+    const baseMove = (overrides: Partial<MoveAnalysis>): MoveAnalysis => ({
+      ply: 8,
+      moveNumber: 4,
+      color: 'w',
+      san: 'Nf3',
+      uci: 'g1f3',
+      fenBefore: new Chess().fen(),
+      fenAfter: new Chess().fen(),
+      scoreBeforeWhite: 20,
+      scoreAfterWhite: 20,
+      bestMoveUci: 'g1f3',
+      bestMoveSan: 'Nf3',
+      centipawnLoss: 0,
+      winPercentDrop: 0,
+      classification: 'best',
+      phase: 'middlegame',
+      ...overrides
+    })
+
+    const analysis = makeMockAnalysis([
+      // White ply 8: Regan hard find & sets tightrope for Black ply 9
+      baseMove({ ply: 8, moveNumber: 4, color: 'w', san: 'Qh5', scoreBeforeWhite: 10, scoreAfterWhite: 30, winPercentDrop: 0.4, secondBestGap: 160 }),
+      // Black ply 9: complexity-induced blunder
+      baseMove({ ply: 9, moveNumber: 4, color: 'b', san: 'g6', scoreBeforeWhite: 30, scoreAfterWhite: 320, centipawnLoss: 290, winPercentDrop: 24, classification: 'blunder', secondBestGap: 170 }),
+      // White ply 10: unforced error in simple position
+      baseMove({ ply: 10, moveNumber: 5, color: 'w', san: 'Be2', scoreBeforeWhite: 320, scoreAfterWhite: 150, centipawnLoss: 170, winPercentDrop: 14, classification: 'mistake', secondBestGap: 20 }),
+      // Black ply 11: practical rescue (flagged inaccuracy, strong human pressure)
+      baseMove({ ply: 11, moveNumber: 5, color: 'b', san: 'd5', scoreBeforeWhite: 150, scoreAfterWhite: 185, centipawnLoss: 35, winPercentDrop: 4.1, classification: 'inaccuracy', phase: 'endgame' })
+    ])
+
+    const lensV3: HumanGameLens = {
+      version: 3,
+      analyzedAt: '2026-12-20T00:00:00Z',
+      eloGrid: [800, 1200, 1600, 2000, 2450],
+      white: {
+        evaluatedMoves: 2,
+        maiaBlitzElo: 1700,
+        maiaCeilingBlitzElo: 1850,
+        otbEquivalentElo: 1450,
+        otbCeilingElo: 1560,
+        saturatedTop: false,
+        logLikelihoodSum: [0, 0, 0, 0, 0],
+        ceilingLogLikelihoodSum: [0, 0, 0, 0, 0],
+        ceilingMoves: 2,
+        match1600Pct: 50,
+        matureMoves: 1,
+        creativeMoves: 1,
+        venomMoves: 1
+      },
+      black: {
+        evaluatedMoves: 2,
+        maiaBlitzElo: 1550,
+        maiaCeilingBlitzElo: 1700,
+        otbEquivalentElo: 1330,
+        otbCeilingElo: 1450,
+        saturatedTop: false,
+        logLikelihoodSum: [0, 0, 0, 0, 0],
+        ceilingLogLikelihoodSum: [0, 0, 0, 0, 0],
+        ceilingMoves: 2,
+        match1600Pct: 50,
+        matureMoves: 0,
+        creativeMoves: 0,
+        venomMoves: 0,
+        practicalRescues: 1
+      },
+      moves: [
+        {
+          ply: 8,
+          moveNumber: 4,
+          color: 'w',
+          san: 'Qh5',
+          uci: 'd1h5',
+          probAt1200: 0.05,
+          probAt1600: 0.09,
+          probAt2450: 0.35,
+          maturityRatio: 7.0,
+          humanWinPctBefore: 51,
+          humanWinPctAfter: 66,
+          humanWinDelta: 15,
+          sfWinPctAfter: 53,
+          practicalVenom: 13,
+          tags: ['mature', 'venom'],
+          bestMoveProb1600: 0.09,
+          policyEntropy1600: 0.72
+        },
+        {
+          ply: 9,
+          moveNumber: 4,
+          color: 'b',
+          san: 'g6',
+          uci: 'g7g6',
+          probAt1200: 0.32,
+          probAt1600: 0.28,
+          probAt2450: 0.04,
+          maturityRatio: 0.1,
+          humanWinPctBefore: 34,
+          humanWinPctAfter: 18,
+          humanWinDelta: -16,
+          sfWinPctAfter: 23,
+          practicalVenom: -5,
+          tags: [],
+          bestMoveProb1600: 0.11,
+          policyEntropy1600: 0.78
+        },
+        {
+          ply: 10,
+          moveNumber: 5,
+          color: 'w',
+          san: 'Be2',
+          uci: 'f1e2',
+          probAt1200: 0.12,
+          probAt1600: 0.15,
+          probAt2450: 0.08,
+          maturityRatio: 0.7,
+          humanWinPctBefore: 82,
+          humanWinPctAfter: 64,
+          humanWinDelta: -18,
+          sfWinPctAfter: 64,
+          practicalVenom: 0,
+          tags: [],
+          practicalVerdict: 'missed_handbrake',
+          practicalReasonEs: 'Faltó freno de mano.',
+          practicalReasonEn: 'Missed handbrake.',
+          bestMoveProb1600: 0.65,
+          policyEntropy1600: 0.25
+        },
+        {
+          ply: 11,
+          moveNumber: 5,
+          color: 'b',
+          san: 'd5',
+          uci: 'd7d5',
+          probAt1200: 0.22,
+          probAt1600: 0.25,
+          probAt2450: 0.22,
+          maturityRatio: 1.0,
+          humanWinPctBefore: 36,
+          humanWinPctAfter: 52,
+          humanWinDelta: 16,
+          sfWinPctAfter: 34,
+          practicalVenom: 18,
+          tags: ['venom'],
+          practicalVerdict: 'practical_rescue',
+          practicalReasonEs: 'Buena decisión práctica.',
+          practicalReasonEn: 'Good practical choice.',
+          bestMoveProb1600: 0.30,
+          policyEntropy1600: 0.55
+        }
+      ]
+    }
+
+    const report = buildCompassGameReport({
+      analysis,
+      humanLens: lensV3,
+      gameResult: '1-0',
+      whiteName: 'Victoria Estrada',
+      blackName: 'Rival'
+    })
+
+    expect(report.timeline).toHaveLength(4)
+    expect(report.white.hardFinds).toBe(1)
+    expect(report.white.tightropesCreated).toBe(1)
+    expect(report.white.unforcedErrors).toBe(1)
+    expect(report.white.missedHandbrakes).toBe(1)
+    expect(report.black.inducedErrors).toBe(1)
+    expect(report.black.rescuedDecisions).toBe(1)
+    expect(report.black.unforcedErrors).toBe(0)
+    expect(report.white.opponentGiftsPts).toBeGreaterThan(0)
+    expect(report.highlights.some((h) => h.kind === 'hard_find')).toBe(true)
+    expect(report.highlights.some((h) => h.kind === 'max_venom')).toBe(true)
+    expect(report.highlights.some((h) => h.kind === 'missed_handbrake')).toBe(true)
+
+    // Backward compatibility with legacy v1 lens missing optional v2/v3 fields
+    const legacyLens: HumanGameLens = {
+      ...lensV3,
+      version: 1,
+      moves: lensV3.moves.map(({ bestMoveProb1600: _b, policyEntropy1600: _p, humanWinPctBefore: _hb, humanWinDelta: _hd, practicalVerdict: _v, ...rest }) => rest)
+    }
+    const legacyReport = buildCompassGameReport({ analysis, humanLens: legacyLens })
+    expect(legacyReport.lensVersion).toBe(1)
+    expect(legacyReport.timeline).toHaveLength(4)
+    expect(Number.isFinite(legacyReport.white.difficultyIndex)).toBe(true)
   })
 })

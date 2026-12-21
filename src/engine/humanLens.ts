@@ -5,7 +5,7 @@ import type { MaiaEngine, MaiaEvaluation } from './maiaEngine'
 import { normalizeFenKey } from './positionSearch'
 import { estimateEloFromAcpl } from './strengthModel'
 
-export const HUMAN_LENS_VERSION = 2
+export const HUMAN_LENS_VERSION = 3
 export const MAIA_LENS_ELO_GRID = [800, 1200, 1600, 2000, 2450] as const
 
 export type HumanMoveTag = 'mature' | 'creative' | 'venom'
@@ -68,6 +68,11 @@ export interface HumanMoveInsight {
   practicalVerdict?: PracticalMoveVerdict | null
   practicalReasonEs?: string | null
   practicalReasonEn?: string | null
+  bestMoveProb1600?: number | null
+  bestMoveProb2450?: number | null
+  topMaia1600Uci?: string | null
+  topMaia1600Prob?: number | null
+  policyEntropy1600?: number | null
 }
 
 export interface HumanSideSummary {
@@ -704,6 +709,47 @@ function nearestGridIndex(targetElo: number): number {
   return best
 }
 
+function interpolateGridExpectedWhite(evals: MaiaEvaluation[] | undefined, targetElo: number): number | null {
+  if (!evals || evals.length !== MAIA_LENS_ELO_GRID.length) return null
+  const xs = MAIA_LENS_ELO_GRID
+  const ys = evals.map((ev) => (ev?.wdlWhite ? (ev.wdlWhite.whiteWin + 0.5 * ev.wdlWhite.draw) * 100 : null))
+  if (targetElo <= xs[0]) return ys[0]
+  const last = xs.length - 1
+  if (targetElo >= xs[last]) return ys[last]
+  for (let i = 0; i < last; i += 1) {
+    if (targetElo >= xs[i] && targetElo <= xs[i + 1]) {
+      const y0 = ys[i]
+      const y1 = ys[i + 1]
+      if (y0 === null || y1 === null) return y0 ?? y1
+      const t = (targetElo - xs[i]) / (xs[i + 1] - xs[i])
+      return y0 + t * (y1 - y0)
+    }
+  }
+  return ys[nearestGridIndex(targetElo)] ?? null
+}
+
+function computeNormalizedPolicyEntropy(ev: MaiaEvaluation | undefined): number | null {
+  if (!ev || ev.moves.length < 2) return null
+  let h = 0
+  for (const m of ev.moves) {
+    if (m.prob > 1e-12) h -= m.prob * Math.log(m.prob)
+  }
+  const maxH = Math.log(ev.moves.length)
+  if (maxH <= 1e-9) return 0
+  return round4(clamp(h / maxH, 0, 1))
+}
+
+function terminalExpectedWhite(fen: string, moverColor: 'w' | 'b'): number | null {
+  try {
+    const chess = new Chess(fen)
+    if (!chess.isGameOver()) return null
+    if (chess.isCheckmate()) return moverColor === 'w' ? 100 : 0
+    return 50
+  } catch {
+    return null
+  }
+}
+
 function computePracticalAccuracyForSide(
   moves: MoveAnalysis[],
   color: 'w' | 'b',
@@ -758,80 +804,44 @@ export async function analyzeGameHumanLens(
   }
 
   const beforeFenSet = new Set<string>()
-  const afterRequests = new Map<string, { fen: string; elo: number }>()
+  const extraAfterFenSet = new Set<string>()
   for (const m of eligibleMoves) {
     beforeFenSet.add(m.fenBefore)
-    if (m.fenAfter && Math.abs(m.scoreBeforeWhite) < 400 && (m.winPercentDrop ?? 99) <= 10 && hasAnyLegalMove(m.fenAfter)) {
-      const oppElo = m.color === 'w' ? whiteOppElo : blackOppElo
-      const key = `${m.fenAfter}|${oppElo}`
-      if (!afterRequests.has(key)) {
-        afterRequests.set(key, { fen: m.fenAfter, elo: oppElo })
-      }
+    if (m.fenAfter && hasAnyLegalMove(m.fenAfter)) {
+      extraAfterFenSet.add(m.fenAfter)
     }
   }
 
   const beforeFens = [...beforeFenSet]
-  const extraAfterItems = [...afterRequests.entries()].map(([key, val]) => ({
-    key,
-    fen: val.fen,
-    eloSelf: val.elo,
-    eloOppo: val.elo
-  }))
+  const extraAfterFens = [...extraAfterFenSet].filter((f) => !beforeFenSet.has(f))
+  const allGridFens = [...beforeFens, ...extraAfterFens]
 
-  const beforeItems: Array<{ fen: string; eloSelf: number; eloOppo: number }> = []
-  for (const fen of beforeFens) {
+  const gridItems: Array<{ fen: string; eloSelf: number; eloOppo: number }> = []
+  for (const fen of allGridFens) {
     for (const elo of MAIA_LENS_ELO_GRID) {
-      beforeItems.push({ fen, eloSelf: elo, eloOppo: elo })
+      gridItems.push({ fen, eloSelf: elo, eloOppo: elo })
     }
   }
 
-  const totalInferences = beforeItems.length + extraAfterItems.length
+  const totalInferences = gridItems.length
   let completed = 0
   options?.onProgress?.(0, totalInferences)
 
-  const beforeEvals: MaiaEvaluation[] = []
+  const gridEvals: MaiaEvaluation[] = []
   const chunkItems = 20 // 4 positions x 5 Elos per WASM batch
-  for (let i = 0; i < beforeItems.length; i += chunkItems) {
+  for (let i = 0; i < gridItems.length; i += chunkItems) {
     if (options?.shouldStop?.()) throw new Error('human-lens-stopped')
-    const slice = beforeItems.slice(i, i + chunkItems)
+    const slice = gridItems.slice(i, i + chunkItems)
     const out = await maia.evaluateBatch(slice, chunkItems)
-    beforeEvals.push(...out)
+    gridEvals.push(...out)
     completed += slice.length
     options?.onProgress?.(completed, totalInferences)
   }
 
-  const beforeMap = new Map<string, MaiaEvaluation[]>()
-  const expectedWhiteAtKey = new Map<string, number>()
+  const evalMap = new Map<string, MaiaEvaluation[]>()
   const nElos = MAIA_LENS_ELO_GRID.length
-  for (let i = 0; i < beforeFens.length; i += 1) {
-    const evals = beforeEvals.slice(i * nElos, (i + 1) * nElos)
-    const fen = beforeFens[i]
-    beforeMap.set(fen, evals)
-    for (let k = 0; k < nElos; k += 1) {
-      const wdl = evals[k]?.wdlWhite
-      if (wdl) {
-        expectedWhiteAtKey.set(`${fen}|${MAIA_LENS_ELO_GRID[k]}`, (wdl.whiteWin + 0.5 * wdl.draw) * 100)
-      }
-    }
-  }
-
-  if (extraAfterItems.length > 0) {
-    for (let i = 0; i < extraAfterItems.length; i += chunkItems) {
-      if (options?.shouldStop?.()) throw new Error('human-lens-stopped')
-      const slice = extraAfterItems.slice(i, i + chunkItems)
-      const out = await maia.evaluateBatch(
-        slice.map((s) => ({ fen: s.fen, eloSelf: s.eloSelf, eloOppo: s.eloOppo })),
-        chunkItems
-      )
-      for (let j = 0; j < slice.length; j += 1) {
-        const wdl = out[j]?.wdlWhite
-        if (wdl) {
-          expectedWhiteAtKey.set(slice[j].key, (wdl.whiteWin + 0.5 * wdl.draw) * 100)
-        }
-      }
-      completed += slice.length
-      options?.onProgress?.(completed, totalInferences)
-    }
+  for (let i = 0; i < allGridFens.length; i += 1) {
+    evalMap.set(allGridFens[i], gridEvals.slice(i * nElos, (i + 1) * nElos))
   }
 
   const whiteEntries: Array<{
@@ -853,24 +863,35 @@ export async function analyzeGameHumanLens(
   const insights: HumanMoveInsight[] = []
 
   for (const m of eligibleMoves) {
-    const evals = beforeMap.get(m.fenBefore)
+    const evals = evalMap.get(m.fenBefore)
     if (!evals || evals.length !== nElos) continue
 
     const probs = evals.map((ev) => ev.moves.find((c) => c.uci === m.uci)?.prob ?? 0)
     const llVec = probs.map((p) => Math.log(Math.max(MAIA_LOG_PROB_FLOOR, p)))
-    const top1600 = evals[2]?.moves[0]?.uci
-    const match1600 = Boolean(top1600 && top1600 === m.uci)
+    const ev1600 = evals[2]
+    const ev2450 = evals[4]
+    const top1600 = ev1600?.moves[0]
+    const match1600 = Boolean(top1600?.uci && top1600.uci === m.uci)
 
     const probAt1200 = probs[1] ?? 0
     const probAt1600 = probs[2] ?? 0
     const probAt2450 = probs[4] ?? 0
     const maturityRatio = round1(probAt2450 / Math.max(MAIA_LOG_PROB_FLOOR, probAt1200))
 
+    const bestMoveProb1600 = m.bestMoveUci
+      ? round4(ev1600?.moves.find((c) => c.uci === m.bestMoveUci)?.prob ?? 0)
+      : null
+    const bestMoveProb2450 = m.bestMoveUci
+      ? round4(ev2450?.moves.find((c) => c.uci === m.bestMoveUci)?.prob ?? 0)
+      : null
+    const topMaia1600Uci = top1600?.uci ?? null
+    const topMaia1600Prob = top1600 ? round4(top1600.prob) : null
+    const policyEntropy1600 = computeNormalizedPolicyEntropy(ev1600)
+
     const oppElo = m.color === 'w' ? whiteOppElo : blackOppElo
-    const oppGridElo = MAIA_LENS_ELO_GRID[nearestGridIndex(oppElo)]
-    const whiteHumanBefore = expectedWhiteAtKey.get(`${m.fenBefore}|${oppGridElo}`)
+    const whiteHumanBefore = interpolateGridExpectedWhite(evals, oppElo)
     const humanWinPctBefore =
-      whiteHumanBefore !== undefined
+      whiteHumanBefore !== null
         ? round1(m.color === 'w' ? whiteHumanBefore : 100 - whiteHumanBefore)
         : null
 
@@ -879,15 +900,23 @@ export async function analyzeGameHumanLens(
     let sfWinPctAfter: number | null = null
     let practicalVenom: number | null = null
 
-    if (m.fenAfter && m.scoreAfterWhite !== null && Math.abs(m.scoreBeforeWhite) < 400 && (m.winPercentDrop ?? 99) <= 10) {
-      const whiteHumanAfter = expectedWhiteAtKey.get(`${m.fenAfter}|${oppElo}`)
-      if (whiteHumanAfter !== undefined) {
+    if (m.fenAfter) {
+      const afterEvals = evalMap.get(m.fenAfter)
+      const whiteHumanAfter = afterEvals
+        ? interpolateGridExpectedWhite(afterEvals, oppElo)
+        : terminalExpectedWhite(m.fenAfter, m.color)
+      if (whiteHumanAfter !== null) {
         humanWinPctAfter = round1(m.color === 'w' ? whiteHumanAfter : 100 - whiteHumanAfter)
         if (humanWinPctBefore !== null) {
           humanWinDelta = round1(humanWinPctAfter - humanWinPctBefore)
         }
-        const sfWhiteAfter = sfWinPercentWhite(m.scoreAfterWhite)
-        sfWinPctAfter = round1(m.color === 'w' ? sfWhiteAfter : 100 - sfWhiteAfter)
+      }
+    }
+
+    if (m.scoreAfterWhite !== null) {
+      const sfWhiteAfter = sfWinPercentWhite(m.scoreAfterWhite)
+      sfWinPctAfter = round1(m.color === 'w' ? sfWhiteAfter : 100 - sfWhiteAfter)
+      if (humanWinPctAfter !== null) {
         practicalVenom = round1(humanWinPctAfter - sfWinPctAfter)
       }
     }
@@ -962,7 +991,12 @@ export async function analyzeGameHumanLens(
       tags,
       practicalVerdict: practical.verdict,
       practicalReasonEs: practical.reasonEs,
-      practicalReasonEn: practical.reasonEn
+      practicalReasonEn: practical.reasonEn,
+      bestMoveProb1600,
+      bestMoveProb2450,
+      topMaia1600Uci,
+      topMaia1600Prob,
+      policyEntropy1600
     })
   }
 
