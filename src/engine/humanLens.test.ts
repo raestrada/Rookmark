@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest'
 import type { MoveAnalysis } from '../types'
 import {
   MAIA_LENS_ELO_GRID,
+  analyzeGameHumanLens,
   classifyHumanMoveTags,
+  classifyPracticalMoveVerdict,
   computePlayerCompetitiveProcess,
   computeTrimmedAcpl85,
   estimateCeilingEloFromTrim85,
   estimateMaiaEloFromLogLikelihood,
   maiaBlitzToOtbElo
 } from './humanLens'
+import type { FullGameAnalysis } from './analysis'
+import type { MaiaEvaluation } from './maiaEngine'
 
 function makeMove(overrides: Partial<MoveAnalysis>): MoveAnalysis {
   return {
@@ -112,5 +116,117 @@ describe('humanLens', () => {
       practicalVenom: 20
     })
     expect(blunderTags).toHaveLength(0)
+  })
+
+  it('classifies practical rescues, anti-prep exits, and missed handbrakes in Phase 2', () => {
+    const rescue = classifyPracticalMoveVerdict({
+      ply: 22,
+      color: 'w',
+      san: 'Ne4',
+      classification: 'inaccuracy',
+      bestMoveSan: 'Rd1',
+      scoreBeforeWhite: 20,
+      scoreAfterWhite: -15,
+      centipawnLoss: 35,
+      winPercentDrop: 4.2,
+      probAt1600: 0.28,
+      humanWinPctAfter: 59.5,
+      humanWinDelta: 2.0,
+      practicalVenom: 11.4,
+      exitedOpponentBook: false
+    })
+    expect(rescue.verdict).toBe('practical_rescue')
+    expect(rescue.reasonEs).toContain('Buena decisión práctica')
+
+    const antiPrep = classifyPracticalMoveVerdict({
+      ply: 10,
+      color: 'w',
+      san: 'c3',
+      classification: 'inaccuracy',
+      bestMoveSan: 'Nc3',
+      scoreBeforeWhite: 30,
+      scoreAfterWhite: 0,
+      centipawnLoss: 30,
+      winPercentDrop: 2.8,
+      probAt1600: 0.06,
+      humanWinPctAfter: 51,
+      humanWinDelta: -0.5,
+      practicalVenom: 1.0,
+      exitedOpponentBook: true
+    })
+    expect(antiPrep.verdict).toBe('anti_prep_exit')
+
+    const handbrake = classifyPracticalMoveVerdict({
+      ply: 30,
+      color: 'w',
+      san: 'Qh6',
+      classification: 'mistake',
+      bestMoveSan: 'Qd6',
+      scoreBeforeWhite: 240,
+      scoreAfterWhite: 30,
+      centipawnLoss: 210,
+      winPercentDrop: 18.0,
+      probAt1600: 0.15,
+      humanWinPctAfter: 52,
+      humanWinDelta: -18,
+      practicalVenom: 0,
+      exitedOpponentBook: false
+    })
+    expect(handbrake.verdict).toBe('missed_handbrake')
+    expect(handbrake.reasonEs).toContain('Qd6')
+  })
+
+  it('computes Phase 2 practicalAccuracy and verdict counts during analyzeGameHumanLens', async () => {
+    const fenBefore = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+    const fenAfter = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2'
+    const full: FullGameAnalysis = {
+      moves: [
+        makeMove({
+          ply: 10,
+          color: 'w',
+          san: 'e4',
+          uci: 'e7e5',
+          fenBefore,
+          fenAfter,
+          scoreBeforeWhite: 10,
+          scoreAfterWhite: -30,
+          centipawnLoss: 40,
+          winPercentDrop: 4.5,
+          classification: 'inaccuracy'
+        })
+      ],
+      whiteAccuracy: 70,
+      blackAccuracy: 80,
+      whiteAcpl: 40,
+      blackAcpl: 20,
+      whiteBlunders: 0,
+      blackBlunders: 0,
+      whiteMistakes: 0,
+      blackMistakes: 0,
+      whiteInaccuracies: 1,
+      blackInaccuracies: 0,
+      keyMoment: null,
+      depth: 12
+    }
+
+    const mockMaia = {
+      evaluateBatch: async (items: Array<{ fen: string }>): Promise<MaiaEvaluation[]> =>
+        items.map((item) => ({
+          moves: [
+            { index: 0, uci: 'e7e5', san: 'e5', from: 'e7', to: 'e5', prob: 0.35 }
+          ],
+          wdlWhite:
+            item.fen === fenAfter
+              ? { whiteWin: 0.56, draw: 0.16, blackWin: 0.28 } // 64% human white score vs ~47% SF
+              : { whiteWin: 0.45, draw: 0.20, blackWin: 0.35 }
+        }))
+    }
+
+    const lens = await analyzeGameHumanLens(mockMaia, full, { bookPlies: 6 })
+    expect(lens.version).toBe(2)
+    expect(lens.white.practicalRescues).toBe(1)
+    expect(lens.white.practicalAccuracy).not.toBeNull()
+    expect(lens.white.practicalAccuracy!).toBeGreaterThan(80)
+    expect(lens.moves[0].practicalVerdict).toBe('practical_rescue')
   })
 })
