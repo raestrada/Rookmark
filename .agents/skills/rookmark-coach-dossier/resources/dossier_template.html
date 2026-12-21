@@ -1,0 +1,907 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Informe Diagnóstico · {{PLAYER_NAME}}</title>
+<style>
+  @page {
+    size: A4;
+    margin: 0;
+  }
+
+  :root {
+    --bg: #f4efe3;
+    --surface: #fffdf8;
+    --surface-soft: #f7f2e7;
+    --forest: #112a24;
+    --forest-2: #1d4037;
+    --forest-3: #2d5c4f;
+    --accent: #d95738;
+    --accent-soft: #fbe8e2;
+    --gold: #c99737;
+    --gold-soft: #f8efd9;
+    --success: #2e7d5b;
+    --success-soft: #e6f2ec;
+    --ink: #172a24;
+    --ink-soft: #3a4f47;
+    --muted: #6b7772;
+    --line: #ddd6c6;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Segoe UI', 'Liberation Sans', 'Noto Sans', Arial, sans-serif;
+    font-size: 9.4pt;
+    line-height: 1.46;
+  }
+
+  .page {
+    position: relative;
+    width: 210mm;
+    height: 297mm;
+    padding: 12mm 15mm 11mm 15mm;
+    background: var(--bg);
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 5px;
+    border-bottom: 1.5px solid var(--forest);
+    margin-bottom: 10px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 7.7pt;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--forest);
+  }
+
+  .brand-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    display: inline-block;
+  }
+
+  .top-meta {
+    font-size: 7.5pt;
+    color: var(--muted);
+    letter-spacing: 0.03em;
+  }
+
+  .dedication {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--forest);
+    color: #f7f1e2;
+    font-size: 7.1pt;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    margin-bottom: 7px;
+  }
+
+  h1 {
+    font-family: Georgia, serif;
+    font-size: 23.5pt;
+    font-weight: 700;
+    line-height: 1.09;
+    color: var(--forest);
+    margin: 0 0 5px 0;
+  }
+
+  .subtitle {
+    font-size: 10pt;
+    color: var(--ink-soft);
+    margin: 0 0 9px 0;
+    max-width: 97%;
+  }
+
+  .meta-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 11px;
+    padding: 6.5px 11px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 7.8pt;
+    color: var(--ink-soft);
+    margin-bottom: 10px;
+  }
+
+  .meta-strip strong { color: var(--forest); }
+
+  .cover-frame {
+    position: relative;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: 0 8px 24px rgba(17, 42, 36, 0.08);
+    margin-bottom: 10px;
+    height: 101mm;
+  }
+
+  .cover-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 35%;
+    display: block;
+  }
+
+  .cover-caption {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 18px 14px 8px 14px;
+    background: linear-gradient(transparent, rgba(17, 42, 36, 0.8));
+    color: #fbf7ed;
+    font-size: 7.6pt;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .paradox-box {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--accent);
+    border-radius: 8px;
+    padding: 10px 13px;
+    margin-bottom: 9px;
+  }
+
+  .paradox-box h2 {
+    font-family: Georgia, serif;
+    font-size: 11.8pt;
+    color: var(--forest);
+    margin: 0 0 3px 0;
+  }
+
+  .paradox-box p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 8.55pt;
+    line-height: 1.46;
+  }
+
+  .highlight-callout {
+    background: var(--forest);
+    color: #f7f1e2;
+    border-radius: 8px;
+    padding: 8.5px 12px;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .highlight-callout__kicker {
+    font-size: 6.7pt;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: #f0ca72;
+    margin-bottom: 2px;
+  }
+
+  .highlight-callout p {
+    margin: 0;
+    font-size: 7.95pt;
+    line-height: 1.4;
+    color: #f2ecdc;
+  }
+
+  .highlight-callout strong { color: #fffdf7; }
+
+  .highlight-stats {
+    display: flex;
+    gap: 10px;
+    border-left: 1px solid rgba(255, 255, 255, 0.22);
+    padding-left: 11px;
+    white-space: nowrap;
+  }
+
+  .highlight-stat { text-align: center; }
+
+  .highlight-stat strong {
+    display: block;
+    font-family: Georgia, serif;
+    font-size: 13pt;
+    line-height: 1.08;
+    color: #f4d58d;
+  }
+
+  .highlight-stat span {
+    font-size: 6.3pt;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #d6c8a8;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 9px;
+    margin-bottom: 9px;
+  }
+
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 10px;
+    border-top: 3px solid var(--forest);
+  }
+
+  .kpi-card.is-gold { border-top-color: var(--gold); }
+  .kpi-card.is-accent { border-top-color: var(--accent); }
+  .kpi-card.is-success { border-top-color: var(--success); }
+
+  .kpi-label {
+    font-size: 6.8pt;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+
+  .kpi-value {
+    font-family: Georgia, serif;
+    font-size: 16.5pt;
+    font-weight: 700;
+    line-height: 1.12;
+    color: var(--forest);
+    margin-bottom: 3px;
+  }
+
+  .kpi-note {
+    font-size: 7.3pt;
+    color: var(--ink-soft);
+    line-height: 1.34;
+  }
+
+  .method-note {
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 7.5px 11px;
+    font-size: 7.35pt;
+    color: var(--ink-soft);
+    line-height: 1.42;
+  }
+
+  .method-note strong { color: var(--forest); }
+
+  .section-kicker {
+    font-size: 7.1pt;
+    font-weight: 700;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 2px;
+  }
+
+  .page-title {
+    font-family: Georgia, serif;
+    font-size: 17.5pt;
+    font-weight: 700;
+    color: var(--forest);
+    margin: 0 0 3px 0;
+    line-height: 1.15;
+  }
+
+  .page-lead {
+    font-size: 8.6pt;
+    color: var(--ink-soft);
+    margin: 0 0 10px 0;
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+
+  .card h3 {
+    font-family: Georgia, serif;
+    font-size: 10.5pt;
+    color: var(--forest);
+    margin: 0 0 2px 0;
+  }
+
+  .card-sub {
+    font-size: 7.25pt;
+    color: var(--muted);
+    margin: 0 0 7px 0;
+  }
+
+  .badge-row {
+    display: flex;
+    gap: 6px;
+    margin-top: 7px;
+  }
+
+  .stat-pill {
+    flex: 1;
+    text-align: center;
+    padding: 5.5px 4px;
+    border-radius: 7px;
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+  }
+
+  .stat-pill strong {
+    display: block;
+    font-family: Georgia, serif;
+    font-size: 12.2pt;
+    color: var(--forest);
+    line-height: 1.1;
+  }
+
+  .stat-pill span {
+    font-size: 6.5pt;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .maia-strip {
+    background: var(--forest);
+    color: #fbf7ed;
+    border-radius: 9px;
+    padding: 8.5px 13px;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .gems-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin: 2px 0 6px 0;
+  }
+
+  .gems-header h3 {
+    font-family: Georgia, serif;
+    font-size: 11.4pt;
+    color: var(--forest);
+    margin: 0;
+  }
+
+  .gems-header span {
+    font-size: 7.2pt;
+    color: var(--muted);
+  }
+
+  .gem-card {
+    display: grid;
+    grid-template-columns: 39mm 1fr 28mm;
+    gap: 9px;
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10.5px;
+    margin-bottom: 7px;
+  }
+
+  .gem-card.is-featured {
+    border-left: 3.5px solid var(--gold);
+    background: #fffcf3;
+  }
+
+  .gem-move {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border-right: 1px solid var(--line);
+    padding-right: 8px;
+  }
+
+  .gem-move strong {
+    font-family: Georgia, serif;
+    font-size: 10.2pt;
+    color: var(--forest);
+    line-height: 1.18;
+  }
+
+  .gem-move small {
+    font-size: 6.65pt;
+    color: var(--muted);
+  }
+
+  .gem-desc {
+    font-size: 7.85pt;
+    color: var(--ink-soft);
+    line-height: 1.38;
+  }
+
+  .gem-desc strong { color: var(--forest); }
+
+  .gem-tag { text-align: right; }
+
+  .tag-pill {
+    display: inline-block;
+    padding: 2.5px 7px;
+    border-radius: 999px;
+    font-size: 6.6pt;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    margin-bottom: 2px;
+  }
+
+  .tag-mature { background: var(--success-soft); color: var(--success); }
+  .tag-creative { background: var(--gold-soft); color: #996d12; }
+  .tag-venom { background: var(--accent-soft); color: var(--accent); }
+
+  .gem-metric {
+    display: block;
+    font-size: 7.2pt;
+    font-weight: 700;
+    color: var(--forest);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .p3-hero {
+    display: grid;
+    grid-template-columns: 1.16fr 0.84fr;
+    gap: 11px;
+    align-items: stretch;
+    margin-bottom: 10px;
+  }
+
+  .vignette-card {
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 7px;
+  }
+
+  .vignette-card img {
+    width: 100%;
+    height: 46mm;
+    object-fit: contain;
+    background: #f7f2e7;
+    border-radius: 6px;
+    display: block;
+  }
+
+  .vignette-card small {
+    font-size: 6.85pt;
+    color: var(--muted);
+    font-style: italic;
+    margin-top: 4px;
+    text-align: center;
+  }
+
+  .modes-box {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    margin-bottom: 10px;
+  }
+
+  .mode-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 11px;
+    border-left: 3.5px solid var(--gold);
+  }
+
+  .mode-card.is-hard { border-left-color: var(--success); }
+
+  .mode-card > span {
+    font-size: 6.6pt;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* Direct child selector avoids breaking inline <strong> inside <p> */
+  .mode-card > strong {
+    display: block;
+    font-family: Georgia, serif;
+    font-size: 9.7pt;
+    color: var(--forest);
+    margin: 1px 0 3px 0;
+  }
+
+  .mode-card p {
+    margin: 0;
+    font-size: 7.55pt;
+    color: var(--ink-soft);
+    line-height: 1.38;
+  }
+
+  .patterns-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .pattern-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--accent);
+    border-radius: 8px;
+    padding: 8.5px 9.5px;
+  }
+
+  .pattern-card.is-gold { border-top-color: var(--gold); }
+  .pattern-card.is-forest { border-top-color: var(--forest-3); }
+
+  .pattern-num {
+    font-size: 6.5pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--muted);
+  }
+
+  .pattern-card h4 {
+    font-family: Georgia, serif;
+    font-size: 9.4pt;
+    color: var(--forest);
+    margin: 2px 0 3px 0;
+    line-height: 1.2;
+  }
+
+  .pattern-card p {
+    margin: 0;
+    font-size: 7.45pt;
+    color: var(--ink-soft);
+    line-height: 1.38;
+  }
+
+  .roadmap-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 13px;
+    margin-bottom: 10px;
+  }
+
+  .roadmap-card h3 {
+    font-family: Georgia, serif;
+    font-size: 11.1pt;
+    color: var(--forest);
+    margin: 0 0 7px 0;
+  }
+
+  .roadmap-item {
+    display: grid;
+    grid-template-columns: 23px 1fr;
+    gap: 9px;
+    padding: 6.5px 0;
+    border-top: 1px solid #ece6d8;
+    align-items: start;
+  }
+
+  .roadmap-item:first-of-type {
+    border-top: none;
+    padding-top: 0;
+  }
+
+  .step-circle {
+    width: 21px;
+    height: 21px;
+    border-radius: 50%;
+    background: var(--forest);
+    color: #fbf7ed;
+    font-size: 7.8pt;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 1px;
+  }
+
+  .step-circle.is-gold { background: var(--gold); color: var(--forest); }
+  .step-circle.is-accent { background: var(--accent); }
+  .step-circle.is-success { background: var(--success); }
+
+  /* Direct child selector avoids breaking inline <strong> inside <p> */
+  .roadmap-item > div > strong {
+    display: block;
+    font-size: 8.55pt;
+    color: var(--forest);
+    margin-bottom: 1px;
+  }
+
+  .roadmap-item p {
+    margin: 0;
+    font-size: 7.65pt;
+    color: var(--ink-soft);
+    line-height: 1.4;
+  }
+
+  .closing-banner {
+    background: var(--forest);
+    color: #f7f1e2;
+    border-radius: 10px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 13px;
+  }
+
+  .closing-banner blockquote {
+    margin: 0;
+    font-family: Georgia, serif;
+    font-style: italic;
+    font-size: 8.9pt;
+    line-height: 1.42;
+    color: #fbf7ed;
+  }
+
+  .closing-sign {
+    text-align: right;
+    white-space: nowrap;
+    font-size: 7.3pt;
+    color: #d6c8a8;
+    border-left: 1px solid rgba(255,255,255,0.22);
+    padding-left: 12px;
+  }
+
+  .closing-sign strong {
+    display: block;
+    color: #fff;
+    font-size: 8pt;
+    margin-bottom: 2px;
+  }
+
+  .page-footer {
+    margin-top: auto;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    font-size: 6.95pt;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+
+<!-- PAGE 1 -->
+<section class="page">
+  <div class="top-bar">
+    <div class="brand"><span class="brand-dot"></span> Rookmark · Dossier de Entrenamiento</div>
+    <div class="top-meta">{{REPORT_DATE}} · {{GAMES_COUNT}} partidas · Stockfish 19 × Maia-3 ONNX</div>
+  </div>
+
+  <div>
+    <span class="dedication">Preparado especialmente para {{COACH_NAME}}</span>
+    <h1>{{PLAYER_FIRST_LINES}}<br/>{{PLAYER_LAST_LINES}}</h1>
+    <p class="subtitle">{{COVER_SUBTITLE}}</p>
+  </div>
+
+  <div class="meta-strip">
+    <span><strong>Edad / Cat.:</strong> {{AGE_CATEGORY}}</span>
+    <span><strong>Club:</strong> {{CLUB}}</span>
+    <span><strong>FIDE:</strong> {{FIDE_SUMMARY}}</span>
+    <span><strong>Muestra:</strong> {{SAMPLE_SUMMARY}}</span>
+  </div>
+
+  <div class="cover-frame">
+    <img src="__COVER_URI__" alt="{{COVER_ALT}}" />
+    <div class="cover-caption">
+      <span>«{{COVER_QUOTE}}»</span>
+      <span>Diagnóstico humano + motor</span>
+    </div>
+  </div>
+
+  <div class="paradox-box">
+    <h2>{{PARADOX_TITLE}}</h2>
+    <p>{{PARADOX_BODY}}</p>
+  </div>
+
+  <div class="highlight-callout">
+    <div style="flex:1;">
+      <div class="highlight-callout__kicker">{{HIGHLIGHT_KICKER}}</div>
+      <p>{{HIGHLIGHT_BODY}}</p>
+    </div>
+    <div class="highlight-stats">
+      <div class="highlight-stat"><strong>{{HL_STAT_1_VAL}}</strong><span>{{HL_STAT_1_LBL}}</span></div>
+      <div class="highlight-stat"><strong>{{HL_STAT_2_VAL}}</strong><span>{{HL_STAT_2_LBL}}</span></div>
+      <div class="highlight-stat"><strong>{{HL_STAT_3_VAL}}</strong><span>{{HL_STAT_3_LBL}}</span></div>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card is-success">
+      <div class="kpi-label">{{KPI_1_LBL}}</div>
+      <div class="kpi-value">{{KPI_1_VAL}}</div>
+      <div class="kpi-note">{{KPI_1_NOTE}}</div>
+    </div>
+    <div class="kpi-card is-gold">
+      <div class="kpi-label">{{KPI_2_LBL}}</div>
+      <div class="kpi-value">{{KPI_2_VAL}}</div>
+      <div class="kpi-note">{{KPI_2_NOTE}}</div>
+    </div>
+    <div class="kpi-card is-accent">
+      <div class="kpi-label">{{KPI_3_LBL}}</div>
+      <div class="kpi-value">{{KPI_3_VAL}}</div>
+      <div class="kpi-note">{{KPI_3_NOTE}}</div>
+    </div>
+  </div>
+
+  <div class="method-note">{{METHOD_NOTE}}</div>
+
+  <div class="page-footer">
+    <span>Informe preparado para {{COACH_NAME}} · Dossier interno de acompañamiento</span>
+    <span>Página 1 de 3</span>
+  </div>
+</section>
+
+<!-- PAGE 2 -->
+<section class="page">
+  <div class="top-bar">
+    <div class="brand"><span class="brand-dot"></span> Rookmark · Dossier de Entrenamiento</div>
+    <div class="top-meta">Página 2 · Evidencia de juego maduro y creativo</div>
+  </div>
+
+  <div class="section-kicker">Lo que Stockfish solo no alcanza a ver</div>
+  <h2 class="page-title">{{P2_TITLE}}</h2>
+  <p class="page-lead">{{P2_LEAD}}</p>
+
+  <div class="two-col">
+    <div class="card">
+      <h3>Limpieza real por etapa (Trim85 ACPL)</h3>
+      <p class="card-sub">{{GAMES_COUNT}} partidas · {{MOVES_COUNT}} jugadas propias (menor barra = más limpio)</p>
+      {{SVG_PHASES}}
+      <div class="badge-row">
+        <div class="stat-pill"><strong>{{CLEAN_RATE}}%</strong><span>Jug. limpias</span></div>
+        <div class="stat-pill"><strong>{{PROPHYLACTIC_COUNT}}</strong><span>Profilácticas</span></div>
+        <div class="stat-pill"><strong>{{SAC_BRILL_COUNT}}</strong><span>Sac. / Brill.</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Fuerza actual vs. Techo de comprensión</h3>
+      <p class="card-sub">Frente a referencias anónimas del circuito</p>
+      {{SVG_BENCHMARK}}
+      <div style="font-size:7.2pt; color:#3a4f47; background:#f7f2e7; border:1px solid #ddd6c6; border-radius:6px; padding:5.5px 8px; margin-top:4px; line-height:1.36;">
+        {{BENCHMARK_NOTE}}
+      </div>
+    </div>
+  </div>
+
+  <div class="maia-strip">
+    <div style="flex:1;">
+      <div style="font-size:6.7pt; text-transform:uppercase; letter-spacing:0.12em; color:#d9a94e; font-weight:700;">{{MAIA_STRIP_KICKER}}</div>
+      <div style="font-size:8.25pt; line-height:1.4;">{{MAIA_STRIP_BODY}}</div>
+    </div>
+    <div style="text-align:right; border-left:1px solid rgba(255,255,255,0.2); padding-left:12px; white-space:nowrap;">
+      <div style="font-family:Georgia, serif; font-size:15pt; font-weight:700; color:#f4d58d;">{{MAIA_STRIP_BIG}}</div>
+      <div style="font-size:6.6pt; color:#d6c8a8; text-transform:uppercase; letter-spacing:0.06em;">Margen humano</div>
+    </div>
+  </div>
+
+  <div class="gems-header">
+    <h3>{{GEMS_TITLE}}</h3>
+    <span>{{GEMS_SUBTITLE}}</span>
+  </div>
+
+  {{GEM_CARDS_HTML}}
+
+  <div class="page-footer">
+    <span>Las etiquetas comparan probabilidad en Maia-3 (1200 vs. 2450 Elo) con validación objetiva de Stockfish 19.</span>
+    <span>Página 2 de 3</span>
+  </div>
+</section>
+
+<!-- PAGE 3 -->
+<section class="page">
+  <div class="top-bar">
+    <div class="brand"><span class="brand-dot"></span> Rookmark · Dossier de Entrenamiento</div>
+    <div class="top-meta">Página 3 · Anatomía de errores y hoja de ruta</div>
+  </div>
+
+  <div class="p3-hero">
+    <div>
+      <div class="section-kicker">Cómo cobrar lo que ya construye</div>
+      <h2 class="page-title" style="font-size:16.4pt;">{{P3_TITLE}}</h2>
+      <p class="page-lead" style="margin-bottom:7px;">{{P3_LEAD}}</p>
+      <div style="background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:8px 10px;">
+        {{SVG_BLUNDERS}}
+      </div>
+    </div>
+
+    <div class="vignette-card">
+      <img src="__VIGNETTE_URI__" alt="Ilustración conceptual del potencial de crecimiento" />
+      <small>El techo ya está ahí: el trabajo es acercar el piso al techo.</small>
+    </div>
+  </div>
+
+  <div class="modes-box">
+    <div class="mode-card">
+      <span>{{MODE_A_KICKER}}</span>
+      <strong>{{MODE_A_TITLE}}</strong>
+      <p>{{MODE_A_BODY}}</p>
+    </div>
+    <div class="mode-card is-hard">
+      <span>{{MODE_B_KICKER}}</span>
+      <strong>{{MODE_B_TITLE}}</strong>
+      <p>{{MODE_B_BODY}}</p>
+    </div>
+  </div>
+
+  <div class="patterns-grid">
+    {{PATTERN_CARDS_HTML}}
+  </div>
+
+  <div class="roadmap-card">
+    <h3>4 líneas de trabajo sugeridas para {{COACH_SHORT_NAME}}</h3>
+    {{ROADMAP_ITEMS_HTML}}
+  </div>
+
+  <div class="closing-banner">
+    <blockquote>{{CLOSING_QUOTE}}</blockquote>
+    <div class="closing-sign">
+      <strong>Nota para la clase</strong>
+      {{CLOSING_META}}
+    </div>
+  </div>
+
+  <div class="page-footer">
+    <span>Rookmark · Análisis local (Stockfish 19 NNUE + Maia-3 ONNX) · {{REPORT_DATE}}</span>
+    <span>Página 3 de 3</span>
+  </div>
+</section>
+
+</body>
+</html>
