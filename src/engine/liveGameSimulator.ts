@@ -1,7 +1,11 @@
 import { Chess, type Move } from 'chess.js'
 import type { EngineEvaluation, EngineLine, FollowedPlayer, Game, GamePhase } from '../types'
 import { formatEvaluation, lineToCentipawns, lineToWhite, type FullGameAnalysis } from './analysis'
+import { CHESS_SCHOOL_INFO, classifyChessSchool, type ChessSchoolId } from './chessSchool'
+import { otbToMaiaBlitzElo } from './humanCompass'
+import type { BlunderAnatomy } from './humanLens'
 import { buildPlayerOpeningTree, buildPlayerOpeningTreeAsync, type OpeningTreeNode } from './openingTree'
+import type { ArchetypeId } from './playerArchetype'
 import { buildPlayerCoachingProfile, detectGameAnomaly, type PlayerCoachingProfile } from './playerProfile'
 import { normalizeFenKey } from './positionSearch'
 import type { MaiaEvaluation } from './maiaEngine'
@@ -57,12 +61,23 @@ export interface PlayerSimModel {
   name: string
   side: 'w' | 'b'
   rating: number
+  ceilingRating: number
+  maiaElo: number
+  maiaCeilingElo: number
   phaseAcpl: {
     opening: number
     middlegame: number
     endgame: number
   }
   blunderRate: number
+  blunderAnatomy: BlunderAnatomy
+  conversionRate: number | null
+  needsConversionBrake: boolean
+  humanRates: {
+    mature: number
+    creative: number
+    venom: number
+  }
   style: {
     aggressiveness: number
     tactical: number
@@ -70,7 +85,10 @@ export interface PlayerSimModel {
     prophylaxis: number
     endgame: number
   }
+  archetypeId: ArchetypeId
   archetypeLabel: string | null
+  schoolId: ChessSchoolId
+  schoolLabel: string | null
   analyzedGames: number
   bookPositions: number
   bookIndex: Map<string, BookMoveOption[]>
@@ -191,7 +209,23 @@ function assembleSimModelFromProfile(
     fideProfile: fide,
     averagePerformance: null
   }).elo
-  const rating = combined ?? profile.estimatedElo ?? 1450
+  const rating = combined ?? profile.humanLens?.otbEquivalentElo ?? profile.estimatedElo ?? 1450
+  const ceilingRating = clamp(
+    Math.round(
+      Math.max(
+        rating,
+        profile.process.ceilingSfElo ?? 0,
+        profile.humanLens?.otbCeilingElo ?? 0
+      )
+    ),
+    650,
+    2850
+  )
+  const maiaElo = profile.humanLens?.maiaBlitzElo ?? otbToMaiaBlitzElo(rating, 'standard')
+  const maiaCeilingElo = Math.max(
+    maiaElo,
+    profile.humanLens?.maiaCeilingBlitzElo ?? otbToMaiaBlitzElo(ceilingRating, 'standard')
+  )
   const baseAcpl = profile.overall.avgAcpl ?? acplFromElo(rating)
 
   const phaseAcpl = {
@@ -219,19 +253,42 @@ function assembleSimModelFromProfile(
 
   const bookIndex = indexBookTree(tree)
 
+  const archetypeId: ArchetypeId = profile.archetype?.id ?? 'universal'
   const archetypeLabel = profile.archetype
     ? isEs
       ? profile.archetype.nameEs
       : profile.archetype.nameEn
     : null
+  const schoolProfile = classifyChessSchool(profile)
+  const schoolId: ChessSchoolId = schoolProfile?.primary ?? 'universal'
+  const schoolLabel = schoolProfile
+    ? isEs
+      ? CHESS_SCHOOL_INFO[schoolId].es
+      : CHESS_SCHOOL_INFO[schoolId].en
+    : null
+  const conversionRate = profile.process.conversionRate
+  const needsConversionBrake =
+    (profile.process.advantagedGames >= 2 && (conversionRate ?? 100) <= 65) ||
+    profile.process.letSlipGames >= 2
 
   return {
     id: player.id,
     name: player.name,
     side,
     rating,
+    ceilingRating,
+    maiaElo,
+    maiaCeilingElo,
     phaseAcpl,
     blunderRate,
+    blunderAnatomy: profile.process.blunderAnatomy,
+    conversionRate,
+    needsConversionBrake,
+    humanRates: {
+      mature: profile.humanLens?.matureRate ?? 0,
+      creative: profile.humanLens?.creativeRate ?? 0,
+      venom: profile.humanLens?.venomRate ?? 0
+    },
     style: {
       aggressiveness: profile.style.aggressiveness ?? 50,
       tactical: profile.style.tactical ?? 50,
@@ -239,7 +296,10 @@ function assembleSimModelFromProfile(
       prophylaxis: profile.style.prophylaxis ?? 50,
       endgame: profile.style.endgame ?? 50
     },
+    archetypeId,
     archetypeLabel,
+    schoolId,
+    schoolLabel,
     analyzedGames: profile.analyzedGames,
     bookPositions: bookIndex.size,
     bookIndex
@@ -255,7 +315,7 @@ export function buildPlayerSimModel(
   isEs: boolean
 ): PlayerSimModel {
   const profile = buildPlayerCoachingProfile(player, games, analyses)
-  const tree = buildPlayerOpeningTree(player, games, side, 16)
+  const tree = buildPlayerOpeningTree(player, games, side, 24)
   return assembleSimModelFromProfile(player, profile, tree, fide, side, isEs)
 }
 
@@ -272,11 +332,11 @@ export async function buildPlayerSimModelPairAsync(
 ): Promise<{ w: PlayerSimModel; b: PlayerSimModel }> {
   const profile = buildPlayerCoachingProfile(player, games, analyses)
   const totalSteps = Math.max(1, games.length * 2)
-  const treeW = await buildPlayerOpeningTreeAsync(player, games, 'w', 16, {
+  const treeW = await buildPlayerOpeningTreeAsync(player, games, 'w', 24, {
     signal: options?.signal,
     onProgress: (done) => options?.onProgress?.(done, totalSteps)
   })
-  const treeB = await buildPlayerOpeningTreeAsync(player, games, 'b', 16, {
+  const treeB = await buildPlayerOpeningTreeAsync(player, games, 'b', 24, {
     signal: options?.signal,
     onProgress: (done) => options?.onProgress?.(games.length + done, totalSteps)
   })
@@ -346,25 +406,101 @@ function sampleWeighted<T>(items: Array<{ item: T; weight: number }>, rng: () =>
   return items[items.length - 1].item
 }
 
-function computeStyleMultiplier(move: Move, model: PlayerSimModel): number {
+/**
+ * Computes contextual blunder probability using the player's empirical BlunderAnatomy
+ * (by phase and game state), Regan-style positional difficulty, and time pressure.
+ */
+export function computeContextualBlunderProb(params: {
+  model: PlayerSimModel
+  phase: GamePhase
+  moverCpBefore: number
+  complexityScore: number
+  maiaDifficulty: number
+  timePressure: boolean
+}): number {
+  const { model, phase, moverCpBefore, complexityScore, maiaDifficulty, timePressure } = params
+  const context: 'winning' | 'equal' | 'losing' =
+    moverCpBefore >= 150 ? 'winning' : moverCpBefore >= -120 ? 'equal' : 'losing'
+
+  let phaseMult = 1
+  let ctxMult = 1
+  const total = model.blunderAnatomy.total
+  if (total >= 3) {
+    phaseMult = clamp((model.blunderAnatomy.byPhase[phase] / total) * 3, 0.5, 1.85)
+    ctxMult = clamp((model.blunderAnatomy.byContext[context] / total) * 3, 0.5, 1.9)
+  }
+
+  const difficultyScale = 0.65 + 0.75 * clamp(complexityScore, 0, 1) + 0.45 * clamp(maiaDifficulty, 0, 1)
+  const clockScale = timePressure ? 1.45 : 1
+  return clamp(model.blunderRate * phaseMult * ctxMult * difficultyScale * clockScale, 0.004, 0.28)
+}
+
+function computeMaiaDifficulty(maia: MaiaEvaluation, bestSfUci: string | null): number {
+  if (maia.moves.length < 2) return 0
+  let h = 0
+  for (const m of maia.moves) {
+    if (m.prob > 1e-12) h -= m.prob * Math.log(m.prob)
+  }
+  const entropy = clamp(h / Math.max(1e-9, Math.log(maia.moves.length)), 0, 1)
+  const bestProb = bestSfUci ? maia.moves.find((m) => m.uci === bestSfUci)?.prob ?? 0 : 0.5
+  const invisibility = 1 - clamp(bestProb, 0, 1)
+  return clamp(0.6 * invisibility + 0.4 * entropy, 0, 1)
+}
+
+function computeStyleMultiplier(
+  move: Move,
+  model: PlayerSimModel,
+  opponentModel?: PlayerSimModel
+): number {
   let factor = 1
   const aggr = (model.style.aggressiveness - 50) / 50
   const tact = (model.style.tactical - 50) / 50
   const pos = (model.style.positional - 50) / 50
+  const pro = (model.style.prophylaxis - 50) / 50
+  const end = (model.style.endgame - 50) / 50
+  const isCheck = move.san.includes('+') || move.san.includes('#')
+  const isCapture = Boolean(move.captured)
+  const isQuiet = !isCapture && !isCheck && !move.promotion
 
-  if (move.san.includes('+') || move.san.includes('#')) {
-    factor += 0.22 * tact + 0.14 * aggr
+  if (isCheck) {
+    factor += 0.2 * tact + 0.14 * aggr
   }
-  if (move.captured) {
-    factor += 0.18 * aggr + 0.12 * tact - 0.1 * pos
+  if (isCapture) {
+    factor += 0.16 * aggr + 0.11 * tact - 0.08 * pos
+    if (move.piece === 'q' && move.captured === 'q') {
+      const oppEnd = opponentModel?.style.endgame ?? 50
+      const endEdge = (model.style.endgame - oppEnd) / 50
+      factor += 0.22 * end + 0.14 * clamp(endEdge, -1, 1)
+    }
   }
   if (move.san === 'O-O' || move.san === 'O-O-O') {
-    factor += 0.18 * pos
+    factor += 0.16 * pos + 0.12 * pro
   }
-  if (!move.captured && (move.piece === 'n' || move.piece === 'b')) {
-    factor += 0.08 * pos
+  if (isQuiet) {
+    factor += 0.12 * pro + 0.08 * pos
   }
-  return clamp(factor, 0.55, 1.85)
+  if (!isCapture && (move.piece === 'n' || move.piece === 'b')) {
+    factor += 0.06 * pos
+  }
+
+  // Archetype & historical chess school bias
+  if (model.archetypeId === 'attacker' || model.archetypeId === 'tactician') {
+    if (isCheck || isCapture) factor += 0.12
+  } else if (model.archetypeId === 'prophylactic') {
+    if (isQuiet) factor += 0.12
+  } else if (model.archetypeId === 'endgame_technician') {
+    if (isCapture && move.captured === move.piece) factor += 0.12
+  }
+
+  if (model.schoolId === 'romantic' || model.schoolId === 'preclassical') {
+    if (isCheck || isCapture) factor += 0.1
+  } else if (model.schoolId === 'classical' || model.schoolId === 'hypermodern') {
+    if (isQuiet) factor += 0.1
+  } else if (model.schoolId === 'soviet') {
+    if (isQuiet || isCheck) factor += 0.05
+  }
+
+  return clamp(factor, 0.52, 1.95)
 }
 
 function estimateThinkSeconds(
@@ -395,9 +531,10 @@ export function selectHumanMove(params: {
   initialClockSec: number
   maia?: MaiaEvaluation | null
   opponentRating?: number
+  opponentModel?: PlayerSimModel
   rng?: () => number
 }): SelectedHumanMove {
-  const { chess, fen, ply, model, evaluation, remainingClockSec, initialClockSec, maia } = params
+  const { chess, fen, ply, model, evaluation, remainingClockSec, initialClockSec, maia, opponentModel } = params
   const rng = params.rng ?? Math.random
   const phase = detectCurrentPhase(chess, ply)
   const sortedLines = [...evaluation.lines].sort((a, b) => a.multipv - b.multipv)
@@ -405,10 +542,11 @@ export function selectHumanMove(params: {
   const evalWhiteCp = lineToWhite(sortedLines[0] ?? { multipv: 1, depth: 0, scoreType: 'cp', score: 0, pv: [] }, fen)
   const winPercentWhite = cpToWinPercent(evalWhiteCp)
   const moverTurn = chess.turn()
+  const moverCpBefore = moverTurn === 'w' ? evalWhiteCp : -evalWhiteCp
   const timePressure = initialClockSec > 0 && remainingClockSec / initialClockSec < 0.15
 
-  // Stage 1: Empirical opening repertoire lookup (within first 16 plies)
-  if (ply < 16) {
+  // Stage 1: Empirical opening repertoire lookup (within first 24 plies)
+  if (ply < 24) {
     const rawBookOpts = model.bookIndex.get(normalizeFenKey(fen)) ?? []
     const legalMoves = chess.moves({ verbose: true })
     const legalBySan = new Map(legalMoves.map((m) => [m.san, m]))
@@ -461,20 +599,85 @@ export function selectHumanMove(params: {
     }
   }
 
-  // Stage 1.5: Maia Neural ONNX human policy + player style modulation
+  // Stage 1.5: Cognitive Clone v2 fusion (Stockfish MultiPV × Maia-3 + P85 Ceiling + BlunderAnatomy)
   if (maia && maia.moves.length > 0) {
     const legalMoves = chess.moves({ verbose: true })
     const legalByUci = new Map(legalMoves.map((m) => [`${m.from}${m.to}${m.promotion ?? ''}`, m]))
+    const sfLineMap = new Map<string, { cpWhite: number; moverWin: number }>()
+    let sfBestUci: string | null = null
+    let bestMoverWin = -Infinity
+
+    for (const line of sortedLines) {
+      const uci = line.pv[0]
+      if (!uci) continue
+      const cpWhiteLine = lineToWhite(line, fen)
+      const moverWin = moverTurn === 'w' ? cpToWinPercent(cpWhiteLine) : 100 - cpToWinPercent(cpWhiteLine)
+      if (!sfLineMap.has(uci)) {
+        sfLineMap.set(uci, { cpWhite: cpWhiteLine, moverWin })
+      }
+      if (moverWin > bestMoverWin) {
+        bestMoverWin = moverWin
+        sfBestUci = uci
+      }
+    }
+
+    const hasMultiPv = sfLineMap.size >= 2
+    const maiaDifficulty = computeMaiaDifficulty(maia, sfBestUci)
+    const contextualSlipProb = computeContextualBlunderProb({
+      model,
+      phase,
+      moverCpBefore,
+      complexityScore: complexity.score,
+      maiaDifficulty,
+      timePressure
+    })
+    const triggerSlip = hasMultiPv && maia.moves.length > 1 && rng() < contextualSlipProb
+    const ceilingSkill = clamp((model.ceilingRating - 900) / 1400, 0, 1)
+
     const maiaWeighted = maia.moves
       .slice(0, 12)
       .map((cand) => {
         const moveObj = legalByUci.get(cand.uci)
         if (!moveObj) return null
-        const styleMult = computeStyleMultiplier(moveObj, model)
+        const styleMult = computeStyleMultiplier(moveObj, model, opponentModel)
         const tempAdjusted = Math.pow(Math.max(1e-5, cand.prob), timePressure ? 0.78 : 1.0)
-        return { cand, moveObj, weight: tempAdjusted * styleMult }
+        const sfEntry = sfLineMap.get(cand.uci)
+        const winDrop = sfEntry ? Math.max(0, bestMoverWin - sfEntry.moverWin) : null
+
+        let fusionMult = 1
+        if (hasMultiPv) {
+          if (triggerSlip) {
+            // Contextual human slip: damp Stockfish #1 and shift weight to plausible human temptations
+            if (cand.uci === sfBestUci) {
+              fusionMult = 0.08
+            } else if (cand.prob >= 0.04) {
+              fusionMult = winDrop !== null && winDrop >= 4 ? 1.65 : 1.1
+            } else {
+              fusionMult = 0.45
+            }
+          } else {
+            // Normal P85 Ceiling mode: boost SF Safe Corridor, damp severe drops
+            if (winDrop !== null) {
+              if (winDrop <= 4.5) {
+                fusionMult = 1 + ceilingSkill * 0.65 * Math.exp(-winDrop / 5)
+                if (model.humanRates.mature >= 8 || model.humanRates.creative >= 3) {
+                  fusionMult += 0.08
+                }
+              } else if (winDrop > 12) {
+                fusionMult = clamp(1 - ceilingSkill * 0.7, 0.22, 0.85)
+              } else {
+                fusionMult = clamp(1 - ((winDrop - 4.5) / 15) * ceilingSkill, 0.45, 1.0)
+              }
+            } else if (sfLineMap.size >= 4 && cand.prob < 0.08) {
+              fusionMult = clamp(1 - ceilingSkill * 0.55, 0.35, 0.9)
+            }
+          }
+        }
+
+        return { cand, moveObj, winDrop: winDrop ?? 0, hasSfEval: winDrop !== null, weight: tempAdjusted * styleMult * fusionMult }
       })
-      .filter((x): x is { cand: (typeof maia.moves)[number]; moveObj: Move; weight: number } => Boolean(x))
+      .filter((x): x is { cand: (typeof maia.moves)[number]; moveObj: Move; winDrop: number; hasSfEval: boolean; weight: number } => Boolean(x))
+      .sort((a, b) => b.weight - a.weight)
 
     if (maiaWeighted.length > 0) {
       const totalMaiaW = maiaWeighted.reduce((s, w) => s + w.weight, 0)
@@ -483,37 +686,47 @@ export function selectHumanMove(params: {
         rng
       )
       const chosenPct = Math.round((chosen.weight / Math.max(1e-9, totalMaiaW)) * 100)
-      const spentSeconds = estimateThinkSeconds(phase, complexity, 'maia', remainingClockSec, initialClockSec, rng)
+      const isSlipBlunder = triggerSlip && chosen.hasSfEval && chosen.winDrop >= 4
+      const source: MoveSelectionSource = isSlipBlunder ? 'blunder' : 'maia'
+      const spentSeconds = estimateThinkSeconds(phase, complexity, source, remainingClockSec, initialClockSec, rng)
       const candidates: MoveCandidateProb[] = maiaWeighted.slice(0, 5).map((w) => {
-        const matchedLine = sortedLines.find((l) => l.pv[0] === w.cand.uci)
-        const evalLabel = matchedLine ? formatEvaluation(lineToWhite(matchedLine, fen)) : 'Maia'
+        const matched = sfLineMap.get(w.cand.uci)
+        const evalLabel = matched ? formatEvaluation(matched.cpWhite) : 'Maia'
         return {
           uci: w.cand.uci,
           san: w.cand.san,
           from: w.cand.from,
           to: w.cand.to,
           evalLabel,
-          winDrop: 0,
+          winDrop: Math.round(w.winDrop * 10) / 10,
           prob: Math.round((w.weight / Math.max(1e-9, totalMaiaW)) * 100) / 100
         }
       })
       const rankIdx = maiaWeighted.findIndex((w) => w.cand.uci === chosen.cand.uci)
+      const effMaia = timePressure ? model.maiaElo : model.maiaCeilingElo
       const oppoStr = params.opponentRating ? ` vs ${params.opponentRating}` : ''
+      const diffPct = Math.round(maiaDifficulty * 100)
+      const reasonEs = isSlipBlunder
+        ? `Desliz humano SF×Maia-3 (${phase}, dif. ${diffPct}%, −${chosen.winDrop.toFixed(1)}% Win${timePressure ? ', apuro de tiempo' : ''}).`
+        : `Clon SF×Maia-3 (Maia ${effMaia}${oppoStr} · Techo ${model.ceilingRating} · #${rankIdx + 1}, ${chosenPct}% prob.).`
+      const reasonEn = isSlipBlunder
+        ? `Human slip SF×Maia-3 (${phase}, diff. ${diffPct}%, −${chosen.winDrop.toFixed(1)}% Win${timePressure ? ', time trouble' : ''}).`
+        : `Clone SF×Maia-3 (Maia ${effMaia}${oppoStr} · Ceil ${model.ceilingRating} · #${rankIdx + 1}, ${chosenPct}% prob.).`
       return {
         uci: chosen.cand.uci,
         san: chosen.cand.san,
         from: chosen.cand.from,
         to: chosen.cand.to,
         ...(chosen.cand.promotion ? { promotion: chosen.cand.promotion } : {}),
-        source: 'maia',
+        source,
         evalWhiteCp,
         winPercentWhite,
         complexity,
         phase,
         spentSeconds,
         candidates,
-        reasonEs: `Red neuronal Maia (Elo ${model.rating}${oppoStr} · candidato #${rankIdx + 1} con ${chosenPct}% prob. humana).`,
-        reasonEn: `Maia neural policy (Elo ${model.rating}${oppoStr} · #${rankIdx + 1} choice at ${chosenPct}% human prob.).`
+        reasonEs,
+        reasonEn
       }
     }
   }
@@ -574,7 +787,7 @@ export function selectHumanMove(params: {
 
   const weighted = resolvedLines.map((entry, idx) => {
     const winDrop = Math.max(0, bestMoverWin - entry.moverWin)
-    const styleMult = computeStyleMultiplier(entry.move, model)
+    const styleMult = computeStyleMultiplier(entry.move, model, opponentModel)
     let weight: number
     if (triggerBlunder) {
       // Shift probability mass away from top engine choice onto realistic human slips
@@ -651,6 +864,7 @@ export function runLiveMonteCarloProjection(params: {
   blackModel: PlayerSimModel
   whiteClockSec: number
   blackClockSec: number
+  maiaWdlWhite?: { whiteWin: number; draw: number; blackWin: number } | null
   trials?: number
   rng?: () => number
 }): MonteCarloProjection {
@@ -699,9 +913,24 @@ export function runLiveMonteCarloProjection(params: {
     }
   }
 
-  const whiteWinPct = Math.round((whiteWins / trials) * 100)
-  const drawPct = Math.round((draws / trials) * 100)
+  const sfWhiteWinPct = (whiteWins / trials) * 100
+  const sfDrawPct = (draws / trials) * 100
+
+  let whiteWinPct: number
+  let drawPct: number
+  if (params.maiaWdlWhite) {
+    const mW = clamp(params.maiaWdlWhite.whiteWin * 100, 0, 100)
+    const mD = clamp(params.maiaWdlWhite.draw * 100, 0, 100)
+    whiteWinPct = Math.round(0.55 * mW + 0.45 * sfWhiteWinPct)
+    drawPct = Math.round(0.55 * mD + 0.45 * sfDrawPct)
+  } else {
+    whiteWinPct = Math.round(sfWhiteWinPct)
+    drawPct = Math.round(sfDrawPct)
+  }
   const blackWinPct = Math.max(0, 100 - whiteWinPct - drawPct)
+  if (whiteWinPct + drawPct > 100) {
+    drawPct = Math.max(0, 100 - whiteWinPct)
+  }
   return { whiteWinPct, drawPct, blackWinPct, trials }
 }
 
@@ -807,7 +1036,7 @@ export function buildSimulatedPgn(params: {
     `[WhiteElo "${Math.round(params.whiteRating)}"]`,
     `[BlackElo "${Math.round(params.blackRating)}"]`,
     `[TimeControl "${params.timeControl.pgnHeader}"]`,
-    `[Annotator "Rookmark Maia/Boltzmann + Stockfish MultiPV Simulator"]`,
+    `[Annotator "Rookmark Cognitive Clone (Stockfish x Maia-3)"]`,
     `[Result "${params.result}"]`,
     '',
     movetext.join(' ')

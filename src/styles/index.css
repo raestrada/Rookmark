@@ -17437,3 +17437,184 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
     align-items: flex-start;
   }
 }
+
+/* ---------- Live Clone Engine Picker (Maia-First 2-Card Selector) ---------- */
+
+.live-sim-engine-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.sim-engine-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 15px;
+  border-radius: 13px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease, transform 120ms ease;
+}
+
+.sim-engine-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+.sim-engine-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sim-engine-card--featured {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--success) 7%, var(--surface)) 0%,
+    color-mix(in srgb, #d9a94e 8%, var(--surface)) 100%
+  );
+  border-color: color-mix(in srgb, var(--success) 32%, var(--line));
+}
+
+.sim-engine-card--featured.is-active {
+  border-color: var(--success);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--success) 20%, transparent), var(--shadow-sm);
+}
+
+.sim-engine-card--lite.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 30%, var(--surface));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.sim-engine-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sim-engine-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.sim-engine-card--featured .sim-engine-card__title svg {
+  color: var(--success);
+}
+
+.sim-engine-card__badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.sim-engine-card__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.sim-engine-card__pill--gold {
+  background: rgba(217, 169, 78, 0.2);
+  border-color: rgba(217, 169, 78, 0.45);
+  color: #8f6410;
+}
+
+.sim-engine-card__pill--ok {
+  background: rgba(46, 125, 91, 0.14);
+  border-color: rgba(46, 125, 91, 0.35);
+  color: var(--success);
+}
+
+.sim-engine-card__desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.sim-engine-card__features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.sim-engine-card__features span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.sim-engine-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.sim-engine-card__status {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.sim-engine-card__status--ok {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.sim-engine-card__progress {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sim-engine-card__progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+[data-theme='dark'] .sim-engine-card__pill--gold {
+  color: #e6be6a;
+}
+
+[data-theme='dark'] .sim-engine-card--featured {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--success) 10%, var(--surface)) 0%,
+    color-mix(in srgb, #d9a94e 10%, var(--surface)) 100%
+  );
+}
+
+@media (max-width: 720px) {
+  .live-sim-engine-picker {
+    grid-template-columns: 1fr;
+  }
+}

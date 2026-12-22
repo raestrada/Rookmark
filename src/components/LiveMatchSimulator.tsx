@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   BookOpen,
   Brain,
+  CheckCircle2,
   ChevronDown,
   Cpu,
   Dices,
@@ -23,7 +24,8 @@ import {
   TriangleAlert,
   Trophy,
   Undo2,
-  User
+  User,
+  Zap
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { RookmarkDatabase } from '../db/database'
@@ -43,6 +45,7 @@ import {
   type SeriesGameSummary,
   type TimeControlPresetId
 } from '../engine/liveGameSimulator'
+import { otbToMaiaBlitzElo } from '../engine/humanCompass'
 import { MaiaEngine, type MaiaEvaluation, type MaiaSnapshot } from '../engine/maiaEngine'
 import { detectOpening } from '../engine/openings'
 import { StockfishEngine } from '../engine/stockfish'
@@ -108,15 +111,30 @@ function sleep(ms: number): Promise<void> {
 }
 
 function createHumanDummyModel(rating: number, side: 'w' | 'b', name: string): PlayerSimModel {
+  const maiaElo = otbToMaiaBlitzElo(rating, 'standard')
   return {
     id: '__human__',
     name,
     side,
     rating,
+    ceilingRating: rating + 80,
+    maiaElo,
+    maiaCeilingElo: otbToMaiaBlitzElo(rating + 80, 'standard'),
     phaseAcpl: { opening: 45, middlegame: 60, endgame: 65 },
     blunderRate: 0.03,
+    blunderAnatomy: {
+      total: 0,
+      byPhase: { opening: 0, middlegame: 0, endgame: 0 },
+      byContext: { winning: 0, equal: 0, losing: 0 }
+    },
+    conversionRate: null,
+    needsConversionBrake: false,
+    humanRates: { mature: 0, creative: 0, venom: 0 },
     style: { aggressiveness: 50, tactical: 50, positional: 50, prophylaxis: 50, endgame: 50 },
+    archetypeId: 'universal',
     archetypeLabel: null,
+    schoolId: 'universal',
+    schoolLabel: null,
     analyzedGames: 0,
     bookPositions: 0,
     bookIndex: new Map()
@@ -319,6 +337,7 @@ export function LiveMatchSimulator({
   depthRef.current = engineDepth
   const policyModeRef = useRef<'boltzmann' | 'maia'>(policyMode)
   policyModeRef.current = policyMode
+  const userChosePolicyRef = useRef(false)
   const maiaStatusRef = useRef<MaiaSnapshot['status']>(maiaSnap.status)
   maiaStatusRef.current = maiaSnap.status
   const pliesRef = useRef<SimPlyRecord[]>(plies)
@@ -337,24 +356,47 @@ export function LiveMatchSimulator({
   const getOrCreateMaia = () => {
     if (!maiaRef.current) {
       const m = new MaiaEngine()
-      m.subscribe((snap) => setMaiaSnap(snap))
+      m.subscribe((snap) => {
+        setMaiaSnap(snap)
+        if (snap.status === 'ready' && !userChosePolicyRef.current) {
+          setPolicyMode('maia')
+        }
+      })
       maiaRef.current = m
     }
     return maiaRef.current
   }
 
+  // Probe local IndexedDB cache on mount (never auto-downloads).
+  // If Maia-3 is already cached, auto-select the Cognitive Clone (SF x Maia-3) mode.
   useEffect(() => {
-    if (policyMode !== 'maia') {
-      if (maiaRef.current) {
-        maiaRef.current.destroy()
-        maiaRef.current = null
-        setMaiaSnap({ status: 'idle', progress: 0, error: null })
-      }
-      return
-    }
     const m = getOrCreateMaia()
-    m.init()
-  }, [policyMode])
+    const snap = m.getSnapshot()
+    if (snap.status === 'idle') {
+      m.init()
+    } else if (snap.status === 'ready' && !userChosePolicyRef.current) {
+      setPolicyMode('maia')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const selectPolicyMode = (mode: 'maia' | 'boltzmann') => {
+    userChosePolicyRef.current = true
+    setPolicyMode(mode)
+    if (mode === 'maia') {
+      const m = getOrCreateMaia()
+      const snap = m.getSnapshot()
+      if (snap.status === 'idle' || snap.status === 'error') {
+        m.init()
+      }
+    }
+  }
+
+  const downloadAndEnableMaia = () => {
+    userChosePolicyRef.current = true
+    setPolicyMode('maia')
+    getOrCreateMaia().download()
+  }
 
   const resetBoardOnly = () => {
     runTokenRef.current += 1
@@ -482,12 +524,13 @@ export function LiveMatchSimulator({
     try {
       const engine = getOrCreateEngine()
       const useMaiaNow = policyModeRef.current === 'maia' && maiaStatusRef.current === 'ready' && maiaRef.current !== null
-      const multiPvCount = useMaiaNow ? 1 : 6
+      const timeTrouble = timeControl.initialSec > 0 && remainingClock / timeControl.initialSec < 0.15
+      const effectiveSelfMaia = timeTrouble ? moverModel.maiaElo : moverModel.maiaCeilingElo
 
       const [evaluation, maiaEval] = await Promise.all([
-        engine.evaluate(currentFen, depthRef.current, multiPvCount),
+        engine.evaluate(currentFen, depthRef.current, 6),
         useMaiaNow
-          ? maiaRef.current!.evaluate(currentFen, moverModel.rating, opponentModel.rating).catch((): MaiaEvaluation | null => null)
+          ? maiaRef.current!.evaluate(currentFen, effectiveSelfMaia, opponentModel.maiaElo).catch((): MaiaEvaluation | null => null)
           : Promise.resolve(null)
       ])
       if (runTokenRef.current !== token) return { moved: false, ended: null }
@@ -501,7 +544,8 @@ export function LiveMatchSimulator({
         remainingClockSec: remainingClock,
         initialClockSec: timeControl.initialSec,
         maia: maiaEval,
-        opponentRating: opponentModel.rating
+        opponentRating: opponentModel.rating,
+        opponentModel
       })
 
       const played = chess.move({
@@ -525,6 +569,7 @@ export function LiveMatchSimulator({
         blackModel: bModel,
         whiteClockSec: nextWhiteClock,
         blackClockSec: nextBlackClock,
+        maiaWdlWhite: maiaEval?.wdlWhite ?? null,
         trials: 400
       })
 
@@ -1043,8 +1088,12 @@ export function LiveMatchSimulator({
           <strong>{model.name}</strong>
           <small>
             Elo {model.rating}
-            {model.id !== '__human__' ? ` · ACPL ${model.phaseAcpl.middlegame}` : ''}
+            {model.id !== '__human__' && model.ceilingRating > model.rating + 30
+              ? ` · ${isEs ? 'Techo' : 'Ceil'} ${model.ceilingRating}`
+              : ''}
+            {model.id !== '__human__' ? ` · Maia ${model.maiaElo}` : ''}
             {model.archetypeLabel ? ` · ${model.archetypeLabel}` : ''}
+            {model.schoolLabel ? ` · ${model.schoolLabel}` : ''}
             {model.bookPositions > 0 ? ` · ${model.bookPositions} pos. libro` : ''}
           </small>
         </div>
@@ -1111,6 +1160,143 @@ export function LiveMatchSimulator({
           onClick={() => setSimMode('series')}
         >
           <Trophy size={13} /> {isEs ? 'Match N partidas' : 'N-Game Match'}
+        </button>
+      </div>
+
+      {/* Prominent Maia-first 2-card Cognitive Clone Engine Picker */}
+      <div className="live-sim-engine-picker" role="radiogroup" aria-label={isEs ? 'Motor de clon cognitivo' : 'Clone engine'}>
+        <div
+          role="radio"
+          tabIndex={0}
+          aria-checked={policyMode === 'maia'}
+          className={cx(
+            'sim-engine-card sim-engine-card--featured',
+            policyMode === 'maia' && 'is-active'
+          )}
+          onClick={() => selectPolicyMode('maia')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              selectPolicyMode('maia')
+            }
+          }}
+        >
+          <div className="sim-engine-card__head">
+            <div className="sim-engine-card__title">
+              <Brain size={16} />
+              <strong>{isEs ? 'Clon Cognitivo · SF × Maia-3' : 'Cognitive Clone · SF × Maia-3'}</strong>
+            </div>
+            <div className="sim-engine-card__badges">
+              <span className="sim-engine-card__pill sim-engine-card__pill--gold">
+                <Sparkles size={11} /> {isEs ? 'Recomendado' : 'Recommended'}
+              </span>
+              {maiaSnap.status === 'ready' ? (
+                <span className="sim-engine-card__pill sim-engine-card__pill--ok">
+                  <CheckCircle2 size={11} /> {isEs ? 'Activo offline' : 'Ready offline'}
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          <p className="sim-engine-card__desc">
+            {isEs
+              ? 'Replica cómo piensa y falla un humano real: combina el Corredor Seguro de Stockfish con la red neuronal Maia-3 (600–2600) calibrada al jugador.'
+              : 'Replicates real human thinking and errors by fusing Stockfish’s Safe Corridor with the Maia-3 neural network (600–2600) calibrated to each player.'}
+          </p>
+
+          <div className="sim-engine-card__features">
+            <span>{isEs ? 'Techo P85' : 'P85 ceiling'}</span>
+            <span>{isEs ? 'Anatomía de errores' : 'Blunder anatomy'}</span>
+            <span>{isEs ? 'Estilo y Escuela' : 'Style & School'}</span>
+            <span>{isEs ? 'Libro 24 plies' : '24-ply book'}</span>
+            <span>{isEs ? 'WDL humano' : 'Human WDL'}</span>
+          </div>
+
+          <div className="sim-engine-card__foot" onClick={(e) => e.stopPropagation()}>
+            {maiaSnap.status === 'no-cache' || maiaSnap.status === 'error' ? (
+              <>
+                <span className="sim-engine-card__status">
+                  {maiaSnap.status === 'error'
+                    ? isEs
+                      ? `Error al cargar: ${maiaSnap.error ?? 'reintenta'}`
+                      : `Load error: ${maiaSnap.error ?? 'retry'}`
+                    : isEs
+                      ? 'Descarga única de 45 MB (queda guardada en tu navegador)'
+                      : 'One-time 45 MB download (cached locally in browser)'}
+                </span>
+                <button
+                  type="button"
+                  className="button button--primary button--xs"
+                  onClick={downloadAndEnableMaia}
+                >
+                  <Download size={12} /> {isEs ? 'Descargar y activar Maia-3' : 'Download & enable Maia-3'}
+                </button>
+              </>
+            ) : maiaSnap.status === 'downloading' || maiaSnap.status === 'loading' ? (
+              <div className="sim-engine-card__progress">
+                <div className="sim-engine-card__progress-meta">
+                  <span>
+                    {maiaSnap.status === 'downloading'
+                      ? isEs
+                        ? 'Descargando red Maia-3 ONNX…'
+                        : 'Downloading Maia-3 ONNX…'
+                      : isEs
+                        ? 'Iniciando Maia-3 en caché local…'
+                        : 'Initializing Maia-3 from local cache…'}
+                  </span>
+                  <strong>{maiaSnap.status === 'downloading' ? `${maiaSnap.progress}%` : '…'}</strong>
+                </div>
+                <div className="async-progress-bar">
+                  <div
+                    className="async-progress-bar__fill"
+                    style={{ width: `${maiaSnap.status === 'downloading' ? maiaSnap.progress : 35}%` }}
+                  />
+                </div>
+              </div>
+            ) : maiaSnap.status === 'ready' ? (
+              <>
+                <span className="sim-engine-card__status sim-engine-card__status--ok">
+                  {isEs
+                    ? 'Modelo listo en IndexedDB · 100% local y privado'
+                    : 'Model cached in IndexedDB · 100% local & private'}
+                </span>
+                <button
+                  type="button"
+                  className="button button--outline button--xs"
+                  disabled={running || thinking}
+                  onClick={() => getOrCreateMaia().clearCache()}
+                  title={isEs ? 'Eliminar modelo Maia de IndexedDB' : 'Clear Maia model from IndexedDB'}
+                >
+                  <Trash2 size={12} /> {isEs ? 'Borrar caché' : 'Clear cache'}
+                </button>
+              </>
+            ) : (
+              <span className="sim-engine-card__status">
+                {isEs ? 'Comprobando caché local…' : 'Checking local cache…'}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          role="radio"
+          aria-checked={policyMode === 'boltzmann'}
+          className={cx('sim-engine-card sim-engine-card--lite', policyMode === 'boltzmann' && 'is-active')}
+          onClick={() => selectPolicyMode('boltzmann')}
+        >
+          <div className="sim-engine-card__head">
+            <div className="sim-engine-card__title">
+              <Zap size={15} />
+              <strong>{isEs ? 'Modo Rápido · Boltzmann' : 'Lite Mode · Boltzmann'}</strong>
+            </div>
+            <span className="sim-engine-card__pill">0 MB</span>
+          </div>
+          <p className="sim-engine-card__desc">
+            {isEs
+              ? 'Ligero e instantáneo sin descarga. Usa solo Stockfish MultiPV 6 + desviación estadística por ACPL y libro real, sin intuición neuronal humana.'
+              : 'Lightweight and instant with no download. Uses Stockfish MultiPV 6 + ACPL statistical noise and opening book, without human neural intuition.'}
+          </p>
         </button>
       </div>
 
@@ -1293,8 +1479,7 @@ export function LiveMatchSimulator({
               <SlidersHorizontal size={14} />
               <span>{isEs ? 'Motor y reloj' : 'Engine & clock'}</span>
               <span className="soft-badge">
-                {isEs ? TIME_CONTROL_PRESETS[timeControlId].labelEs : TIME_CONTROL_PRESETS[timeControlId].labelEn} · D{engineDepth} ·{' '}
-                {policyMode === 'maia' ? 'Maia' : isEs ? 'Híbrido' : 'Hybrid'}
+                {isEs ? TIME_CONTROL_PRESETS[timeControlId].labelEs : TIME_CONTROL_PRESETS[timeControlId].labelEn} · D{engineDepth}
               </span>
               <ChevronDown size={14} />
             </summary>
@@ -1333,18 +1518,6 @@ export function LiveMatchSimulator({
                   <option value={9}>{isEs ? 'Prof. 9' : 'Depth 9'}</option>
                 </select>
               </label>
-
-              <label className="follow-select-field">
-                <Brain size={13} />
-                <span>{isEs ? 'Motor' : 'Policy'}</span>
-                <select
-                  value={policyMode}
-                  onChange={(e) => setPolicyMode(e.target.value as 'boltzmann' | 'maia')}
-                >
-                  <option value="boltzmann">{isEs ? 'Híbrido 0 MB' : 'Hybrid 0 MB'}</option>
-                  <option value="maia">{isEs ? 'Maia ONNX (45 MB)' : 'Maia ONNX (45 MB)'}</option>
-                </select>
-              </label>
             </div>
           </details>
 
@@ -1370,65 +1543,6 @@ export function LiveMatchSimulator({
           ) : null}
         </div>
       </div>
-
-      {policyMode === 'maia' ? (
-        <div className="async-progress-panel" role="status" aria-live="polite">
-          <div className="async-progress-panel__head">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Brain size={15} />
-              <strong>
-                {maiaSnap.status === 'ready'
-                  ? isEs
-                    ? 'Maia Neural ONNX lista en caché local (IndexedDB)'
-                    : 'Maia Neural ONNX ready in local IndexedDB cache'
-                  : maiaSnap.status === 'downloading'
-                    ? isEs
-                      ? `Descargando red neuronal Maia (${maiaSnap.progress}% de ~45 MB)…`
-                      : `Downloading Maia neural network (${maiaSnap.progress}% of ~45 MB)…`
-                    : maiaSnap.status === 'loading'
-                      ? isEs
-                        ? 'Cargando sesión Maia ONNX en Web Worker…'
-                        : 'Initializing Maia ONNX session in Web Worker…'
-                      : maiaSnap.status === 'error'
-                        ? isEs
-                          ? `Error en Maia: ${maiaSnap.error ?? 'fallo de carga'}`
-                          : `Maia error: ${maiaSnap.error ?? 'load failed'}`
-                        : isEs
-                          ? 'Maia Neural no descargada (~45.6 MB, descarga única cacheada en navegador)'
-                          : 'Maia Neural not downloaded (~45.6 MB one-time download, cached locally)'}
-              </strong>
-            </div>
-
-            <div className="row-actions">
-              {maiaSnap.status === 'no-cache' || maiaSnap.status === 'error' ? (
-                <button
-                  type="button"
-                  className="button button--primary button--xs"
-                  onClick={() => getOrCreateMaia().download()}
-                >
-                  <Download size={13} /> {isEs ? 'Descargar y activar Maia' : 'Download & enable Maia'}
-                </button>
-              ) : null}
-              {maiaSnap.status === 'ready' ? (
-                <button
-                  type="button"
-                  className="button button--outline button--xs"
-                  disabled={running || thinking}
-                  onClick={() => getOrCreateMaia().clearCache()}
-                  title={isEs ? 'Eliminar modelo Maia de IndexedDB' : 'Clear Maia model from IndexedDB'}
-                >
-                  <Trash2 size={13} /> {isEs ? 'Borrar caché' : 'Clear cache'}
-                </button>
-              ) : null}
-            </div>
-          </div>
-          {maiaSnap.status === 'downloading' ? (
-            <div className="async-progress-bar">
-              <div className="async-progress-bar__fill" style={{ width: `${maiaSnap.progress}%` }} />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
 
       {engineError ? (
         <div className="error-boundary-card" role="alert">
