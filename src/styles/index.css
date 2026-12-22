@@ -2746,6 +2746,23 @@ h3  {
   font-size: 10.5px;
 }
 
+.drive-backup-row__actions  {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.drive-backup-row__actions .button--danger-ghost  {
+  color: var(--danger);
+}
+
+.settings-card--drive .pagination-bar  {
+  margin-top: 10px;
+}
+
 .drive-empty  {
   margin: 0;
   color: var(--muted);

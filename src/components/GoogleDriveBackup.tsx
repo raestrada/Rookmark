@@ -9,8 +9,10 @@ import {
   LoaderCircle,
   LogOut,
   RefreshCw,
-  ShieldCheck
+  ShieldCheck,
+  Trash2
 } from 'lucide-react'
+import { Pagination, usePagination } from './Pagination'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
@@ -21,19 +23,23 @@ import {
   GOOGLE_DRIVE_CLIENT_ID_KEY,
   GoogleDriveAuthError,
   buildBackupFilename,
+  clearStoredGoogleDriveSession,
+  deleteRookmarkBackup,
   downloadRookmarkBackup,
   ensureRookmarkBackupFolder,
   fetchGoogleAccountEmail,
   listRookmarkBackups,
   loadGoogleIdentityServices,
+  readStoredGoogleDriveSession,
   requestGoogleAccessToken,
   uploadRookmarkBackup,
+  writeStoredGoogleDriveSession,
   type DriveBackupFile,
   type DriveBackupFolder,
   type GoogleAccessToken
 } from '../lib/googleDrive'
 
-type BusyAction = 'connect' | 'list' | 'backup' | 'restore' | null
+type BusyAction = 'connect' | 'list' | 'backup' | 'restore' | 'delete' | null
 
 function formatBytes(value: number): string {
   if (!value) return '0 MB'
@@ -67,29 +73,20 @@ export function GoogleDriveBackup() {
   const [backups, setBackups] = useState<DriveBackupFile[]>([])
   const [busy, setBusy] = useState<BusyAction>(null)
   const [error, setError] = useState<string | null>(null)
+  const backupPager = usePagination(backups, 5, folder?.backupsId ?? '')
 
-  useEffect(() => {
-    // Preload so the token popup opens directly from the user's click.
-    void loadGoogleIdentityServices().catch(() => undefined)
-  }, [])
-
-  useEffect(() => {
-    if (!token) return
-    const delay = Math.max(0, token.expiresAt - Date.now())
-    const timer = window.setTimeout(() => {
-      setToken(null)
-      setEmail(null)
-      setFolder(null)
-      setBackups([])
-      setError(isEs ? 'La sesión de Google expiró. Vuelve a conectar.' : 'Your Google session expired. Reconnect.')
-    }, delay)
-    return () => window.clearTimeout(timer)
-  }, [token, isEs])
-
-  const connected = Boolean(token && token.expiresAt > Date.now())
+  const persistSession = (nextToken: GoogleAccessToken, account: string | null) => {
+    writeStoredGoogleDriveSession({
+      clientId,
+      accessToken: nextToken.accessToken,
+      expiresAt: nextToken.expiresAt,
+      email: account
+    })
+  }
 
   const handleError = (reason: unknown) => {
     if (reason instanceof GoogleDriveAuthError) {
+      clearStoredGoogleDriveSession()
       setToken(null)
       setEmail(null)
       setFolder(null)
@@ -129,6 +126,90 @@ export function GoogleDriveBackup() {
     setError(raw)
   }
 
+  useEffect(() => {
+    let active = true
+    const restoreSession = async () => {
+      // Preload so a fresh token request can open directly if needed.
+      await loadGoogleIdentityServices().catch(() => undefined)
+      if (!active) return
+      const stored = readStoredGoogleDriveSession()
+      if (!stored || stored.clientId !== clientId) {
+        if (stored) clearStoredGoogleDriveSession()
+        return
+      }
+      let nextToken: GoogleAccessToken = {
+        accessToken: stored.accessToken,
+        expiresAt: stored.expiresAt
+      }
+      if (nextToken.expiresAt <= Date.now() + 5000) {
+        try {
+          nextToken = await requestGoogleAccessToken(clientId)
+        } catch {
+          clearStoredGoogleDriveSession()
+          if (active) {
+            setError(
+              isEs
+                ? 'La sesión de Google expiró. Pulsa Conectar para renovarla.'
+                : 'Your Google session expired. Click Connect to renew it.'
+            )
+          }
+          return
+        }
+      }
+      if (!active) return
+      setToken(nextToken)
+      setEmail(stored.email)
+      persistSession(nextToken, stored.email)
+      setBusy('list')
+      try {
+        const nextFolder = await ensureRookmarkBackupFolder(nextToken)
+        if (!active) return
+        setFolder(nextFolder)
+        const files = await listRookmarkBackups(nextToken, nextFolder.backupsId)
+        if (active) setBackups(files)
+      } catch (reason) {
+        if (active) handleError(reason)
+      } finally {
+        if (active) setBusy(null)
+      }
+    }
+    void restoreSession()
+    return () => {
+      active = false
+    }
+    // Restore only when the configured client changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientId])
+
+  useEffect(() => {
+    if (!token) return
+    const delay = Math.max(0, token.expiresAt - Date.now())
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const refreshed = await requestGoogleAccessToken(clientId)
+          setToken(refreshed)
+          persistSession(refreshed, email)
+        } catch {
+          clearStoredGoogleDriveSession()
+          setToken(null)
+          setEmail(null)
+          setFolder(null)
+          setBackups([])
+          setError(
+            isEs
+              ? 'La sesión de Google expiró. Vuelve a conectar.'
+              : 'Your Google session expired. Reconnect.'
+          )
+        }
+      })()
+    }, delay)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, clientId, email, isEs])
+
+  const connected = Boolean(token && token.expiresAt > Date.now())
+
   const saveClientId = () => {
     const next = clientInput.trim()
     try {
@@ -137,6 +218,7 @@ export function GoogleDriveBackup() {
     } catch {
       // Storage can be unavailable in private contexts; the session still works.
     }
+    clearStoredGoogleDriveSession()
     setClientId(next)
     setEditingClient(!next)
     setToken(null)
@@ -164,6 +246,7 @@ export function GoogleDriveBackup() {
       setToken(nextToken)
       const account = await fetchGoogleAccountEmail(nextToken).catch(() => null)
       setEmail(account)
+      persistSession(nextToken, account)
       const nextFolder = await ensureRookmarkBackupFolder(nextToken)
       setFolder(nextFolder)
       await loadBackups(nextToken, nextFolder.backupsId)
@@ -179,6 +262,7 @@ export function GoogleDriveBackup() {
   }
 
   const disconnect = () => {
+    clearStoredGoogleDriveSession()
     setToken(null)
     setEmail(null)
     setFolder(null)
@@ -202,6 +286,7 @@ export function GoogleDriveBackup() {
         targetFolder.backupsId
       )
       setBackups((current) => [file, ...current.filter((item) => item.id !== file.id)])
+      backupPager.setPage(1)
       showToast(
         isEs
           ? `Copia subida a Google Drive: ${file.name}`
@@ -246,6 +331,34 @@ export function GoogleDriveBackup() {
     }
   }
 
+  const deleteBackup = async (file: DriveBackupFile) => {
+    if (!token || busy) return
+    const ok = await confirm({
+      title: isEs ? 'Eliminar copia de Google Drive' : 'Delete Google Drive backup',
+      message: isEs
+        ? `Se eliminará permanentemente la copia "${file.name}" de Google Drive. Esta acción no se puede deshacer.`
+        : `The backup "${file.name}" will be permanently deleted from Google Drive. This cannot be undone.`,
+      confirmLabel: isEs ? 'Eliminar' : 'Delete',
+      cancelLabel: isEs ? 'Cancelar' : 'Cancel',
+      destructive: true
+    })
+    if (!ok) return
+    setBusy('delete')
+    setError(null)
+    try {
+      await deleteRookmarkBackup(token, file.id)
+      setBackups((current) => current.filter((item) => item.id !== file.id))
+      showToast(
+        isEs ? `Copia eliminada de Drive: ${file.name}` : `Backup deleted from Drive: ${file.name}`,
+        'success'
+      )
+    } catch (reason) {
+      handleError(reason)
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const refreshBackups = async () => {
     if (!token || busy) return
     setBusy('list')
@@ -269,14 +382,18 @@ export function GoogleDriveBackup() {
           ? 'Subiendo copia…'
           : action === 'restore'
             ? 'Restaurando…'
-            : 'Actualizando…'
+            : action === 'delete'
+              ? 'Eliminando…'
+              : 'Actualizando…'
       : action === 'connect'
         ? 'Connecting…'
         : action === 'backup'
           ? 'Uploading backup…'
           : action === 'restore'
             ? 'Restoring…'
-            : 'Refreshing…'
+            : action === 'delete'
+              ? 'Deleting…'
+              : 'Refreshing…'
 
   return (
     <section className="settings-card settings-card--drive">
@@ -438,31 +555,57 @@ export function GoogleDriveBackup() {
       {error ? <div className="inline-alert inline-alert--error">{error}</div> : null}
 
       {connected && backups.length ? (
-        <ul className="drive-backups">
-          {backups.map((file) => (
-            <li className="drive-backup-row" key={file.id}>
-              <div className="drive-backup-row__meta">
-                <strong>{file.name}</strong>
-                <small>
-                  {new Date(file.modifiedTime).toLocaleString(locale, {
-                    dateStyle: 'medium',
-                    timeStyle: 'short'
-                  })}{' '}
-                  · {formatBytes(file.size)}
-                </small>
-              </div>
-              <button
-                type="button"
-                className="button button--outline button--xs"
-                onClick={() => void restoreBackup(file)}
-                disabled={busy !== null}
-              >
-                <CloudDownload size={13} />
-                {isEs ? 'Restaurar' : 'Restore'}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="drive-backups">
+            {backupPager.pagedItems.map((file) => (
+              <li className="drive-backup-row" key={file.id}>
+                <div className="drive-backup-row__meta">
+                  <strong>{file.name}</strong>
+                  <small>
+                    {new Date(file.modifiedTime).toLocaleString(locale, {
+                      dateStyle: 'medium',
+                      timeStyle: 'short'
+                    })}{' '}
+                    · {formatBytes(file.size)}
+                  </small>
+                </div>
+                <div className="drive-backup-row__actions">
+                  <button
+                    type="button"
+                    className="button button--outline button--xs"
+                    onClick={() => void restoreBackup(file)}
+                    disabled={busy !== null}
+                  >
+                    <CloudDownload size={13} />
+                    {isEs ? 'Restaurar' : 'Restore'}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--danger-ghost button--xs"
+                    onClick={() => void deleteBackup(file)}
+                    disabled={busy !== null}
+                  >
+                    {busy === 'delete' ? (
+                      <LoaderCircle size={13} className="spin" />
+                    ) : (
+                      <Trash2 size={13} />
+                    )}
+                    {isEs ? 'Eliminar' : 'Delete'}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <Pagination
+            page={backupPager.page}
+            totalPages={backupPager.totalPages}
+            totalItems={backupPager.totalItems}
+            pageSize={backupPager.pageSize}
+            onPageChange={backupPager.setPage}
+            onPageSizeChange={backupPager.setPageSize}
+            pageSizeOptions={[5, 10, 20]}
+          />
+        </>
       ) : connected && busy !== 'list' ? (
         <p className="drive-empty">
           {isEs

@@ -4,6 +4,7 @@ const DRIVE_UPLOAD_ENDPOINT = 'https://www.googleapis.com/upload/drive/v3/files'
 const USERINFO_ENDPOINT = 'https://www.googleapis.com/oauth2/v3/userinfo'
 
 export const GOOGLE_DRIVE_CLIENT_ID_KEY = 'rookmark.google_drive.client_id'
+export const GOOGLE_DRIVE_SESSION_KEY = 'rookmark.google_drive.session.v1'
 /** Public web OAuth client for rookmark.app. Safe to ship in the bundle. */
 export const DEFAULT_GOOGLE_DRIVE_CLIENT_ID =
   '925447738867-phj3sikae9litdtflds8coddevhmfmad.apps.googleusercontent.com'
@@ -13,6 +14,53 @@ export const GOOGLE_DRIVE_SCOPES =
 export interface GoogleAccessToken {
   accessToken: string
   expiresAt: number
+}
+
+export interface StoredGoogleDriveSession {
+  clientId: string
+  accessToken: string
+  expiresAt: number
+  email: string | null
+}
+
+export function readStoredGoogleDriveSession(): StoredGoogleDriveSession | null {
+  try {
+    const raw = localStorage.getItem(GOOGLE_DRIVE_SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<StoredGoogleDriveSession>
+    if (
+      !parsed?.clientId ||
+      !parsed.accessToken ||
+      typeof parsed.expiresAt !== 'number' ||
+      !Number.isFinite(parsed.expiresAt)
+    ) {
+      return null
+    }
+    return {
+      clientId: parsed.clientId,
+      accessToken: parsed.accessToken,
+      expiresAt: parsed.expiresAt,
+      email: typeof parsed.email === 'string' ? parsed.email : null
+    }
+  } catch {
+    return null
+  }
+}
+
+export function writeStoredGoogleDriveSession(session: StoredGoogleDriveSession): void {
+  try {
+    localStorage.setItem(GOOGLE_DRIVE_SESSION_KEY, JSON.stringify(session))
+  } catch {
+    // Private contexts may disable storage; the in-memory session still works.
+  }
+}
+
+export function clearStoredGoogleDriveSession(): void {
+  try {
+    localStorage.removeItem(GOOGLE_DRIVE_SESSION_KEY)
+  } catch {
+    // Ignore unavailable storage.
+  }
 }
 
 export interface DriveBackupFile {
@@ -247,27 +295,43 @@ export async function listRookmarkBackups(
   token: GoogleAccessToken,
   folderId?: string
 ): Promise<DriveBackupFile[]> {
-  const params = new URLSearchParams({
-    q: buildBackupQuery(folderId),
-    orderBy: 'modifiedTime desc',
-    pageSize: '30',
-    spaces: 'drive',
-    fields: 'files(id,name,modifiedTime,size)'
+  const files: DriveBackupFile[] = []
+  let pageToken: string | null = null
+  do {
+    const params = new URLSearchParams({
+      q: buildBackupQuery(folderId),
+      orderBy: 'modifiedTime desc',
+      pageSize: '1000',
+      spaces: 'drive',
+      fields: 'nextPageToken,files(id,name,modifiedTime,size)'
+    })
+    if (pageToken) params.set('pageToken', pageToken)
+    const response = await driveFetch(`${DRIVE_FILES_ENDPOINT}?${params.toString()}`, token)
+    const data = (await response.json()) as {
+      files?: Array<{ id?: string; name?: string; modifiedTime?: string; size?: string }>
+      nextPageToken?: string
+    }
+    for (const file of data.files ?? []) {
+      if (!file.id || !file.name || !file.modifiedTime) continue
+      files.push({
+        id: file.id,
+        name: file.name,
+        modifiedTime: file.modifiedTime,
+        size: Number(file.size ?? 0) || 0
+      })
+    }
+    pageToken = data.nextPageToken ?? null
+  } while (pageToken)
+  return files
+}
+
+export async function deleteRookmarkBackup(
+  token: GoogleAccessToken,
+  fileId: string
+): Promise<void> {
+  await driveFetch(`${DRIVE_FILES_ENDPOINT}/${encodeURIComponent(fileId)}`, token, {
+    method: 'DELETE'
   })
-  const response = await driveFetch(`${DRIVE_FILES_ENDPOINT}?${params.toString()}`, token)
-  const data = (await response.json()) as {
-    files?: Array<{ id?: string; name?: string; modifiedTime?: string; size?: string }>
-  }
-  return (data.files ?? [])
-    .filter((file): file is { id: string; name: string; modifiedTime: string; size?: string } =>
-      Boolean(file.id && file.name && file.modifiedTime)
-    )
-    .map((file) => ({
-      id: file.id,
-      name: file.name,
-      modifiedTime: file.modifiedTime,
-      size: Number(file.size ?? 0) || 0
-    }))
 }
 
 export async function uploadRookmarkBackup(
