@@ -4,6 +4,7 @@ import {
   TIME_CONTROL_PRESETS,
   buildPlayerSimModel,
   buildSimulatedPgn,
+  computeContextualBlunderProb,
   computeSeriesScore,
   cpToWinPercent,
   runLiveMonteCarloProjection,
@@ -316,5 +317,125 @@ describe('liveGameSimulator', () => {
     expect(score.scoreB).toBe(1.5)
     expect(score.completedGames).toBe(4)
     expect(score.totalGames).toBe(6)
+  })
+
+  it('populates calibrated Maia Elo, ceilingRating, schoolId, blunderAnatomy, and 24-ply book', () => {
+    const p = makePlayer('p-v2', 'Estrada, Victoria')
+    const g = makeGame(
+      'g-24',
+      'Estrada, Victoria',
+      'Rival',
+      '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d3 d6 6. O-O O-O 7. Re1 a6 8. Bb3 Ba7 9. h3 h6 10. Nbd2 Be6 1-0',
+      '1-0'
+    )
+    const model = buildPlayerSimModel(
+      p,
+      [g],
+      new Map(),
+      { fideId: '3490440', name: p.name, federation: 'CHI', birthYear: 2017, standard: 1450, rapid: null, blitz: null, updatedAt: '2026-12-20' },
+      'w',
+      true
+    )
+
+    expect(model.maiaElo).toBeGreaterThan(model.rating) // OTB 1450 -> Maia ~1708
+    expect(model.ceilingRating).toBeGreaterThanOrEqual(model.rating)
+    expect(model.schoolId).toBeTruthy()
+    expect(model.blunderAnatomy).toBeDefined()
+    expect(model.bookPositions).toBeGreaterThanOrEqual(10)
+  })
+
+  it('concentrates contextual blunder probability in empirical BlunderAnatomy phase and state', () => {
+    const model = buildPlayerSimModel(makePlayer('p-ctx', 'Victoria'), [], new Map(), null, 'w', true)
+    model.blunderRate = 0.05
+    model.blunderAnatomy = {
+      total: 10,
+      byPhase: { opening: 0, middlegame: 9, endgame: 1 },
+      byContext: { winning: 7, equal: 3, losing: 0 }
+    }
+
+    const mgWinning = computeContextualBlunderProb({
+      model,
+      phase: 'middlegame',
+      moverCpBefore: 240,
+      complexityScore: 0.6,
+      maiaDifficulty: 0.5,
+      timePressure: false
+    })
+    const endgameLosing = computeContextualBlunderProb({
+      model,
+      phase: 'endgame',
+      moverCpBefore: -240,
+      complexityScore: 0.3,
+      maiaDifficulty: 0.3,
+      timePressure: false
+    })
+
+    expect(mgWinning).toBeGreaterThan(endgameLosing * 3)
+  })
+
+  it('damps severe Stockfish blunders for high-ceiling clones in hybrid SF x Maia-3 mode', () => {
+    const model = buildPlayerSimModel(
+      makePlayer('hi', 'Strong Player'),
+      [],
+      new Map(),
+      { fideId: '99', name: 'Strong Player', federation: 'CHI', birthYear: 2005, standard: 2200, rapid: null, blitz: null, updatedAt: '2026-12-20' },
+      'w',
+      true
+    )
+    const midFen = 'r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 4 7'
+    const evalMulti: EngineEvaluation = {
+      depth: 10,
+      bestMove: 'c1g5',
+      lines: [
+        { multipv: 1, depth: 10, scoreType: 'cp', score: 40, pv: ['c1g5'] },
+        { multipv: 2, depth: 10, scoreType: 'cp', score: 25, pv: ['h2h3'] },
+        { multipv: 3, depth: 10, scoreType: 'cp', score: -450, pv: ['c4f7'] } // big blunder
+      ]
+    }
+
+    const move = selectHumanMove({
+      chess: new Chess(midFen),
+      fen: midFen,
+      ply: 20,
+      model,
+      evaluation: evalMulti,
+      remainingClockSec: 600,
+      initialClockSec: 900,
+      maia: {
+        moves: [
+          { index: 0, uci: 'c4f7', san: 'Bxf7+', from: 'c4', to: 'f7', prob: 0.32 },
+          { index: 1, uci: 'h2h3', san: 'h3', from: 'h2', to: 'h3', prob: 0.34 },
+          { index: 2, uci: 'c1g5', san: 'Bg5', from: 'c1', to: 'g5', prob: 0.34 }
+        ],
+        wdlWhite: { whiteWin: 0.38, draw: 0.34, blackWin: 0.28 }
+      },
+      rng: () => 0.99 // avoid contextual slip trigger
+    })
+
+    expect(move.source).toBe('maia')
+    expect(move.reasonEs).toContain('SF×Maia-3')
+    const blunderCand = move.candidates.find((c) => c.uci === 'c4f7')
+    const safeCand = move.candidates.find((c) => c.uci === 'c1g5')
+    expect(safeCand!.prob).toBeGreaterThan(blunderCand!.prob)
+  })
+
+  it('blends Maia-3 WDL cleanly into Monte Carlo live projection summing to 100%', () => {
+    const w = buildPlayerSimModel(makePlayer('w', 'Alice'), [], new Map(), null, 'w', true)
+    const b = buildPlayerSimModel(makePlayer('b', 'Bob'), [], new Map(), null, 'b', true)
+
+    const proj = runLiveMonteCarloProjection({
+      evalWhiteCp: 0,
+      ply: 20,
+      whiteModel: w,
+      blackModel: b,
+      whiteClockSec: 600,
+      blackClockSec: 600,
+      maiaWdlWhite: { whiteWin: 0.72, draw: 0.16, blackWin: 0.12 },
+      trials: 200,
+      rng: createMulberry32(42)
+    })
+
+    expect(proj.whiteWinPct + proj.drawPct + proj.blackWinPct).toBe(100)
+    expect(proj.whiteWinPct).toBeGreaterThan(50)
   })
 })
