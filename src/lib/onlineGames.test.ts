@@ -33,7 +33,7 @@ describe('doesGameMatchFollowedPlayer', () => {
 
     expect(
       doesGameMatchFollowedPlayer(player, {
-        white: 'Estrada, Rodrigo',
+        white: 'Rivera, Rodrigo',
         black: 'Rival',
         pgn: '1. d4 d5 1-0'
       })
@@ -128,8 +128,8 @@ describe('doesGameMatchFollowedPlayer', () => {
       })
     ).toBe(true)
     const info = playerNameInfo(player.name)
-    expect(info.surnames).toContain('estrada')
-    expect(info.surnames).toContain('cortes')
+    expect(info.surnames).toContain('rivera')
+    expect(info.surnames).toContain('soto')
   })
 })
 

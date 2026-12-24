@@ -45,7 +45,9 @@ describe('humanLens', () => {
     const ceil = estimateCeilingEloFromTrim85(15.4, 1430)
     expect(ceil).toBeGreaterThan(1650)
     expect(ceil).toBeLessThan(1850)
+    expect(estimateCeilingEloFromTrim85(15.5, 1428)).toBe(1657)
     expect(estimateCeilingEloFromTrim85(80, 1500)).toBe(1500)
+    expect(computeTrimmedAcpl85([0, 0, 0])).toBeNull()
   })
 
   it('detects advantage generation, conversion, let-slip games, and blunder anatomy', () => {
@@ -224,7 +226,7 @@ describe('humanLens', () => {
     }
 
     const lens = await analyzeGameHumanLens(mockMaia, full, { bookPlies: 6 })
-    expect(lens.version).toBe(3)
+    expect(lens.version).toBe(4)
     expect(lens.white.practicalRescues).toBe(1)
     expect(lens.white.practicalAccuracy).not.toBeNull()
     expect(lens.white.practicalAccuracy!).toBeGreaterThan(80)

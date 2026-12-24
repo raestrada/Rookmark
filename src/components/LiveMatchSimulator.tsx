@@ -524,8 +524,7 @@ export function LiveMatchSimulator({
     try {
       const engine = getOrCreateEngine()
       const useMaiaNow = policyModeRef.current === 'maia' && maiaStatusRef.current === 'ready' && maiaRef.current !== null
-      const timeTrouble = timeControl.initialSec > 0 && remainingClock / timeControl.initialSec < 0.15
-      const effectiveSelfMaia = timeTrouble ? moverModel.maiaElo : moverModel.maiaCeilingElo
+      const effectiveSelfMaia = moverModel.maiaCeilingElo
 
       const [evaluation, maiaEval] = await Promise.all([
         engine.evaluate(currentFen, depthRef.current, 6),

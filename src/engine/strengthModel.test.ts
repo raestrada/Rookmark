@@ -133,14 +133,14 @@ describe('estimateTemporalStrength', () => {
         updatedAt: '2026-06-20T00:00:00Z'
       },
       games: [
-        { date: '2026-06-15', acpl: 19, plies: 50, analyzed: true }, // ~2115 Elo raw
-        { date: '2026-06-16', acpl: 20, plies: 48, analyzed: true }  // ~2090 Elo raw
+        { date: '2026-06-15', acpl: 19, plies: 50, analyzed: true },
+        { date: '2026-06-16', acpl: 20, plies: 48, analyzed: true }
       ]
     })
 
     expect(estimate.elo).not.toBeNull()
     expect(estimate.elo!).toBeGreaterThanOrEqual(1545)
-    expect(estimate.elo!).toBeLessThanOrEqual(1640)
+    expect(estimate.elo!).toBeLessThanOrEqual(1680)
   })
 
   it('increases uncertainty sigma after prolonged inactivity without drifting the mean', () => {

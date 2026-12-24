@@ -125,24 +125,15 @@ function makeAnalysis(plies: number, whiteAcpl: number, whiteAcc: number, whiteB
 }
 
 describe('estimateEloFromAcpl', () => {
-  it('aligns calibrated Stockfish 19 NNUE FIDE ranges from U10 to GM', () => {
-    // U10 1400-1560 range (SF19 NNUE ACPL ~52-65)
-    expect(estimateEloFromAcpl(65)).toBeGreaterThanOrEqual(1390)
-    expect(estimateEloFromAcpl(65)).toBeLessThanOrEqual(1470)
-    expect(estimateEloFromAcpl(53)).toBeGreaterThanOrEqual(1500)
-    expect(estimateEloFromAcpl(53)).toBeLessThanOrEqual(1570)
-
-    // Strong junior / 1700-1880 range (SF19 NNUE ACPL ~30-42)
-    expect(estimateEloFromAcpl(40)).toBeGreaterThanOrEqual(1670)
-    expect(estimateEloFromAcpl(40)).toBeLessThanOrEqual(1750)
-    expect(estimateEloFromAcpl(31)).toBeGreaterThanOrEqual(1800)
-    expect(estimateEloFromAcpl(31)).toBeLessThanOrEqual(1880)
-
-    // Master / GM range (SF19 NNUE ACPL ~10-22)
-    expect(estimateEloFromAcpl(22)).toBeGreaterThanOrEqual(2000)
-    expect(estimateEloFromAcpl(10)).toBeGreaterThanOrEqual(2450)
-    expect(estimateEloFromAcpl(6)).toBe(2770)
-    expect(estimateEloFromAcpl(900)).toBe(700)
+  it('aligns refit Phi_SF curve (4237.82 - 659.03 ln max(3, ACPL))', () => {
+    expect(estimateEloFromAcpl(65)).toBe(1487)
+    expect(estimateEloFromAcpl(53)).toBe(1621)
+    expect(estimateEloFromAcpl(40)).toBe(1807)
+    expect(estimateEloFromAcpl(31)).toBe(1975)
+    expect(estimateEloFromAcpl(22)).toBe(2201)
+    expect(estimateEloFromAcpl(10)).toBe(2720)
+    expect(estimateEloFromAcpl(6)).toBe(2900)
+    expect(estimateEloFromAcpl(900)).toBe(600)
   })
 })
 

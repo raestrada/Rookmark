@@ -91,11 +91,12 @@ function isOnlineSource(source: string | null | undefined): boolean {
 }
 
 /**
- * Empirical FIDE OTB-to-ACPL curve calibrated for Stockfish 19 NNUE depth 12 (±1000 cp clamp).
+ * Empirical FIDE OTB-to-ACPL curve refit in the paper (Eq. 3):
+ * Phi_SF(l) = clamp(4237.82 - 659.03 * ln(max(3, l)), 600, 2900).
  */
 export function estimateEloFromAcpl(acpl: number): number {
-  const raw = 2480 - 565 * Math.log(Math.max(6, acpl) / 10)
-  return clamp(round5(raw), 700, 2800)
+  const raw = 4237.82 - 659.03 * Math.log(Math.max(3, acpl))
+  return clamp(Math.round(raw), 600, 2900)
 }
 
 /**
