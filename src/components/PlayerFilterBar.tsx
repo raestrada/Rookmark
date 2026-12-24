@@ -17,7 +17,7 @@ interface PlayerFilterBarProps {
 const COMPACT_THRESHOLD = 6
 
 function shortPlayerLabel(name: string): string {
-  // Turn "ESTRADA CORTES, Victoria Sofia" -> "Victoria Estrada" or keep short names clean
+  // Turn "RIVERA SOTO, Alex Daniel" -> "Alex Rivera" or keep short names clean
   if (name.includes(',')) {
     const [last, first] = name.split(',').map((s) => s.trim())
     const firstWord = first?.split(/\s+/)[0] ?? ''

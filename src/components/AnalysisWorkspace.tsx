@@ -60,6 +60,7 @@ import { detectOpening, getBookPlyCount } from '../engine/openings'
 import { MaiaEngine, type MaiaEngineStatus, type MaiaSnapshot } from '../engine/maiaEngine'
 import {
   analyzeGameHumanLens,
+  HUMAN_LENS_VERSION,
   type HumanMoveInsight,
   type HumanMoveTag,
   type PracticalMoveVerdict
@@ -2503,7 +2504,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                       type="button"
                       className={cx(
                         'button button--sm',
-                        !analysis || !analysis.humanLens || analysis.humanLens.version < 3
+                        !analysis || !analysis.humanLens || analysis.humanLens.version < HUMAN_LENS_VERSION
                           ? 'button--primary'
                           : 'button--outline'
                       )}
@@ -2519,10 +2520,10 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                           ? isEs
                             ? 'Auditar con Maia-3 (~3 s)'
                             : 'Audit with Maia-3 (~3s)'
-                          : analysis.humanLens.version < 3
+                          : analysis.humanLens.version < HUMAN_LENS_VERSION
                             ? isEs
-                              ? 'Actualizar a Compás v3'
-                              : 'Upgrade to Compass v3'
+                              ? `Actualizar a análisis humano v${HUMAN_LENS_VERSION}`
+                              : `Upgrade to Human Lens v${HUMAN_LENS_VERSION}`
                             : isEs
                               ? 'Recalcular'
                               : 'Recompute'}
@@ -2565,15 +2566,19 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
 
               {compassGameReport ? (
                 <>
-                  {compassGameReport.lensVersion < 3 ? (
+                  {compassGameReport.lensVersion < HUMAN_LENS_VERSION ? (
                     <div className="compass-upgrade-note">
                       {isEs
                         ? 'Esta partida tiene un análisis Maia-3 anterior (v' +
                           compassGameReport.lensVersion +
-                          '). Pulsa “Actualizar a Compás v3” para ver la curva humana completa y dificultad Regan exacta.'
+                          '). Pulsa «Actualizar a análisis humano v' +
+                          HUMAN_LENS_VERSION +
+                          '» para ver la curva humana completa y la dificultad Regan exacta.'
                         : 'This game uses an earlier Maia-3 snapshot (v' +
                           compassGameReport.lensVersion +
-                          '). Click “Upgrade to Compass v3” for the full human curve and exact Regan difficulty.'}
+                          '). Click "Upgrade to Human Lens v' +
+                          HUMAN_LENS_VERSION +
+                          '" for the full human curve and exact Regan difficulty.'}
                     </div>
                   ) : null}
 

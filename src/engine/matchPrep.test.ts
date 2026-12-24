@@ -26,7 +26,7 @@ function makePlayer(id: string, name: string): FollowedPlayer {
 
 describe('buildMatchPrepReport', () => {
   it('detects asymmetric style edges, repertoire targets, and early opponent vulnerabilities', () => {
-    const me = makePlayer('p1', 'Victoria Estrada')
+    const me = makePlayer('p1', 'Alex Rivera')
     const opp = makePlayer('p2', 'Amelia Ng')
 
     const oppPgn = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Bd2 Bxd2+ 8. Nbxd2 d5'
@@ -121,7 +121,7 @@ describe('buildMatchPrepReport', () => {
       }
     }
 
-    const myGame: Game = { ...oppGame, id: 'g-me-1', white: 'Victoria Estrada', black: 'Another Player', result: '1-0' }
+    const myGame: Game = { ...oppGame, id: 'g-me-1', white: 'Alex Rivera', black: 'Another Player', result: '1-0' }
     const myAnalysis: FullGameAnalysis = {
       ...oppAnalysis,
       style: {

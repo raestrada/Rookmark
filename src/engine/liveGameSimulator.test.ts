@@ -71,16 +71,16 @@ describe('liveGameSimulator', () => {
   })
 
   it('builds PlayerSimModel with empirical opening book from stored games', () => {
-    const p = makePlayer('p1', 'Estrada, Victoria')
+    const p = makePlayer('p1', 'Rivera, Alex')
     const games = [
-      makeGame('g1', 'Estrada, Victoria', 'Rival 1', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0', '1-0'),
-      makeGame('g2', 'Estrada, Victoria', 'Rival 2', '1. e4 c5 2. Nf3 d6 3. d4 cxd4 1-0', '1-0')
+      makeGame('g1', 'Rivera, Alex', 'Rival 1', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0', '1-0'),
+      makeGame('g2', 'Rivera, Alex', 'Rival 2', '1. e4 c5 2. Nf3 d6 3. d4 cxd4 1-0', '1-0')
     ]
     const model = buildPlayerSimModel(
       p,
       games,
       new Map(),
-      { fideId: '3490440', name: p.name, federation: 'CHI', birthYear: 2016, standard: 1480, rapid: 1430, blitz: 1420, updatedAt: '2026-01-01' },
+      { fideId: '12345678', name: p.name, federation: 'CHI', birthYear: 2016, standard: 1480, rapid: 1430, blitz: 1420, updatedAt: '2026-01-01' },
       'w',
       true
     )
@@ -320,10 +320,10 @@ describe('liveGameSimulator', () => {
   })
 
   it('populates calibrated Maia Elo, ceilingRating, schoolId, blunderAnatomy, and 24-ply book', () => {
-    const p = makePlayer('p-v2', 'Estrada, Victoria')
+    const p = makePlayer('p-v2', 'Rivera, Alex')
     const g = makeGame(
       'g-24',
-      'Estrada, Victoria',
+      'Rivera, Alex',
       'Rival',
       '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d3 d6 6. O-O O-O 7. Re1 a6 8. Bb3 Ba7 9. h3 h6 10. Nbd2 Be6 1-0',
       '1-0'
@@ -332,7 +332,7 @@ describe('liveGameSimulator', () => {
       p,
       [g],
       new Map(),
-      { fideId: '3490440', name: p.name, federation: 'CHI', birthYear: 2017, standard: 1450, rapid: null, blitz: null, updatedAt: '2026-12-20' },
+      { fideId: '12345678', name: p.name, federation: 'CHI', birthYear: 2017, standard: 1450, rapid: null, blitz: null, updatedAt: '2026-12-20' },
       'w',
       true
     )
@@ -345,7 +345,7 @@ describe('liveGameSimulator', () => {
   })
 
   it('concentrates contextual blunder probability in empirical BlunderAnatomy phase and state', () => {
-    const model = buildPlayerSimModel(makePlayer('p-ctx', 'Victoria'), [], new Map(), null, 'w', true)
+    const model = buildPlayerSimModel(makePlayer('p-ctx', 'Alex'), [], new Map(), null, 'w', true)
     model.blunderRate = 0.05
     model.blunderAnatomy = {
       total: 10,

@@ -49,12 +49,12 @@ describe('RookmarkDatabase.executeReadOnlySql + analytics views', () => {
       CREATE TABLE saved_filters (id TEXT PRIMARY KEY, name TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
     `)
 
-    raw.run(`INSERT INTO players VALUES ('p1', '3490440', 'Estrada, Victoria', 'estrada victoria', 'CHI', NULL, 'F', 2016, 'Club')`)
+    raw.run(`INSERT INTO players VALUES ('p1', '12345678', 'Rivera, Alex', 'rivera alex', 'CHI', NULL, 'F', 2016, 'Club')`)
     raw.run(`INSERT INTO follows VALUES ('p1', NULL, '2026-01-01')`)
-    raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"3490440","standard":1450,"rapid":1430,"blitz":1428}')`)
+    raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"12345678","standard":1450,"rapid":1430,"blitz":1428}')`)
     raw.run(`INSERT INTO tournaments VALUES ('t1', 'Sudamericano U10F', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`)
     raw.run(`INSERT INTO tournament_players VALUES ('t1', 'p1', 4, 1450, 1450, NULL, 6.5, 1520, NULL, 10, NULL, NULL)`)
-    raw.run(`INSERT INTO games VALUES ('g1', 't1', 'Estrada, Victoria', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 1-0', 'pgn', NULL, NULL, 'k1', 'standard', '2026-11-01')`)
+    raw.run(`INSERT INTO games VALUES ('g1', 't1', 'Rivera, Alex', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 1-0', 'pgn', NULL, NULL, 'k1', 'standard', '2026-11-01')`)
     raw.run(
       `INSERT INTO game_analyses VALUES ('g1', 12, '{"whiteAccuracy":82.4,"blackAccuracy":71.2,"whiteAcpl":65,"blackAcpl":140,"whiteBlunders":1,"blackBlunders":3,"opening":{"eco":"C50","name":"Italian Game"},"reachedPhase":"endgame","style":{"white":{"brilliantMoves":1},"black":{"brilliantMoves":0}},"moves":[1,2,3,4,5,6,7,8,9,10]}', '2026-11-01')`
     )
@@ -63,7 +63,7 @@ describe('RookmarkDatabase.executeReadOnlySql + analytics views', () => {
     const db = RookmarkDatabase.fromSqlJsDatabase(raw)
 
     const pRes = db.executeReadOnlySql('SELECT name, fide_std, tournaments_count, games_count FROM v_followed_players')
-    expect(pRes.rows).toEqual([{ name: 'Estrada, Victoria', fide_std: 1450, tournaments_count: 1, games_count: 1 }])
+    expect(pRes.rows).toEqual([{ name: 'Rivera, Alex', fide_std: 1450, tournaments_count: 1, games_count: 1 }])
 
     const gRes = db.executeReadOnlySql(
       'SELECT white_acc, white_acpl, white_brilliant, opening_eco, plies FROM v_game_metrics WHERE game_id = "g1"'
@@ -86,7 +86,7 @@ describe('sanitizeRichHtmlWithSvg', () => {
         <h3>Ranking</h3>
         <svg viewBox="0 0 400 120" role="img" onload="alert(1)">
           <rect x="10" y="20" width="120" height="24" fill="#2e9d68" onclick="evil()" />
-          <text x="140" y="36" fill="currentColor">Victoria</text>
+          <text x="140" y="36" fill="currentColor">Alex</text>
           <foreignObject><div>bad</div></foreignObject>
           <use href="#x" />
           <script>alert(2)</script>
@@ -96,7 +96,7 @@ describe('sanitizeRichHtmlWithSvg', () => {
     const clean = sanitizeRichHtmlWithSvg(dirty)
     expect(clean).toContain('<svg')
     expect(clean).toContain('<rect')
-    expect(clean).toContain('Victoria')
+    expect(clean).toContain('Alex')
     expect(clean).not.toContain('script')
     expect(clean).not.toContain('foreignObject')
     expect(clean).not.toContain('foreignobject')
@@ -110,11 +110,11 @@ describe('ensureNonEmptyAssistantHtml', () => {
   it('falls back to escaped paragraph HTML when sanitizedHtml is empty but rawContent has plain text', () => {
     const html = ensureNonEmptyAssistantHtml({
       sanitizedHtml: '',
-      rawContent: 'Victoria <Sub-10> tuvo 6.5 puntos.\n\nSegunda línea.\n<suggestions>["Otra?"]</suggestions>',
+      rawContent: 'Alex <Sub-10> tuvo 6.5 puntos.\n\nSegunda línea.\n<suggestions>["Otra?"]</suggestions>',
       queries: [],
       isEs: true
     })
-    expect(html).toContain('<p>Victoria &lt;Sub-10&gt; tuvo 6.5 puntos.</p>')
+    expect(html).toContain('<p>Alex &lt;Sub-10&gt; tuvo 6.5 puntos.</p>')
     expect(html).toContain('<p>Segunda línea.</p>')
     expect(html).not.toContain('Otra?')
   })
@@ -142,12 +142,12 @@ describe('ensureNonEmptyAssistantHtml', () => {
       lastSqlPreview: {
         sql: 'SELECT name, fide_std FROM v_followed_players',
         columns: ['name', 'fide_std'],
-        rows: [{ name: 'Estrada, Victoria', fide_std: 1450 }]
+        rows: [{ name: 'Rivera, Alex', fide_std: 1450 }]
       },
       isEs: true
     })
     expect(html).toContain('<table>')
-    expect(html).toContain('Estrada, Victoria')
+    expect(html).toContain('Rivera, Alex')
     expect(html).toContain('1450')
   })
 
@@ -179,13 +179,13 @@ async function buildSampleDb(): Promise<RookmarkDatabase> {
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE saved_filters (id TEXT PRIMARY KEY, name TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
   `)
-  raw.run(`INSERT INTO players VALUES ('p1', '3490440', 'Estrada, Victoria', 'estrada victoria', 'CHI', NULL, 'F', 2016, 'Club')`)
+  raw.run(`INSERT INTO players VALUES ('p1', '12345678', 'Rivera, Alex', 'rivera alex', 'CHI', NULL, 'F', 2016, 'Club')`)
   raw.run(`INSERT INTO follows VALUES ('p1', NULL, '2026-01-01')`)
-  raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"3490440","standard":1450,"rapid":1430,"blitz":1428}')`)
+  raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"12345678","standard":1450,"rapid":1430,"blitz":1428}')`)
   raw.run(`INSERT INTO tournaments VALUES ('t1', 'Sudamericano U10F', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`)
   raw.run(`INSERT INTO tournament_players VALUES ('t1', 'p1', 4, 1450, 1450, NULL, 6.5, 1520, NULL, 10, NULL, NULL)`)
   raw.run(
-    `INSERT INTO games VALUES ('g1', 't1', 'Estrada, Victoria', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O 1-0', 'pgn', NULL, NULL, 'k1', 'standard', '2026-11-01')`
+    `INSERT INTO games VALUES ('g1', 't1', 'Rivera, Alex', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O 1-0', 'pgn', NULL, NULL, 'k1', 'standard', '2026-11-01')`
   )
   raw.run(`INSERT INTO game_player_links VALUES ('g1', 'p1', '2026-11-01')`)
   return RookmarkDatabase.fromSqlJsDatabase(raw)
@@ -195,10 +195,10 @@ describe('compactHistoryContent & assistant tools', () => {
   it('strips SVG charts and suggestions tags from prior assistant turns', () => {
     const compacted = compactHistoryContent(
       'assistant',
-      '<h3>Resumen</h3><svg viewBox="0 0 640 260"><rect x="0" y="0" width="50" height="10" /></svg><p>Victoria lidera.</p><suggestions>["A?"]</suggestions>'
+      '<h3>Resumen</h3><svg viewBox="0 0 640 260"><rect x="0" y="0" width="50" height="10" /></svg><p>Alex lidera.</p><suggestions>["A?"]</suggestions>'
     )
     expect(compacted).toContain('Resumen')
-    expect(compacted).toContain('Victoria lidera.')
+    expect(compacted).toContain('Alex lidera.')
     expect(compacted).not.toContain('<rect')
     expect(compacted).not.toContain('<suggestions>')
   })
@@ -245,7 +245,7 @@ describe('compactHistoryContent & assistant tools', () => {
 
     const profileRes = await executeAssistantToolCall(
       'get_player_profile',
-      JSON.stringify({ player: 'Victoria' }),
+      JSON.stringify({ player: 'Alex' }),
       { db, isEs: true, getEngine: () => fakeEngine }
     )
     const profilePayload = profileRes.payload as {
@@ -261,7 +261,7 @@ describe('compactHistoryContent & assistant tools', () => {
 
     const allWindowRes = await executeAssistantToolCall(
       'get_player_profile',
-      JSON.stringify({ player: 'Victoria', window: 'all' }),
+      JSON.stringify({ player: 'Alex', window: 'all' }),
       { db, isEs: true, getEngine: () => fakeEngine }
     )
     expect(
@@ -336,7 +336,7 @@ describe('compactHistoryContent & assistant tools', () => {
             {
               finish_reason: 'stop',
               message: {
-                content: '<h3>Victoria Estrada</h3><p>Confirmado tras seguimiento.</p><suggestions>["¿Algo más?"]</suggestions>'
+                content: '<h3>Alex Rivera</h3><p>Confirmado tras seguimiento.</p><suggestions>["¿Algo más?"]</suggestions>'
               }
             }
           ]
@@ -359,7 +359,7 @@ describe('compactHistoryContent & assistant tools', () => {
         maxSteps: 2
       })
 
-      expect(res.html).toContain('Victoria Estrada')
+      expect(res.html).toContain('Alex Rivera')
       expect(res.queries).toHaveLength(2)
       expect(fetchCalls).toHaveLength(3)
       // Verify Turn 2 history stripped the prior SVG

@@ -9,14 +9,14 @@ function makeGame(id: string): Game {
   return {
     id,
     tournamentId: null,
-    white: 'Estrada Cortes, Victoria',
+    white: 'Rivera Soto, Alex',
     black: 'Rival One',
     event: 'Sudamericano U10F',
     site: 'Test',
     date: '2026.11.01',
     result: '0-1',
     round: '3',
-    pgn: '[White "Estrada Cortes, Victoria"]\n[Black "Rival One"]\n\n1. e4 e5 0-1',
+    pgn: '[White "Rivera Soto, Alex"]\n[Black "Rival One"]\n\n1. e4 e5 0-1',
     source: 'pgn',
     lichessId: null,
     lichessUrl: null,
@@ -75,7 +75,7 @@ function makeAnalysisWithBlunder(): FullGameAnalysis {
 
 describe('mistakeTrainer', () => {
   it('extracts player blunders/mistakes with valid bestMoveUci and skips opponent errors', () => {
-    const player = { name: 'Estrada Cortes, Victoria', normalizedName: 'estrada cortes victoria' }
+    const player = { name: 'Rivera Soto, Alex', normalizedName: 'rivera soto alex' }
     const g = makeGame('g1')
     const map = new Map([['g1', { depth: 12, analyzedAt: '2026-11-01', analysis: makeAnalysisWithBlunder() }]])
     const puzzles = extractMistakePuzzles(player, [g], map)

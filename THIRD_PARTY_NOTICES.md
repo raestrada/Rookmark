@@ -4,8 +4,8 @@ Rookmark includes or links the following open-source components. Their licenses 
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| Stockfish Multi-Variant | 2019-08-15 build | GPL-3.0 | https://github.com/ddugovic/Stockfish |
-| stockfish.js WASM build | Niklas Fiekas build | GPL-3.0 | https://github.com/niklasf/stockfish.js |
+| Stockfish 19 Lite WASM | 19 (`stockfish-19-lite-single.wasm`, 1,845,971 B; SHA-256 `EE4F115B…F096DE`) | GPL-3.0 | https://github.com/official-stockfish/Stockfish |
+| Maia-3 Simplified ONNX | `maia3-simplified-v1` (45,683,801 B; SHA-256 `47172964…8624B`) | MIT (`maia-platform-frontend` code) / upstream CSSLab weights terms | https://github.com/CSSLab/maia-platform-frontend |
 | chess.js | 1.4.0 | BSD-2-Clause | https://github.com/jhlywa/chess.js |
 | sql.js | 1.17.0 | MIT | https://github.com/sql-js/sql.js |
 | SQLite | via sql.js | Public Domain | https://sqlite.org |
@@ -21,9 +21,9 @@ Rookmark includes or links the following open-source components. Their licenses 
 | Manrope Variable | 5.3.0 | OFL-1.1 | https://github.com/sharanda/manrope |
 | Fraunces Variable | 5.3.0 | OFL-1.1 | https://github.com/undercasetype/Fraunces |
 
-## Stockfish
+## Stockfish & Maia-3
 
-Rookmark distributes an unmodified Stockfish WASM engine build from the stockfish.js project. The surrounding worker wrapper and interface are part of Rookmark.
+Rookmark distributes an unmodified Stockfish 19 Lite WASM engine build (`stockfish-19-lite-single.wasm`: 1,845,971 bytes, SHA-256 `EE4F115BDB2D32CADF96CADA104A05B5EC257D7AD6F57582190B49BC71F096DE`; `stockfish-19-lite-single.js`: 28,230 bytes, SHA-256 `CCB130D7FF29408531C47D859A49F91D59D4F482D05A53EB1A3231A4F624C91A`; `id name Stockfish 19 Lite WASM`, supporting `UCI_ShowWDL`). At runtime, the browser optionally fetches the Maia-3 ONNX checkpoint (`maia3_simplified.onnx`, 45,683,801 bytes, SHA-256 `47172964FECDC8EE8018E15059DC679BAEF550766BC7ADACEC227ADA1288624B`) from `https://raw.githubusercontent.com/CSSLab/maia-platform-frontend/main/public/maia3/maia3_simplified.onnx` and caches it locally in IndexedDB. The surrounding worker wrappers and interface are part of Rookmark.
 
 Stockfish is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
 

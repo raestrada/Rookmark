@@ -5,7 +5,7 @@ import type { MaiaEngine, MaiaEvaluation } from './maiaEngine'
 import { normalizeFenKey } from './positionSearch'
 import { estimateEloFromAcpl } from './strengthModel'
 
-export const HUMAN_LENS_VERSION = 3
+export const HUMAN_LENS_VERSION = 4
 export const MAIA_LENS_ELO_GRID = [800, 1200, 1600, 2000, 2450] as const
 
 export type HumanMoveTag = 'mature' | 'creative' | 'venom'
@@ -168,10 +168,12 @@ export function sfWinPercentWhite(cpWhite: number): number {
 /**
  * Computes the trimmed mean ACPL keeping the cleanest 85% of moves.
  */
+const TRIM85_ADULT_ACPL_SCALE = 3.237
+
 export function computeTrimmedAcpl85(cpls: number[]): number | null {
   const valid = cpls.filter((v) => Number.isFinite(v) && v >= 0).sort((a, b) => a - b)
-  if (valid.length === 0) return null
-  const keep = valid.length >= 7 ? Math.max(1, Math.floor(valid.length * 0.85)) : Math.max(1, Math.ceil(valid.length * 0.85))
+  if (valid.length < 7) return null
+  const keep = Math.max(1, Math.floor(valid.length * 0.85))
   let sum = 0
   for (let i = 0; i < keep; i += 1) sum += valid[i]
   return round1(sum / keep)
@@ -186,15 +188,15 @@ export function computeMedianCpl(cpls: number[]): number | null {
 }
 
 /**
- * Calibrated empirical OTB ceiling Elo from Trim85 ACPL.
- * Low-variance established players average ACPL ≈ 2.45 * Trim85, so we scale
- * before passing through Rookmark's ACPL->Elo curve to avoid inflating ratings.
+ * Calibrated empirical OTB ceiling Elo from Trim85 ACPL (paper Eq. 4).
+ * Adult standard OTB players average ACPL = 3.237 * Trim85, then pass through
+ * the refit Phi_SF curve inside estimateEloFromAcpl.
  */
 export function estimateCeilingEloFromTrim85(trim85Acpl: number, floorElo?: number | null): number {
-  const scaled = Math.max(0, trim85Acpl) * 2.45
+  const scaled = Math.max(0, trim85Acpl) * TRIM85_ADULT_ACPL_SCALE
   const rawCeiling = estimateEloFromAcpl(scaled)
-  const floor = floorElo !== null && floorElo !== undefined && Number.isFinite(floorElo) ? floorElo : 700
-  return clamp(round5(Math.max(floor, rawCeiling)), 700, 2850)
+  const floor = floorElo !== null && floorElo !== undefined && Number.isFinite(floorElo) ? floorElo : 600
+  return clamp(Math.round(Math.max(floor, rawCeiling)), 600, 2900)
 }
 
 /**
@@ -567,13 +569,13 @@ export function classifyPracticalMoveVerdict(params: {
   }
 
   // 3. Practical rescue: Stockfish flagged ?! / mild drop, yet human expected score stays strong/venomous
-  const isRescuableSfFlag = params.classification === 'inaccuracy' || (drop >= 3.0 && drop <= 9.5)
+  const isRescuableSfFlag = drop >= 3.0 && drop <= 9.5
   const venomBoost = params.practicalVenom ?? 0
   const humanDelta = params.humanWinDelta ?? -99
   if (
     isRescuableSfFlag &&
     cpl <= 85 &&
-    absBefore < 380 &&
+    absBefore <= 300 &&
     (params.humanWinPctAfter ?? 0) >= 51 &&
     (venomBoost >= 10.0 || (humanDelta >= -1.5 && venomBoost >= 6.0))
   ) {

@@ -6,10 +6,10 @@ import type { CombinedEloEstimate, PlayerFideProfile } from './fide'
 import { buildPgnBundle, buildPlayerProfileHtml } from './playerExport'
 
 const player: FollowedPlayer = {
-  id: 'fide-3490440',
-  fideId: '3490440',
-  name: 'Estrada Cortes, <Victoria>',
-  normalizedName: 'estrada cortes victoria',
+  id: 'fide-12345678',
+  fideId: '12345678',
+  name: 'Rivera Soto, <Alex>',
+  normalizedName: 'rivera soto alex',
   federation: 'CHI',
   title: 'WFM',
   sex: 'F',
@@ -24,8 +24,8 @@ const player: FollowedPlayer = {
 }
 
 const fide: PlayerFideProfile = {
-  fideId: '3490440',
-  name: 'Estrada Cortes, Victoria Sofia',
+  fideId: '12345678',
+  name: 'Rivera Soto, Alex Daniel',
   federation: 'CHI',
   title: 'WFM',
   birthYear: 2017,
@@ -143,7 +143,7 @@ const profile: PlayerCoachingProfile = {
       game: {
         id: 'g1',
         tournamentId: 't1',
-        white: 'Estrada Cortes, Victoria Sofia',
+        white: 'Rivera Soto, Alex Daniel',
         black: 'Rey, Paula',
         event: 'Sudamericano U10F',
         site: null,
@@ -193,8 +193,8 @@ describe('playerExport', () => {
     })
 
     expect(html).toContain('<!doctype html>')
-    expect(html).toContain('Estrada Cortes, &lt;Victoria&gt;')
-    expect(html).not.toContain('<Victoria>')
+    expect(html).toContain('Rivera Soto, &lt;Alex&gt;')
+    expect(html).not.toContain('<Alex>')
     expect(html).toContain('1428')
     expect(html).toContain('Sudamericano U10F')
     expect(html).toContain('Club De Ajedrez Chile')

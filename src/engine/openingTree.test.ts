@@ -22,11 +22,11 @@ function makeGame(id: string, white: string, black: string, result: string, move
 }
 
 describe('buildPlayerOpeningTree', () => {
-  const player = { name: 'Estrada Cortes Victoria Sofia', normalizedName: 'estrada cortes victoria sofia' }
+  const player = { name: 'Rivera Soto Alex Daniel', normalizedName: 'rivera soto alex daniel' }
   const games = [
-    makeGame('g1', 'Estrada Cortes, Victoria Sofia', 'Rival 1', '1-0', '1. e4 e5 2. Nf3 Nc6'),
-    makeGame('g2', 'Estrada Cortes, Victoria Sofia', 'Rival 2', '0-1', '1. e4 c5 2. Nf3 d6'),
-    makeGame('g3', 'Rival 3', 'Estrada Cortes, Victoria Sofia', '0-1', '1. d4 d5 2. c4 e6')
+    makeGame('g1', 'Rivera Soto, Alex Daniel', 'Rival 1', '1-0', '1. e4 e5 2. Nf3 Nc6'),
+    makeGame('g2', 'Rivera Soto, Alex Daniel', 'Rival 2', '0-1', '1. e4 c5 2. Nf3 d6'),
+    makeGame('g3', 'Rival 3', 'Rivera Soto, Alex Daniel', '0-1', '1. d4 d5 2. c4 e6')
   ]
 
   it('builds a move trie with W/D/L stats and color filtering', () => {

@@ -58,12 +58,14 @@ import { CHESS_SCHOOL_INFO, classifyChessSchool } from '../engine/chessSchool'
 import {
   buildPlayerCoachingProfile,
   computeGameQualityScore,
+  opponentEloFromGame,
   toTemporalGames,
   type GameColorFilter,
   type GameSortOrder,
   type OpeningRepertoireRow,
   type ProfileTimeWindow
 } from '../engine/playerProfile'
+import { otbToMaiaBlitzElo } from '../engine/humanCompass'
 import { formatStrengthTrend } from '../engine/strengthModel'
 import { estimateNextMonthFideRating } from '../engine/fideRatingForecast'
 import { buildTournamentProfile } from '../engine/tournamentProfile'
@@ -352,9 +354,19 @@ export function PlayerDashboardPage() {
     return buildPlayerCoachingProfile(player, timeFilteredGames, analyses, {
       tournamentDates,
       birthYear: fideProfile?.birthYear ?? player.birthYear,
-      window: 'weighted'
+      window: 'weighted',
+      fideRating: fideProfile?.standard ?? fideProfile?.rapid ?? fideProfile?.blitz ?? null
     })
-  }, [player, timeFilteredGames, analyses, tournamentDates, fideProfile?.birthYear])
+  }, [
+    player,
+    timeFilteredGames,
+    analyses,
+    tournamentDates,
+    fideProfile?.birthYear,
+    fideProfile?.standard,
+    fideProfile?.rapid,
+    fideProfile?.blitz
+  ])
 
   const chessSchool = useMemo(
     () => (profile ? classifyChessSchool(profile) : null),
@@ -436,9 +448,21 @@ export function PlayerDashboardPage() {
     return buildPlayerCoachingProfile(player, games, analyses, {
       tournamentDates,
       birthYear: fideProfile?.birthYear ?? player.birthYear,
-      window: engineWindow
+      window: engineWindow,
+      fideRating: fideProfile?.standard ?? fideProfile?.rapid ?? fideProfile?.blitz ?? null
     })
-  }, [player, profile, games, analyses, tournamentDates, fideProfile?.birthYear, engineWindow])
+  }, [
+    player,
+    profile,
+    games,
+    analyses,
+    tournamentDates,
+    fideProfile?.birthYear,
+    fideProfile?.standard,
+    fideProfile?.rapid,
+    fideProfile?.blitz,
+    engineWindow
+  ])
 
   const tournamentProfile = useMemo(
     () => buildTournamentProfile(tournamentHistory),
@@ -720,9 +744,19 @@ export function PlayerDashboardPage() {
               return 0
             }
           })()
+          const tc = g.game.timeControl ?? 'standard'
+          const myAnchorElo =
+            fideProfile?.standard ?? fideProfile?.rapid ?? fideProfile?.blitz ?? engineProfile.estimatedElo ?? 1450
+          const myMaiaElo = engineProfile.humanLens?.maiaBlitzElo ?? otbToMaiaBlitzElo(myAnchorElo, tc)
+          const oppOtbElo = opponentEloFromGame(g.game, g.side)
+          const oppMaiaElo = oppOtbElo !== null ? otbToMaiaBlitzElo(oppOtbElo, tc) : undefined
+          const whiteOpponentMaiaElo = g.side === 'w' ? oppMaiaElo : g.side === 'b' ? myMaiaElo : undefined
+          const blackOpponentMaiaElo = g.side === 'b' ? oppMaiaElo : g.side === 'w' ? myMaiaElo : undefined
           const lens = await analyzeGameHumanLens(maiaRef.current!, cached.analysis, {
             bookPlies,
             timeControl: g.game.timeControl ?? 'standard',
+            whiteOpponentMaiaElo,
+            blackOpponentMaiaElo,
             shouldStop: () => humanLensStopRef.current,
             onProgress: (done, total) => {
               const sub = total > 0 ? done / total : 0
@@ -770,7 +804,7 @@ export function PlayerDashboardPage() {
     if (!player || fideBusy) return
     const cleaned = cleanFideId(overrideId ?? fideIdInput)
     if (!cleaned) {
-      showToast(isEs ? 'Ingresa un ID FIDE válido (ej. 3490440).' : 'Enter a valid FIDE ID (e.g. 3490440).', 'error')
+      showToast(isEs ? 'Ingresa un ID FIDE válido (ej. 12345678).' : 'Enter a valid FIDE ID (e.g. 12345678).', 'error')
       return
     }
     setFideBusy(true)
@@ -1498,7 +1532,7 @@ export function PlayerDashboardPage() {
               <input
                 value={fideIdInput}
                 onChange={(e) => setFideIdInput(e.target.value)}
-                placeholder="3490440"
+                placeholder="12345678"
                 inputMode="numeric"
               />
             </label>

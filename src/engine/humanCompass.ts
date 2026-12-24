@@ -317,7 +317,9 @@ export function buildCompassActorFromDbPlayer(params: {
   const colorFilter = params.colorFilter ?? 'all'
   const maxBookPlies = params.maxBookPlies ?? 24
 
-  const profile = buildPlayerCoachingProfile(player, games, analyses)
+  const profile = buildPlayerCoachingProfile(player, games, analyses, {
+    fideRating: fide?.standard ?? fide?.rapid ?? fide?.blitz ?? null
+  })
   const schoolProfile = classifyChessSchool(profile)
   const combined = estimateCombinedElo({
     stockfishElo: profile.estimatedElo,
@@ -327,21 +329,23 @@ export function buildCompassActorFromDbPlayer(params: {
 
   const rawTarget = combined ?? profile.humanLens?.otbEquivalentElo ?? profile.estimatedElo ?? 1450
   const targetOtbElo = clamp(Math.round(rawTarget), 650, 2600)
-  const rawCeiling = Math.max(
-    targetOtbElo,
-    profile.process.ceilingSfElo ?? 0,
-    profile.humanLens?.otbCeilingElo ?? 0,
-    targetOtbElo + 80
-  )
-  const ceilingOtbElo = clamp(Math.round(rawCeiling), 650, 2850)
 
   const tree = buildPlayerOpeningTree(player, games, colorFilter, maxBookPlies)
   const bookIndex = indexCompassBookTree(tree)
 
   const conversionRate = profile.process.conversionRate
   const needsConversionBrake =
-    (profile.process.advantagedGames >= 2 && (conversionRate ?? 100) <= 65) ||
-    profile.process.letSlipGames >= 2
+    profile.process.advantagedGames >= 2 && (conversionRate ?? 100) < 65
+
+  const observedCeiling = Math.max(
+    profile.process.ceilingSfElo ?? 0,
+    profile.humanLens?.otbCeilingElo ?? 0
+  )
+  const ceilingOtbElo = clamp(
+    Math.round(Math.max(targetOtbElo, observedCeiling > 0 ? observedCeiling : targetOtbElo + 80)),
+    650,
+    2850
+  )
 
   return {
     mode: 'db',
@@ -703,7 +707,7 @@ export async function evaluateHumanCompassPosition(params: {
     moverCpBefore >= 180 && (moverProfile.needsConversionBrake || intent === 'close_out')
   const baseMaxDrop = COMPASS_INTENT_LABELS[intent].maxWinDropPct
   const effectiveMaxWinDropPct =
-    handbrakeRecommended && intent === 'balanced' ? Math.min(baseMaxDrop, 2.5) : baseMaxDrop
+    handbrakeRecommended && intent === 'balanced' ? Math.min(baseMaxDrop, 2.0) : baseMaxDrop
 
   const seenUci = new Set<string>()
   const parsed: ParsedMoveMeta[] = []
@@ -827,7 +831,7 @@ export async function evaluateHumanCompassPosition(params: {
       batchItems.push({
         fen: meta.fenAfter,
         eloSelf: defenderProfile.maiaElo,
-        eloOppo: moverProfile.maiaElo
+        eloOppo: defenderProfile.maiaElo
       })
     } else {
       afterIndex.push(null)
@@ -1255,7 +1259,7 @@ function computeMoveDifficulty(move: MoveAnalysis, insight: HumanMoveInsight | u
     insight.policyEntropy1600 !== null && insight.policyEntropy1600 !== undefined
       ? clamp(insight.policyEntropy1600, 0, 1)
       : 0.45
-  return round1(100 * clamp(0.55 * invisibility + 0.25 * entropy + 0.20 * gapTerm, 0, 1))
+  return round1(100 * clamp(0.55 * invisibility + 0.25 * entropy + 0.20 * invisibility * gapTerm, 0, 1))
 }
 
 function deriveGameStyleLabel(m: {

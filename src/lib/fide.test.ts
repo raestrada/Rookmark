@@ -100,8 +100,8 @@ describe('fetchFideProfile', () => {
 
   it('does not erase a saved rating when a refresh returns empty ratings', async () => {
     const existing: PlayerFideProfile = {
-      fideId: '3490440',
-      name: 'Estrada Cortes, Victoria Sofia',
+      fideId: '12345678',
+      name: 'Rivera Soto, Alex Daniel',
       federation: 'CHI',
       title: null,
       birthYear: 2017,
@@ -115,8 +115,8 @@ describe('fetchFideProfile', () => {
       const url = String(input)
       if (url.startsWith(ROOKMARK_PROXY_BASE)) {
         return jsonResponse({
-          fideId: '3490440',
-          name: 'Estrada Cortes, Victoria Sofia',
+          fideId: '12345678',
+          name: 'Rivera Soto, Alex Daniel',
           federation: 'CHI',
           title: null,
           birthYear: 2017,
@@ -135,8 +135,8 @@ describe('fetchFideProfile', () => {
           saved.push(profile)
         }
       },
-      'fide-3490440',
-      '3490440',
+      'fide-12345678',
+      '12345678',
       0
     )
 
@@ -146,8 +146,8 @@ describe('fetchFideProfile', () => {
 
   it('forces a refresh even when the cached profile is fresh', async () => {
     const existing: PlayerFideProfile = {
-      fideId: '3490440',
-      name: 'Estrada Cortes, Victoria Sofia',
+      fideId: '12345678',
+      name: 'Rivera Soto, Alex Daniel',
       federation: 'CHI',
       title: null,
       birthYear: 2017,
@@ -161,8 +161,8 @@ describe('fetchFideProfile', () => {
       const url = String(input)
       if (url.startsWith(ROOKMARK_PROXY_BASE)) {
         return jsonResponse({
-          fideId: '3490440',
-          name: 'Estrada Cortes, Victoria Sofia',
+          fideId: '12345678',
+          name: 'Rivera Soto, Alex Daniel',
           federation: 'CHI',
           title: 'WFM',
           birthYear: 2017,
@@ -181,8 +181,8 @@ describe('fetchFideProfile', () => {
           saved.push(profile)
         }
       },
-      'fide-3490440',
-      '3490440'
+      'fide-12345678',
+      '12345678'
     )
 
     expect(result.updated).toBe(true)
@@ -194,8 +194,8 @@ describe('fetchFideProfile', () => {
 
   it('clears a stale rating when official FIDE says the player is unrated', async () => {
     const existing: PlayerFideProfile = {
-      fideId: '3490440',
-      name: 'Estrada Cortes, Victoria Sofia',
+      fideId: '12345678',
+      name: 'Rivera Soto, Alex Daniel',
       federation: 'CHI',
       title: null,
       birthYear: 2017,
@@ -209,7 +209,7 @@ describe('fetchFideProfile', () => {
       const url = String(input)
       if (url.startsWith(ROOKMARK_PROXY_BASE)) {
         return jsonResponse({
-          fideId: '3490440',
+          fideId: '12345678',
           name: null,
           federation: null,
           title: null,
@@ -232,8 +232,8 @@ describe('fetchFideProfile', () => {
           saved.push(profile)
         }
       },
-      'fide-3490440',
-      '3490440'
+      'fide-12345678',
+      '12345678'
     )
 
     expect(result.updated).toBe(true)

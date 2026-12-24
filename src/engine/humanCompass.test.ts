@@ -39,10 +39,10 @@ function makeMaiaEval(
   }
 }
 
-function makePlayer(name = 'Estrada, Victoria'): FollowedPlayer {
+function makePlayer(name = 'Rivera, Alex'): FollowedPlayer {
   return {
     id: 'p1',
-    fideId: '3490440',
+    fideId: '12345678',
     name,
     normalizedName: name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(),
     federation: 'CHI',
@@ -228,7 +228,7 @@ describe('humanCompass', () => {
       }
     }
 
-    const mover = buildManualCompassActor({ name: 'Victoria', targetOtbElo: 1450 })
+    const mover = buildManualCompassActor({ name: 'Alex', targetOtbElo: 1450 })
     const defender = buildManualCompassActor({ name: 'Rival 1600', targetOtbElo: 1600 })
 
     const res = await evaluateHumanCompassPosition({
@@ -319,7 +319,7 @@ describe('humanCompass', () => {
         items.map((i) => makeMaiaEval(i.fen, { e2e4: 0.45 }, { whiteWin: 0.72, draw: 0.16, blackWin: 0.12 }))
     }
 
-    const mover = buildManualCompassActor({ name: 'Victoria', targetOtbElo: 1450 })
+    const mover = buildManualCompassActor({ name: 'Alex', targetOtbElo: 1450 })
     mover.needsConversionBrake = true
     const defender = buildManualCompassActor({ name: 'Opponent', targetOtbElo: 1450 })
 
@@ -496,7 +496,7 @@ describe('humanCompass', () => {
       analysis,
       humanLens: lensV3,
       gameResult: '1-0',
-      whiteName: 'Victoria Estrada',
+      whiteName: 'Alex Rivera',
       blackName: 'Rival'
     })
 

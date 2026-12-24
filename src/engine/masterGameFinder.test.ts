@@ -12,8 +12,8 @@ import {
 const MOCK_PLAYER: FollowedPlayer = {
   id: 'p-fav',
   fideId: '3464687',
-  name: 'ESTRADA CORTES, Victoria Sofia',
-  normalizedName: 'estrada cortes victoria sofia',
+  name: 'RIVERA SOTO, Alex Daniel',
+  normalizedName: 'rivera soto alex daniel',
   federation: 'CHI',
   title: null,
   sex: 'F',
@@ -30,7 +30,7 @@ const MOCK_PLAYER: FollowedPlayer = {
 const SAMPLE_PLAYER_GAME: Game = {
   id: 'g-1',
   tournamentId: null,
-  white: 'ESTRADA CORTES, Victoria Sofia',
+  white: 'RIVERA SOTO, Alex Daniel',
   black: 'Rival, Test',
   event: 'Torneo',
   site: null,
@@ -38,7 +38,7 @@ const SAMPLE_PLAYER_GAME: Game = {
   result: '1-0',
   round: '1',
   pgn: `[Event "Torneo"]
-[White "ESTRADA CORTES, Victoria Sofia"]
+[White "RIVERA SOTO, Alex Daniel"]
 [Black "Rival, Test"]
 [Result "1-0"]
 
@@ -72,7 +72,7 @@ describe('masterGameFinder', () => {
   })
 
   it('formats comma-separated player names cleanly', () => {
-    expect(shortDisplayName('ESTRADA CORTES, Victoria Sofia')).toBe('Victoria Estrada')
+    expect(shortDisplayName('RIVERA SOTO, Alex Daniel')).toBe('Alex Rivera')
     expect(shortDisplayName('Magnus Carlsen')).toBe('Magnus Carlsen')
   })
 
@@ -81,7 +81,7 @@ describe('masterGameFinder', () => {
     const brief = buildPlayerStudyBrief(MOCK_PLAYER, profile, [SAMPLE_PLAYER_GAME])
 
     expect(brief.playerId).toBe(MOCK_PLAYER.id)
-    expect(brief.shortName).toBe('Victoria Estrada')
+    expect(brief.shortName).toBe('Alex Rivera')
     expect(brief.topOpening?.eco).toBe('C53')
     expect(brief.seeds.length).toBeGreaterThan(2)
   })

@@ -117,11 +117,11 @@ describe('engine analysis helpers', () => {
   })
 
   it('matches player side across reversed First/Last name formats', () => {
-    const player = { name: 'ESTRADA CORTES, Victoria Sofia', normalizedName: 'estrada cortes victoria sofia' }
+    const player = { name: 'RIVERA SOTO, Alex Daniel', normalizedName: 'rivera soto alex daniel' }
     const asWhite = {
       id: 'g1',
       tournamentId: null,
-      white: 'Victoria Sofia Estrada Cortes',
+      white: 'Alex Daniel Rivera Soto',
       black: 'Opponent Name',
       event: null,
       site: null,
@@ -134,7 +134,7 @@ describe('engine analysis helpers', () => {
       lichessUrl: null,
       importedAt: ''
     }
-    const asBlack = { ...asWhite, white: 'Opponent Name', black: 'Estrada Cortes, Victoria Sofia' }
+    const asBlack = { ...asWhite, white: 'Opponent Name', black: 'Rivera Soto, Alex Daniel' }
     expect(detectPlayerSide(player, asWhite)).toBe('w')
     expect(detectPlayerSide(player, asBlack)).toBe('b')
   })

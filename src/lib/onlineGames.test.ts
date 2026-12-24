@@ -22,10 +22,10 @@ describe('doesGameMatchFollowedPlayer', () => {
   })
 
   it('requires surname + token overlap to avoid false positives', () => {
-    const player = { name: 'Estrada Cortes, Victoria Sofia', fideId: null }
+    const player = { name: 'Rivera Soto, Alex Daniel', fideId: null }
     expect(
       doesGameMatchFollowedPlayer(player, {
-        white: 'Victoria Sofia Estrada Cortes',
+        white: 'Alex Daniel Rivera Soto',
         black: 'Rival',
         pgn: '1. d4 d5 1-0'
       })
@@ -33,7 +33,7 @@ describe('doesGameMatchFollowedPlayer', () => {
 
     expect(
       doesGameMatchFollowedPlayer(player, {
-        white: 'Estrada, Rodrigo',
+        white: 'Rivera, Rodrigo',
         black: 'Rival',
         pgn: '1. d4 d5 1-0'
       })
@@ -119,17 +119,17 @@ describe('doesGameMatchFollowedPlayer', () => {
   })
 
   it('handles names stored without a comma', () => {
-    const player = { name: 'Victoria Sofia Estrada Cortes', fideId: null }
+    const player = { name: 'Alex Daniel Rivera Soto', fideId: null }
     expect(
       doesGameMatchFollowedPlayer(player, {
-        white: 'Estrada Cortes, Victoria Sofia',
+        white: 'Rivera Soto, Alex Daniel',
         black: 'Rival',
         pgn: '1. d4 d5 1-0'
       })
     ).toBe(true)
     const info = playerNameInfo(player.name)
-    expect(info.surnames).toContain('estrada')
-    expect(info.surnames).toContain('cortes')
+    expect(info.surnames).toContain('rivera')
+    expect(info.surnames).toContain('soto')
   })
 })
 

@@ -170,9 +170,17 @@ export interface PlayerGameSummary {
   dateMs?: number | null
 }
 
-function opponentEloFromGame(game: Game, side: PlayerSide | null): number | null {
+export function opponentEloFromGame(game: Game, side: PlayerSide | null): number | null {
   if (!side) return null
   const tag = side === 'w' ? 'BlackElo' : 'WhiteElo'
+  const match = game.pgn.match(new RegExp(`\\[${tag}\\s+"(\\d{3,4})"\\]`))
+  const elo = match ? Number(match[1]) : NaN
+  return Number.isFinite(elo) && elo >= 400 && elo <= 2900 ? elo : null
+}
+
+export function playerEloFromGame(game: Game, side: PlayerSide | null): number | null {
+  if (!side) return null
+  const tag = side === 'w' ? 'WhiteElo' : 'BlackElo'
   const match = game.pgn.match(new RegExp(`\\[${tag}\\s+"(\\d{3,4})"\\]`))
   const elo = match ? Number(match[1]) : NaN
   return Number.isFinite(elo) && elo >= 400 && elo <= 2900 ? elo : null
@@ -396,6 +404,7 @@ export interface PlayerCoachingProfileOptions {
   birthYear?: number | null
   referenceDateMs?: number
   window?: ProfileTimeWindow
+  fideRating?: number | null
 }
 
 export function buildPlayerCoachingProfile(
@@ -779,7 +788,22 @@ export function buildPlayerCoachingProfile(
     opponentElo: opponentEloFromGame(rest.game, rest.side)
   }))
 
-  const process = computePlayerCompetitiveProcess(processInputs, estimatedElo)
+  const process = computePlayerCompetitiveProcess(processInputs, (() => {
+    const ownPgnElos = summaries
+      .map((s) => playerEloFromGame(s.game, s.side))
+      .filter((v): v is number => v !== null)
+      .sort((a, b) => a - b)
+    if (ownPgnElos.length >= 3) {
+      const mid = Math.floor(ownPgnElos.length / 2)
+      return ownPgnElos.length % 2 === 0
+        ? (ownPgnElos[mid - 1] + ownPgnElos[mid]) / 2
+        : ownPgnElos[mid]
+    }
+    if (typeof options?.fideRating === 'number' && Number.isFinite(options.fideRating) && options.fideRating >= 400) {
+      return options.fideRating
+    }
+    return estimatedElo
+  })())
   let humanLens: PlayerHumanLensSummary | null = null
   if (hlAuditedGames > 0 && hlEvaluatedMoves > 0) {
     const allEst = estimateMaiaEloFromLogLikelihood(hlLlSum, hlEvaluatedMoves)

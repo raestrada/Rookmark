@@ -268,8 +268,7 @@ function assembleSimModelFromProfile(
     : null
   const conversionRate = profile.process.conversionRate
   const needsConversionBrake =
-    (profile.process.advantagedGames >= 2 && (conversionRate ?? 100) <= 65) ||
-    profile.process.letSlipGames >= 2
+    profile.process.advantagedGames >= 2 && (conversionRate ?? 100) < 65
 
   return {
     id: player.id,
@@ -314,7 +313,9 @@ export function buildPlayerSimModel(
   side: 'w' | 'b',
   isEs: boolean
 ): PlayerSimModel {
-  const profile = buildPlayerCoachingProfile(player, games, analyses)
+  const profile = buildPlayerCoachingProfile(player, games, analyses, {
+    fideRating: fide?.standard ?? fide?.rapid ?? fide?.blitz ?? null
+  })
   const tree = buildPlayerOpeningTree(player, games, side, 24)
   return assembleSimModelFromProfile(player, profile, tree, fide, side, isEs)
 }
@@ -330,7 +331,9 @@ export async function buildPlayerSimModelPairAsync(
     onProgress?: (done: number, total: number) => void
   }
 ): Promise<{ w: PlayerSimModel; b: PlayerSimModel }> {
-  const profile = buildPlayerCoachingProfile(player, games, analyses)
+  const profile = buildPlayerCoachingProfile(player, games, analyses, {
+    fideRating: fide?.standard ?? fide?.rapid ?? fide?.blitz ?? null
+  })
   const totalSteps = Math.max(1, games.length * 2)
   const treeW = await buildPlayerOpeningTreeAsync(player, games, 'w', 24, {
     signal: options?.signal,
@@ -347,18 +350,36 @@ export async function buildPlayerSimModelPairAsync(
 }
 
 export function detectCurrentPhase(chess: Chess, ply: number): GamePhase {
-  if (ply < 16) return 'opening'
-  let nonPawnMaterial = 0
+  let whiteNonPawn = 0
+  let blackNonPawn = 0
+  let queens = 0
+  let backRankUndeveloped = 0
   for (const row of chess.board()) {
     for (const sq of row) {
       if (!sq || sq.type === 'k' || sq.type === 'p') continue
-      if (sq.type === 'q') nonPawnMaterial += 9
-      else if (sq.type === 'r') nonPawnMaterial += 5
-      else nonPawnMaterial += 3
+      const val = sq.type === 'q' ? 9 : sq.type === 'r' ? 5 : 3
+      if (sq.color === 'w') {
+        whiteNonPawn += val
+        if (sq.square[1] === '1' && (sq.type === 'n' || sq.type === 'b')) backRankUndeveloped += 1
+      } else {
+        blackNonPawn += val
+        if (sq.square[1] === '8' && (sq.type === 'n' || sq.type === 'b')) backRankUndeveloped += 1
+      }
+      if (sq.type === 'q') queens += 1
     }
   }
-  if (nonPawnMaterial <= 22) return 'endgame'
-  return 'middlegame'
+  const totalNonPawn = whiteNonPawn + blackNonPawn
+  if (
+    totalNonPawn <= 24 ||
+    (queens === 0 && totalNonPawn <= 30) ||
+    (whiteNonPawn <= 12 && blackNonPawn <= 12)
+  ) {
+    return 'endgame'
+  }
+  if (ply >= 21 || totalNonPawn <= 54 || (ply >= 13 && backRankUndeveloped <= 3)) {
+    return 'middlegame'
+  }
+  return 'opening'
 }
 
 export function computePositionComplexity(chess: Chess, topLines: EngineLine[]): PositionComplexity {
@@ -433,18 +454,6 @@ export function computeContextualBlunderProb(params: {
   const difficultyScale = 0.65 + 0.75 * clamp(complexityScore, 0, 1) + 0.45 * clamp(maiaDifficulty, 0, 1)
   const clockScale = timePressure ? 1.45 : 1
   return clamp(model.blunderRate * phaseMult * ctxMult * difficultyScale * clockScale, 0.004, 0.28)
-}
-
-function computeMaiaDifficulty(maia: MaiaEvaluation, bestSfUci: string | null): number {
-  if (maia.moves.length < 2) return 0
-  let h = 0
-  for (const m of maia.moves) {
-    if (m.prob > 1e-12) h -= m.prob * Math.log(m.prob)
-  }
-  const entropy = clamp(h / Math.max(1e-9, Math.log(maia.moves.length)), 0, 1)
-  const bestProb = bestSfUci ? maia.moves.find((m) => m.uci === bestSfUci)?.prob ?? 0 : 0.5
-  const invisibility = 1 - clamp(bestProb, 0, 1)
-  return clamp(0.6 * invisibility + 0.4 * entropy, 0, 1)
 }
 
 function computeStyleMultiplier(
@@ -545,8 +554,8 @@ export function selectHumanMove(params: {
   const moverCpBefore = moverTurn === 'w' ? evalWhiteCp : -evalWhiteCp
   const timePressure = initialClockSec > 0 && remainingClockSec / initialClockSec < 0.15
 
-  // Stage 1: Empirical opening repertoire lookup (within first 24 plies)
-  if (ply < 24) {
+  // Stage 1: legacy fast-mode opening repertoire lookup (Maia clone M3d is book-free)
+  if (!maia && ply < 24) {
     const rawBookOpts = model.bookIndex.get(normalizeFenKey(fen)) ?? []
     const legalMoves = chess.moves({ verbose: true })
     const legalBySan = new Map(legalMoves.map((m) => [m.san, m]))
@@ -599,7 +608,7 @@ export function selectHumanMove(params: {
     }
   }
 
-  // Stage 1.5: Cognitive Clone v2 fusion (Stockfish MultiPV × Maia-3 + P85 Ceiling + BlunderAnatomy)
+  // Stage 1.5: Cognitive Clone M3d (Maia-3 at P85 ceiling + SF best-move fusion; no Book24, no slip)
   if (maia && maia.moves.length > 0) {
     const legalMoves = chess.moves({ verbose: true })
     const legalByUci = new Map(legalMoves.map((m) => [`${m.from}${m.to}${m.promotion ?? ''}`, m]))
@@ -621,62 +630,31 @@ export function selectHumanMove(params: {
       }
     }
 
-    const hasMultiPv = sfLineMap.size >= 2
-    const maiaDifficulty = computeMaiaDifficulty(maia, sfBestUci)
-    const contextualSlipProb = computeContextualBlunderProb({
-      model,
-      phase,
-      moverCpBefore,
-      complexityScore: complexity.score,
-      maiaDifficulty,
-      timePressure
-    })
-    const triggerSlip = hasMultiPv && maia.moves.length > 1 && rng() < contextualSlipProb
     const ceilingSkill = clamp((model.ceilingRating - 900) / 1400, 0, 1)
-
     const maiaWeighted = maia.moves
-      .slice(0, 12)
       .map((cand) => {
         const moveObj = legalByUci.get(cand.uci)
         if (!moveObj) return null
-        const styleMult = computeStyleMultiplier(moveObj, model, opponentModel)
-        const tempAdjusted = Math.pow(Math.max(1e-5, cand.prob), timePressure ? 0.78 : 1.0)
         const sfEntry = sfLineMap.get(cand.uci)
-        const winDrop = sfEntry ? Math.max(0, bestMoverWin - sfEntry.moverWin) : null
-
-        let fusionMult = 1
-        if (hasMultiPv) {
-          if (triggerSlip) {
-            // Contextual human slip: damp Stockfish #1 and shift weight to plausible human temptations
-            if (cand.uci === sfBestUci) {
-              fusionMult = 0.08
-            } else if (cand.prob >= 0.04) {
-              fusionMult = winDrop !== null && winDrop >= 4 ? 1.65 : 1.1
-            } else {
-              fusionMult = 0.45
-            }
-          } else {
-            // Normal P85 Ceiling mode: boost SF Safe Corridor, damp severe drops
-            if (winDrop !== null) {
-              if (winDrop <= 4.5) {
-                fusionMult = 1 + ceilingSkill * 0.65 * Math.exp(-winDrop / 5)
-                if (model.humanRates.mature >= 8 || model.humanRates.creative >= 3) {
-                  fusionMult += 0.08
-                }
-              } else if (winDrop > 12) {
-                fusionMult = clamp(1 - ceilingSkill * 0.7, 0.22, 0.85)
-              } else {
-                fusionMult = clamp(1 - ((winDrop - 4.5) / 15) * ceilingSkill, 0.45, 1.0)
-              }
-            } else if (sfLineMap.size >= 4 && cand.prob < 0.08) {
-              fusionMult = clamp(1 - ceilingSkill * 0.55, 0.35, 0.9)
-            }
-          }
+        const winDrop = sfEntry ? Math.max(0, bestMoverWin - sfEntry.moverWin) : 0
+        const bestBoost = cand.uci === sfBestUci ? 1 + 0.42 * ceilingSkill : 1
+        return {
+          cand,
+          moveObj,
+          winDrop,
+          hasSfEval: Boolean(sfEntry),
+          weight: Math.max(1e-6, cand.prob) * bestBoost
         }
-
-        return { cand, moveObj, winDrop: winDrop ?? 0, hasSfEval: winDrop !== null, weight: tempAdjusted * styleMult * fusionMult }
       })
-      .filter((x): x is { cand: (typeof maia.moves)[number]; moveObj: Move; winDrop: number; hasSfEval: boolean; weight: number } => Boolean(x))
+      .filter(
+        (x): x is {
+          cand: (typeof maia.moves)[number]
+          moveObj: Move
+          winDrop: number
+          hasSfEval: boolean
+          weight: number
+        } => Boolean(x)
+      )
       .sort((a, b) => b.weight - a.weight)
 
     if (maiaWeighted.length > 0) {
@@ -686,39 +664,32 @@ export function selectHumanMove(params: {
         rng
       )
       const chosenPct = Math.round((chosen.weight / Math.max(1e-9, totalMaiaW)) * 100)
-      const isSlipBlunder = triggerSlip && chosen.hasSfEval && chosen.winDrop >= 4
-      const source: MoveSelectionSource = isSlipBlunder ? 'blunder' : 'maia'
-      const spentSeconds = estimateThinkSeconds(phase, complexity, source, remainingClockSec, initialClockSec, rng)
+      const spentSeconds = estimateThinkSeconds(phase, complexity, 'maia', remainingClockSec, initialClockSec, rng)
       const candidates: MoveCandidateProb[] = maiaWeighted.slice(0, 5).map((w) => {
         const matched = sfLineMap.get(w.cand.uci)
-        const evalLabel = matched ? formatEvaluation(matched.cpWhite) : 'Maia'
         return {
           uci: w.cand.uci,
           san: w.cand.san,
           from: w.cand.from,
           to: w.cand.to,
-          evalLabel,
+          evalLabel: matched ? formatEvaluation(matched.cpWhite) : 'Maia',
           winDrop: Math.round(w.winDrop * 10) / 10,
           prob: Math.round((w.weight / Math.max(1e-9, totalMaiaW)) * 100) / 100
         }
       })
       const rankIdx = maiaWeighted.findIndex((w) => w.cand.uci === chosen.cand.uci)
-      const effMaia = timePressure ? model.maiaElo : model.maiaCeilingElo
+      const effMaia = model.maiaCeilingElo
       const oppoStr = params.opponentRating ? ` vs ${params.opponentRating}` : ''
-      const diffPct = Math.round(maiaDifficulty * 100)
-      const reasonEs = isSlipBlunder
-        ? `Desliz humano SF×Maia-3 (${phase}, dif. ${diffPct}%, −${chosen.winDrop.toFixed(1)}% Win${timePressure ? ', apuro de tiempo' : ''}).`
-        : `Clon SF×Maia-3 (Maia ${effMaia}${oppoStr} · Techo ${model.ceilingRating} · #${rankIdx + 1}, ${chosenPct}% prob.).`
-      const reasonEn = isSlipBlunder
-        ? `Human slip SF×Maia-3 (${phase}, diff. ${diffPct}%, −${chosen.winDrop.toFixed(1)}% Win${timePressure ? ', time trouble' : ''}).`
-        : `Clone SF×Maia-3 (Maia ${effMaia}${oppoStr} · Ceil ${model.ceilingRating} · #${rankIdx + 1}, ${chosenPct}% prob.).`
+      const boostPct = Math.round(0.42 * ceilingSkill * 100)
+      const reasonEs = `Clon M3d SF×Maia-3 (Maia techo ${effMaia}${oppoStr}, boost SF ${boostPct}%, #${rankIdx + 1}, ${chosenPct}% prob.).`
+      const reasonEn = `M3d clone SF×Maia-3 (Maia ceiling ${effMaia}${oppoStr}, SF boost ${boostPct}%, #${rankIdx + 1}, ${chosenPct}% prob.).`
       return {
         uci: chosen.cand.uci,
         san: chosen.cand.san,
         from: chosen.cand.from,
         to: chosen.cand.to,
         ...(chosen.cand.promotion ? { promotion: chosen.cand.promotion } : {}),
-        source,
+        source: 'maia',
         evalWhiteCp,
         winPercentWhite,
         complexity,

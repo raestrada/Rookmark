@@ -1056,7 +1056,7 @@ export function TournamentPredictionTab({
                   onChange={(e) => setQuestion(e.target.value)}
                   placeholder={
                     isEs
-                      ? 'Pregunta un escenario al GM (ej. "¿Cuántos puntos necesita Victoria para podio?")…'
+                      ? 'Pregunta un escenario al GM (ej. "¿Cuántos puntos necesita la jugadora para podio?")…'
                       : 'Ask a scenario question (e.g. "How many points are needed for top 3?")…'
                   }
                 />
