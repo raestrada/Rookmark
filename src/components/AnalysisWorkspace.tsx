@@ -2431,8 +2431,8 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                       </h4>
                       <p>
                         {isEs
-                          ? 'Dificultad (Regan), presión y veneno práctico, balance xPts, curva dual Maia vs Stockfish y taxonomía de errores.'
-                          : 'Difficulty (Regan), practical pressure & venom, xPts balance, dual Maia vs Stockfish curve, and error taxonomy.'}
+                          ? 'Dificultad estimada (inspirada en Regan), presión y veneno práctico, balance xPts, curva dual Maia vs Stockfish y taxonomía de errores.'
+                          : 'Estimated difficulty (inspired by Regan), practical pressure & venom, xPts balance, dual Maia vs Stockfish curve, and error taxonomy.'}
                       </p>
                     </div>
                     <button
@@ -2573,12 +2573,12 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                           compassGameReport.lensVersion +
                           '). Pulsa «Actualizar a análisis humano v' +
                           HUMAN_LENS_VERSION +
-                          '» para ver la curva humana completa y la dificultad Regan exacta.'
+                          '» para ver la curva humana completa y la dificultad estimada inspirada en Regan.'
                         : 'This game uses an earlier Maia-3 snapshot (v' +
                           compassGameReport.lensVersion +
                           '). Click "Upgrade to Human Lens v' +
                           HUMAN_LENS_VERSION +
-                          '" for the full human curve and exact Regan difficulty.'}
+                          '" for the full human curve and estimated Regan-inspired difficulty.'}
                     </div>
                   ) : null}
 
@@ -2790,7 +2790,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                       {(
                         [
                           {
-                            label: isEs ? '★ Hallazgos difíciles (Regan)' : '★ Hard finds (Regan)',
+                            label: isEs ? '★ Hallazgos difíciles (inspirados en Regan)' : '★ Hard finds (Regan-inspired)',
                             w: compassGameReport.white.hardFinds,
                             b: compassGameReport.black.hardFinds
                           },
@@ -2911,8 +2911,8 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                   <Compass size={26} />
                   <p>
                     {isEs
-                      ? 'Evalúa toda la partida con Stockfish × Maia-3 para obtener dificultad ajustada (Regan), presión práctica, balance xPts, curva dual y los hitos humanos clave.'
-                      : 'Analyze the whole game with Stockfish × Maia-3 to unlock difficulty-adjusted metrics (Regan), practical pressure, xPts balance, dual curves, and key human highlights.'}
+                      ? 'Evalúa toda la partida con Stockfish × Maia-3 para obtener dificultad estimada (inspirada en Regan), presión práctica, balance xPts, curva dual y los hitos humanos clave.'
+                      : 'Analyze the whole game with Stockfish × Maia-3 to unlock estimated difficulty metrics (inspired by Regan), practical pressure, xPts balance, dual curves, and key human highlights.'}
                   </p>
                 </div>
               ) : null}

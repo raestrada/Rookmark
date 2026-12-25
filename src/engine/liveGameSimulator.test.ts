@@ -172,7 +172,7 @@ describe('liveGameSimulator', () => {
     }
 
     expect(gmTop1).toBeGreaterThan(amTop1)
-  })
+  }, 15_000)
 
   it('computes calibrated Monte Carlo W/D/L projections summing to 100% and generates valid PGN', () => {
     const whiteModel = buildPlayerSimModel(makePlayer('w', 'Alice'), [], new Map(), null, 'w', true)

@@ -4,19 +4,19 @@ Rookmark includes or links the following open-source components. Their licenses 
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| Stockfish 19 Lite WASM | 19 (`stockfish-19-lite-single.wasm`, 1,845,971 B; SHA-256 `EE4F115B…F096DE`) | GPL-3.0 | https://github.com/official-stockfish/Stockfish |
-| Maia-3 Simplified ONNX | `maia3-simplified-v1` (45,683,801 B; SHA-256 `47172964…8624B`) | MIT (`maia-platform-frontend` code) / upstream CSSLab weights terms | https://github.com/CSSLab/maia-platform-frontend |
+| Stockfish 19 Lite WASM | 19 (`stockfish-19-lite-single.wasm`, 1,845,971 B; SHA-256 `EE4F115B…F096DE`) | GPL-3.0-or-later | https://github.com/official-stockfish/Stockfish |
+| Maia-3 Simplified ONNX | `maia3-simplified-v1` (45,683,801 B; SHA-256 `47172964…8624B`) | Maia-3 ONNX weights: see upstream CSSLab repository terms (`maia-platform-frontend` code: MIT) | https://github.com/CSSLab/maia-platform-frontend |
 | chess.js | 1.4.0 | BSD-2-Clause | https://github.com/jhlywa/chess.js |
 | sql.js | 1.17.0 | MIT | https://github.com/sql-js/sql.js |
 | SQLite | via sql.js | Public Domain | https://sqlite.org |
-| SheetJS Community Edition (`xlsx`) | 0.18.5 | Apache-2.0 | https://github.com/SheetJS/sheetjs |
+| SheetJS Community Edition (`xlsx`) | 0.20.3 | Apache-2.0 | https://github.com/SheetJS/sheetjs |
 | React / React DOM | 19.3.1 | MIT | https://github.com/facebook/react |
 | React Router | 7.18.7 | MIT | https://github.com/remix-run/react-router |
-| React Intl / FormatJS | 12.2.2 | MIT | https://github.com/formatjs/formatjs |
-| Vite | 8.4.0 | MIT | https://github.com/vitejs/vite |
+| React Intl / FormatJS | 12.2.3 | MIT | https://github.com/formatjs/formatjs |
+| Vite | 8.4.1 | MIT | https://github.com/vitejs/vite |
 | Vite PWA | 2.0.0 | MIT | https://github.com/vite-pwa/vite-plugin-pwa |
 | Workbox | via vite-plugin-pwa | MIT | https://github.com/GoogleChrome/workbox |
-| Lucide | 1.83.0 | ISC | https://github.com/lucide-icons/lucide |
+| Lucide | 1.88.0 | ISC | https://github.com/lucide-icons/lucide |
 | cburnett chess pieces | Lichess set | CC BY-SA 3.0 | https://github.com/lichess-org/lila/tree/master/public/piece/cburnett |
 | Manrope Variable | 5.3.0 | OFL-1.1 | https://github.com/sharanda/manrope |
 | Fraunces Variable | 5.3.0 | OFL-1.1 | https://github.com/undercasetype/Fraunces |

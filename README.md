@@ -4,7 +4,7 @@
 
 Rookmark is a modern, 100% local-first chess tournament workbench and PGN analyzer for competitive players, coaches, and academies. Import your own Chess-Results spreadsheets, follow players across events, sync official FIDE ratings, batch-analyze PGN libraries with Stockfish WASM, track performance evolution over time, and generate GM-level HTML coaching reports via OpenRouter — all inside your browser.
 
-No account. No application server. No remote database. No scraping service.
+No account. Core analysis runs locally in your browser. Optional FIDE/Chess-Results lookup uses the bundled proxy worker when enabled; optional AI coaching uses OpenRouter and optional backup uses Google Drive.
 
 ![Rookmark](public/art/rookmark-hero.webp)
 
@@ -32,8 +32,8 @@ No account. No application server. No remote database. No scraping service.
 
 ## Privacy & Responsible Use
 
-- Imported spreadsheets, PGN files, Stockfish analyses, and AI coaching threads never leave your device's local SQLite database.
-- Rookmark does **not** scrape Chess-Results or download tournament data on your behalf. It is a local viewer for files you are entitled to use.
+- Imported spreadsheets, PGN files, Stockfish analyses, and Maia-3 inference stay in your browser/local SQLite database. Optional OpenRouter coaching, Google Drive backup, and the FIDE/Chess-Results proxy send data only when you explicitly enable them.
+- Core Rookmark analyzes files you import locally and does not crawl Chess-Results automatically. When you explicitly enable the optional FIDE/Chess-Results lookup or import features, the bundled proxy queries public Chess-Results/FIDE endpoints on your behalf; only use these features for data you are entitled to access.
 - Not affiliated with Chess-Results, FIDE, Lichess, OpenRouter, or the Stockfish project.
 
 ## Tech Stack
@@ -43,7 +43,7 @@ No account. No application server. No remote database. No scraping service.
 - SQLite (`sql.js` WASM) persisted in IndexedDB
 - SheetJS (`xlsx`) for spreadsheet parsing
 - `chess.js` for PGN validation and replay
-- Stockfish Multi-Variant WASM (Web Worker)
+- Stockfish 19 Lite WASM (Web Worker)
 - OpenRouter browser-only streaming client
 - Vite PWA & Vitest
 

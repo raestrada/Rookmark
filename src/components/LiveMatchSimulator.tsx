@@ -543,6 +543,7 @@ export function LiveMatchSimulator({
         remainingClockSec: remainingClock,
         initialClockSec: timeControl.initialSec,
         maia: maiaEval,
+        maiaMode: useMaiaNow,
         opponentRating: opponentModel.rating,
         opponentModel
       })
@@ -1199,16 +1200,16 @@ export function LiveMatchSimulator({
 
           <p className="sim-engine-card__desc">
             {isEs
-              ? 'Replica cómo piensa y falla un humano real: combina el Corredor Seguro de Stockfish con la red neuronal Maia-3 (600–2600) calibrada al jugador.'
-              : 'Replicates real human thinking and errors by fusing Stockfish’s Safe Corridor with the Maia-3 neural network (600–2600) calibrated to each player.'}
+              ? 'Simula decisiones con Maia-3 calibrada al jugador y el Corredor Seguro de Stockfish (modo M3d: sin libro ni slip heurístico en Maia).'
+              : 'Simulates decisions with player-calibrated Maia-3 and Stockfish Safe Corridor (M3d mode: no book or heuristic slip in Maia).'}
           </p>
 
           <div className="sim-engine-card__features">
             <span>{isEs ? 'Techo P85' : 'P85 ceiling'}</span>
-            <span>{isEs ? 'Anatomía de errores' : 'Blunder anatomy'}</span>
-            <span>{isEs ? 'Estilo y Escuela' : 'Style & School'}</span>
-            <span>{isEs ? 'Libro 24 plies' : '24-ply book'}</span>
+            <span>{isEs ? 'Boost SF 0.42γ' : '0.42γ SF boost'}</span>
+            <span>{isEs ? 'Sin libro en M3d' : 'Book-free M3d'}</span>
             <span>{isEs ? 'WDL humano' : 'Human WDL'}</span>
+            <span>{isEs ? 'Inferencia local' : 'Local inference'}</span>
           </div>
 
           <div className="sim-engine-card__foot" onClick={(e) => e.stopPropagation()}>
@@ -1256,8 +1257,8 @@ export function LiveMatchSimulator({
               <>
                 <span className="sim-engine-card__status sim-engine-card__status--ok">
                   {isEs
-                    ? 'Modelo listo en IndexedDB · 100% local y privado'
-                    : 'Model cached in IndexedDB · 100% local & private'}
+                    ? 'Modelo listo en IndexedDB · inferencia local'
+                    : 'Model cached in IndexedDB · local inference'}
                 </span>
                 <button
                   type="button"

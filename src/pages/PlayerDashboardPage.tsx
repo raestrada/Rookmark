@@ -51,7 +51,7 @@ import { cx, formatDate, formatDuration, formatNumber } from '../lib/utils'
 import { filterGamesByTimeControl } from '../lib/timeControl'
 import { enrichGameAnalysis, isAnalysisEnriched, type FullGameAnalysis } from '../engine/analysis'
 import { MaiaEngine, type MaiaSnapshot } from '../engine/maiaEngine'
-import { analyzeGameHumanLens, type HumanMoveTag } from '../engine/humanLens'
+import { analyzeGameHumanLens, HUMAN_LENS_VERSION, type HumanMoveTag } from '../engine/humanLens'
 import { getBookPlyCount } from '../engine/openings'
 import { runParallelAnalysis } from '../engine/parallelAnalysis'
 import { CHESS_SCHOOL_INFO, classifyChessSchool } from '../engine/chessSchool'
@@ -713,7 +713,7 @@ export function PlayerDashboardPage() {
     const pending = engineProfile.games.filter((g) => {
       if (!g.analyzed || g.anomaly) return false
       const cached = analyses.get(g.game.id)
-      return cached && !cached.analysis.humanLens
+      return cached && (!cached.analysis.humanLens || cached.analysis.humanLens.version < HUMAN_LENS_VERSION)
     })
     const queue = pending.length > 0 ? pending : engineProfile.games.filter((g) => g.analyzed && !g.anomaly && analyses.has(g.game.id))
     if (!queue.length) return
@@ -1859,20 +1859,21 @@ export function PlayerDashboardPage() {
             <article className="coach-card potential-card">
               <div className="coach-card__head">
                 <h3>
-                  <TrendingUp size={17} /> {isEs ? 'Potencial (Techo P85) y Proceso' : 'Potential (P85 Ceiling) & Process'}
+                  <TrendingUp size={17} /> {isEs ? 'Techo P85 (diagnóstico) y Proceso' : 'P85 Ceiling (diagnostic) & Process'}
                 </h3>
                 {engineProfile.process.growthGapElo !== null && engineProfile.process.growthGapElo > 0 ? (
                   <span className="growth-gap-pill">
-                    +{engineProfile.process.growthGapElo} Elo {isEs ? 'de techo' : 'upside'}
+                    +{engineProfile.process.growthGapElo} Elo {isEs ? 'sobre ancla' : 'above anchor'}
                   </span>
                 ) : null}
               </div>
 
               {(() => {
                 const baseElo =
-                  engineWindow === 'weighted'
+                  engineProfile.process.anchorElo ??
+                  (engineWindow === 'weighted'
                     ? (combinedElo.elo ?? engineProfile.estimatedElo)
-                    : engineProfile.estimatedElo
+                    : engineProfile.estimatedElo)
                 const ceilElo = engineProfile.process.ceilingSfElo
                 const minScale = 700
                 const maxScale = 2600
@@ -1886,7 +1887,7 @@ export function PlayerDashboardPage() {
                         <strong>{baseElo ?? '—'}</strong>
                       </span>
                       <span className="is-right">
-                        <small>{isEs ? 'Techo comprensión (P85)' : 'Comprehension ceiling (P85)'}</small>
+                        <small>{isEs ? 'Indicador P85' : 'P85 indicator'}</small>
                         <strong>{ceilElo ?? '—'}</strong>
                       </span>
                     </div>
@@ -2038,7 +2039,7 @@ export function PlayerDashboardPage() {
                 <>
                   <div className="human-lens-hero">
                     <div>
-                      <small>{isEs ? 'Elo Humano (OTB eq.)' : 'Human Elo (OTB eq.)'}</small>
+                      <small>{isEs ? 'Elo humano estimado (OTB eq.)' : 'Estimated human Elo (OTB eq.)'}</small>
                       <strong>
                         {engineProfile.humanLens.saturatedTop
                           ? '≥ 1900'
@@ -2050,7 +2051,7 @@ export function PlayerDashboardPage() {
                     </div>
                     <div className="human-lens-hero__arrow">→</div>
                     <div>
-                      <small>{isEs ? 'Techo Humano (P85)' : 'Human Ceiling (P85)'}</small>
+                      <small>{isEs ? 'Techo humano estimado (P85)' : 'Estimated human ceiling (P85)'}</small>
                       <strong>
                         {engineProfile.humanLens.saturatedTop
                           ? '≥ 1950'
@@ -2119,8 +2120,8 @@ export function PlayerDashboardPage() {
               ) : (
                 <p className="human-lens-empty">
                   {isEs
-                    ? 'Evalúa tus partidas analizadas con Maia-3 ONNX (local en el navegador, 600–2600 Elo) para medir su Elo humano real, su techo de comprensión y rescatar jugadas maduras, creativas o de alta presión práctica.'
-                    : 'Run Maia-3 ONNX (local in your browser, 600–2600 Elo) over analyzed games to estimate real human Elo, comprehension ceiling, and highlight mature, creative, and high-pressure moves.'}
+                    ? 'Evalúa tus partidas analizadas con Maia-3 ONNX (local en el navegador, 600–2600 Elo) para estimar su nivel humano, un indicador de techo de comprensión y rescatar jugadas maduras, creativas o de alta presión práctica.'
+                    : 'Run Maia-3 ONNX (local in your browser, 600–2600 Elo) over analyzed games to estimate human Elo, estimated comprehension ceiling, and highlight mature, creative, and high-pressure moves.'}
                 </p>
               )}
             </article>

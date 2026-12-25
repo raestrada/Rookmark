@@ -140,8 +140,8 @@ describe('fetchFideProfile', () => {
       0
     )
 
-    expect(result.profile?.blitz).toBe(1428)
-    expect(saved[0].blitz).toBe(1428)
+    expect(result.profile?.blitz).toBe(1310)
+    expect(saved[0].blitz).toBe(1310)
   })
 
   it('forces a refresh even when the cached profile is fresh', async () => {

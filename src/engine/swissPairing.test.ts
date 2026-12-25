@@ -28,16 +28,16 @@ function p(id: string, name: string, fideRating: number | null, title: string | 
 
 describe('swissPairing Round 1', () => {
   it('detects tournament time control and picks matching FIDE rating', () => {
-    expect(detectTournamentTimeControl('XXII FESTIVAL SUDAMERICANO BLITZ U10F')).toBe('blitz')
+    expect(detectTournamentTimeControl('FESTIVAL DEMO BLITZ U12')).toBe('blitz')
     expect(detectTournamentTimeControl('Torneo Rápido Nacional')).toBe('rapid')
-    expect(detectTournamentTimeControl('XXII FESTIVAL TORNEO DEMO')).toBe('standard')
+    expect(detectTournamentTimeControl('FESTIVAL DEMO U12')).toBe('standard')
     expect(pickRatingForTimeControl({ standard: 1500, rapid: 1400, blitz: 1600 }, 'blitz')).toBe(1600)
   })
 
   it('never uses a blitz rating to seed a classical event', () => {
     expect(pickRatingForTimeControl({ standard: null, rapid: null, blitz: 1310 }, 'standard')).toBeNull()
     expect(pickRatingForTimeControl({ standard: null, rapid: 1400, blitz: 1310 }, 'standard')).toBeNull()
-    expect(pickRatingForTimeControl({ standard: 1500, rapid: null, blitz: 1310 }, 'blitz')).toBe(1428)
+    expect(pickRatingForTimeControl({ standard: 1500, rapid: null, blitz: 1310 }, 'blitz')).toBe(1310)
     expect(pickRatingForTimeControl({ standard: 1500, rapid: null, blitz: 1310 }, 'rapid')).toBeNull()
   })
 

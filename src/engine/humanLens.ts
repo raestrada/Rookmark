@@ -38,6 +38,7 @@ export interface PlayerCompetitiveProcess {
   cleanMoveRate: number | null
   robustAccuracy85: number | null
   ceilingSfElo: number | null
+  anchorElo?: number | null
   growthGapElo: number | null
   advantagedGames: number
   advantageRate: number | null
@@ -170,13 +171,18 @@ export function sfWinPercentWhite(cpWhite: number): number {
  */
 const TRIM85_ADULT_ACPL_SCALE = 3.237
 
-export function computeTrimmedAcpl85(cpls: number[]): number | null {
+export function computeTrimmedAcpl85Raw(cpls: number[]): number | null {
   const valid = cpls.filter((v) => Number.isFinite(v) && v >= 0).sort((a, b) => a - b)
   if (valid.length < 7) return null
   const keep = Math.max(1, Math.floor(valid.length * 0.85))
   let sum = 0
   for (let i = 0; i < keep; i += 1) sum += valid[i]
-  return round1(sum / keep)
+  return sum / keep
+}
+
+export function computeTrimmedAcpl85(cpls: number[]): number | null {
+  const raw = computeTrimmedAcpl85Raw(cpls)
+  return raw === null ? null : round1(raw)
 }
 
 export function computeMedianCpl(cpls: number[]): number | null {
@@ -228,12 +234,12 @@ export function buildCoachProcessDiagnosis(
   if (gap >= 180 && adv >= 50 && mgRatio >= 0.6) {
     const es =
       winEqRatio >= 0.6
-        ? `Gran techo de comprensión (+${gap} Elo sobre su base): logra ventaja clara en ${adv}% de sus partidas, pero ${Math.round(winEqRatio * 100)}% de sus errores graves ocurren ganando o igualada en medio juego. Prioridad: pausa anti-blunder para cobrar lo que construye.`
-        : `Alto potencial (+${gap} Elo sobre su base) y buena generación de ventaja (${adv}%). El foco principal es reducir las desconexiones tácticas de medio juego (${process.blunderAnatomy.byPhase.middlegame}/${totalBl} blunders).`
+        ? `Techo de comprensión estimado (+${gap} Elo sobre su base): logra ventaja clara en ${adv}% de sus partidas, pero ${Math.round(winEqRatio * 100)}% de sus errores graves ocurren ganando o igualada en medio juego. Prioridad: pausa anti-blunder para cobrar lo que construye.`
+        : `Techo de comprensión estimado (+${gap} Elo sobre su base) y buena generación de ventaja (${adv}%). El foco principal es reducir las desconexiones tácticas de medio juego (${process.blunderAnatomy.byPhase.middlegame}/${totalBl} blunders).`
     const en =
       winEqRatio >= 0.6
-        ? `Strong comprehension ceiling (+${gap} Elo above baseline): reaches clear advantage in ${adv}% of games, yet ${Math.round(winEqRatio * 100)}% of blunders happen while winning or equal in the middlegame. Priority: anti-blunder pause to convert what is built.`
-        : `High upside (+${gap} Elo above baseline) with strong advantage generation (${adv}%). Main focus: cut middlegame tactical lapses (${process.blunderAnatomy.byPhase.middlegame}/${totalBl} blunders).`
+        ? `Estimated comprehension ceiling (+${gap} Elo above baseline): reaches clear advantage in ${adv}% of games, yet ${Math.round(winEqRatio * 100)}% of blunders happen while winning or equal in the middlegame. Priority: anti-blunder pause to convert what is built.`
+        : `Estimated comprehension ceiling (+${gap} Elo above baseline) with strong advantage generation (${adv}%). Main focus: cut middlegame tactical lapses (${process.blunderAnatomy.byPhase.middlegame}/${totalBl} blunders).`
     return { es, en }
   }
 
@@ -246,8 +252,8 @@ export function buildCoachProcessDiagnosis(
 
   if (gap >= 160) {
     return {
-      es: `Brecha de crecimiento alta (+${gap} Elo de techo): la mayor parte de sus jugadas supera su promedio. Recortar el peor 15% de desconexiones dará un salto inmediato en resultados.`,
-      en: `Wide growth gap (+${gap} Elo ceiling): most moves play well above average. Trimming the worst 15% of lapses will unlock immediate results.`
+      es: `Brecha de crecimiento estimada (+${gap} Elo de techo): la mayor parte de sus jugadas supera su promedio. Recortar el peor 15% de desconexiones es el foco sugerido para este indicador diagnóstico.`,
+      en: `Estimated growth gap (+${gap} Elo ceiling): most moves play well above average. Trimming the worst 15% of lapses is the suggested focus for this diagnostic indicator.`
     }
   }
 
@@ -295,6 +301,7 @@ export function computePlayerCompetitiveProcess(
       cleanMoveRate: null,
       robustAccuracy85: null,
       ceilingSfElo: null,
+      anchorElo: null,
       growthGapElo: null,
       advantagedGames: 0,
       advantageRate: null,
@@ -327,9 +334,12 @@ export function computePlayerCompetitiveProcess(
     const isWhite = g.side === 'w'
     const sideMoves = g.moves.filter((m) => m.color === g.side)
     const cpls = sideMoves.map((m) => m.centipawnLoss ?? 0)
-    const trim = computeTrimmedAcpl85(cpls)
-    if (trim !== null) gameTrims.push(trim)
-    if (Number.isFinite(g.acpl) && g.acpl >= 0) gameAcpls.push(g.acpl)
+    const trimRaw = computeTrimmedAcpl85Raw(cpls)
+    if (trimRaw !== null) gameTrims.push(trimRaw)
+    const acplRaw = cpls.length
+      ? cpls.reduce((s, v) => s + v, 0) / cpls.length
+      : g.acpl
+    if (Number.isFinite(acplRaw) && acplRaw >= 0) gameAcpls.push(acplRaw)
     const robAcc = computeRobustAccuracy(g.moves, g.side)
     if (robAcc !== null) gameRobustAccs.push(robAcc)
 
@@ -370,19 +380,20 @@ export function computePlayerCompetitiveProcess(
     }
   }
 
-  const trimmedAcpl85 = gameTrims.length
-    ? round1(gameTrims.reduce((s, v) => s + v, 0) / gameTrims.length)
+  const rawTrimMean = gameTrims.length
+    ? gameTrims.reduce((s, v) => s + v, 0) / gameTrims.length
     : null
-  const avgAcpl = gameAcpls.length ? gameAcpls.reduce((s, v) => s + v, 0) / gameAcpls.length : null
+  const trimmedAcpl85 = rawTrimMean !== null ? round1(rawTrimMean) : null
+  const avgAcplRaw = gameAcpls.length ? gameAcpls.reduce((s, v) => s + v, 0) / gameAcpls.length : null
   const blunderTaxCp =
-    avgAcpl !== null && trimmedAcpl85 !== null ? round1(Math.max(0, avgAcpl - trimmedAcpl85)) : null
+    avgAcplRaw !== null && rawTrimMean !== null ? round1(Math.max(0, avgAcplRaw - rawTrimMean)) : null
   const medianCpl = computeMedianCpl(allCpls)
   const cleanMoveRate = totalMoves > 0 ? round1((cleanMoves / totalMoves) * 100) : null
   const robustAccuracy85 = gameRobustAccs.length
     ? round1(gameRobustAccs.reduce((s, v) => s + v, 0) / gameRobustAccs.length)
     : null
 
-  const ceilingSfElo = trimmedAcpl85 !== null ? estimateCeilingEloFromTrim85(trimmedAcpl85, baseElo) : null
+  const ceilingSfElo = rawTrimMean !== null ? estimateCeilingEloFromTrim85(rawTrimMean, baseElo) : null
   const growthGapElo =
     ceilingSfElo !== null && baseElo !== null ? Math.max(0, Math.round(ceilingSfElo - baseElo)) : null
 
@@ -396,6 +407,7 @@ export function computePlayerCompetitiveProcess(
     cleanMoveRate,
     robustAccuracy85,
     ceilingSfElo,
+    anchorElo: baseElo,
     growthGapElo,
     advantagedGames,
     advantageRate,
@@ -788,11 +800,11 @@ export async function analyzeGameHumanLens(
     shouldStop?: () => boolean
   }
 ): Promise<HumanGameLens> {
-  const minPly = Math.max(6, options?.bookPlies ?? 0)
+  const minPly = 8
   const timeControl: GameTimeControl = options?.timeControl ?? 'standard'
   const whiteOppElo = clamp(Math.round(options?.whiteOpponentMaiaElo ?? 1600), 600, 2600)
   const blackOppElo = clamp(Math.round(options?.blackOpponentMaiaElo ?? 1600), 600, 2600)
-  const eligibleMoves = analysis.moves.filter((m) => m.ply > minPly && m.fenBefore && hasAtLeastTwoLegalMoves(m.fenBefore))
+  const eligibleMoves = analysis.moves.filter((m) => m.ply > minPly && m.fenBefore)
 
   if (eligibleMoves.length === 0) {
     return {

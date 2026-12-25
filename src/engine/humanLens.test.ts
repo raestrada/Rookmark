@@ -45,7 +45,7 @@ describe('humanLens', () => {
     const ceil = estimateCeilingEloFromTrim85(15.4, 1430)
     expect(ceil).toBeGreaterThan(1650)
     expect(ceil).toBeLessThan(1850)
-    expect(estimateCeilingEloFromTrim85(15.5, 1428)).toBe(1657)
+    expect(estimateCeilingEloFromTrim85(10, 1600)).toBe(1946)
     expect(estimateCeilingEloFromTrim85(80, 1500)).toBe(1500)
     expect(computeTrimmedAcpl85([0, 0, 0])).toBeNull()
   })

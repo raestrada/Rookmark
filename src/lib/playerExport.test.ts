@@ -195,7 +195,7 @@ describe('playerExport', () => {
     expect(html).toContain('<!doctype html>')
     expect(html).toContain('Rivera Soto, &lt;Alex&gt;')
     expect(html).not.toContain('<Alex>')
-    expect(html).toContain('1428')
+    expect(html).toContain('1310')
     expect(html).toContain('Torneo Demo')
     expect(html).toContain('Club De Ajedrez Chile')
     expect(html).toContain('Atacante dinámico')

@@ -222,10 +222,7 @@ function assembleSimModelFromProfile(
     2850
   )
   const maiaElo = profile.humanLens?.maiaBlitzElo ?? otbToMaiaBlitzElo(rating, 'standard')
-  const maiaCeilingElo = Math.max(
-    maiaElo,
-    profile.humanLens?.maiaCeilingBlitzElo ?? otbToMaiaBlitzElo(ceilingRating, 'standard')
-  )
+  const maiaCeilingElo = otbToMaiaBlitzElo(ceilingRating, 'standard')
   const baseAcpl = profile.overall.avgAcpl ?? acplFromElo(rating)
 
   const phaseAcpl = {
@@ -354,18 +351,22 @@ export function detectCurrentPhase(chess: Chess, ply: number): GamePhase {
   let blackNonPawn = 0
   let queens = 0
   let backRankUndeveloped = 0
-  for (const row of chess.board()) {
-    for (const sq of row) {
-      if (!sq || sq.type === 'k' || sq.type === 'p') continue
-      const val = sq.type === 'q' ? 9 : sq.type === 'r' ? 5 : 3
-      if (sq.color === 'w') {
+  const ranks = chess.fen().split(' ')[0].split('/')
+  for (let rIdx = 0; rIdx < ranks.length; rIdx += 1) {
+    for (const ch of ranks[rIdx]) {
+      if (ch >= '1' && ch <= '8') continue
+      const lower = ch.toLowerCase()
+      if (lower === 'p' || lower === 'k') continue
+      if (lower === 'q') queens += 1
+      const val = lower === 'q' ? 9 : lower === 'r' ? 5 : 3
+      const white = ch === ch.toUpperCase()
+      if (white) {
         whiteNonPawn += val
-        if (sq.square[1] === '1' && (sq.type === 'n' || sq.type === 'b')) backRankUndeveloped += 1
+        if (rIdx === 7 && (lower === 'n' || lower === 'b')) backRankUndeveloped += 1
       } else {
         blackNonPawn += val
-        if (sq.square[1] === '8' && (sq.type === 'n' || sq.type === 'b')) backRankUndeveloped += 1
+        if (rIdx === 0 && (lower === 'n' || lower === 'b')) backRankUndeveloped += 1
       }
-      if (sq.type === 'q') queens += 1
     }
   }
   const totalNonPawn = whiteNonPawn + blackNonPawn
@@ -541,6 +542,7 @@ export function selectHumanMove(params: {
   maia?: MaiaEvaluation | null
   opponentRating?: number
   opponentModel?: PlayerSimModel
+  maiaMode?: boolean
   rng?: () => number
 }): SelectedHumanMove {
   const { chess, fen, ply, model, evaluation, remainingClockSec, initialClockSec, maia, opponentModel } = params
@@ -555,7 +557,7 @@ export function selectHumanMove(params: {
   const timePressure = initialClockSec > 0 && remainingClockSec / initialClockSec < 0.15
 
   // Stage 1: legacy fast-mode opening repertoire lookup (Maia clone M3d is book-free)
-  if (!maia && ply < 24) {
+  if (!params.maiaMode && !maia && ply < 24) {
     const rawBookOpts = model.bookIndex.get(normalizeFenKey(fen)) ?? []
     const legalMoves = chess.moves({ verbose: true })
     const legalBySan = new Map(legalMoves.map((m) => [m.san, m]))
