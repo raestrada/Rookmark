@@ -102,7 +102,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
       metaDesc.setAttribute(
         'content',
         isEs
-          ? 'Laboratorio de ajedrez 100% local en tu navegador: simula partidas en vivo entre clones (Maia Neural ONNX + Boltzmann) o juega contra tu clon, predice torneos suizos con Monte Carlo, analiza PGN en lote con Stockfish WASM y consulta tu SQLite con IA.'
+          ? 'Laboratorio de ajedrez local-first en tu navegador: simula partidas en vivo entre clones (Maia Neural ONNX + Boltzmann) o juega contra tu clon, predice torneos suizos con Monte Carlo, analiza PGN en lote con Stockfish WASM y consulta tu SQLite con IA.'
           : messages['home.subtitle'] ?? ''
       )
     }

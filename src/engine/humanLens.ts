@@ -5,7 +5,7 @@ import type { MaiaEngine, MaiaEvaluation } from './maiaEngine'
 import { normalizeFenKey } from './positionSearch'
 import { estimateEloFromAcpl } from './strengthModel'
 
-export const HUMAN_LENS_VERSION = 4
+export const HUMAN_LENS_VERSION = 5
 export const MAIA_LENS_ELO_GRID = [800, 1200, 1600, 2000, 2450] as const
 
 export type HumanMoveTag = 'mature' | 'creative' | 'venom'

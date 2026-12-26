@@ -65,7 +65,7 @@
   "tournaments.emptyCopy": "استورد جدول بيانات أو افتح العرض التجريبي لاستكشاف Rookmark.",
   "import.title": "استيراد بطولة",
   "import.subtitle": "استخدم ملفات Excel أو CSV أو PGN التي نزّلتها بنفسك. لا يتم رفع أي شيء.",
-  "import.privateNotice": "لا يتصل Rookmark أبدًا بـ Chess-Results ولا ينزّل بيانات البطولات نيابة عنك. يُعالج الملف المحدد محليًا.",
+  "import.privateNotice": "لا يقوم Rookmark بجلب بيانات Chess-Results تلقائيًا. تتم معالجة الملف المحدد محليًا؛ ويستخدم بحث FIDE/Chess-Results الاختياري الوكيل المضمّن فقط عند تمكينه صراحةً.",
   "import.tournamentName": "اسم البطولة",
   "import.dateLabel": "التاريخ أو الموسم",
   "import.sourceUrl": "رابط المصدر",

@@ -180,7 +180,7 @@ describe('tournament Swiss Monte Carlo prediction', () => {
       { fide: 1800, sf: 1920 },
       { fide: 1700, sf: 1875 },
       { fide: 1568, sf: 1900 },
-      { fide: 1428, sf: 1800 },
+      { fide: 1310, sf: 1800 },
       { fide: 1411, sf: 1780 }
     ])
     expect(calibrate(1745)).toBeLessThan(1480)

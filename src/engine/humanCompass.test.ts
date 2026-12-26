@@ -372,7 +372,7 @@ describe('humanCompass', () => {
     ])
 
     const lensV3: HumanGameLens = {
-      version: 4,
+      version: 5,
       analyzedAt: '2026-12-20T00:00:00Z',
       eloGrid: [800, 1200, 1600, 2000, 2450],
       white: {

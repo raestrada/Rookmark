@@ -65,7 +65,7 @@
   "tournaments.emptyCopy": "Импортируйте таблицу или откройте демо, чтобы познакомиться с Rookmark.",
   "import.title": "Импорт турнира",
   "import.subtitle": "Используйте файлы Excel, CSV или PGN, которые вы скачали сами. Ничего не загружается в сеть.",
-  "import.privateNotice": "Rookmark никогда не подключается к Chess-Results и не скачивает турнирные данные за вас. Выбранный файл обрабатывается локально.",
+  "import.privateNotice": "Rookmark не загружает данные Chess-Results автоматически. Выбранный файл обрабатывается локально; необязательный поиск по FIDE/Chess-Results использует встроенный прокси только при вашем явном включении.",
   "import.tournamentName": "Название турнира",
   "import.dateLabel": "Дата или сезон",
   "import.sourceUrl": "URL источника",

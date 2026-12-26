@@ -245,8 +245,8 @@ export function LandingShowcaseCarousel({
           description:
             heroSubtitle ??
             (isEs
-              ? 'Simula duelos entre clones con Maia ONNX, juega contra tu clon, predice torneos suizos Monte Carlo, analiza PGN con Stockfish WASM y consulta SQLite con IA. 100% local.'
-              : 'Simulate live clone duels with Maia ONNX, play against player clones, predict Swiss tournaments, analyze PGNs with Stockfish WASM, and query SQLite with AI — 100% local.'),
+              ? 'Simula duelos entre clones con Maia ONNX, juega contra tu clon, predice torneos suizos Monte Carlo, analiza PGN con Stockfish WASM y consulta SQLite con IA. Local-first.'
+              : 'Simulate live clone duels with Maia ONNX, play against player clones, predict Swiss tournaments, analyze PGNs with Stockfish WASM, and query SQLite with AI — local-first.'),
           ctaLabel: importLabel ?? (isEs ? 'Importar torneo' : 'Import tournament'),
           highlights: [],
           icon: Sparkles

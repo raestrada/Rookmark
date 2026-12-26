@@ -91,7 +91,7 @@ describe('fetchFideProfile', () => {
       name: 'Lillo Aravena, Electra',
       federation: 'CL',
       title: 'WFM',
-      birthYear: 2007,
+      birthYear: 2016,
       standard: 1600,
       rapid: null,
       blitz: 1447

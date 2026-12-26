@@ -65,7 +65,7 @@
   "tournaments.emptyCopy": "स्प्रेडशीट आयात करें या Rookmark देखने के लिए डेमो खोलें।",
   "import.title": "टूर्नामेंट आयात करें",
   "import.subtitle": "आपने जो Excel, CSV या PGN फ़ाइलें खुद डाउनलोड की हैं, उन्हें उपयोग करें। कुछ भी अपलोड नहीं होता।",
-  "import.privateNotice": "Rookmark कभी Chess-Results से नहीं जुड़ता और आपके लिए टूर्नामेंट डेटा डाउनलोड नहीं करता। चुनी गई फ़ाइल स्थानीय रूप से पढ़ी जाती है।",
+  "import.privateNotice": "Rookmark Chess-Results डेटा अपने आप नहीं लाता। चुनी गई फ़ाइल स्थानीय रूप से पढ़ी जाती है; वैकल्पिक FIDE/Chess-Results लुकअप बंडल किए गए प्रॉक्सी का उपयोग केवल तब करता है जब आप इसे स्पष्ट रूप से सक्षम करते हैं।",
   "import.tournamentName": "टूर्नामेंट का नाम",
   "import.dateLabel": "तारीख़ या सीज़न",
   "import.sourceUrl": "स्रोत URL",

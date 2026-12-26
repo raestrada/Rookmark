@@ -65,7 +65,7 @@
   "tournaments.emptyCopy": "スプレッドシートをインポートするか、デモを開いて Rookmark を試してください。",
   "import.title": "大会をインポート",
   "import.subtitle": "自分でダウンロードした Excel、CSV、PGN ファイルを使います。何もアップロードされません。",
-  "import.privateNotice": "Rookmark は Chess-Results に接続したり、代理で大会データをダウンロードしたりしません。選択したファイルはローカルで解析されます。",
+  "import.privateNotice": "Rookmark は Chess-Results のデータを自動取得しません。選択したファイルはローカルで解析されます。オプションの FIDE/Chess-Results 検索は、明示的に有効にした場合のみ内蔵プロキシを使用します。",
   "import.tournamentName": "大会名",
   "import.dateLabel": "日付またはシーズン",
   "import.sourceUrl": "ソース URL",

@@ -226,7 +226,7 @@ describe('humanLens', () => {
     }
 
     const lens = await analyzeGameHumanLens(mockMaia, full, { bookPlies: 6 })
-    expect(lens.version).toBe(4)
+    expect(lens.version).toBe(5)
     expect(lens.white.practicalRescues).toBe(1)
     expect(lens.white.practicalAccuracy).not.toBeNull()
     expect(lens.white.practicalAccuracy!).toBeGreaterThan(80)

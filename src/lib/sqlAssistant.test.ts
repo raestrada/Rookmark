@@ -51,7 +51,7 @@ describe('RookmarkDatabase.executeReadOnlySql + analytics views', () => {
 
     raw.run(`INSERT INTO players VALUES ('p1', '12345678', 'Rivera, Alex', 'rivera alex', 'CHI', NULL, 'F', 2016, 'Club')`)
     raw.run(`INSERT INTO follows VALUES ('p1', NULL, '2026-01-01')`)
-    raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"12345678","standard":1450,"rapid":1430,"blitz":1428}')`)
+    raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"12345678","standard":1450,"rapid":1430,"blitz":1310}')`)
     raw.run(`INSERT INTO tournaments VALUES ('t1', 'Torneo Demo', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`)
     raw.run(`INSERT INTO tournament_players VALUES ('t1', 'p1', 4, 1450, 1450, NULL, 6.5, 1520, NULL, 10, NULL, NULL)`)
     raw.run(`INSERT INTO games VALUES ('g1', 't1', 'Rivera, Alex', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 1-0', 'pgn', NULL, NULL, 'k1', 'standard', '2026-11-01')`)
@@ -181,7 +181,7 @@ async function buildSampleDb(): Promise<RookmarkDatabase> {
   `)
   raw.run(`INSERT INTO players VALUES ('p1', '12345678', 'Rivera, Alex', 'rivera alex', 'CHI', NULL, 'F', 2016, 'Club')`)
   raw.run(`INSERT INTO follows VALUES ('p1', NULL, '2026-01-01')`)
-  raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"12345678","standard":1450,"rapid":1430,"blitz":1428}')`)
+  raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"12345678","standard":1450,"rapid":1430,"blitz":1310}')`)
   raw.run(`INSERT INTO tournaments VALUES ('t1', 'Torneo Demo', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`)
   raw.run(`INSERT INTO tournament_players VALUES ('t1', 'p1', 4, 1450, 1450, NULL, 6.5, 1520, NULL, 10, NULL, NULL)`)
   raw.run(

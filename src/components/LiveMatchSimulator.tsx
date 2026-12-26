@@ -1205,7 +1205,7 @@ export function LiveMatchSimulator({
           </p>
 
           <div className="sim-engine-card__features">
-            <span>{isEs ? 'Techo P85' : 'P85 ceiling'}</span>
+            <span>{isEs ? 'Techo P85 personalizado' : 'Personalized P85 ceiling'}</span>
             <span>{isEs ? 'Boost SF 0.42γ' : '0.42γ SF boost'}</span>
             <span>{isEs ? 'Sin libro en M3d' : 'Book-free M3d'}</span>
             <span>{isEs ? 'WDL humano' : 'Human WDL'}</span>

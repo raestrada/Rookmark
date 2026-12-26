@@ -15,3 +15,4 @@ examples/*.xlsx
 .env
 .env.*
 !.env.example
+/paper/

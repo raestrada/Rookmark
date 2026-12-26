@@ -65,7 +65,7 @@
   "tournaments.emptyCopy": "Impor spreadsheet atau buka demo untuk menjelajahi Rookmark.",
   "import.title": "Impor turnamen",
   "import.subtitle": "Gunakan file Excel, CSV, atau PGN yang Anda unduh sendiri. Tidak ada yang diunggah.",
-  "import.privateNotice": "Rookmark tidak pernah terhubung ke Chess-Results atau mengunduh data turnamen untuk Anda. File yang dipilih diproses secara lokal.",
+  "import.privateNotice": "Rookmark tidak mengambil data Chess-Results secara otomatis. File yang dipilih diproses secara lokal; pencarian FIDE/Chess-Results opsional memakai proksi bawaan hanya saat Anda mengaktifkannya secara eksplisit.",
   "import.tournamentName": "Nama turnamen",
   "import.dateLabel": "Tanggal atau musim",
   "import.sourceUrl": "URL sumber",

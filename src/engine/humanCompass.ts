@@ -1666,8 +1666,8 @@ function buildHighlights(
       san: h.m.san,
       kind: 'hard_find',
       tone: 'positive',
-      titleEs: 'Hallazgo difícil (Regan)',
-      titleEn: 'Hard find (Regan)',
+      titleEs: 'Hallazgo difícil',
+      titleEn: 'Hard find',
       detailEs: `${moveLabel(h.m)} · Solo ${bp}% la encuentra a 1600 (dificultad ${Math.round(h.diff)}/100).`,
       detailEn: `${moveLabel(h.m)} · Only ${bp}% spot it at 1600 (difficulty ${Math.round(h.diff)}/100).`,
       priority: 90

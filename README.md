@@ -2,7 +2,7 @@
 
 **Your chess. Bookmarked.**
 
-Rookmark is a modern, 100% local-first chess tournament workbench and PGN analyzer for competitive players, coaches, and academies. Import your own Chess-Results spreadsheets, follow players across events, sync official FIDE ratings, batch-analyze PGN libraries with Stockfish WASM, track performance evolution over time, and generate GM-level HTML coaching reports via OpenRouter — all inside your browser.
+Rookmark is a modern local-first chess tournament workbench and PGN analyzer for competitive players, coaches, and academies. Import your own Chess-Results spreadsheets, follow players across events, sync official FIDE ratings, batch-analyze PGN libraries with Stockfish WASM, track performance evolution over time, and generate structured HTML coaching reports via OpenRouter — all inside your browser.
 
 No account. Core analysis runs locally in your browser. Optional FIDE/Chess-Results lookup uses the bundled proxy worker when enabled; optional AI coaching uses OpenRouter and optional backup uses Google Drive.
 
@@ -28,7 +28,7 @@ No account. Core analysis runs locally in your browser. Optional FIDE/Chess-Resu
 
 ### Privacy & Offline PWA
 - **SQLite in IndexedDB**: Powered by `sql.js` (WebAssembly) with portable `.sqlite` backup/restore in **Settings**.
-- **Installable PWA**: Works offline and supports 11 locales including full RTL support for Arabic.
+- **Installable PWA**: Core analysis works offline after the one-time Maia-3 ONNX download (cached locally); supports 11 locales including full RTL support for Arabic.
 
 ## Privacy & Responsible Use
 

@@ -1549,7 +1549,7 @@ export function PlayerDashboardPage() {
           <div className="fide-editor-card__grid">
             <label className="field">
               <span>{isEs ? 'Año nacimiento' : 'Birth year'}</span>
-              <input value={birthYearInput} onChange={(e) => setBirthYearInput(e.target.value)} placeholder="2017" inputMode="numeric" />
+              <input value={birthYearInput} onChange={(e) => setBirthYearInput(e.target.value)} placeholder="YYYY" inputMode="numeric" />
             </label>
             <label className="field">
               <span>{isEs ? 'Elo Clásico (STD)' : 'Standard Elo'}</span>
@@ -1859,7 +1859,7 @@ export function PlayerDashboardPage() {
             <article className="coach-card potential-card">
               <div className="coach-card__head">
                 <h3>
-                  <TrendingUp size={17} /> {isEs ? 'Techo P85 (diagnóstico) y Proceso' : 'P85 Ceiling (diagnostic) & Process'}
+                  <TrendingUp size={17} /> {isEs ? 'Techo P85 personalizado (diagnóstico) y Proceso' : 'Personalized P85 Ceiling (diagnostic) & Process'}
                 </h3>
                 {engineProfile.process.growthGapElo !== null && engineProfile.process.growthGapElo > 0 ? (
                   <span className="growth-gap-pill">

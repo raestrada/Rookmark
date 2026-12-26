@@ -65,7 +65,7 @@
   "tournaments.emptyCopy": "导入表格或打开演示，开始探索 Rookmark。",
   "import.title": "导入赛事",
   "import.subtitle": "使用你自己下载的 Excel、CSV 或 PGN 文件。不会上传任何内容。",
-  "import.privateNotice": "Rookmark 从不连接 Chess-Results，也不会替你下载赛事数据。所选文件只在本地解析。",
+  "import.privateNotice": "Rookmark 不会自动抓取 Chess-Results 数据。所选文件在本地解析；仅当您明确启用可选的 FIDE/Chess-Results 查询时，才会使用内置代理。",
   "import.tournamentName": "赛事名称",
   "import.dateLabel": "日期或赛季",
   "import.sourceUrl": "来源网址",
