@@ -254,7 +254,6 @@ export function sanitizeReportHtml(rawHtml: string, allowSvg = false): string {
     cleaned = stripHtmlComments(cleaned)
       .replace(new RegExp(`<(${stripTag})\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>`, 'gi'), '')
       .replace(new RegExp(`<(${stripTag})\\b[^>]*\\/?>`, 'gi'), '')
-      .replace(/[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
       .replace(
         /(?:j[\s\u0000-\u001f]*a[\s\u0000-\u001f]*v[\s\u0000-\u001f]*a[\s\u0000-\u001f]*s[\s\u0000-\u001f]*c[\s\u0000-\u001f]*r[\s\u0000-\u001f]*i[\s\u0000-\u001f]*p[\s\u0000-\u001f]*t|v[\s\u0000-\u001f]*b[\s\u0000-\u001f]*s[\s\u0000-\u001f]*c[\s\u0000-\u001f]*r[\s\u0000-\u001f]*i[\s\u0000-\u001f]*p[\s\u0000-\u001f]*t)[\s\u0000-\u001f]*:/gi,
         ''
