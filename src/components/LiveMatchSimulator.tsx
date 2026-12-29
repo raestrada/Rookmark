@@ -258,6 +258,7 @@ interface LiveMatchSimulatorProps {
   cloneRatingOverride?: number | null
   extraCloneGames?: Game[]
   onGameCompleted?: (summary: { result: '1-0' | '0-1' | '1/2-1/2'; plies: number; humanSide: 'w' | 'b' }) => void
+  compactTraining?: boolean
   onSwapColors: () => void
   onSavedToDb?: () => void
 }
@@ -274,6 +275,7 @@ export function LiveMatchSimulator({
   cloneRatingOverride = null,
   extraCloneGames,
   onGameCompleted,
+  compactTraining = false,
   onSwapColors,
   onSavedToDb
 }: LiveMatchSimulatorProps) {
@@ -1346,217 +1348,293 @@ export function LiveMatchSimulator({
   }
 
   return (
-    <section className="live-sim">
-      <div className="live-sim-modes" role="tablist" aria-label={isEs ? 'Modos del simulador' : 'Simulator modes'}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={simMode === 'watch'}
-          disabled={running || thinking}
-          className={cx('filter-pill', simMode === 'watch' && 'is-active')}
-          onClick={() => setSimMode('watch')}
-        >
-          <Play size={13} /> {isEs ? 'Ver en vivo' : 'Watch live'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={simMode === 'play'}
-          disabled={running || thinking}
-          className={cx('filter-pill', simMode === 'play' && 'is-active')}
-          onClick={() => setSimMode('play')}
-        >
-          <User size={13} /> {isEs ? 'Jugar vs Clon' : 'Play vs Clone'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={simMode === 'series'}
-          disabled={running || thinking}
-          className={cx('filter-pill', simMode === 'series' && 'is-active')}
-          onClick={() => setSimMode('series')}
-        >
-          <Trophy size={13} /> {isEs ? 'Match N partidas' : 'N-Game Match'}
-        </button>
-      </div>
-
-      {/* Prominent Maia-first 2-card Cognitive Clone Engine Picker */}
-      <div
-        className="live-sim-engine-picker"
-        role="radiogroup"
-        aria-label={isEs ? 'Motor de clon cognitivo' : 'Clone engine'}
-      >
-        <div
-          role="radio"
-          tabIndex={0}
-          aria-checked={policyMode === 'maia'}
-          className={cx('sim-engine-card sim-engine-card--featured', policyMode === 'maia' && 'is-active')}
-          onClick={() => selectPolicyMode('maia')}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              selectPolicyMode('maia')
-            }
-          }}
-        >
-          <div className="sim-engine-card__head">
-            <div className="sim-engine-card__title">
-              <Brain size={16} />
-              <strong>{isEs ? 'Clon Cognitivo · SF × Maia-3' : 'Cognitive Clone · SF × Maia-3'}</strong>
-            </div>
-            <div className="sim-engine-card__badges">
-              <span className="sim-engine-card__pill sim-engine-card__pill--gold">
-                <Sparkles size={11} /> {isEs ? 'Recomendado' : 'Recommended'}
-              </span>
-              {maiaSnap.status === 'ready' ? (
-                <span className="sim-engine-card__pill sim-engine-card__pill--ok">
-                  <CheckCircle2 size={11} /> {isEs ? 'Activo offline' : 'Ready offline'}
-                </span>
-              ) : null}
-            </div>
-          </div>
-
-          <div
-            role="group"
-            aria-label={isEs ? 'Perfil del clon Maia' : 'Maia clone profile'}
-            style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              className={cx('button button--xs', maiaProfile === 'sparring' ? 'button--primary' : 'button--outline')}
-              aria-pressed={maiaProfile === 'sparring'}
-              onClick={() => {
-                setMaiaProfile('sparring')
-                selectPolicyMode('maia')
-              }}
-            >
-              {isEs ? 'Sparring · Estilo' : 'Sparring · Style'}
-            </button>
-            <button
-              type="button"
-              className={cx('button button--xs', maiaProfile === 'calibrated' ? 'button--primary' : 'button--outline')}
-              aria-pressed={maiaProfile === 'calibrated'}
-              onClick={() => {
-                setMaiaProfile('calibrated')
-                selectPolicyMode('maia')
-              }}
-            >
-              {isEs ? 'M3d Calibrado' : 'M3d Calibrated'}
-            </button>
-          </div>
-
-          <p className="sim-engine-card__desc">
-            {maiaProfile === 'sparring'
-              ? isEs
-                ? 'Maia-3 + Stockfish con repertorio real filtrado (Book24, N≥2), sesgo de estilo y escuela en el corredor seguro, y fragilidad contextual natural.'
-                : 'Maia-3 + Stockfish with SF-filtered empirical opening book (Book24, N≥2), safe-corridor style & school steering, and natural contextual fragility.'
-              : isEs
-                ? 'Simula decisiones con Maia-3 calibrada al jugador y el Corredor Seguro de Stockfish (modo M3d exacto del paper: sin libro ni slip heurístico).'
-                : 'Simulates decisions with player-calibrated Maia-3 and Stockfish Safe Corridor (exact paper M3d mode: book-free and slip-free).'}
-          </p>
-
-          <div className="sim-engine-card__features">
-            {maiaProfile === 'sparring' ? (
+    <section className={cx('live-sim', compactTraining && 'live-sim--compact')}>
+      {compactTraining ? (
+        <div className="sim-compact-engine-bar" role="region" aria-label={isEs ? 'Motor activo' : 'Active engine'}>
+          <div className="sim-compact-engine-bar__info">
+            {policyMode === 'maia' && maiaSnap.status === 'ready' ? (
               <>
-                <span>{isEs ? 'Repertorio Book24 (N≥2)' : 'Book24 repertoire (N≥2)'}</span>
-                <span>{isEs ? 'Estilo en corredor seguro' : 'Safe-corridor style'}</span>
-                <span>{isEs ? 'Fragilidad contextual' : 'Contextual fragility'}</span>
+                <Brain size={15} />
+                <strong>SF × Maia-3</strong>
+                <span className="sim-engine-card__pill sim-engine-card__pill--ok">
+                  <CheckCircle2 size={11} /> {isEs ? 'Offline' : 'Ready'}
+                </span>
               </>
             ) : (
               <>
-                <span>{isEs ? 'Techo P85 personalizado' : 'Personalized P85 ceiling'}</span>
-                <span>{isEs ? 'Boost SF 0.42γ' : '0.42γ SF boost'}</span>
-                <span>{isEs ? 'Sin libro en M3d' : 'Book-free M3d'}</span>
+                <Zap size={15} />
+                <strong>{isEs ? 'Stockfish · Boltzmann' : 'Stockfish · Boltzmann'}</strong>
               </>
             )}
-            <span>{isEs ? 'WDL humano' : 'Human WDL'}</span>
-            <span>{isEs ? 'Inferencia local' : 'Local inference'}</span>
           </div>
 
-          <div className="sim-engine-card__foot" onClick={(e) => e.stopPropagation()}>
-            {maiaSnap.status === 'no-cache' || maiaSnap.status === 'error' ? (
-              <>
-                <span className="sim-engine-card__status">
-                  {maiaSnap.status === 'error'
-                    ? isEs
-                      ? `Error al cargar: ${maiaSnap.error ?? 'reintenta'}`
-                      : `Load error: ${maiaSnap.error ?? 'retry'}`
-                    : isEs
-                      ? 'Descarga única de 45 MB (queda guardada en tu navegador)'
-                      : 'One-time 45 MB download (cached locally in browser)'}
-                </span>
-                <button type="button" className="button button--primary button--xs" onClick={downloadAndEnableMaia}>
-                  <Download size={12} /> {isEs ? 'Descargar y activar Maia-3' : 'Download & enable Maia-3'}
-                </button>
-              </>
-            ) : maiaSnap.status === 'downloading' || maiaSnap.status === 'loading' ? (
-              <div className="sim-engine-card__progress">
-                <div className="sim-engine-card__progress-meta">
-                  <span>
-                    {maiaSnap.status === 'downloading'
-                      ? isEs
-                        ? 'Descargando red Maia-3 ONNX…'
-                        : 'Downloading Maia-3 ONNX…'
-                      : isEs
-                        ? 'Iniciando Maia-3 en caché local…'
-                        : 'Initializing Maia-3 from local cache…'}
-                  </span>
-                  <strong>{maiaSnap.status === 'downloading' ? `${maiaSnap.progress}%` : '…'}</strong>
-                </div>
-                <div className="async-progress-bar">
-                  <div
-                    className="async-progress-bar__fill"
-                    style={{ width: `${maiaSnap.status === 'downloading' ? maiaSnap.progress : 35}%` }}
-                  />
-                </div>
-              </div>
-            ) : maiaSnap.status === 'ready' ? (
-              <>
-                <span className="sim-engine-card__status sim-engine-card__status--ok">
-                  {isEs
-                    ? 'Modelo listo en IndexedDB · inferencia local'
-                    : 'Model cached in IndexedDB · local inference'}
-                </span>
+          <div className="sim-compact-engine-bar__actions">
+            {maiaSnap.status === 'ready' ? (
+              <div className="training-segmented" role="group" aria-label={isEs ? 'Perfil Maia' : 'Maia profile'}>
                 <button
                   type="button"
-                  className="button button--outline button--xs"
-                  disabled={running || thinking}
-                  onClick={() => getOrCreateMaia().clearCache()}
-                  title={isEs ? 'Eliminar modelo Maia de IndexedDB' : 'Clear Maia model from IndexedDB'}
+                  className={cx(
+                    'button button--xs',
+                    policyMode === 'maia' && maiaProfile === 'sparring' ? 'button--primary' : 'button--ghost'
+                  )}
+                  onClick={() => {
+                    setMaiaProfile('sparring')
+                    selectPolicyMode('maia')
+                  }}
                 >
-                  <Trash2 size={12} /> {isEs ? 'Borrar caché' : 'Clear cache'}
+                  {isEs ? 'Sparring' : 'Sparring'}
                 </button>
-              </>
-            ) : (
+                <button
+                  type="button"
+                  className={cx(
+                    'button button--xs',
+                    policyMode === 'maia' && maiaProfile === 'calibrated' ? 'button--primary' : 'button--ghost'
+                  )}
+                  onClick={() => {
+                    setMaiaProfile('calibrated')
+                    selectPolicyMode('maia')
+                  }}
+                >
+                  M3d
+                </button>
+              </div>
+            ) : maiaSnap.status === 'downloading' || maiaSnap.status === 'loading' ? (
               <span className="sim-engine-card__status">
-                {isEs ? 'Comprobando caché local…' : 'Checking local cache…'}
+                {maiaSnap.status === 'downloading'
+                  ? isEs
+                    ? `Descargando Maia-3… ${maiaSnap.progress}%`
+                    : `Downloading Maia-3… ${maiaSnap.progress}%`
+                  : isEs
+                    ? 'Cargando Maia-3…'
+                    : 'Loading Maia-3…'}
               </span>
-            )}
+            ) : maiaSnap.status === 'no-cache' || maiaSnap.status === 'error' ? (
+              <button type="button" className="button button--outline button--xs" onClick={downloadAndEnableMaia}>
+                <Download size={12} /> {isEs ? 'Activar Maia-3 (45 MB)' : 'Enable Maia-3 (45 MB)'}
+              </button>
+            ) : null}
           </div>
         </div>
-
-        <button
-          type="button"
-          role="radio"
-          aria-checked={policyMode === 'boltzmann'}
-          className={cx('sim-engine-card sim-engine-card--lite', policyMode === 'boltzmann' && 'is-active')}
-          onClick={() => selectPolicyMode('boltzmann')}
-        >
-          <div className="sim-engine-card__head">
-            <div className="sim-engine-card__title">
-              <Zap size={15} />
-              <strong>{isEs ? 'Modo Rápido · Boltzmann' : 'Lite Mode · Boltzmann'}</strong>
-            </div>
-            <span className="sim-engine-card__pill">0 MB</span>
+      ) : (
+        <>
+          <div className="live-sim-modes" role="tablist" aria-label={isEs ? 'Modos del simulador' : 'Simulator modes'}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={simMode === 'watch'}
+              disabled={running || thinking}
+              className={cx('filter-pill', simMode === 'watch' && 'is-active')}
+              onClick={() => setSimMode('watch')}
+            >
+              <Play size={13} /> {isEs ? 'Ver en vivo' : 'Watch live'}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={simMode === 'play'}
+              disabled={running || thinking}
+              className={cx('filter-pill', simMode === 'play' && 'is-active')}
+              onClick={() => setSimMode('play')}
+            >
+              <User size={13} /> {isEs ? 'Jugar vs Clon' : 'Play vs Clone'}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={simMode === 'series'}
+              disabled={running || thinking}
+              className={cx('filter-pill', simMode === 'series' && 'is-active')}
+              onClick={() => setSimMode('series')}
+            >
+              <Trophy size={13} /> {isEs ? 'Match N partidas' : 'N-Game Match'}
+            </button>
           </div>
-          <p className="sim-engine-card__desc">
-            {isEs
-              ? 'Ligero e instantáneo sin descarga. Usa solo Stockfish MultiPV 6 + desviación estadística por ACPL y libro real, sin intuición neuronal humana.'
-              : 'Lightweight and instant with no download. Uses Stockfish MultiPV 6 + ACPL statistical noise and opening book, without human neural intuition.'}
-          </p>
-        </button>
-      </div>
+
+          {/* Prominent Maia-first 2-card Cognitive Clone Engine Picker */}
+          <div
+            className="live-sim-engine-picker"
+            role="radiogroup"
+            aria-label={isEs ? 'Motor de clon cognitivo' : 'Clone engine'}
+          >
+            <div
+              role="radio"
+              tabIndex={0}
+              aria-checked={policyMode === 'maia'}
+              className={cx('sim-engine-card sim-engine-card--featured', policyMode === 'maia' && 'is-active')}
+              onClick={() => selectPolicyMode('maia')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  selectPolicyMode('maia')
+                }
+              }}
+            >
+              <div className="sim-engine-card__head">
+                <div className="sim-engine-card__title">
+                  <Brain size={16} />
+                  <strong>{isEs ? 'Clon Cognitivo · SF × Maia-3' : 'Cognitive Clone · SF × Maia-3'}</strong>
+                </div>
+                <div className="sim-engine-card__badges">
+                  <span className="sim-engine-card__pill sim-engine-card__pill--gold">
+                    <Sparkles size={11} /> {isEs ? 'Recomendado' : 'Recommended'}
+                  </span>
+                  {maiaSnap.status === 'ready' ? (
+                    <span className="sim-engine-card__pill sim-engine-card__pill--ok">
+                      <CheckCircle2 size={11} /> {isEs ? 'Activo offline' : 'Ready offline'}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div
+                role="group"
+                aria-label={isEs ? 'Perfil del clon Maia' : 'Maia clone profile'}
+                style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  className={cx(
+                    'button button--xs',
+                    maiaProfile === 'sparring' ? 'button--primary' : 'button--outline'
+                  )}
+                  aria-pressed={maiaProfile === 'sparring'}
+                  onClick={() => {
+                    setMaiaProfile('sparring')
+                    selectPolicyMode('maia')
+                  }}
+                >
+                  {isEs ? 'Sparring · Estilo' : 'Sparring · Style'}
+                </button>
+                <button
+                  type="button"
+                  className={cx(
+                    'button button--xs',
+                    maiaProfile === 'calibrated' ? 'button--primary' : 'button--outline'
+                  )}
+                  aria-pressed={maiaProfile === 'calibrated'}
+                  onClick={() => {
+                    setMaiaProfile('calibrated')
+                    selectPolicyMode('maia')
+                  }}
+                >
+                  {isEs ? 'M3d Calibrado' : 'M3d Calibrated'}
+                </button>
+              </div>
+
+              <p className="sim-engine-card__desc">
+                {maiaProfile === 'sparring'
+                  ? isEs
+                    ? 'Maia-3 + Stockfish con repertorio real filtrado (Book24, N≥2), sesgo de estilo y escuela en el corredor seguro, y fragilidad contextual natural.'
+                    : 'Maia-3 + Stockfish with SF-filtered empirical opening book (Book24, N≥2), safe-corridor style & school steering, and natural contextual fragility.'
+                  : isEs
+                    ? 'Simula decisiones con Maia-3 calibrada al jugador y el Corredor Seguro de Stockfish (modo M3d exacto del paper: sin libro ni slip heurístico).'
+                    : 'Simulates decisions with player-calibrated Maia-3 and Stockfish Safe Corridor (exact paper M3d mode: book-free and slip-free).'}
+              </p>
+
+              <div className="sim-engine-card__features">
+                {maiaProfile === 'sparring' ? (
+                  <>
+                    <span>{isEs ? 'Repertorio Book24 (N≥2)' : 'Book24 repertoire (N≥2)'}</span>
+                    <span>{isEs ? 'Estilo en corredor seguro' : 'Safe-corridor style'}</span>
+                    <span>{isEs ? 'Fragilidad contextual' : 'Contextual fragility'}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{isEs ? 'Techo P85 personalizado' : 'Personalized P85 ceiling'}</span>
+                    <span>{isEs ? 'Boost SF 0.42γ' : '0.42γ SF boost'}</span>
+                    <span>{isEs ? 'Sin libro en M3d' : 'Book-free M3d'}</span>
+                  </>
+                )}
+                <span>{isEs ? 'WDL humano' : 'Human WDL'}</span>
+                <span>{isEs ? 'Inferencia local' : 'Local inference'}</span>
+              </div>
+
+              <div className="sim-engine-card__foot" onClick={(e) => e.stopPropagation()}>
+                {maiaSnap.status === 'no-cache' || maiaSnap.status === 'error' ? (
+                  <>
+                    <span className="sim-engine-card__status">
+                      {maiaSnap.status === 'error'
+                        ? isEs
+                          ? `Error al cargar: ${maiaSnap.error ?? 'reintenta'}`
+                          : `Load error: ${maiaSnap.error ?? 'retry'}`
+                        : isEs
+                          ? 'Descarga única de 45 MB (queda guardada en tu navegador)'
+                          : 'One-time 45 MB download (cached locally in browser)'}
+                    </span>
+                    <button type="button" className="button button--primary button--xs" onClick={downloadAndEnableMaia}>
+                      <Download size={12} /> {isEs ? 'Descargar y activar Maia-3' : 'Download & enable Maia-3'}
+                    </button>
+                  </>
+                ) : maiaSnap.status === 'downloading' || maiaSnap.status === 'loading' ? (
+                  <div className="sim-engine-card__progress">
+                    <div className="sim-engine-card__progress-meta">
+                      <span>
+                        {maiaSnap.status === 'downloading'
+                          ? isEs
+                            ? 'Descargando red Maia-3 ONNX…'
+                            : 'Downloading Maia-3 ONNX…'
+                          : isEs
+                            ? 'Iniciando Maia-3 en caché local…'
+                            : 'Initializing Maia-3 from local cache…'}
+                      </span>
+                      <strong>{maiaSnap.status === 'downloading' ? `${maiaSnap.progress}%` : '…'}</strong>
+                    </div>
+                    <div className="async-progress-bar">
+                      <div
+                        className="async-progress-bar__fill"
+                        style={{ width: `${maiaSnap.status === 'downloading' ? maiaSnap.progress : 35}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : maiaSnap.status === 'ready' ? (
+                  <>
+                    <span className="sim-engine-card__status sim-engine-card__status--ok">
+                      {isEs
+                        ? 'Modelo listo en IndexedDB · inferencia local'
+                        : 'Model cached in IndexedDB · local inference'}
+                    </span>
+                    <button
+                      type="button"
+                      className="button button--outline button--xs"
+                      disabled={running || thinking}
+                      onClick={() => getOrCreateMaia().clearCache()}
+                      title={isEs ? 'Eliminar modelo Maia de IndexedDB' : 'Clear Maia model from IndexedDB'}
+                    >
+                      <Trash2 size={12} /> {isEs ? 'Borrar caché' : 'Clear cache'}
+                    </button>
+                  </>
+                ) : (
+                  <span className="sim-engine-card__status">
+                    {isEs ? 'Comprobando caché local…' : 'Checking local cache…'}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="radio"
+              aria-checked={policyMode === 'boltzmann'}
+              className={cx('sim-engine-card sim-engine-card--lite', policyMode === 'boltzmann' && 'is-active')}
+              onClick={() => selectPolicyMode('boltzmann')}
+            >
+              <div className="sim-engine-card__head">
+                <div className="sim-engine-card__title">
+                  <Zap size={15} />
+                  <strong>{isEs ? 'Modo Rápido · Boltzmann' : 'Lite Mode · Boltzmann'}</strong>
+                </div>
+                <span className="sim-engine-card__pill">0 MB</span>
+              </div>
+              <p className="sim-engine-card__desc">
+                {isEs
+                  ? 'Ligero e instantáneo sin descarga. Usa solo Stockfish MultiPV 6 + desviación estadística por ACPL y libro real, sin intuición neuronal humana.'
+                  : 'Lightweight and instant with no download. Uses Stockfish MultiPV 6 + ACPL statistical noise and opening book, without human neural intuition.'}
+              </p>
+            </button>
+          </div>
+        </>
+      )}
 
       <div className="live-sim-toolbar">
         <div className="live-sim-toolbar__group">
@@ -1612,29 +1690,33 @@ export function LiveMatchSimulator({
             </>
           ) : simMode === 'play' ? (
             <>
-              <label className="follow-select-field">
-                <span>{isEs ? 'Clon' : 'Clone'}</span>
-                <select
-                  value={cloneTargetId}
-                  disabled={thinking || plies.length > 0}
-                  onChange={(e) => setCloneTargetId(e.target.value)}
-                >
-                  <option value={whitePlayer.id}>{whitePlayer.name}</option>
-                  <option value={blackPlayer.id}>{blackPlayer.name}</option>
-                </select>
-              </label>
+              {!compactTraining ? (
+                <>
+                  <label className="follow-select-field">
+                    <span>{isEs ? 'Clon' : 'Clone'}</span>
+                    <select
+                      value={cloneTargetId}
+                      disabled={thinking || plies.length > 0}
+                      onChange={(e) => setCloneTargetId(e.target.value)}
+                    >
+                      <option value={whitePlayer.id}>{whitePlayer.name}</option>
+                      <option value={blackPlayer.id}>{blackPlayer.name}</option>
+                    </select>
+                  </label>
 
-              <label className="follow-select-field">
-                <span>{isEs ? 'Juegas' : 'Your side'}</span>
-                <select
-                  value={humanColor}
-                  disabled={thinking || plies.length > 0}
-                  onChange={(e) => setHumanColor(e.target.value as 'w' | 'b')}
-                >
-                  <option value="w">{isEs ? '♔ Blancas' : '♔ White'}</option>
-                  <option value="b">{isEs ? '♚ Negras' : '♚ Black'}</option>
-                </select>
-              </label>
+                  <label className="follow-select-field">
+                    <span>{isEs ? 'Juegas' : 'Your side'}</span>
+                    <select
+                      value={humanColor}
+                      disabled={thinking || plies.length > 0}
+                      onChange={(e) => setHumanColor(e.target.value as 'w' | 'b')}
+                    >
+                      <option value="w">{isEs ? '♔ Blancas' : '♔ White'}</option>
+                      <option value="b">{isEs ? '♚ Negras' : '♚ Black'}</option>
+                    </select>
+                  </label>
+                </>
+              ) : null}
 
               {(plies.length % 2 === 0 ? 'w' : 'b') !== humanColor && !terminal ? (
                 <button
