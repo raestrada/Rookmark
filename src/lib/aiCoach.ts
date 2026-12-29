@@ -54,28 +54,124 @@ export interface AiCoachResponse {
 }
 
 const SAFE_HTML_TAGS = new Set([
-  'div', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-  'ul', 'ol', 'li', 'strong', 'b', 'em', 'i', 'u', 's',
-  'code', 'pre', 'blockquote', 'hr', 'br', 'span',
-  'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
-  'a', 'small', 'sup', 'sub'
+  'div',
+  'p',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'ul',
+  'ol',
+  'li',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'u',
+  's',
+  'code',
+  'pre',
+  'blockquote',
+  'hr',
+  'br',
+  'span',
+  'table',
+  'thead',
+  'tbody',
+  'tfoot',
+  'tr',
+  'th',
+  'td',
+  'a',
+  'small',
+  'sup',
+  'sub'
 ])
 
 const SAFE_HTML_ATTRS = new Set(['class', 'title', 'colspan', 'rowspan', 'scope', 'href', 'target', 'rel'])
 
 const SAFE_SVG_TAGS = new Set([
-  'svg', 'g', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path',
-  'text', 'tspan', 'defs', 'lineargradient', 'stop', 'title'
+  'svg',
+  'g',
+  'rect',
+  'circle',
+  'ellipse',
+  'line',
+  'polyline',
+  'polygon',
+  'path',
+  'text',
+  'tspan',
+  'defs',
+  'lineargradient',
+  'stop',
+  'title'
 ])
 
 const SAFE_SVG_ATTRS = new Set([
-  'viewbox', 'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy',
-  'r', 'rx', 'ry', 'd', 'points', 'fill', 'stroke', 'stroke-width',
-  'stroke-dasharray', 'stroke-linecap', 'opacity', 'fill-opacity',
-  'text-anchor', 'dominant-baseline', 'font-size', 'font-weight',
-  'transform', 'offset', 'stop-color', 'stop-opacity', 'id', 'role',
-  'aria-label', 'preserveaspectratio', 'class'
+  'viewbox',
+  'width',
+  'height',
+  'x',
+  'y',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'cx',
+  'cy',
+  'r',
+  'rx',
+  'ry',
+  'd',
+  'points',
+  'fill',
+  'stroke',
+  'stroke-width',
+  'stroke-dasharray',
+  'stroke-linecap',
+  'opacity',
+  'fill-opacity',
+  'text-anchor',
+  'dominant-baseline',
+  'font-size',
+  'font-weight',
+  'transform',
+  'offset',
+  'stop-color',
+  'stop-opacity',
+  'id',
+  'role',
+  'aria-label',
+  'preserveaspectratio',
+  'class'
 ])
+
+function stripHtmlComments(html: string): string {
+  let out = ''
+  let cursor = 0
+  while (cursor < html.length) {
+    const start = html.indexOf('<!--', cursor)
+    if (start === -1) {
+      out += html.slice(cursor)
+      break
+    }
+    out += html.slice(cursor, start)
+    const endStd = html.indexOf('-->', start + 4)
+    const endBang = html.indexOf('--!>', start + 4)
+    let next = -1
+    if (endStd !== -1 && (endBang === -1 || endStd < endBang)) {
+      next = endStd + 3
+    } else if (endBang !== -1) {
+      next = endBang + 4
+    }
+    if (next === -1) break
+    cursor = next
+  }
+  return out
+}
 
 /**
  * Strip dangerous tags/attributes while keeping clean semantic HTML for Rookmark cards.
@@ -86,7 +182,23 @@ export function sanitizeReportHtml(rawHtml: string, allowSvg = false): string {
 
   if (typeof DOMParser !== 'undefined') {
     const doc = new DOMParser().parseFromString(input, 'text/html')
-    const blocked = ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'math', 'meta', 'base', 'link', 'foreignobject', 'use', 'image']
+    const blocked = [
+      'script',
+      'style',
+      'iframe',
+      'object',
+      'embed',
+      'form',
+      'input',
+      'button',
+      'math',
+      'meta',
+      'base',
+      'link',
+      'foreignobject',
+      'use',
+      'image'
+    ]
     if (!allowSvg) blocked.push('svg')
     const walk = (node: Node) => {
       for (const child of [...node.childNodes]) {
@@ -139,12 +251,47 @@ export function sanitizeReportHtml(rawHtml: string, allowSvg = false): string {
     : 'script|style|iframe|object|embed|form|input|button|svg|math|meta|base|link'
   while (prev !== cleaned) {
     prev = cleaned
-    cleaned = cleaned
+    cleaned = stripHtmlComments(cleaned)
       .replace(new RegExp(`<(${stripTag})\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>`, 'gi'), '')
       .replace(new RegExp(`<(${stripTag})\\b[^>]*\\/?>`, 'gi'), '')
-      .replace(/[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-      .replace(/(?:javascript|vbscript|data\s*:\s*text\/html)\s*:/gi, '')
+      .replace(
+        /(?:j[\s\u0000-\u001f]*a[\s\u0000-\u001f]*v[\s\u0000-\u001f]*a[\s\u0000-\u001f]*s[\s\u0000-\u001f]*c[\s\u0000-\u001f]*r[\s\u0000-\u001f]*i[\s\u0000-\u001f]*p[\s\u0000-\u001f]*t|v[\s\u0000-\u001f]*b[\s\u0000-\u001f]*s[\s\u0000-\u001f]*c[\s\u0000-\u001f]*r[\s\u0000-\u001f]*i[\s\u0000-\u001f]*p[\s\u0000-\u001f]*t)[\s\u0000-\u001f]*:/gi,
+        ''
+      )
+      .replace(
+        /d[\s\u0000-\u001f]*a[\s\u0000-\u001f]*t[\s\u0000-\u001f]*a[\s\u0000-\u001f]*:[\s\u0000-\u001f]*t[\s\u0000-\u001f]*e[\s\u0000-\u001f]*x[\s\u0000-\u001f]*t[\s\u0000-\u001f]*\/[\s\u0000-\u001f]*h[\s\u0000-\u001f]*t[\s\u0000-\u001f]*m[\s\u0000-\u001f]*l/gi,
+        ''
+      )
   }
+
+  cleaned = cleaned.replace(/<(\/?)([a-zA-Z][\w-]*)([^>]*)>/g, (match, closing: string, tag: string, attrs: string) => {
+    const lower = tag.toLowerCase()
+    const isSvgTag = allowSvg && SAFE_SVG_TAGS.has(lower)
+    if (!SAFE_HTML_TAGS.has(lower) && !isSvgTag) return ''
+    if (closing) return `</${lower}>`
+    const allowedAttrs = isSvgTag ? SAFE_SVG_ATTRS : SAFE_HTML_ATTRS
+    const filteredAttrs = attrs.replace(
+      /([a-zA-Z_:][-a-zA-Z0-9_:.]*)(\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?/g,
+      (full, rawName: string, valuePart?: string) => {
+        const name = rawName.toLowerCase()
+        if (!allowedAttrs.has(name) || name.startsWith('on')) return ''
+        if (name === 'href' && valuePart) {
+          const value = valuePart.replace(/^\s*=\s*/, '').replace(/^["']|["']$/g, '')
+          const normalized = value.replace(/[\s\u0000-\u001f]+/g, '').toLowerCase()
+          if (!normalized.startsWith('https://') && !normalized.startsWith('http://') && !normalized.startsWith('#')) {
+            return ''
+          }
+        }
+        return ` ${name}${valuePart ?? ''}`
+      }
+    )
+    return `<${lower}${filteredAttrs}>`
+  })
+
+  cleaned = cleaned.replace(/<a\b([^>]*)>/gi, (match, attrs: string) => {
+    if (!/\btarget\s*=\s*(?:"_blank"|'_blank'|_blank(?=\s|$|\/))/i.test(attrs)) return match
+    return `<a${attrs.replace(/\brel\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, '').trimEnd()} rel="noopener noreferrer">`
+  })
   return cleaned.trim()
 }
 
@@ -171,7 +318,10 @@ export function parseAiCoachOutput(raw: string, allowSvg = false): AiCoachRespon
     try {
       const parsed = JSON.parse(sugMatch[1].trim())
       if (Array.isArray(parsed)) {
-        suggestions = parsed.map((s) => String(s).trim()).filter(Boolean).slice(0, 5)
+        suggestions = parsed
+          .map((s) => String(s).trim())
+          .filter(Boolean)
+          .slice(0, 5)
       }
     } catch {
       suggestions = sugMatch[1]
@@ -348,7 +498,9 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
       tendenciaEloPorAno: combinedElo.trendEloPerYear ?? null,
       direccionTendencia: combinedElo.trendDirection ?? null,
       trayectoriaFuerzaReciente: formatTemporalTimeline(combinedElo.timeline),
-      performanceMediaTorneos: tournamentProfile.averagePerformance ? Math.round(tournamentProfile.averagePerformance) : null,
+      performanceMediaTorneos: tournamentProfile.averagePerformance
+        ? Math.round(tournamentProfile.averagePerformance)
+        : null,
       eloPromedioRivales: tournamentProfile.averageOpponentElo ?? profile.avgOpponentElo,
       anosJugando: tournamentProfile.yearsPlaying,
       torneosPorAno: tournamentProfile.avgTournamentsPerYear,
@@ -522,7 +674,9 @@ export function buildAiCompareContext(
       tendenciaEloPorAno: combinedElo.trendEloPerYear ?? null,
       direccionTendencia: combinedElo.trendDirection ?? null,
       trayectoriaFuerzaReciente: formatTemporalTimeline(combinedElo.timeline),
-      performanceMediaTorneos: tournamentProfile.averagePerformance ? Math.round(tournamentProfile.averagePerformance) : null,
+      performanceMediaTorneos: tournamentProfile.averagePerformance
+        ? Math.round(tournamentProfile.averagePerformance)
+        : null,
       eloPromedioRivales: tournamentProfile.averageOpponentElo ?? profile.avgOpponentElo,
       anosJugando: tournamentProfile.yearsPlaying,
       torneosPorAno: tournamentProfile.avgTournamentsPerYear,
@@ -1035,44 +1189,46 @@ export function buildTournamentPredictionAiContext(
     fuentesDatos: p.signals
   }))
 
-  const followedDossiers = prediction.followedSummary.map((row) => {
-    const f = followedMap.get(row.playerId)
-    if (!f) return null
-    const snap = buildPlayerStrengthSnapshot(db, f, tournament.id)
-    return {
-      nombre: f.name,
-      favoritaPrincipal: row.isPrimaryFavorite,
-      edad: ageFromBirthYear(snap.birthYear),
-      fed: snap.fide?.federation ?? f.federation,
-      eloFideClasico: snap.fide?.standard ?? null,
-      eloFideRapido: snap.fide?.rapid ?? null,
-      eloFideBlitz: snap.fide?.blitz ?? null,
-      eloRealModelo: row.effectiveElo,
-      eloEstimadoCombinado: snap.combinedElo.elo,
-      incertidumbreEloSigma: snap.combinedElo.sigma ?? null,
-      tendenciaEloPorAno: snap.combinedElo.trendEloPerYear ?? null,
-      direccionTendencia: snap.combinedElo.trendDirection ?? null,
-      puntosActuales: row.currentPoints,
-      puntosEsperados: row.expectedPoints,
-      puestoEsperado: row.expectedRank,
-      probCampeonPct: row.winProb,
-      probPodioPct: row.podiumProb,
-      probTop5Pct: row.top5Prob,
-      partidasAnalizadas: snap.profile.analyzedGames,
-      ventanaCalculo: snap.profile.timeWindow ?? 'weighted',
-      eloStockfish: snap.profile.estimatedElo,
-      precisionGlobal: snap.profile.overall.avgAccuracy,
-      acplMedio: snap.profile.overall.avgAcpl,
-      evolucionMotor: snap.profile.evolution ?? null,
-      arquetipo: snap.profile.archetype?.nameEs ?? null,
-      estilo: snap.profile.style,
-      fases: snap.profile.phases,
-      torneosJugados: snap.tProfile.totalTournaments,
-      podiosHistoricos: snap.tProfile.podiumFinishes,
-      performanceMedia: snap.tProfile.averagePerformance ? Math.round(snap.tProfile.averagePerformance) : null,
-      scorePctHistorico: snap.tProfile.overallScorePercent
-    }
-  }).filter(Boolean)
+  const followedDossiers = prediction.followedSummary
+    .map((row) => {
+      const f = followedMap.get(row.playerId)
+      if (!f) return null
+      const snap = buildPlayerStrengthSnapshot(db, f, tournament.id)
+      return {
+        nombre: f.name,
+        favoritaPrincipal: row.isPrimaryFavorite,
+        edad: ageFromBirthYear(snap.birthYear),
+        fed: snap.fide?.federation ?? f.federation,
+        eloFideClasico: snap.fide?.standard ?? null,
+        eloFideRapido: snap.fide?.rapid ?? null,
+        eloFideBlitz: snap.fide?.blitz ?? null,
+        eloRealModelo: row.effectiveElo,
+        eloEstimadoCombinado: snap.combinedElo.elo,
+        incertidumbreEloSigma: snap.combinedElo.sigma ?? null,
+        tendenciaEloPorAno: snap.combinedElo.trendEloPerYear ?? null,
+        direccionTendencia: snap.combinedElo.trendDirection ?? null,
+        puntosActuales: row.currentPoints,
+        puntosEsperados: row.expectedPoints,
+        puestoEsperado: row.expectedRank,
+        probCampeonPct: row.winProb,
+        probPodioPct: row.podiumProb,
+        probTop5Pct: row.top5Prob,
+        partidasAnalizadas: snap.profile.analyzedGames,
+        ventanaCalculo: snap.profile.timeWindow ?? 'weighted',
+        eloStockfish: snap.profile.estimatedElo,
+        precisionGlobal: snap.profile.overall.avgAccuracy,
+        acplMedio: snap.profile.overall.avgAcpl,
+        evolucionMotor: snap.profile.evolution ?? null,
+        arquetipo: snap.profile.archetype?.nameEs ?? null,
+        estilo: snap.profile.style,
+        fases: snap.profile.phases,
+        torneosJugados: snap.tProfile.totalTournaments,
+        podiosHistoricos: snap.tProfile.podiumFinishes,
+        performanceMedia: snap.tProfile.averagePerformance ? Math.round(snap.tProfile.averagePerformance) : null,
+        scorePctHistorico: snap.tProfile.overallScorePercent
+      }
+    })
+    .filter(Boolean)
 
   // Direct H2H among followed players inside this tournament
   const h2hPairs: Array<{
@@ -1323,7 +1479,9 @@ export function exportTournamentPredictionHtmlReport(params: {
             prediction.sampleScenario.upsets.length
               ? `<p style="margin:0 0 10px;font-size:12px;color:var(--muted);"><strong>${isEs ? 'Batacazos destacados:' : 'Notable upsets:'}</strong> ${prediction.sampleScenario.upsets
                   .slice(0, 4)
-                  .map((u) => `R${u.round}: ${esc(u.winnerName)} (${u.winnerElo}) → ${esc(u.loserName)} (${u.loserElo})`)
+                  .map(
+                    (u) => `R${u.round}: ${esc(u.winnerName)} (${u.winnerElo}) → ${esc(u.loserName)} (${u.loserElo})`
+                  )
                   .join(' · ')}</p>`
               : ''
           }
@@ -1342,7 +1500,11 @@ export function exportTournamentPredictionHtmlReport(params: {
               ${prediction.sampleScenario.standings
                 .slice(0, 20)
                 .map((row) => {
-                  const cls = row.isPrimaryFavorite ? ' class="row-primary"' : row.isFollowed ? ' class="row-followed"' : ''
+                  const cls = row.isPrimaryFavorite
+                    ? ' class="row-primary"'
+                    : row.isFollowed
+                      ? ' class="row-followed"'
+                      : ''
                   const badge = row.isPrimaryFavorite ? '★ ' : row.isFollowed ? '♥ ' : ''
                   return `<tr${cls}>
                     <td><strong>#${row.rank}</strong></td>
@@ -1452,17 +1614,16 @@ export function exportTournamentPredictionHtmlReport(params: {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `rookmark-prediccion-${tournament.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}.html`
+  a.download = `rookmark-prediccion-${tournament.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 60)}.html`
   a.click()
   URL.revokeObjectURL(url)
 }
 
 export function exportStandaloneHtmlReport(title: string, bodyHtml: string): void {
-  const safeTitle = title
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+  const safeTitle = title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   const safeBody = sanitizeReportHtml(bodyHtml)
   const doc = `<!doctype html>
 <html lang="es">

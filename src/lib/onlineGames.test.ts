@@ -135,8 +135,12 @@ describe('doesGameMatchFollowedPlayer', () => {
 
 describe('condenseTournamentName', () => {
   it('keeps the distinctive words of an event name', () => {
-    expect(condenseTournamentName('CAMPEONATO NACIONAL IMPAR DE AJEDREZ 2026 SUB 11 - FEMENINO')?.toLowerCase()).toContain('impar')
-    expect(condenseTournamentName('XIII PANAMERICANO ESCOLAR DE AJEDREZ PARAGUAY 2024 7 GIRLS')?.toLowerCase()).toContain('paraguay')
+    expect(
+      condenseTournamentName('CAMPEONATO NACIONAL IMPAR DE AJEDREZ 2026 SUB 11 - FEMENINO')?.toLowerCase()
+    ).toContain('impar')
+    expect(
+      condenseTournamentName('XIII PANAMERICANO ESCOLAR DE AJEDREZ PARAGUAY 2024 7 GIRLS')?.toLowerCase()
+    ).toContain('paraguay')
     expect(condenseTournamentName('TORNEO')).toBeNull()
   })
 })

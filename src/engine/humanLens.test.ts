@@ -52,12 +52,46 @@ describe('humanLens', () => {
 
   it('detects advantage generation, conversion, let-slip games, and blunder anatomy', () => {
     const game1Moves: MoveAnalysis[] = [
-      makeMove({ ply: 12, color: 'w', scoreBeforeWhite: 180, scoreAfterWhite: 190, centipawnLoss: 0, winPercentDrop: 0, classification: 'best' }),
-      makeMove({ ply: 14, color: 'w', scoreBeforeWhite: 240, scoreAfterWhite: -300, centipawnLoss: 540, winPercentDrop: 40, classification: 'blunder', phase: 'middlegame' })
+      makeMove({
+        ply: 12,
+        color: 'w',
+        scoreBeforeWhite: 180,
+        scoreAfterWhite: 190,
+        centipawnLoss: 0,
+        winPercentDrop: 0,
+        classification: 'best'
+      }),
+      makeMove({
+        ply: 14,
+        color: 'w',
+        scoreBeforeWhite: 240,
+        scoreAfterWhite: -300,
+        centipawnLoss: 540,
+        winPercentDrop: 40,
+        classification: 'blunder',
+        phase: 'middlegame'
+      })
     ]
     const game2Moves: MoveAnalysis[] = [
-      makeMove({ ply: 10, color: 'w', scoreBeforeWhite: 160, scoreAfterWhite: 320, centipawnLoss: 0, winPercentDrop: 0, classification: 'best' }),
-      makeMove({ ply: 40, color: 'w', scoreBeforeWhite: 40, scoreAfterWhite: -250, centipawnLoss: 290, winPercentDrop: 22, classification: 'blunder', phase: 'endgame' })
+      makeMove({
+        ply: 10,
+        color: 'w',
+        scoreBeforeWhite: 160,
+        scoreAfterWhite: 320,
+        centipawnLoss: 0,
+        winPercentDrop: 0,
+        classification: 'best'
+      }),
+      makeMove({
+        ply: 40,
+        color: 'w',
+        scoreBeforeWhite: 40,
+        scoreAfterWhite: -250,
+        centipawnLoss: 290,
+        winPercentDrop: 22,
+        classification: 'blunder',
+        phase: 'endgame'
+      })
     ]
 
     const proc = computePlayerCompetitiveProcess(
@@ -215,13 +249,11 @@ describe('humanLens', () => {
     const mockMaia = {
       evaluateBatch: async (items: Array<{ fen: string }>): Promise<MaiaEvaluation[]> =>
         items.map((item) => ({
-          moves: [
-            { index: 0, uci: 'e7e5', san: 'e5', from: 'e7', to: 'e5', prob: 0.35 }
-          ],
+          moves: [{ index: 0, uci: 'e7e5', san: 'e5', from: 'e7', to: 'e5', prob: 0.35 }],
           wdlWhite:
             item.fen === fenAfter
               ? { whiteWin: 0.56, draw: 0.16, blackWin: 0.28 } // 64% human white score vs ~47% SF
-              : { whiteWin: 0.45, draw: 0.20, blackWin: 0.35 }
+              : { whiteWin: 0.45, draw: 0.2, blackWin: 0.35 }
         }))
     }
 

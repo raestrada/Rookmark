@@ -17,9 +17,7 @@ export function TournamentStatsPanel({
   if (!stats.players) return null
   const totalForBars = Math.max(1, stats.players)
   const ratedRange =
-    stats.minRating !== null && stats.maxRating !== null
-      ? `${stats.minRating}–${stats.maxRating}`
-      : '—'
+    stats.minRating !== null && stats.maxRating !== null ? `${stats.minRating}–${stats.maxRating}` : '—'
 
   return (
     <section className="tournament-stats">
@@ -64,19 +62,13 @@ export function TournamentStatsPanel({
             <div>
               <span>{isEs ? 'Elo FIDE medio' : 'Average FIDE Elo'}</span>
               <strong>{formatNumber(stats.averageFideRating, locale)}</strong>
-              <small>
-                {isEs
-                  ? `${stats.titledPlayers} con título`
-                  : `${stats.titledPlayers} titled`}
-              </small>
+              <small>{isEs ? `${stats.titledPlayers} con título` : `${stats.titledPlayers} titled`}</small>
             </div>
             <div>
               <span>{isEs ? 'Edad media' : 'Average age'}</span>
               <strong>{formatNumber(stats.averageAge, locale)}</strong>
               <small>
-                {isEs
-                  ? `${stats.federations.length} federaciones`
-                  : `${stats.federations.length} federations`}
+                {isEs ? `${stats.federations.length} federaciones` : `${stats.federations.length} federations`}
               </small>
             </div>
           </div>

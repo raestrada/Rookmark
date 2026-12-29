@@ -1,0 +1,16 @@
+node_modules
+dist
+dist-ssr
+coverage
+playwright-report
+test-results
+public/engine
+public/pieces
+public/icons
+public/art
+art-source
+examples
+paper
+.agents/skills/rookmark-coach-dossier/resources
+package-lock.json
+*.tsbuildinfo

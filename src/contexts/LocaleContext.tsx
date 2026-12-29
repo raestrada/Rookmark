@@ -103,7 +103,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
         'content',
         isEs
           ? 'Laboratorio de ajedrez local-first en tu navegador: simula partidas en vivo entre clones (Maia Neural ONNX + Boltzmann) o juega contra tu clon, predice torneos suizos con Monte Carlo, analiza PGN en lote con Stockfish WASM y consulta tu SQLite con IA.'
-          : messages['home.subtitle'] ?? ''
+          : (messages['home.subtitle'] ?? '')
       )
     }
     localStorage.setItem('rookmark.locale', locale)

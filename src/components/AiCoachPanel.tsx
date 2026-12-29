@@ -1,12 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Download,
-  LoaderCircle,
-  Send,
-  Sparkles,
-  Square,
-  Trash2
-} from 'lucide-react'
+import { Download, LoaderCircle, Send, Sparkles, Square, Trash2 } from 'lucide-react'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
@@ -14,11 +7,7 @@ import type { FollowedPlayer } from '../types'
 import { AiStatusStrip, useOpenRouterConfig } from './AiStatusStrip'
 import { PlayerPicker } from './PlayerPicker'
 import { sanitizeApiKey } from '../lib/openrouter'
-import {
-  buildAiCoachSystemPrompt,
-  exportStandaloneHtmlReport,
-  parseAiCoachOutput
-} from '../lib/aiCoach'
+import { buildAiCoachSystemPrompt, exportStandaloneHtmlReport, parseAiCoachOutput } from '../lib/aiCoach'
 import { buildAssistantToolPolicy, runAiAgentTurn } from '../lib/aiAgent'
 
 interface ChatTurn {
@@ -313,10 +302,7 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
                     </span>
                   </div>
                 ) : null}
-                <div
-                  className="ai-html-report"
-                  dangerouslySetInnerHTML={{ __html: turn.html ?? '' }}
-                />
+                <div className="ai-html-report" dangerouslySetInnerHTML={{ __html: turn.html ?? '' }} />
               </div>
             )
           )}
@@ -335,12 +321,7 @@ export function AiCoachPanel({ fixedPlayerId }: AiCoachPanelProps) {
               </span>
               <div className="ai-suggestions__list">
                 {latestSuggestions.map((sug) => (
-                  <button
-                    key={sug}
-                    type="button"
-                    className="preset-chip"
-                    onClick={() => sendPrompt(sug, false)}
-                  >
+                  <button key={sug} type="button" className="preset-chip" onClick={() => sendPrompt(sug, false)}>
                     {sug}
                   </button>
                 ))}

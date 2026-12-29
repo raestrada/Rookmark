@@ -51,7 +51,7 @@ export function PlayerFilterBar({ following, value, onChange }: PlayerFilterBarP
   }, [following, primaryId, locale])
 
   const primaryPlayer = useMemo(
-    () => (primaryId ? sortedFollowing.find((p) => p.id === primaryId) ?? null : null),
+    () => (primaryId ? (sortedFollowing.find((p) => p.id === primaryId) ?? null) : null),
     [sortedFollowing, primaryId]
   )
 
@@ -215,9 +215,7 @@ export function PlayerFilterBar({ following, value, onChange }: PlayerFilterBarP
                       )
                     })
                   ) : (
-                    <div className="fav-picker__empty">
-                      {isEs ? 'Sin coincidencias' : 'No matches'}
-                    </div>
+                    <div className="fav-picker__empty">{isEs ? 'Sin coincidencias' : 'No matches'}</div>
                   )}
                 </div>
               </div>

@@ -1,15 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Download,
-  LoaderCircle,
-  Play,
-  Send,
-  Sparkles,
-  Square,
-  Swords,
-  Trash2,
-  Trophy
-} from 'lucide-react'
+import { Download, LoaderCircle, Play, Send, Sparkles, Square, Swords, Trash2, Trophy } from 'lucide-react'
 import { useIntl } from 'react-intl'
 import { Link, useSearchParams } from 'react-router-dom'
 import { LoadingState } from '../components/LoadingState'
@@ -104,11 +94,7 @@ export function ComparePlayersPage() {
               .filter((p): p is FollowedPlayer => Boolean(p))
           ]
 
-    if (
-      requestedCloneId &&
-      appliedCloneRef.current !== requestedCloneId &&
-      db.getPlayerRecord(requestedCloneId)
-    ) {
+    if (requestedCloneId && appliedCloneRef.current !== requestedCloneId && db.getPlayerRecord(requestedCloneId)) {
       const other = fallbackPool.find((p) => p.id !== requestedCloneId)
       if (other) {
         appliedCloneRef.current = requestedCloneId
@@ -364,7 +350,14 @@ export function ComparePlayersPage() {
       if (!result.rawContent.trim()) return
       persistTurns([
         ...baseTurns,
-        { id: `a-${Date.now()}`, role: 'assistant', rawContent: result.rawContent, html: result.html, suggestions: result.suggestions, model: modelLabel }
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          rawContent: result.rawContent,
+          html: result.html,
+          suggestions: result.suggestions,
+          model: modelLabel
+        }
       ])
       setStreamingText('')
     } catch (err) {
@@ -384,7 +377,11 @@ export function ComparePlayersPage() {
   }, [turns])
 
   const combinedHtml = useMemo(
-    () => turns.filter((t) => t.role === 'assistant' && t.html).map((t) => t.html!).join('\n<hr class="ai-divider" />\n'),
+    () =>
+      turns
+        .filter((t) => t.role === 'assistant' && t.html)
+        .map((t) => t.html!)
+        .join('\n<hr class="ai-divider" />\n'),
     [turns]
   )
 
@@ -489,7 +486,9 @@ export function ComparePlayersPage() {
             b: `${dataB.profile.phases.opening.avgAccuracy ?? '—'}% / ${dataB.profile.phases.middlegame.avgAccuracy ?? '—'}% / ${dataB.profile.phases.endgame.avgAccuracy ?? '—'}%`
           },
           {
-            label: isEs ? 'Táctica / Posicional / Agresividad / Profilaxis' : 'Tactics / Positional / Aggr. / Prophylaxis',
+            label: isEs
+              ? 'Táctica / Posicional / Agresividad / Profilaxis'
+              : 'Tactics / Positional / Aggr. / Prophylaxis',
             a: `${dataA.profile.style.tactical ?? '—'} / ${dataA.profile.style.positional ?? '—'} / ${dataA.profile.style.aggressiveness ?? '—'} / ${dataA.profile.style.prophylaxis ?? '—'}`,
             b: `${dataB.profile.style.tactical ?? '—'} / ${dataB.profile.style.positional ?? '—'} / ${dataB.profile.style.aggressiveness ?? '—'} / ${dataB.profile.style.prophylaxis ?? '—'}`
           },
@@ -564,7 +563,11 @@ export function ComparePlayersPage() {
               <Swords size={13} /> Head-to-Head · SQLite + IA
             </span>
             <h1>{isEs ? 'Comparar jugadores' : 'Compare players'}</h1>
-            <p>{isEs ? 'Contrasta métricas de Chess-Results, FIDE, Stockfish y análisis IA lado a lado.' : 'Compare Chess-Results, FIDE, Stockfish, and AI coaching side by side.'}</p>
+            <p>
+              {isEs
+                ? 'Contrasta métricas de Chess-Results, FIDE, Stockfish y análisis IA lado a lado.'
+                : 'Compare Chess-Results, FIDE, Stockfish, and AI coaching side by side.'}
+            </p>
           </div>
         </header>
       )}
@@ -572,7 +575,15 @@ export function ComparePlayersPage() {
       {mode !== 'sim' || simPickerOpen || !playerA || !playerB || playerA.id === playerB.id ? (
         <section className="compare-picker">
           <div className="field">
-            <span>{mode === 'sim' ? (isEs ? 'Jugador A (Blancas ♔)' : 'Player A (White ♔)') : isEs ? 'Jugador A' : 'Player A'}</span>
+            <span>
+              {mode === 'sim'
+                ? isEs
+                  ? 'Jugador A (Blancas ♔)'
+                  : 'Player A (White ♔)'
+                : isEs
+                  ? 'Jugador A'
+                  : 'Player A'}
+            </span>
             <PlayerPicker
               value={idA}
               onChange={setIdA}
@@ -585,7 +596,15 @@ export function ComparePlayersPage() {
           </div>
           <span className="compare-vs">VS</span>
           <div className="field">
-            <span>{mode === 'sim' ? (isEs ? 'Jugador B (Negras ♚)' : 'Player B (Black ♚)') : isEs ? 'Jugador B' : 'Player B'}</span>
+            <span>
+              {mode === 'sim'
+                ? isEs
+                  ? 'Jugador B (Negras ♚)'
+                  : 'Player B (Black ♚)'
+                : isEs
+                  ? 'Jugador B'
+                  : 'Player B'}
+            </span>
             <PlayerPicker
               value={idB}
               onChange={setIdB}
@@ -603,7 +622,11 @@ export function ComparePlayersPage() {
         <LoadingState
           compact
           title={isEs ? 'Calculando comparativa…' : 'Computing player comparison…'}
-          subtitle={isEs ? 'Cruzando torneos, H2H y métricas Stockfish.' : 'Cross-referencing tournaments, H2H, and Stockfish metrics.'}
+          subtitle={
+            isEs
+              ? 'Cruzando torneos, H2H y métricas Stockfish.'
+              : 'Cross-referencing tournaments, H2H, and Stockfish metrics.'
+          }
         />
       ) : playerA && playerB && dataA && dataB && playerA.id !== playerB.id ? (
         <>
@@ -666,276 +689,312 @@ export function ComparePlayersPage() {
             </Suspense>
           ) : (
             <>
-          <section className="coach-card">
-            <div className="coach-card__head">
-              <h3>
-                <Swords size={17} /> {isEs ? 'Comparativa directa' : 'Side-by-side metrics'}
-              </h3>
-            </div>
-            <div className="table-scroll">
-              <table className="compare-table">
-                <thead>
-                  <tr>
-                    <th className="align-left">{isEs ? 'Métrica' : 'Metric'}</th>
-                    <th>{dataA.player.name}</th>
-                    <th>{dataB.player.name}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {compareRows.map((row) => (
-                    <tr key={row.label}>
-                      <td className="align-left"><strong>{row.label}</strong></td>
-                      <td>{row.a}</td>
-                      <td>{row.b}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section className="coach-card">
-            <div className="coach-card__head">
-              <h3>
-                <Swords size={17} /> {isEs ? 'Enfrentamientos directos' : 'Direct head-to-head'}
-              </h3>
-              {h2h && h2h.total > 0 ? (
-                <span className="soft-badge">
-                  {h2h.winsA} - {h2h.draws} - {h2h.winsB} ({h2h.total})
-                </span>
-              ) : (
-                <span className="soft-badge">0</span>
-              )}
-            </div>
-            {h2h && h2h.total > 0 ? (
-              <div className="table-scroll">
-                <table className="compare-table">
-                  <thead>
-                    <tr>
-                      <th className="align-left">{isEs ? 'Torneo / Evento' : 'Tournament / Event'}</th>
-                      <th>{isEs ? 'Fecha' : 'Date'}</th>
-                      <th>{isEs ? 'Blancas' : 'White'}</th>
-                      <th>{isEs ? 'Negras' : 'Black'}</th>
-                      <th>{isEs ? 'Resultado' : 'Result'}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {h2h.matchups.map((m) => (
-                      <tr key={m.id}>
-                        <td className="align-left">
-                          {m.gameId ? (
-                            <Link to={`/analysis?game=${m.gameId}`} className="text-link">
-                              {m.event}
-                            </Link>
-                          ) : m.tournamentId ? (
-                            <Link to={`/tournament/${m.tournamentId}`} className="text-link">
-                              {m.event} {m.round ? `(R${m.round})` : ''}
-                            </Link>
-                          ) : (
-                            m.event
-                          )}
-                        </td>
-                        <td>{formatDate(m.date, locale)}</td>
-                        <td>{m.whiteName.split(',')[0]}</td>
-                        <td>{m.blackName.split(',')[0]}</td>
-                        <td>
-                          <strong>{m.result}</strong>
-                        </td>
+              <section className="coach-card">
+                <div className="coach-card__head">
+                  <h3>
+                    <Swords size={17} /> {isEs ? 'Comparativa directa' : 'Side-by-side metrics'}
+                  </h3>
+                </div>
+                <div className="table-scroll">
+                  <table className="compare-table">
+                    <thead>
+                      <tr>
+                        <th className="align-left">{isEs ? 'Métrica' : 'Metric'}</th>
+                        <th>{dataA.player.name}</th>
+                        <th>{dataB.player.name}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p className="empty-copy">
-                {isEs
-                  ? 'No se registran partidas directas entre ambos jugadores en PGNs ni tablas cruzadas.'
-                  : 'No direct games recorded between these two players in PGNs or crosstables.'}
-              </p>
-            )}
-          </section>
-
-          <section className="coach-card">
-            <div className="coach-card__head">
-              <h3>
-                <Trophy size={17} /> {isEs ? 'Torneos en común' : 'Shared tournaments'}
-              </h3>
-              <span className="soft-badge">{sharedTournaments.length}</span>
-            </div>
-            {sharedTournaments.length ? (
-              <div className="table-scroll">
-                <table className="compare-table">
-                  <thead>
-                    <tr>
-                      <th className="align-left">{isEs ? 'Torneo' : 'Tournament'}</th>
-                      <th>{isEs ? 'Fecha' : 'Date'}</th>
-                      <th>{dataA.player.name.split(',')[0]}</th>
-                      <th>{dataB.player.name.split(',')[0]}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sharedTournaments.map((item) => {
-                      const unstarted = isTournamentUnstarted(item.tournament)
-                      return (
-                        <tr key={item.tournament.id}>
+                    </thead>
+                    <tbody>
+                      {compareRows.map((row) => (
+                        <tr key={row.label}>
                           <td className="align-left">
-                            <Link to={`/tournament/${item.tournament.id}`} className="text-link">
-                              {item.tournament.name}
-                            </Link>
-                            {unstarted ? (
-                              <span className="soft-badge" style={{ marginLeft: 8 }}>
-                                {isEs ? 'Lista inicial' : 'Starting rank'}
-                              </span>
-                            ) : null}
+                            <strong>{row.label}</strong>
                           </td>
-                          <td>{formatDate(item.tournament.dateText, locale)}</td>
-                          <td>
-                            {unstarted
-                              ? `${isEs ? 'Preclasif.' : 'Seed'} #${item.rankA ?? '—'}`
-                              : `#${item.rankA ?? '—'} (${item.ptsA ?? '—'} pts)`}
-                          </td>
-                          <td>
-                            {unstarted
-                              ? `${isEs ? 'Preclasif.' : 'Seed'} #${item.rankB ?? '—'}`
-                              : `#${item.rankB ?? '—'} (${item.ptsB ?? '—'} pts)`}
-                          </td>
+                          <td>{row.a}</td>
+                          <td>{row.b}</td>
                         </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p className="empty-copy">{isEs ? 'No han coincidido en los mismos torneos importados.' : 'No shared imported tournaments yet.'}</p>
-            )}
-          </section>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
 
-          <section className="ai-coach-panel">
-            <div className="ai-coach-head">
-              <div>
-                <span className="kicker">
-                  <Sparkles size={13} /> OpenRouter · {isEs ? 'Comparativa IA' : 'AI Comparison'}
-                </span>
-                <h2>{isEs ? 'Análisis comparativo del Entrenador IA' : 'AI Coach Comparison'}</h2>
-              </div>
-              <div className="ai-coach-head__actions">
-                {combinedHtml ? (
+              <section className="coach-card">
+                <div className="coach-card__head">
+                  <h3>
+                    <Swords size={17} /> {isEs ? 'Enfrentamientos directos' : 'Direct head-to-head'}
+                  </h3>
+                  {h2h && h2h.total > 0 ? (
+                    <span className="soft-badge">
+                      {h2h.winsA} - {h2h.draws} - {h2h.winsB} ({h2h.total})
+                    </span>
+                  ) : (
+                    <span className="soft-badge">0</span>
+                  )}
+                </div>
+                {h2h && h2h.total > 0 ? (
+                  <div className="table-scroll">
+                    <table className="compare-table">
+                      <thead>
+                        <tr>
+                          <th className="align-left">{isEs ? 'Torneo / Evento' : 'Tournament / Event'}</th>
+                          <th>{isEs ? 'Fecha' : 'Date'}</th>
+                          <th>{isEs ? 'Blancas' : 'White'}</th>
+                          <th>{isEs ? 'Negras' : 'Black'}</th>
+                          <th>{isEs ? 'Resultado' : 'Result'}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {h2h.matchups.map((m) => (
+                          <tr key={m.id}>
+                            <td className="align-left">
+                              {m.gameId ? (
+                                <Link to={`/analysis?game=${m.gameId}`} className="text-link">
+                                  {m.event}
+                                </Link>
+                              ) : m.tournamentId ? (
+                                <Link to={`/tournament/${m.tournamentId}`} className="text-link">
+                                  {m.event} {m.round ? `(R${m.round})` : ''}
+                                </Link>
+                              ) : (
+                                m.event
+                              )}
+                            </td>
+                            <td>{formatDate(m.date, locale)}</td>
+                            <td>{m.whiteName.split(',')[0]}</td>
+                            <td>{m.blackName.split(',')[0]}</td>
+                            <td>
+                              <strong>{m.result}</strong>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="empty-copy">
+                    {isEs
+                      ? 'No se registran partidas directas entre ambos jugadores en PGNs ni tablas cruzadas.'
+                      : 'No direct games recorded between these two players in PGNs or crosstables.'}
+                  </p>
+                )}
+              </section>
+
+              <section className="coach-card">
+                <div className="coach-card__head">
+                  <h3>
+                    <Trophy size={17} /> {isEs ? 'Torneos en común' : 'Shared tournaments'}
+                  </h3>
+                  <span className="soft-badge">{sharedTournaments.length}</span>
+                </div>
+                {sharedTournaments.length ? (
+                  <div className="table-scroll">
+                    <table className="compare-table">
+                      <thead>
+                        <tr>
+                          <th className="align-left">{isEs ? 'Torneo' : 'Tournament'}</th>
+                          <th>{isEs ? 'Fecha' : 'Date'}</th>
+                          <th>{dataA.player.name.split(',')[0]}</th>
+                          <th>{dataB.player.name.split(',')[0]}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sharedTournaments.map((item) => {
+                          const unstarted = isTournamentUnstarted(item.tournament)
+                          return (
+                            <tr key={item.tournament.id}>
+                              <td className="align-left">
+                                <Link to={`/tournament/${item.tournament.id}`} className="text-link">
+                                  {item.tournament.name}
+                                </Link>
+                                {unstarted ? (
+                                  <span className="soft-badge" style={{ marginLeft: 8 }}>
+                                    {isEs ? 'Lista inicial' : 'Starting rank'}
+                                  </span>
+                                ) : null}
+                              </td>
+                              <td>{formatDate(item.tournament.dateText, locale)}</td>
+                              <td>
+                                {unstarted
+                                  ? `${isEs ? 'Preclasif.' : 'Seed'} #${item.rankA ?? '—'}`
+                                  : `#${item.rankA ?? '—'} (${item.ptsA ?? '—'} pts)`}
+                              </td>
+                              <td>
+                                {unstarted
+                                  ? `${isEs ? 'Preclasif.' : 'Seed'} #${item.rankB ?? '—'}`
+                                  : `#${item.rankB ?? '—'} (${item.ptsB ?? '—'} pts)`}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="empty-copy">
+                    {isEs
+                      ? 'No han coincidido en los mismos torneos importados.'
+                      : 'No shared imported tournaments yet.'}
+                  </p>
+                )}
+              </section>
+
+              <section className="ai-coach-panel">
+                <div className="ai-coach-head">
+                  <div>
+                    <span className="kicker">
+                      <Sparkles size={13} /> OpenRouter · {isEs ? 'Comparativa IA' : 'AI Comparison'}
+                    </span>
+                    <h2>{isEs ? 'Análisis comparativo del Entrenador IA' : 'AI Coach Comparison'}</h2>
+                  </div>
+                  <div className="ai-coach-head__actions">
+                    {combinedHtml ? (
+                      <button
+                        type="button"
+                        className="button button--outline button--sm"
+                        onClick={() =>
+                          exportStandaloneHtmlReport(
+                            `Comparativa - ${dataA.player.name} vs ${dataB.player.name}`,
+                            combinedHtml
+                          )
+                        }
+                      >
+                        <Download size={14} /> {isEs ? 'Descargar HTML' : 'Download HTML'}
+                      </button>
+                    ) : null}
+                    {turns.length > 0 && !busy ? (
+                      <button
+                        type="button"
+                        className="icon-button"
+                        onClick={() => persistTurns([])}
+                        aria-label={isEs ? 'Limpiar' : 'Clear'}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                <AiStatusStrip
+                  apiKey={apiKey}
+                  onApiKeyChange={setApiKey}
+                  model={model}
+                  onModelChange={setModel}
+                  disabled={busy}
+                  forceOpen={showKeyConfig}
+                  onForceOpenChange={setShowKeyConfig}
+                />
+
+                <div className="ai-coach-launch">
                   <button
                     type="button"
-                    className="button button--outline button--sm"
-                    onClick={() => exportStandaloneHtmlReport(`Comparativa - ${dataA.player.name} vs ${dataB.player.name}`, combinedHtml)}
+                    className="button button--primary"
+                    disabled={busy}
+                    onClick={() => sendCompare('', true)}
                   >
-                    <Download size={14} /> {isEs ? 'Descargar HTML' : 'Download HTML'}
+                    {busy ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}
+                    {turns.length > 0
+                      ? isEs
+                        ? 'Regenerar comparativa IA'
+                        : 'Regenerate AI comparison'
+                      : isEs
+                        ? 'Comparar con Entrenador IA (HTML)'
+                        : 'Compare with AI Coach (HTML)'}
                   </button>
+                  {busy ? (
+                    <button
+                      type="button"
+                      className="button button--outline button--sm"
+                      onClick={() => abortRef.current?.abort()}
+                    >
+                      <Square size={14} /> {isEs ? 'Detener' : 'Stop'}
+                    </button>
+                  ) : null}
+                </div>
+
+                {toolStatus ? (
+                  <p className="ai-tool-status" role="status">
+                    <LoaderCircle size={14} className="spin" /> {toolStatus}
+                  </p>
                 ) : null}
-                {turns.length > 0 && !busy ? (
-                  <button type="button" className="icon-button" onClick={() => persistTurns([])} aria-label={isEs ? 'Limpiar' : 'Clear'}>
-                    <Trash2 size={15} />
-                  </button>
-                ) : null}
-              </div>
-            </div>
 
-            <AiStatusStrip
-              apiKey={apiKey}
-              onApiKeyChange={setApiKey}
-              model={model}
-              onModelChange={setModel}
-              disabled={busy}
-              forceOpen={showKeyConfig}
-              onForceOpenChange={setShowKeyConfig}
-            />
-
-            <div className="ai-coach-launch">
-              <button type="button" className="button button--primary" disabled={busy} onClick={() => sendCompare('', true)}>
-                {busy ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}
-                {turns.length > 0
-                  ? isEs
-                    ? 'Regenerar comparativa IA'
-                    : 'Regenerate AI comparison'
-                  : isEs
-                    ? 'Comparar con Entrenador IA (HTML)'
-                    : 'Compare with AI Coach (HTML)'}
-              </button>
-              {busy ? (
-                <button type="button" className="button button--outline button--sm" onClick={() => abortRef.current?.abort()}>
-                  <Square size={14} /> {isEs ? 'Detener' : 'Stop'}
-                </button>
-              ) : null}
-            </div>
-
-            {toolStatus ? (
-              <p className="ai-tool-status" role="status">
-                <LoaderCircle size={14} className="spin" /> {toolStatus}
-              </p>
-            ) : null}
-
-            {turns.length > 0 || streamingText ? (
-              <div className="ai-thread">
-                {turns.map((t) =>
-                  t.role === 'user' ? (
-                    <div className="ai-user-bubble" key={t.id}>
-                      <span>{t.userText}</span>
-                    </div>
-                  ) : (
-                    <div className="ai-assistant-block" key={t.id}>
-                      {t.model ? (
-                        <div className="ai-model-badge">
-                          <Sparkles size={12} />
-                          <span>
-                            {isEs ? 'Generado con' : 'Generated with'} <strong>{t.model}</strong>
-                          </span>
+                {turns.length > 0 || streamingText ? (
+                  <div className="ai-thread">
+                    {turns.map((t) =>
+                      t.role === 'user' ? (
+                        <div className="ai-user-bubble" key={t.id}>
+                          <span>{t.userText}</span>
                         </div>
-                      ) : null}
-                      <div className="ai-html-report" dangerouslySetInnerHTML={{ __html: t.html ?? '' }} />
-                    </div>
-                  )
-                )}
-                {streamingText ? (
-                  <div className="ai-html-report is-streaming" dangerouslySetInnerHTML={{ __html: parseAiCoachOutput(streamingText).html }} />
-                ) : null}
-                {!busy && latestSuggestions.length > 0 ? (
-                  <div className="ai-suggestions">
-                    <span className="filter-label">{isEs ? 'Siguiente paso sugerido' : 'Suggested follow-ups'}</span>
-                    <div className="ai-suggestions__list">
-                      {latestSuggestions.map((s) => (
-                        <button key={s} type="button" className="preset-chip" onClick={() => sendCompare(s, false)}>
-                          {s}
+                      ) : (
+                        <div className="ai-assistant-block" key={t.id}>
+                          {t.model ? (
+                            <div className="ai-model-badge">
+                              <Sparkles size={12} />
+                              <span>
+                                {isEs ? 'Generado con' : 'Generated with'} <strong>{t.model}</strong>
+                              </span>
+                            </div>
+                          ) : null}
+                          <div className="ai-html-report" dangerouslySetInnerHTML={{ __html: t.html ?? '' }} />
+                        </div>
+                      )
+                    )}
+                    {streamingText ? (
+                      <div
+                        className="ai-html-report is-streaming"
+                        dangerouslySetInnerHTML={{ __html: parseAiCoachOutput(streamingText).html }}
+                      />
+                    ) : null}
+                    {!busy && latestSuggestions.length > 0 ? (
+                      <div className="ai-suggestions">
+                        <span className="filter-label">
+                          {isEs ? 'Siguiente paso sugerido' : 'Suggested follow-ups'}
+                        </span>
+                        <div className="ai-suggestions__list">
+                          {latestSuggestions.map((s) => (
+                            <button key={s} type="button" className="preset-chip" onClick={() => sendCompare(s, false)}>
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                    {!busy && turns.length > 0 ? (
+                      <form
+                        className="ai-chat-form"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          if (!question.trim()) return
+                          const q = question.trim()
+                          setQuestion('')
+                          void sendCompare(q, false)
+                        }}
+                      >
+                        <input
+                          value={question}
+                          onChange={(e) => setQuestion(e.target.value)}
+                          placeholder={
+                            isEs
+                              ? 'Pregunta sobre esta comparativa o un duelo entre ambos…'
+                              : 'Ask about this comparison or matchup…'
+                          }
+                        />
+                        <button type="submit" className="button button--primary button--sm" disabled={!question.trim()}>
+                          <Send size={14} /> {isEs ? 'Enviar' : 'Send'}
                         </button>
-                      ))}
-                    </div>
+                      </form>
+                    ) : null}
                   </div>
                 ) : null}
-                {!busy && turns.length > 0 ? (
-                  <form
-                    className="ai-chat-form"
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      if (!question.trim()) return
-                      const q = question.trim()
-                      setQuestion('')
-                      void sendCompare(q, false)
-                    }}
-                  >
-                    <input
-                      value={question}
-                      onChange={(e) => setQuestion(e.target.value)}
-                      placeholder={isEs ? 'Pregunta sobre esta comparativa o un duelo entre ambos…' : 'Ask about this comparison or matchup…'}
-                    />
-                    <button type="submit" className="button button--primary button--sm" disabled={!question.trim()}>
-                      <Send size={14} /> {isEs ? 'Enviar' : 'Send'}
-                    </button>
-                  </form>
-                ) : null}
-              </div>
-            ) : null}
-          </section>
+              </section>
             </>
           )}
         </>
       ) : (
         <div className="empty-state empty-state--compact">
-          <p>{isEs ? 'Selecciona dos jugadores distintos para comparar.' : 'Select two different players to compare.'}</p>
+          <p>
+            {isEs ? 'Selecciona dos jugadores distintos para comparar.' : 'Select two different players to compare.'}
+          </p>
         </div>
       )}
     </div>

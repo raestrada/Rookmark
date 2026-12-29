@@ -81,18 +81,14 @@ export async function fetchChessResultsTournamentsByFideId(
 }
 
 /** Final-ranking Excel export for one tournament, ready for the spreadsheet parser. */
-export async function fetchChessResultsTournamentExport(
-  tnr: string,
-  signal?: AbortSignal
-): Promise<ArrayBuffer> {
+export async function fetchChessResultsTournamentExport(tnr: string, signal?: AbortSignal): Promise<ArrayBuffer> {
   if (!/^\d+$/.test(tnr)) throw new Error('invalid-tnr')
   const path = `/tnr${tnr}.aspx?lan=1&zeilen=0&turdet=YES&flag=30&prt=4&excel=2010`
   const response = await fetchWithRetry(
     `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(path)}`,
     {
       headers: {
-        Accept:
-          'application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        Accept: 'application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       }
     },
     signal,

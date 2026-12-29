@@ -75,11 +75,7 @@ export function scorePlayerMatch(player: PlayerSearchItem, query: string): numbe
  * Filters and sorts candidates by match quality, then by product priority:
  * primary favorite, followed player, rating and finally name.
  */
-export function rankPlayerMatches<T extends PlayerSearchItem>(
-  players: readonly T[],
-  query: string,
-  limit = 40
-): T[] {
+export function rankPlayerMatches<T extends PlayerSearchItem>(players: readonly T[], query: string, limit = 40): T[] {
   return players
     .map((player) => ({ player, score: scorePlayerMatch(player, query) }))
     .filter((entry) => entry.score >= 0)
@@ -91,8 +87,7 @@ export function rankPlayerMatches<T extends PlayerSearchItem>(
       if (Boolean(b.player.isFollowed) !== Boolean(a.player.isFollowed)) {
         return b.player.isFollowed ? 1 : -1
       }
-      const ratingDiff =
-        (b.player.fideRating ?? b.player.rating ?? 0) - (a.player.fideRating ?? a.player.rating ?? 0)
+      const ratingDiff = (b.player.fideRating ?? b.player.rating ?? 0) - (a.player.fideRating ?? a.player.rating ?? 0)
       if (ratingDiff !== 0) return ratingDiff
       return a.player.name.localeCompare(b.player.name, 'es', { sensitivity: 'base' })
     })

@@ -108,11 +108,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
   const importPercent = progress
     ? Math.min(
         100,
-        Math.round(
-          ((importCompleted + IMPORT_STAGE_WEIGHT[progress.stage]) /
-            Math.max(1, progress.total)) *
-            100
-        )
+        Math.round(((importCompleted + IMPORT_STAGE_WEIGHT[progress.stage]) / Math.max(1, progress.total)) * 100)
       )
     : 0
   const importElapsed = progress ? Math.max(0, (Date.now() - progress.startedAt) / 1000) : 0
@@ -137,9 +133,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
             ? 'Saving to SQLite…'
             : 'Done, next tournament…'
     : ''
-  const searchPercent = searchProgress
-    ? Math.round((searchProgress.done / Math.max(1, searchProgress.total)) * 100)
-    : 0
+  const searchPercent = searchProgress ? Math.round((searchProgress.done / Math.max(1, searchProgress.total)) * 100) : 0
 
   const close = () => {
     if (importing) return
@@ -151,8 +145,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
     const ids = new Set<string>()
     for (const tournament of db.listTournaments()) {
       const match =
-        tournament.sourceKey?.match(/chess-results-tnr-(\d+)/i) ??
-        tournament.sourceUrl?.match(/tnr(\d+)\.aspx/i)
+        tournament.sourceKey?.match(/chess-results-tnr-(\d+)/i) ?? tournament.sourceUrl?.match(/tnr(\d+)\.aspx/i)
       if (match) ids.add(match[1])
     }
     return ids
@@ -162,9 +155,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
     const ids = parseFideIds(fideInput)
     if (!ids.length) {
       setError(
-        isEs
-          ? 'Pega al menos un FIDE ID válido (4 a 12 dígitos).'
-          : 'Paste at least one valid FIDE ID (4–12 digits).'
+        isEs ? 'Pega al menos un FIDE ID válido (4 a 12 dígitos).' : 'Paste at least one valid FIDE ID (4–12 digits).'
       )
       return
     }
@@ -216,9 +207,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
         setSearchProgress({ index: index + 1, total: ids.length, fideId, done: index + 1 })
         if (index < ids.length - 1) await pause(300)
       }
-      setCandidates(
-        [...byTnr.values()].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
-      )
+      setCandidates([...byTnr.values()].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '')))
       setSearched(true)
     } finally {
       setSearchProgress(null)
@@ -230,9 +219,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
     if (importing) return
     setCandidates((current) =>
       current.map((candidate) =>
-        candidate.tnr === tnr && !candidate.existing
-          ? { ...candidate, selected: !candidate.selected }
-          : candidate
+        candidate.tnr === tnr && !candidate.existing ? { ...candidate, selected: !candidate.selected } : candidate
       )
     )
   }
@@ -260,17 +247,13 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
     const startedAt = Date.now()
     try {
       setCandidates((current) =>
-        current.map((item) =>
-          queue.some((queued) => queued.tnr === item.tnr) ? { ...item, status: 'queued' } : item
-        )
+        current.map((item) => (queue.some((queued) => queued.tnr === item.tnr) ? { ...item, status: 'queued' } : item))
       )
       const { parseSpreadsheetBuffer } = await import('../lib/spreadsheet')
       for (let index = 0; index < queue.length; index += 1) {
         const candidate = queue[index]
         setCandidates((current) =>
-          current.map((item) =>
-            item.tnr === candidate.tnr ? { ...item, status: 'importing' } : item
-          )
+          current.map((item) => (item.tnr === candidate.tnr ? { ...item, status: 'importing' } : item))
         )
         setProgress({
           index: index + 1,
@@ -304,9 +287,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
           imported += 1
           setCandidates((current) =>
             current.map((item) =>
-              item.tnr === candidate.tnr
-                ? { ...item, existing: true, selected: false, status: 'imported' }
-                : item
+              item.tnr === candidate.tnr ? { ...item, existing: true, selected: false, status: 'imported' } : item
             )
           )
         } catch (reason) {
@@ -323,9 +304,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
             )
           )
         }
-        setProgress((current) =>
-          current ? { ...current, stage: 'waiting', imported, failed } : current
-        )
+        setProgress((current) => (current ? { ...current, stage: 'waiting', imported, failed } : current))
         if (index < queue.length - 1) {
           // The public proxy allows 120 requests/minute; one export every 600 ms
           // keeps a large import below that limit.
@@ -371,18 +350,12 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
           ) : (
             <>
               <CheckCircle2 size={16} />
-              {isEs
-                ? `Importar seleccionados (${selected.length})`
-                : `Import selected (${selected.length})`}
+              {isEs ? `Importar seleccionados (${selected.length})` : `Import selected (${selected.length})`}
             </>
           )}
         </button>
       ) : (
-        <button
-          className="button button--primary"
-          onClick={search}
-          disabled={searching || !fideInput.trim()}
-        >
+        <button className="button button--primary" onClick={search} disabled={searching || !fideInput.trim()}>
           {searching ? (
             <>
               <LoaderCircle size={16} className="spin" />
@@ -505,11 +478,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
                 </small>
               </div>
               <span className={summary.error ? 'is-error' : undefined}>
-                {summary.error
-                  ? summary.error
-                  : isEs
-                    ? `${summary.missing} nuevos`
-                    : `${summary.missing} new`}
+                {summary.error ? summary.error : isEs ? `${summary.missing} nuevos` : `${summary.missing} new`}
               </span>
             </div>
           ))}
@@ -520,9 +489,7 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
         <div className="empty-state empty-state--compact">
           <Globe size={26} />
           <p>
-            {isEs
-              ? 'No se encontraron torneos para esos FIDE IDs.'
-              : 'No tournaments were found for those FIDE IDs.'}
+            {isEs ? 'No se encontraron torneos para esos FIDE IDs.' : 'No tournaments were found for those FIDE IDs.'}
           </p>
         </div>
       ) : null}
@@ -572,10 +539,8 @@ export function FideTournamentImportDialog({ open, onClose }: FideTournamentImpo
                           ? `${candidate.players} jugadores`
                           : `${candidate.players} players`
                         : '—'}
-                      {candidate.rank !== null
-                        ? ` · ${isEs ? 'puesto' : 'rank'} ${candidate.rank}`
-                        : ''}{' '}
-                      · {candidate.playerName}
+                      {candidate.rank !== null ? ` · ${isEs ? 'puesto' : 'rank'} ${candidate.rank}` : ''} ·{' '}
+                      {candidate.playerName}
                     </small>
                     {candidate.error ? <small className="is-error">{candidate.error}</small> : null}
                   </div>

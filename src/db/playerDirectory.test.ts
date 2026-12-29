@@ -107,24 +107,31 @@ describe('player directory search', () => {
       INSERT INTO game_player_links(game_id, player_id, created_at) VALUES ('g4', 'p5', '2026-03-01T00:00:00.000Z');
     `)
 
-    expect(db.searchPlayersPage('', { info: 'with' }).entries.map((p) => p.id).sort()).toEqual([
-      'p1',
-      'p2',
-      'p4',
-      'p5'
-    ])
+    expect(
+      db
+        .searchPlayersPage('', { info: 'with' })
+        .entries.map((p) => p.id)
+        .sort()
+    ).toEqual(['p1', 'p2', 'p4', 'p5'])
     expect(db.searchPlayersPage('', { info: 'without' }).entries.map((p) => p.id)).toEqual(['p3'])
-    expect(db.searchPlayersPage('', { info: 'tournaments' }).entries.map((p) => p.id).sort()).toEqual([
-      'p1',
-      'p2',
-      'p4'
-    ])
-    expect(db.searchPlayersPage('', { info: 'pgns' }).entries.map((p) => p.id).sort()).toEqual([
-      'p1',
-      'p2',
-      'p5'
-    ])
-    expect(db.searchPlayersPage('', { info: 'both' }).entries.map((p) => p.id).sort()).toEqual(['p1', 'p2'])
+    expect(
+      db
+        .searchPlayersPage('', { info: 'tournaments' })
+        .entries.map((p) => p.id)
+        .sort()
+    ).toEqual(['p1', 'p2', 'p4'])
+    expect(
+      db
+        .searchPlayersPage('', { info: 'pgns' })
+        .entries.map((p) => p.id)
+        .sort()
+    ).toEqual(['p1', 'p2', 'p5'])
+    expect(
+      db
+        .searchPlayersPage('', { info: 'both' })
+        .entries.map((p) => p.id)
+        .sort()
+    ).toEqual(['p1', 'p2'])
   })
 
   it('returns score, latest event and follow metadata for the merged directory', async () => {
@@ -151,7 +158,12 @@ describe('player directory search', () => {
 
   it('lists federations present in the directory', async () => {
     const { db } = await seed()
-    expect(db.listPlayerFederations().map((row) => row.federation).sort()).toEqual(['NOR', 'PER', 'USA'])
+    expect(
+      db
+        .listPlayerFederations()
+        .map((row) => row.federation)
+        .sort()
+    ).toEqual(['NOR', 'PER', 'USA'])
   })
 
   it('filters the directory by age category', async () => {
@@ -163,15 +175,14 @@ describe('player directory search', () => {
         ('p-noage', NULL, 'No Age Player', 'no age player', 'CHI', NULL, 'M', NULL, NULL)`
     )
 
+    expect(db.searchPlayersPage('', { ageGroup: 'u12' }).entries.map((entry) => entry.id)).toEqual(['p-young'])
     expect(
-      db.searchPlayersPage('', { ageGroup: 'u12' }).entries.map((entry) => entry.id)
-    ).toEqual(['p-young'])
-    expect(
-      db.searchPlayersPage('', { ageGroup: 'absolute' }).entries.map((entry) => entry.id).sort()
+      db
+        .searchPlayersPage('', { ageGroup: 'absolute' })
+        .entries.map((entry) => entry.id)
+        .sort()
     ).toEqual(['p1', 'p2', 'p3'])
-    expect(
-      db.searchPlayersPage('', { ageGroup: 'unknown' }).entries.map((entry) => entry.id)
-    ).toEqual(['p-noage'])
+    expect(db.searchPlayersPage('', { ageGroup: 'unknown' }).entries.map((entry) => entry.id)).toEqual(['p-noage'])
   })
 
   it('uses the real FIDE rating as the primary directory rating', async () => {
@@ -291,24 +302,25 @@ describe('player directory search', () => {
 
   it('hydrates standard, rapid and blitz ratings in one bulk request', async () => {
     const { db } = await seed()
-    const fetchMock = vi.fn(async () =>
-      new Response(
-        JSON.stringify({
-          players: [
-            {
-              fideId: '1503014',
-              name: 'Carlsen, Magnus',
-              federation: 'NOR',
-              title: 'GM',
-              birthYear: 1990,
-              standard: 2830,
-              rapid: 2800,
-              blitz: 2850
-            }
-          ]
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            players: [
+              {
+                fideId: '1503014',
+                name: 'Carlsen, Magnus',
+                federation: 'NOR',
+                title: 'GM',
+                birthYear: 1990,
+                standard: 2830,
+                rapid: 2800,
+                blitz: 2850
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
     )
     vi.stubGlobal('fetch', fetchMock)
     try {
@@ -343,27 +355,24 @@ describe('player directory search', () => {
     raw.run(
       `INSERT INTO games(id, white, black, result, pgn, source, imported_at) VALUES ('g1', 'Carlsen', 'Opponent', '1-0', '1. e4 e5 1-0', 'pgn', '2026-01-01T00:00:00Z')`
     )
-    raw.run(
-      `INSERT INTO game_analyses(game_id, depth, analysis_json, analyzed_at) VALUES (?, ?, ?, ?)`,
-      [
-        'g1',
-        12,
-        JSON.stringify({
-          whiteAccuracy: 94.2,
-          blackAccuracy: 86.5,
-          whiteAcpl: 11,
-          blackAcpl: 28,
-          whiteBlunders: 0,
-          blackBlunders: 2,
-          whiteMistakes: 1,
-          blackMistakes: 3,
-          style: { white: { brilliantMoves: 1 }, black: { brilliantMoves: 0 } },
-          opening: { eco: 'C50', name: 'Italian Game' },
-          moves: [{}, {}, {}, {}]
-        }),
-        '2026-01-02T00:00:00Z'
-      ]
-    )
+    raw.run(`INSERT INTO game_analyses(game_id, depth, analysis_json, analyzed_at) VALUES (?, ?, ?, ?)`, [
+      'g1',
+      12,
+      JSON.stringify({
+        whiteAccuracy: 94.2,
+        blackAccuracy: 86.5,
+        whiteAcpl: 11,
+        blackAcpl: 28,
+        whiteBlunders: 0,
+        blackBlunders: 2,
+        whiteMistakes: 1,
+        blackMistakes: 3,
+        style: { white: { brilliantMoves: 1 }, black: { brilliantMoves: 0 } },
+        opening: { eco: 'C50', name: 'Italian Game' },
+        moves: [{}, {}, {}, {}]
+      }),
+      '2026-01-02T00:00:00Z'
+    ])
 
     const summaries = db.getGameAnalysisSummaries(['g1'])
     const g1 = summaries.get('g1')

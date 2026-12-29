@@ -113,7 +113,8 @@ export const EVALUATE_POSITION_TOOL: OpenRouterToolDefinition = {
         },
         ply: {
           type: 'integer',
-          description: 'Half-move ply index inside game_id (0 = startpos, 1 = after 1.White, 2 = after 1...Black). Defaults to final position.'
+          description:
+            'Half-move ply index inside game_id (0 = startpos, 1 = after 1.White, 2 = after 1...Black). Defaults to final position.'
         },
         depth: {
           type: 'integer',
@@ -197,7 +198,8 @@ export const SEARCH_POSITION_TOOL: OpenRouterToolDefinition = {
         },
         moves: {
           type: 'string',
-          description: 'SAN move sequence from starting position, e.g. "1. e4 e5 2. Nf3 Nc6" (optional if `fen` is provided).'
+          description:
+            'SAN move sequence from starting position, e.g. "1. e4 e5 2. Nf3 Nc6" (optional if `fen` is provided).'
         },
         player_name: {
           type: 'string',
@@ -256,12 +258,7 @@ function clamp(value: number, min: number, max: number): number {
 
 function summarizeCriticalMoves(moves: MoveAnalysis[], limit = 12) {
   return [...moves]
-    .filter(
-      (m) =>
-        m.classification === 'blunder' ||
-        m.classification === 'mistake' ||
-        m.tags?.includes('brilliant')
-    )
+    .filter((m) => m.classification === 'blunder' || m.classification === 'mistake' || m.tags?.includes('brilliant'))
     .sort((a, b) => (b.winPercentDrop ?? 0) - (a.winPercentDrop ?? 0))
     .slice(0, limit)
     .map((m) => ({
@@ -741,9 +738,7 @@ export async function executeAssistantToolCall(
         throw new Error(`No followed player matched "${query}". Use run_sql on v_followed_players to list players.`)
       }
 
-      const exact = matches.find(
-        (p) => p.id === query || p.fideId === query || p.normalizedName === normQuery
-      )
+      const exact = matches.find((p) => p.id === query || p.fideId === query || p.normalizedName === normQuery)
       const player = exact ?? matches[0]
       const games = ctx.db.gamesForPlayer(player.id)
       const analyses = ctx.db.getGameAnalysesMap(games.map((g) => g.id))
@@ -801,7 +796,8 @@ export async function executeAssistantToolCall(
               sigma: pt.sigma
             }))
           },
-          otherMatchedCandidates: matches.length > 1 ? matches.slice(0, 5).map((m) => ({ id: m.id, name: m.name })) : [],
+          otherMatchedCandidates:
+            matches.length > 1 ? matches.slice(0, 5).map((m) => ({ id: m.id, name: m.name })) : [],
           coaching: {
             timeWindow: coach.timeWindow ?? window,
             isRecencyWeighted: (coach.timeWindow ?? window) === 'weighted',

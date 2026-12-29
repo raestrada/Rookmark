@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { buildExercisePlan, createExerciseProgress, extractExercises, extractLibraryExercises, recordExerciseResult } from './exercisePlan'
+import {
+  buildExercisePlan,
+  createExerciseProgress,
+  extractExercises,
+  extractLibraryExercises,
+  recordExerciseResult
+} from './exercisePlan'
 import type { FullGameAnalysis } from './analysis'
 import type { FollowedPlayer, Game, MoveAnalysis } from '../types'
 
@@ -99,7 +105,11 @@ const analysis = {
 
 describe('exercise plan', () => {
   it('extracts weaknesses and strengths from analyzed games', () => {
-    const exercises = extractExercises(player, [game], new Map([['g1', { depth: 12, analyzedAt: '2026-01-01T00:00:00Z', analysis }]]))
+    const exercises = extractExercises(
+      player,
+      [game],
+      new Map([['g1', { depth: 12, analyzedAt: '2026-01-01T00:00:00Z', analysis }]])
+    )
     expect(exercises.length).toBe(4)
     expect(exercises.some((exercise) => exercise.category === 'opening' && exercise.kind === 'weakness')).toBe(true)
     expect(exercises.some((exercise) => exercise.category === 'middlegame' && exercise.kind === 'strength')).toBe(true)
@@ -118,7 +128,11 @@ describe('exercise plan', () => {
   })
 
   it('builds a balanced plan across phases and kinds', () => {
-    const exercises = extractExercises(player, [game], new Map([['g1', { depth: 12, analyzedAt: '2026-01-01T00:00:00Z', analysis }]]))
+    const exercises = extractExercises(
+      player,
+      [game],
+      new Map([['g1', { depth: 12, analyzedAt: '2026-01-01T00:00:00Z', analysis }]])
+    )
     const progress = createExerciseProgress()
     const plan = buildExercisePlan(exercises, progress, 4)
     expect(plan).toHaveLength(4)
@@ -128,7 +142,11 @@ describe('exercise plan', () => {
   })
 
   it('updates spaced repetition progress and difficulty', () => {
-    const exercises = extractExercises(player, [game], new Map([['g1', { depth: 12, analyzedAt: '2026-01-01T00:00:00Z', analysis }]]))
+    const exercises = extractExercises(
+      player,
+      [game],
+      new Map([['g1', { depth: 12, analyzedAt: '2026-01-01T00:00:00Z', analysis }]])
+    )
     const progress = createExerciseProgress()
     const next = recordExerciseResult(progress, exercises[0], true)
     expect(next.entries[exercises[0].id]?.solved).toBe(1)

@@ -85,11 +85,7 @@ function parseDateTimestamp(raw: string | null | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-function scorePercentOf(
-  points: number | null,
-  rounds: number | null,
-  fallback: number | null
-): number | null {
+function scorePercentOf(points: number | null, rounds: number | null, fallback: number | null): number | null {
   if (points !== null && rounds !== null && rounds > 0) {
     return round1(clamp((points / rounds) * 100, 0, 100))
   }
@@ -115,7 +111,9 @@ export function buildTournamentProfile(tournaments: TournamentHistoryPoint[]): T
       const unstarted = isTournamentUnstarted(tournament)
       return {
         ...tournament,
-        scorePercent: unstarted ? null : scorePercentOf(tournament.points, tournament.totalRounds, tournament.scorePercent),
+        scorePercent: unstarted
+          ? null
+          : scorePercentOf(tournament.points, tournament.totalRounds, tournament.scorePercent),
         rankPercentile: unstarted ? null : rankPercentileOf(tournament.rank, tournament.playersCount)
       }
     })
@@ -136,8 +134,7 @@ export function buildTournamentProfile(tournaments: TournamentHistoryPoint[]): T
   )
   const totalPoints = weighted.reduce((sum, tournament) => sum + (tournament.points ?? 0), 0)
   const totalRounds = weighted.reduce((sum, tournament) => sum + (tournament.totalRounds ?? 0), 0)
-  const overallScorePercent =
-    totalRounds > 0 ? round1(clamp((totalPoints / totalRounds) * 100, 0, 100)) : null
+  const overallScorePercent = totalRounds > 0 ? round1(clamp((totalPoints / totalRounds) * 100, 0, 100)) : null
 
   const scorePercents = scored.map((tournament) => tournament.scorePercent as number)
   const averageScorePercent = average(scorePercents)
@@ -190,18 +187,15 @@ export function buildTournamentProfile(tournaments: TournamentHistoryPoint[]): T
         (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER)
     )[0] ?? null
 
-  const validTimestamps = startedResults
-    .map((t) => parseDateTimestamp(t.dateText))
-    .filter((ts) => ts > 0)
+  const validTimestamps = startedResults.map((t) => parseDateTimestamp(t.dateText)).filter((ts) => ts > 0)
   const validYears = validTimestamps.map((ts) => new Date(ts).getFullYear())
   const firstYear = validYears.length ? Math.min(...validYears) : null
   const lastYear = validYears.length ? Math.max(...validYears) : null
-  const yearsPlaying =
-    firstYear !== null && lastYear !== null ? Math.max(1, lastYear - firstYear + 1) : null
+  const yearsPlaying = firstYear !== null && lastYear !== null ? Math.max(1, lastYear - firstYear + 1) : null
   const spanYearsForAvg =
     validTimestamps.length >= 2
       ? Math.max(1, (Math.max(...validTimestamps) - Math.min(...validTimestamps)) / (365.25 * 86400 * 1000))
-      : yearsPlaying ?? 1
+      : (yearsPlaying ?? 1)
 
   const totalTournamentGames = startedResults.reduce((sum, t) => {
     const r = t.isFinal ? (t.totalRounds ?? t.currentRound ?? null) : (t.currentRound ?? null)
@@ -211,13 +205,9 @@ export function buildTournamentProfile(tournaments: TournamentHistoryPoint[]): T
   }, 0)
 
   const avgTournamentsPerYear =
-    startedResults.length > 0 && yearsPlaying !== null
-      ? round1(startedResults.length / spanYearsForAvg)
-      : null
+    startedResults.length > 0 && yearsPlaying !== null ? round1(startedResults.length / spanYearsForAvg) : null
   const avgGamesPerYear =
-    totalTournamentGames > 0 && yearsPlaying !== null
-      ? round1(totalTournamentGames / spanYearsForAvg)
-      : null
+    totalTournamentGames > 0 && yearsPlaying !== null ? round1(totalTournamentGames / spanYearsForAvg) : null
 
   // Opponent Elo estimation: direct opponentElo if present, else FIDE Rp - dp(p) inversion
   const fideDp = (scoreRatio: number): number => {

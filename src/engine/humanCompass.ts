@@ -12,13 +12,7 @@ import { normalizeFenKey } from './positionSearch'
 
 export type CompassIntent = 'balanced' | 'venom' | 'beauty' | 'anti_prep' | 'close_out'
 
-export const COMPASS_INTENT_ORDER: CompassIntent[] = [
-  'balanced',
-  'venom',
-  'beauty',
-  'anti_prep',
-  'close_out'
-]
+export const COMPASS_INTENT_ORDER: CompassIntent[] = ['balanced', 'venom', 'beauty', 'anti_prep', 'close_out']
 
 export const COMPASS_INTENT_LABELS: Record<
   CompassIntent,
@@ -334,13 +328,9 @@ export function buildCompassActorFromDbPlayer(params: {
   const bookIndex = indexCompassBookTree(tree)
 
   const conversionRate = profile.process.conversionRate
-  const needsConversionBrake =
-    profile.process.advantagedGames >= 2 && (conversionRate ?? 100) < 65
+  const needsConversionBrake = profile.process.advantagedGames >= 2 && (conversionRate ?? 100) < 65
 
-  const observedCeiling = Math.max(
-    profile.process.ceilingSfElo ?? 0,
-    profile.humanLens?.otbCeilingElo ?? 0
-  )
+  const observedCeiling = Math.max(profile.process.ceilingSfElo ?? 0, profile.humanLens?.otbCeilingElo ?? 0)
   const ceilingOtbElo = clamp(
     Math.round(Math.max(targetOtbElo, observedCeiling > 0 ? observedCeiling : targetOtbElo + 80)),
     650,
@@ -457,14 +447,14 @@ function getIntentWeights(intent: CompassIntent, handbrakeActive: boolean): Inte
   }
   switch (intent) {
     case 'venom':
-      return { venom: 0.52, playability: 0.20, beauty: 0.08, style: 0.10, antiPrep: 0.10 }
+      return { venom: 0.52, playability: 0.2, beauty: 0.08, style: 0.1, antiPrep: 0.1 }
     case 'beauty':
-      return { venom: 0.15, playability: 0.20, beauty: 0.45, style: 0.14, antiPrep: 0.06 }
+      return { venom: 0.15, playability: 0.2, beauty: 0.45, style: 0.14, antiPrep: 0.06 }
     case 'anti_prep':
-      return { venom: 0.18, playability: 0.16, beauty: 0.10, style: 0.10, antiPrep: 0.46 }
+      return { venom: 0.18, playability: 0.16, beauty: 0.1, style: 0.1, antiPrep: 0.46 }
     case 'balanced':
     default:
-      return { venom: 0.30, playability: 0.30, beauty: 0.16, style: 0.14, antiPrep: 0.10 }
+      return { venom: 0.3, playability: 0.3, beauty: 0.16, style: 0.14, antiPrep: 0.1 }
   }
 }
 
@@ -611,8 +601,12 @@ function buildReasons(params: {
     partsEs.push(`Saca a ${defenderProfile.name} de su repertorio registrado.`)
     partsEn.push(`Takes ${defenderProfile.name} out of their recorded repertoire.`)
   } else if (badges.includes('anti_module')) {
-    partsEs.push(`Desviación sana anti-módulo (solo ${Math.round(params.probOppRoot * 100)}% esperada a Elo ${defenderProfile.targetOtbElo}).`)
-    partsEn.push(`Sound anti-engine sideline (only ${Math.round(params.probOppRoot * 100)}% expected at Elo ${defenderProfile.targetOtbElo}).`)
+    partsEs.push(
+      `Desviación sana anti-módulo (solo ${Math.round(params.probOppRoot * 100)}% esperada a Elo ${defenderProfile.targetOtbElo}).`
+    )
+    partsEn.push(
+      `Sound anti-engine sideline (only ${Math.round(params.probOppRoot * 100)}% expected at Elo ${defenderProfile.targetOtbElo}).`
+    )
   }
 
   if (badges.includes('venom') && oppBestReplySan && oppBestDefenseProb !== null) {
@@ -624,8 +618,12 @@ function buildReasons(params: {
       `Venom +${round1(practicalVenom)}%: the defense ${oppBestReplySan} is only found ${defPct}% of the time at Elo ${defenderProfile.targetOtbElo}.`
     )
   } else if (badges.includes('venom')) {
-    partsEs.push(`Presión práctica +${round1(practicalVenom)}% sobre la eval. de Stockfish (${round1(humanWinPct)}% esperado humano).`)
-    partsEn.push(`Practical pressure +${round1(practicalVenom)}% above Stockfish eval (${round1(humanWinPct)}% human expected score).`)
+    partsEs.push(
+      `Presión práctica +${round1(practicalVenom)}% sobre la eval. de Stockfish (${round1(humanWinPct)}% esperado humano).`
+    )
+    partsEn.push(
+      `Practical pressure +${round1(practicalVenom)}% above Stockfish eval (${round1(humanWinPct)}% human expected score).`
+    )
   }
 
   if (badges.includes('fragile') && ourFollowUpSan && ourFollowUpProb !== null) {
@@ -634,10 +632,16 @@ function buildReasons(params: {
   }
 
   if (badges.includes('mature')) {
-    partsEs.push(`Jugada madura: ${Math.round(prob1200 * 100)}% en 1200 → ${Math.round(prob2450 * 100)}% en 2450 (${round1(maturityRatio)}x).`)
-    partsEn.push(`Mature move: ${Math.round(prob1200 * 100)}% at 1200 → ${Math.round(prob2450 * 100)}% at 2450 (${round1(maturityRatio)}x).`)
+    partsEs.push(
+      `Jugada madura: ${Math.round(prob1200 * 100)}% en 1200 → ${Math.round(prob2450 * 100)}% en 2450 (${round1(maturityRatio)}x).`
+    )
+    partsEn.push(
+      `Mature move: ${Math.round(prob1200 * 100)}% at 1200 → ${Math.round(prob2450 * 100)}% at 2450 (${round1(maturityRatio)}x).`
+    )
   } else if (badges.includes('creative')) {
-    partsEs.push(`Sorpresa estética sana (${Math.round(prob1200 * 100)}% en 1200, ${round1(meta.winDropPct)}% caída SF).`)
+    partsEs.push(
+      `Sorpresa estética sana (${Math.round(prob1200 * 100)}% en 1200, ${round1(meta.winDropPct)}% caída SF).`
+    )
     partsEn.push(`Sound creative idea (${Math.round(prob1200 * 100)}% at 1200, ${round1(meta.winDropPct)}% SF drop).`)
   }
 
@@ -648,11 +652,19 @@ function buildReasons(params: {
 
   if (partsEs.length === 0) {
     if (meta.sfRank === 1) {
-      partsEs.push(`Mejor jugada de Stockfish (${meta.sfEvalLabel}); ${round1(humanDrawPct)}% tablas humanas y ${Math.round(probSelf * 100)}% natural para ti.`)
-      partsEn.push(`Top Stockfish choice (${meta.sfEvalLabel}); ${round1(humanDrawPct)}% human draw rate and ${Math.round(probSelf * 100)}% natural for you.`)
+      partsEs.push(
+        `Mejor jugada de Stockfish (${meta.sfEvalLabel}); ${round1(humanDrawPct)}% tablas humanas y ${Math.round(probSelf * 100)}% natural para ti.`
+      )
+      partsEn.push(
+        `Top Stockfish choice (${meta.sfEvalLabel}); ${round1(humanDrawPct)}% human draw rate and ${Math.round(probSelf * 100)}% natural for you.`
+      )
     } else {
-      partsEs.push(`Alternativa segura (−${round1(meta.winDropPct)}% Win SF) con ${round1(humanWinPct)}% esperado humano vs Elo ${defenderProfile.targetOtbElo}.`)
-      partsEn.push(`Sound alternative (−${round1(meta.winDropPct)}% SF Win) with ${round1(humanWinPct)}% human score vs Elo ${defenderProfile.targetOtbElo}.`)
+      partsEs.push(
+        `Alternativa segura (−${round1(meta.winDropPct)}% Win SF) con ${round1(humanWinPct)}% esperado humano vs Elo ${defenderProfile.targetOtbElo}.`
+      )
+      partsEn.push(
+        `Sound alternative (−${round1(meta.winDropPct)}% SF Win) with ${round1(humanWinPct)}% human score vs Elo ${defenderProfile.targetOtbElo}.`
+      )
     }
   }
 
@@ -703,8 +715,7 @@ export async function evaluateHumanCompassPosition(params: {
   const bestCpWhite = lineToWhite(sortedLines[0], fen)
   const bestSfWinPct = turn === 'w' ? sfWinPercentWhite(bestCpWhite) : 100 - sfWinPercentWhite(bestCpWhite)
   const moverCpBefore = turn === 'w' ? bestCpWhite : -bestCpWhite
-  const handbrakeRecommended =
-    moverCpBefore >= 180 && (moverProfile.needsConversionBrake || intent === 'close_out')
+  const handbrakeRecommended = moverCpBefore >= 180 && (moverProfile.needsConversionBrake || intent === 'close_out')
   const baseMaxDrop = COMPASS_INTENT_LABELS[intent].maxWinDropPct
   const effectiveMaxWinDropPct =
     handbrakeRecommended && intent === 'balanced' ? Math.min(baseMaxDrop, 2.0) : baseMaxDrop
@@ -756,8 +767,7 @@ export async function evaluateHumanCompassPosition(params: {
     const moverCpAfter = turn === 'w' ? sfEvalWhiteCp : -sfEvalWhiteCp
     const sfRank = parsed.length + 1
     const throwsClearLead = moverCpBefore >= 180 && moverCpAfter < 85
-    const inSafeCorridor =
-      sfRank === 1 || (winDropPct <= effectiveMaxWinDropPct && !throwsClearLead)
+    const inSafeCorridor = sfRank === 1 || (winDropPct <= effectiveMaxWinDropPct && !throwsClearLead)
 
     parsed.push({
       uci: firstUci,
@@ -863,9 +873,7 @@ export async function evaluateHumanCompassPosition(params: {
 
   const rootFenKey = normalizeFenKey(fen)
   const oppMovesAtRoot =
-    defenderProfile.bookPositionsCount > 0 && ply <= 24
-      ? defenderProfile.bookIndex.get(rootFenKey) ?? []
-      : []
+    defenderProfile.bookPositionsCount > 0 && ply <= 24 ? (defenderProfile.bookIndex.get(rootFenKey) ?? []) : []
 
   const weights = getIntentWeights(intent, handbrakeRecommended)
   const rawCandidates: CompassCandidate[] = []
@@ -978,10 +986,8 @@ export async function evaluateHumanCompassPosition(params: {
       100
     )
 
-    const isMature =
-      meta.inSafeCorridor && meta.winDropPct <= 3.0 && prob2450 >= 0.18 && maturityRatio >= 2.2
-    const isCreative =
-      meta.inSafeCorridor && meta.winDropPct <= 2.5 && prob1200 <= 0.08 && !isFragile
+    const isMature = meta.inSafeCorridor && meta.winDropPct <= 3.0 && prob2450 >= 0.18 && maturityRatio >= 2.2
+    const isCreative = meta.inSafeCorridor && meta.winDropPct <= 2.5 && prob1200 <= 0.08 && !isFragile
 
     const beautyScore = clamp(
       round1(
@@ -1259,7 +1265,7 @@ function computeMoveDifficulty(move: MoveAnalysis, insight: HumanMoveInsight | u
     insight.policyEntropy1600 !== null && insight.policyEntropy1600 !== undefined
       ? clamp(insight.policyEntropy1600, 0, 1)
       : 0.45
-  return round1(100 * clamp(0.55 * invisibility + 0.25 * entropy + 0.20 * invisibility * gapTerm, 0, 1))
+  return round1(100 * clamp(0.55 * invisibility + 0.25 * entropy + 0.2 * invisibility * gapTerm, 0, 1))
 }
 
 function deriveGameStyleLabel(m: {
@@ -1427,7 +1433,7 @@ function buildSideMetrics(params: {
       diffCount += 1
       pb.diffs.push(moveDiff)
 
-      if (ins.probAt1600 >= 0.20) intuitiveHits += 1
+      if (ins.probAt1600 >= 0.2) intuitiveHits += 1
 
       if (ins.humanWinDelta !== null && ins.humanWinDelta !== undefined) {
         ownExpectedPtsDelta += ins.humanWinDelta / 100
@@ -1812,8 +1818,7 @@ function buildExecutiveSummary(
   const totalUnforced = white.unforcedErrors + black.unforcedErrors
   const totalInduced = white.inducedErrors + black.inducedErrors
   if (white.missedHandbrakes > 0 || black.missedHandbrakes > 0) {
-    const whoEs =
-      white.missedHandbrakes >= black.missedHandbrakes ? wShort : bShort
+    const whoEs = white.missedHandbrakes >= black.missedHandbrakes ? wShort : bShort
     const count = Math.max(white.missedHandbrakes, black.missedHandbrakes)
     partsEs.push(
       `El cierre fue decisivo: ${whoEs} dejó pasar ${count} momento${count === 1 ? '' : 's'} de freno de mano con ventaja clara.`
@@ -1832,9 +1837,7 @@ function buildExecutiveSummary(
     partsEs.push(
       `Los errores no forzados (${totalUnforced} en posiciones manejables) pesaron más que la dificultad táctica.`
     )
-    partsEn.push(
-      `Unforced slips (${totalUnforced} in manageable positions) outweighed tactical difficulty.`
-    )
+    partsEn.push(`Unforced slips (${totalUnforced} in manageable positions) outweighed tactical difficulty.`)
   }
 
   // Rescued decisions note

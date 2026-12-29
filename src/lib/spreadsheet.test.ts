@@ -61,7 +61,12 @@ describe('parseSpreadsheetBuffer', () => {
   })
 
   it('returns no players for an unrelated spreadsheet', () => {
-    const buffer = workbookBuffer({ Sheet1: [['foo', 'bar'], [1, 2]] })
+    const buffer = workbookBuffer({
+      Sheet1: [
+        ['foo', 'bar'],
+        [1, 2]
+      ]
+    })
     expect(parseSpreadsheetBuffer(buffer).players).toHaveLength(0)
   })
 

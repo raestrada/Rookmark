@@ -6,10 +6,8 @@ const USERINFO_ENDPOINT = 'https://www.googleapis.com/oauth2/v3/userinfo'
 export const GOOGLE_DRIVE_CLIENT_ID_KEY = 'rookmark.google_drive.client_id'
 export const GOOGLE_DRIVE_SESSION_KEY = 'rookmark.google_drive.session.v1'
 /** Public web OAuth client for rookmark.app. Safe to ship in the bundle. */
-export const DEFAULT_GOOGLE_DRIVE_CLIENT_ID =
-  '925447738867-phj3sikae9litdtflds8coddevhmfmad.apps.googleusercontent.com'
-export const GOOGLE_DRIVE_SCOPES =
-  'openid email profile https://www.googleapis.com/auth/drive.file'
+export const DEFAULT_GOOGLE_DRIVE_CLIENT_ID = '925447738867-phj3sikae9litdtflds8coddevhmfmad.apps.googleusercontent.com'
+export const GOOGLE_DRIVE_SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file'
 
 export interface GoogleAccessToken {
   accessToken: string
@@ -128,9 +126,7 @@ export function loadGoogleIdentityServices(): Promise<void> {
   if (identityPromise) return identityPromise
 
   identityPromise = new Promise<void>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(
-      `script[src="${GOOGLE_IDENTITY_SCRIPT}"]`
-    )
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${GOOGLE_IDENTITY_SCRIPT}"]`)
     const script = existing ?? document.createElement('script')
     script.src = GOOGLE_IDENTITY_SCRIPT
     script.async = true
@@ -158,11 +154,7 @@ export async function requestGoogleAccessToken(clientId: string): Promise<Google
       scope: GOOGLE_DRIVE_SCOPES,
       callback: (response) => {
         if (response.error || !response.access_token) {
-          reject(
-            new Error(
-              response.error_description || response.error || 'google-drive-auth-failed'
-            )
-          )
+          reject(new Error(response.error_description || response.error || 'google-drive-auth-failed'))
           return
         }
         resolve({
@@ -191,11 +183,7 @@ export async function fetchGoogleAccountEmail(token: GoogleAccessToken): Promise
   return data.email ?? null
 }
 
-async function driveFetch(
-  url: string,
-  token: GoogleAccessToken,
-  init?: RequestInit
-): Promise<Response> {
+async function driveFetch(url: string, token: GoogleAccessToken, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers)
   headers.set('Authorization', `Bearer ${token.accessToken}`)
   const response = await fetch(url, { ...init, headers })
@@ -213,16 +201,12 @@ async function driveFetch(
 }
 
 export function buildBackupFilename(date = new Date()): string {
-  const stamp = date
-    .toISOString()
-    .replace(/[:.]/g, '-')
-    .replace('T', '-')
-    .slice(0, 19)
+  const stamp = date.toISOString().replace(/[:.]/g, '-').replace('T', '-').slice(0, 19)
   return `rookmark-backup-${stamp}.sqlite`
 }
 
 export function buildBackupQuery(folderId?: string): string {
-  const parts = ["trashed=false", "appProperties has { key='rookmarkBackup' and value='1' }"]
+  const parts = ['trashed=false', "appProperties has { key='rookmarkBackup' and value='1' }"]
   if (folderId) parts.push(`'${folderId}' in parents`)
   return parts.join(' and ')
 }
@@ -276,14 +260,10 @@ async function createFolder(
  *   Rookmark/
  *     Backups/
  */
-export async function ensureRookmarkBackupFolder(
-  token: GoogleAccessToken
-): Promise<DriveBackupFolder> {
-  const root =
-    (await findFolder(token, 'root')) ?? (await createFolder(token, 'Rookmark', 'root'))
+export async function ensureRookmarkBackupFolder(token: GoogleAccessToken): Promise<DriveBackupFolder> {
+  const root = (await findFolder(token, 'root')) ?? (await createFolder(token, 'Rookmark', 'root'))
   const backups =
-    (await findFolder(token, 'backups', root.id)) ??
-    (await createFolder(token, 'Backups', 'backups', root.id))
+    (await findFolder(token, 'backups', root.id)) ?? (await createFolder(token, 'Backups', 'backups', root.id))
   return {
     rootId: root.id,
     backupsId: backups.id,
@@ -291,10 +271,7 @@ export async function ensureRookmarkBackupFolder(
   }
 }
 
-export async function listRookmarkBackups(
-  token: GoogleAccessToken,
-  folderId?: string
-): Promise<DriveBackupFile[]> {
+export async function listRookmarkBackups(token: GoogleAccessToken, folderId?: string): Promise<DriveBackupFile[]> {
   const files: DriveBackupFile[] = []
   let pageToken: string | null = null
   do {
@@ -325,10 +302,7 @@ export async function listRookmarkBackups(
   return files
 }
 
-export async function deleteRookmarkBackup(
-  token: GoogleAccessToken,
-  fileId: string
-): Promise<void> {
+export async function deleteRookmarkBackup(token: GoogleAccessToken, fileId: string): Promise<void> {
   await driveFetch(`${DRIVE_FILES_ENDPOINT}/${encodeURIComponent(fileId)}`, token, {
     method: 'DELETE'
   })
@@ -386,13 +360,7 @@ export async function uploadRookmarkBackup(
   }
 }
 
-export async function downloadRookmarkBackup(
-  token: GoogleAccessToken,
-  fileId: string
-): Promise<Uint8Array> {
-  const response = await driveFetch(
-    `${DRIVE_FILES_ENDPOINT}/${encodeURIComponent(fileId)}?alt=media`,
-    token
-  )
+export async function downloadRookmarkBackup(token: GoogleAccessToken, fileId: string): Promise<Uint8Array> {
+  const response = await driveFetch(`${DRIVE_FILES_ENDPOINT}/${encodeURIComponent(fileId)}?alt=media`, token)
   return new Uint8Array(await response.arrayBuffer())
 }

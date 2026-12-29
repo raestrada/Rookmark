@@ -196,11 +196,7 @@ export function GoogleDriveBackup() {
           setEmail(null)
           setFolder(null)
           setBackups([])
-          setError(
-            isEs
-              ? 'La sesión de Google expiró. Vuelve a conectar.'
-              : 'Your Google session expired. Reconnect.'
-          )
+          setError(isEs ? 'La sesión de Google expiró. Vuelve a conectar.' : 'Your Google session expired. Reconnect.')
         }
       })()
     }, delay)
@@ -250,10 +246,7 @@ export function GoogleDriveBackup() {
       const nextFolder = await ensureRookmarkBackupFolder(nextToken)
       setFolder(nextFolder)
       await loadBackups(nextToken, nextFolder.backupsId)
-      showToast(
-        isEs ? 'Google Drive conectado correctamente.' : 'Google Drive connected successfully.',
-        'success'
-      )
+      showToast(isEs ? 'Google Drive conectado correctamente.' : 'Google Drive connected successfully.', 'success')
     } catch (reason) {
       handleError(reason)
     } finally {
@@ -279,18 +272,11 @@ export function GoogleDriveBackup() {
       const targetFolder = folder ?? (await ensureRookmarkBackupFolder(token))
       if (!folder) setFolder(targetFolder)
       const bytes = db.backup()
-      const file = await uploadRookmarkBackup(
-        token,
-        bytes,
-        buildBackupFilename(),
-        targetFolder.backupsId
-      )
+      const file = await uploadRookmarkBackup(token, bytes, buildBackupFilename(), targetFolder.backupsId)
       setBackups((current) => [file, ...current.filter((item) => item.id !== file.id)])
       backupPager.setPage(1)
       showToast(
-        isEs
-          ? `Copia subida a Google Drive: ${file.name}`
-          : `Backup uploaded to Google Drive: ${file.name}`,
+        isEs ? `Copia subida a Google Drive: ${file.name}` : `Backup uploaded to Google Drive: ${file.name}`,
         'success'
       )
     } catch (reason) {
@@ -319,10 +305,7 @@ export function GoogleDriveBackup() {
       const bytes = await downloadRookmarkBackup(token, file.id)
       if (!bytes.length) throw new Error('empty-backup')
       await db.restore(bytes)
-      showToast(
-        isEs ? 'Copia restaurada desde Google Drive.' : 'Backup restored from Google Drive.',
-        'success'
-      )
+      showToast(isEs ? 'Copia restaurada desde Google Drive.' : 'Backup restored from Google Drive.', 'success')
       refresh()
     } catch (reason) {
       handleError(reason)
@@ -348,10 +331,7 @@ export function GoogleDriveBackup() {
     try {
       await deleteRookmarkBackup(token, file.id)
       setBackups((current) => current.filter((item) => item.id !== file.id))
-      showToast(
-        isEs ? `Copia eliminada de Drive: ${file.name}` : `Backup deleted from Drive: ${file.name}`,
-        'success'
-      )
+      showToast(isEs ? `Copia eliminada de Drive: ${file.name}` : `Backup deleted from Drive: ${file.name}`, 'success')
     } catch (reason) {
       handleError(reason)
     } finally {
@@ -453,7 +433,7 @@ export function GoogleDriveBackup() {
             <strong>{connected ? (isEs ? 'Conectado' : 'Connected') : isEs ? 'Sin conectar' : 'Not connected'}</strong>
             <small>
               {connected
-                ? email ?? (isEs ? 'Cuenta de Google autorizada' : 'Authorized Google account')
+                ? (email ?? (isEs ? 'Cuenta de Google autorizada' : 'Authorized Google account'))
                 : isEs
                   ? 'Conecta tu cuenta para subir o restaurar copias.'
                   : 'Connect your account to upload or restore backups.'}
@@ -479,16 +459,8 @@ export function GoogleDriveBackup() {
               onClick={connect}
               disabled={busy !== null}
             >
-              {busy === 'connect' ? (
-                <LoaderCircle size={15} className="spin" />
-              ) : (
-                <Cloud size={15} />
-              )}
-              {busy === 'connect'
-                ? busyLabel('connect')
-                : isEs
-                  ? 'Conectar con Google'
-                  : 'Connect Google'}
+              {busy === 'connect' ? <LoaderCircle size={15} className="spin" /> : <Cloud size={15} />}
+              {busy === 'connect' ? busyLabel('connect') : isEs ? 'Conectar con Google' : 'Connect Google'}
             </button>
           )}
         </div>
@@ -512,11 +484,7 @@ export function GoogleDriveBackup() {
             disabled={!connected || busy !== null || backups.length === 0}
           >
             {busy === 'restore' ? <LoaderCircle size={15} className="spin" /> : <CloudDownload size={15} />}
-            {busy === 'restore'
-              ? busyLabel('restore')
-              : isEs
-                ? 'Restaurar última copia'
-                : 'Restore latest backup'}
+            {busy === 'restore' ? busyLabel('restore') : isEs ? 'Restaurar última copia' : 'Restore latest backup'}
           </button>
           <button
             type="button"
@@ -528,12 +496,7 @@ export function GoogleDriveBackup() {
             {busy === 'list' ? busyLabel('list') : isEs ? 'Actualizar lista' : 'Refresh list'}
           </button>
           {connected && folder ? (
-            <a
-              className="button button--ghost button--sm"
-              href={folder.backupsUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
+            <a className="button button--ghost button--sm" href={folder.backupsUrl} target="_blank" rel="noreferrer">
               <FolderOpen size={15} />
               {isEs ? 'Abrir carpeta' : 'Open folder'}
             </a>
@@ -585,11 +548,7 @@ export function GoogleDriveBackup() {
                     onClick={() => void deleteBackup(file)}
                     disabled={busy !== null}
                   >
-                    {busy === 'delete' ? (
-                      <LoaderCircle size={13} className="spin" />
-                    ) : (
-                      <Trash2 size={13} />
-                    )}
+                    {busy === 'delete' ? <LoaderCircle size={13} className="spin" /> : <Trash2 size={13} />}
                     {isEs ? 'Eliminar' : 'Delete'}
                   </button>
                 </div>
@@ -653,8 +612,7 @@ export function GoogleDriveBackup() {
           target="_blank"
           rel="noreferrer"
         >
-          {isEs ? 'Abrir Google Cloud Console' : 'Open Google Cloud Console'}{' '}
-          <ExternalLink size={13} />
+          {isEs ? 'Abrir Google Cloud Console' : 'Open Google Cloud Console'} <ExternalLink size={13} />
         </a>
       </details>
     </section>

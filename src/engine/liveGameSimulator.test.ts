@@ -5,6 +5,7 @@ import {
   buildPlayerSimModel,
   buildSimulatedPgn,
   computeContextualBlunderProb,
+  computeEffectiveMaiaQueryElo,
   computeSeriesScore,
   cpToWinPercent,
   runLiveMonteCarloProjection,
@@ -80,7 +81,16 @@ describe('liveGameSimulator', () => {
       p,
       games,
       new Map(),
-      { fideId: '12345678', name: p.name, federation: 'CHI', birthYear: 2007, standard: 1480, rapid: 1430, blitz: 1420, updatedAt: '2026-01-01' },
+      {
+        fideId: '12345678',
+        name: p.name,
+        federation: 'CHI',
+        birthYear: 2007,
+        standard: 1480,
+        rapid: 1430,
+        blitz: 1420,
+        updatedAt: '2026-01-01'
+      },
       'w',
       true
     )
@@ -116,7 +126,16 @@ describe('liveGameSimulator', () => {
       makePlayer('gm', 'GM Elite'),
       [],
       new Map(),
-      { fideId: '1', name: 'GM Elite', federation: 'CHI', birthYear: 1998, standard: 2650, rapid: null, blitz: null, updatedAt: '2026-01-01' },
+      {
+        fideId: '1',
+        name: 'GM Elite',
+        federation: 'CHI',
+        birthYear: 1998,
+        standard: 2650,
+        rapid: null,
+        blitz: null,
+        updatedAt: '2026-01-01'
+      },
       'w',
       false
     )
@@ -124,7 +143,16 @@ describe('liveGameSimulator', () => {
       makePlayer('am', 'Club Amateur'),
       [],
       new Map(),
-      { fideId: '2', name: 'Club Amateur', federation: 'CHI', birthYear: 2012, standard: 1250, rapid: null, blitz: null, updatedAt: '2026-01-01' },
+      {
+        fideId: '2',
+        name: 'Club Amateur',
+        federation: 'CHI',
+        birthYear: 2012,
+        standard: 1250,
+        rapid: null,
+        blitz: null,
+        updatedAt: '2026-01-01'
+      },
       'w',
       false
     )
@@ -332,7 +360,16 @@ describe('liveGameSimulator', () => {
       p,
       [g],
       new Map(),
-      { fideId: '12345678', name: p.name, federation: 'CHI', birthYear: 2008, standard: 1450, rapid: null, blitz: null, updatedAt: '2026-12-20' },
+      {
+        fideId: '12345678',
+        name: p.name,
+        federation: 'CHI',
+        birthYear: 2008,
+        standard: 1450,
+        rapid: null,
+        blitz: null,
+        updatedAt: '2026-12-20'
+      },
       'w',
       true
     )
@@ -378,7 +415,16 @@ describe('liveGameSimulator', () => {
       makePlayer('hi', 'Strong Player'),
       [],
       new Map(),
-      { fideId: '99', name: 'Strong Player', federation: 'CHI', birthYear: 2005, standard: 2200, rapid: null, blitz: null, updatedAt: '2026-12-20' },
+      {
+        fideId: '99',
+        name: 'Strong Player',
+        federation: 'CHI',
+        birthYear: 2005,
+        standard: 2200,
+        rapid: null,
+        blitz: null,
+        updatedAt: '2026-12-20'
+      },
       'w',
       true
     )
@@ -437,5 +483,200 @@ describe('liveGameSimulator', () => {
 
     expect(proj.whiteWinPct + proj.drawPct + proj.blackWinPct).toBe(100)
     expect(proj.whiteWinPct).toBeGreaterThan(50)
+  })
+
+  it('uses safe Book24 in sparring mode (N>=2) and keeps calibrated M3d book-free', () => {
+    const p = makePlayer('p-book', 'Rivera, Alex')
+    const g1 = makeGame('gb1', 'Rivera, Alex', 'Rival 1', '1. d4 d5 2. Bf4 Nf6 1-0', '1-0')
+    const g2 = makeGame('gb2', 'Rivera, Alex', 'Rival 2', '1. d4 Nf6 2. Bf4 d5 1-0', '1-0')
+    const model = buildPlayerSimModel(p, [g1, g2], new Map(), null, 'w', true)
+    const evalSafe: EngineEvaluation = {
+      depth: 8,
+      bestMove: 'e2e4',
+      lines: [
+        { multipv: 1, depth: 8, scoreType: 'cp', score: 35, pv: ['e2e4'] },
+        { multipv: 2, depth: 8, scoreType: 'cp', score: 25, pv: ['d2d4'] }
+      ]
+    }
+    const maiaMock = {
+      moves: [
+        { index: 0, uci: 'e2e4', san: 'e4', from: 'e2', to: 'e4', prob: 0.6 },
+        { index: 1, uci: 'd2d4', san: 'd4', from: 'd2', to: 'd4', prob: 0.4 }
+      ],
+      wdlWhite: { whiteWin: 0.4, draw: 0.3, blackWin: 0.3 }
+    }
+
+    const sparringMove = selectHumanMove({
+      chess: new Chess(),
+      fen: new Chess().fen(),
+      ply: 0,
+      model,
+      evaluation: evalSafe,
+      remainingClockSec: 600,
+      initialClockSec: 900,
+      maia: maiaMock,
+      maiaMode: true,
+      maiaProfile: 'sparring',
+      rng: () => 0.1
+    })
+    expect(sparringMove.source).toBe('book')
+    expect(sparringMove.san).toBe('d4')
+    expect(sparringMove.reasonEs).toContain('Sparring')
+
+    const calibratedMove = selectHumanMove({
+      chess: new Chess(),
+      fen: new Chess().fen(),
+      ply: 0,
+      model,
+      evaluation: evalSafe,
+      remainingClockSec: 600,
+      initialClockSec: 900,
+      maia: maiaMock,
+      maiaMode: true,
+      maiaProfile: 'calibrated',
+      rng: () => 0.1
+    })
+    expect(calibratedMove.source).toBe('maia')
+    expect(calibratedMove.reasonEs).toContain('M3d')
+  })
+
+  it('filters out unsafe Book24 moves (>8% winDrop) in sparring mode and falls back to Maia', () => {
+    const p = makePlayer('p-unsafebook', 'Rivera, Alex')
+    const g1 = makeGame('gu1', 'Rivera, Alex', 'Rival 1', '1. f3 e5 2. g4 Qh4# 0-1', '0-1')
+    const g2 = makeGame('gu2', 'Rivera, Alex', 'Rival 2', '1. f3 d5 2. e4 dxe4 0-1', '0-1')
+    const model = buildPlayerSimModel(p, [g1, g2], new Map(), null, 'w', true)
+    const evalBlunder: EngineEvaluation = {
+      depth: 8,
+      bestMove: 'e2e4',
+      lines: [
+        { multipv: 1, depth: 8, scoreType: 'cp', score: 35, pv: ['e2e4'] },
+        { multipv: 2, depth: 8, scoreType: 'cp', score: -180, pv: ['f2f3'] }
+      ]
+    }
+    const move = selectHumanMove({
+      chess: new Chess(),
+      fen: new Chess().fen(),
+      ply: 0,
+      model,
+      evaluation: evalBlunder,
+      remainingClockSec: 600,
+      initialClockSec: 900,
+      maia: {
+        moves: [
+          { index: 0, uci: 'e2e4', san: 'e4', from: 'e2', to: 'e4', prob: 0.7 },
+          { index: 1, uci: 'd2d4', san: 'd4', from: 'd2', to: 'd4', prob: 0.3 }
+        ],
+        wdlWhite: { whiteWin: 0.4, draw: 0.3, blackWin: 0.3 }
+      },
+      maiaMode: true,
+      maiaProfile: 'sparring',
+      rng: () => 0.1
+    })
+    expect(move.source).toBe('maia')
+    expect(move.san).not.toBe('f3')
+  })
+
+  it('steers safe-corridor probabilities by style/archetype in sparring mode without boosting blunders', () => {
+    const model = buildPlayerSimModel(makePlayer('atk', 'Attacker'), [], new Map(), null, 'w', true)
+    model.archetypeId = 'attacker'
+    model.archetypeLabel = 'Atacante dinámico'
+    model.archetypeConfidence = 'high'
+    model.schoolId = 'romantic'
+    model.style = { aggressiveness: 95, tactical: 95, positional: 20, prophylaxis: 15, endgame: 30 }
+
+    // Position with a safe capture/check (Bxf7+) or quiet move (h3) and a huge blunder (Qh5 -> wait, pick valid moves)
+    const fen = 'r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 4 7'
+    const evalMock: EngineEvaluation = {
+      depth: 8,
+      bestMove: 'h2h3',
+      lines: [
+        { multipv: 1, depth: 8, scoreType: 'cp', score: 30, pv: ['h2h3'] }, // quiet best
+        { multipv: 2, depth: 8, scoreType: 'cp', score: 22, pv: ['c4f7'] }, // safe check+capture (for test mock)
+        { multipv: 3, depth: 8, scoreType: 'cp', score: -450, pv: ['d1e2'] } // mocked severe blunder
+      ]
+    }
+    const maiaMock = {
+      moves: [
+        { index: 0, uci: 'h2h3', san: 'h3', from: 'h2', to: 'h3', prob: 0.34 },
+        { index: 1, uci: 'c4f7', san: 'Bxf7+', from: 'c4', to: 'f7', prob: 0.34 },
+        { index: 2, uci: 'd1e2', san: 'Qe2', from: 'd1', to: 'e2', prob: 0.32 }
+      ],
+      wdlWhite: { whiteWin: 0.36, draw: 0.34, blackWin: 0.3 }
+    }
+
+    const sparringRes = selectHumanMove({
+      chess: new Chess(fen),
+      fen,
+      ply: 20,
+      model,
+      evaluation: evalMock,
+      remainingClockSec: 600,
+      initialClockSec: 900,
+      maia: maiaMock,
+      maiaMode: true,
+      maiaProfile: 'sparring',
+      rng: () => 0.5
+    })
+    const calibratedRes = selectHumanMove({
+      chess: new Chess(fen),
+      fen,
+      ply: 20,
+      model,
+      evaluation: evalMock,
+      remainingClockSec: 600,
+      initialClockSec: 900,
+      maia: maiaMock,
+      maiaMode: true,
+      maiaProfile: 'calibrated',
+      rng: () => 0.5
+    })
+
+    const spSharp = sparringRes.candidates.find((c) => c.uci === 'c4f7')!.prob
+    const calSharp = calibratedRes.candidates.find((c) => c.uci === 'c4f7')!.prob
+    const spBlunder = sparringRes.candidates.find((c) => c.uci === 'd1e2')!.prob
+    const calBlunder = calibratedRes.candidates.find((c) => c.uci === 'd1e2')!.prob
+    expect(spSharp).toBeGreaterThan(calSharp)
+    expect(spBlunder).toBeLessThanOrEqual(calBlunder)
+  })
+
+  it('lowers Maia query Elo under contextual fragility in sparring mode and stays pinned in calibrated mode', () => {
+    const model = buildPlayerSimModel(makePlayer('frag', 'Fragile'), [], new Map(), null, 'w', true)
+    model.maiaElo = 1550
+    model.maiaCeilingElo = 1850
+    model.needsConversionBrake = true
+    model.blunderAnatomy = {
+      total: 10,
+      byPhase: { opening: 1, middlegame: 8, endgame: 1 },
+      byContext: { winning: 7, equal: 2, losing: 1 }
+    }
+
+    const spCalm = computeEffectiveMaiaQueryElo({
+      model,
+      phase: 'opening',
+      moverCpBefore: 0,
+      timePressure: false,
+      maiaProfile: 'sparring'
+    })
+    const spVuln = computeEffectiveMaiaQueryElo({
+      model,
+      phase: 'middlegame',
+      moverCpBefore: 240,
+      timePressure: true,
+      maiaProfile: 'sparring'
+    })
+    const calVuln = computeEffectiveMaiaQueryElo({
+      model,
+      phase: 'middlegame',
+      moverCpBefore: 240,
+      timePressure: true,
+      maiaProfile: 'calibrated'
+    })
+
+    expect(spCalm.queryElo).toBe(1850)
+    expect(spVuln.fragility).toBeGreaterThan(0.7)
+    expect(spVuln.queryElo).toBeLessThan(spCalm.queryElo)
+    expect(spVuln.queryElo).toBeLessThanOrEqual(1550)
+    expect(calVuln.queryElo).toBe(1850)
+    expect(calVuln.fragility).toBe(0)
   })
 })

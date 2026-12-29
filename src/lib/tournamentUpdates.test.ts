@@ -8,9 +8,7 @@ import {
 
 describe('chessResultsTnrFromTournament', () => {
   it('reads the tournament number from the source key', () => {
-    expect(
-      chessResultsTnrFromTournament({ sourceKey: 'chess-results-tnr-1487544', sourceUrl: null })
-    ).toBe('1487544')
+    expect(chessResultsTnrFromTournament({ sourceKey: 'chess-results-tnr-1487544', sourceUrl: null })).toBe('1487544')
   })
 
   it('falls back to the source URL', () => {
@@ -82,11 +80,7 @@ function createStore() {
       savedPairings.push(round)
       return 1
     },
-    async pruneTournamentSnapshots(
-      _tournamentId: string,
-      rounds: number[],
-      pairingRounds: number[] = []
-    ) {
+    async pruneTournamentSnapshots(_tournamentId: string, rounds: number[], pairingRounds: number[] = []) {
       pruned.push({ rounds, pairingRounds })
       return true
     }

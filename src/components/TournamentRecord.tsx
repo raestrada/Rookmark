@@ -129,17 +129,29 @@ export function TournamentRecord({
             <span className="snapshot-chip">
               {isEs ? 'Años jugando' : 'Years active'}{' '}
               <strong>
-                {profile.yearsPlaying} ({profile.firstYear === profile.lastYear ? profile.firstYear : `${profile.firstYear}–${profile.lastYear}`})
+                {profile.yearsPlaying} (
+                {profile.firstYear === profile.lastYear
+                  ? profile.firstYear
+                  : `${profile.firstYear}–${profile.lastYear}`}
+                )
               </strong>
             </span>
           ) : null}
           {profile.avgTournamentsPerYear !== null ? (
             <span className="snapshot-chip">
-              {isEs ? 'Torneos / año' : 'Tournaments / yr'} <strong>{formatNumber(profile.avgTournamentsPerYear, locale)}</strong>
+              {isEs ? 'Torneos / año' : 'Tournaments / yr'}{' '}
+              <strong>{formatNumber(profile.avgTournamentsPerYear, locale)}</strong>
             </span>
           ) : null}
           {profile.avgGamesPerYear !== null ? (
-            <span className="snapshot-chip" title={isEs ? `${profile.totalTournamentGames} partidas en torneos (con o sin PGN)` : `${profile.totalTournamentGames} tournament games (with or without PGN)`}>
+            <span
+              className="snapshot-chip"
+              title={
+                isEs
+                  ? `${profile.totalTournamentGames} partidas en torneos (con o sin PGN)`
+                  : `${profile.totalTournamentGames} tournament games (with or without PGN)`
+              }
+            >
               {isEs ? 'Partidas / año' : 'Games / yr'}{' '}
               <strong>
                 {formatNumber(profile.avgGamesPerYear, locale)} ({profile.totalTournamentGames} tot.)

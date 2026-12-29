@@ -55,7 +55,10 @@ export function SettingsPage() {
 
   useEffect(() => {
     RookmarkDatabase.storageEstimate().then(setEstimate)
-    navigator.storage?.persisted?.().then(setPersistent).catch(() => setPersistent(null))
+    navigator.storage
+      ?.persisted?.()
+      .then(setPersistent)
+      .catch(() => setPersistent(null))
   }, [])
 
   const requestPersistence = async () => {
@@ -193,11 +196,19 @@ export function SettingsPage() {
           </div>
         </div>
         <div className="segmented">
-          <button className={!forceTablet ? 'is-selected' : ''} aria-pressed={!forceTablet} onClick={() => changeLayout(false)}>
+          <button
+            className={!forceTablet ? 'is-selected' : ''}
+            aria-pressed={!forceTablet}
+            onClick={() => changeLayout(false)}
+          >
             <Monitor size={16} />
             {intl.formatMessage({ id: 'settings.layoutAuto' })}
           </button>
-          <button className={forceTablet ? 'is-selected' : ''} aria-pressed={forceTablet} onClick={() => changeLayout(true)}>
+          <button
+            className={forceTablet ? 'is-selected' : ''}
+            aria-pressed={forceTablet}
+            onClick={() => changeLayout(true)}
+          >
             <Tablet size={16} />
             {intl.formatMessage({ id: 'settings.layoutTablet' })}
           </button>
@@ -216,7 +227,9 @@ export function SettingsPage() {
           <HardDrive size={18} />
           <div>
             <strong>
-              {estimate ? `${formatBytes(estimate.usage)} / ${formatBytes(estimate.quota)}` : intl.formatMessage({ id: 'common.unknown' })}
+              {estimate
+                ? `${formatBytes(estimate.usage)} / ${formatBytes(estimate.quota)}`
+                : intl.formatMessage({ id: 'common.unknown' })}
             </strong>
             <span>
               {persistent === true
@@ -234,11 +247,19 @@ export function SettingsPage() {
         <div className="settings-actions">
           <button className="button button--outline" onClick={downloadBackup} disabled={busyAction !== null}>
             {busyAction === 'export' ? <LoaderCircle size={17} className="spin" /> : <Download size={17} />}
-            {busyAction === 'export' ? intl.formatMessage({ id: 'common.loading' }) : intl.formatMessage({ id: 'settings.export' })}
+            {busyAction === 'export'
+              ? intl.formatMessage({ id: 'common.loading' })
+              : intl.formatMessage({ id: 'settings.export' })}
           </button>
-          <button className="button button--outline" onClick={() => restoreRef.current?.click()} disabled={busyAction !== null}>
+          <button
+            className="button button--outline"
+            onClick={() => restoreRef.current?.click()}
+            disabled={busyAction !== null}
+          >
             {busyAction === 'restore' ? <LoaderCircle size={17} className="spin" /> : <Upload size={17} />}
-            {busyAction === 'restore' ? intl.formatMessage({ id: 'common.loading' }) : intl.formatMessage({ id: 'settings.import' })}
+            {busyAction === 'restore'
+              ? intl.formatMessage({ id: 'common.loading' })
+              : intl.formatMessage({ id: 'settings.import' })}
           </button>
           <input
             ref={restoreRef}
@@ -254,7 +275,9 @@ export function SettingsPage() {
           />
           <button className="button button--danger-ghost" onClick={reset} disabled={busyAction !== null}>
             {busyAction === 'reset' ? <LoaderCircle size={17} className="spin" /> : <RotateCcw size={17} />}
-            {busyAction === 'reset' ? intl.formatMessage({ id: 'common.loading' }) : intl.formatMessage({ id: 'settings.reset' })}
+            {busyAction === 'reset'
+              ? intl.formatMessage({ id: 'common.loading' })
+              : intl.formatMessage({ id: 'settings.reset' })}
           </button>
         </div>
       </section>

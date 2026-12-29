@@ -95,15 +95,7 @@ function assembleMatchPrepReport(params: {
   repSampleMap: Map<string, { sans: string[]; gameId: string }>
   vulnerabilities: OpponentVulnerability[]
 }): MatchPrepReport {
-  const {
-    ourColor,
-    oppColor,
-    ourProfile,
-    oppProfile,
-    opponentTree,
-    repSampleMap,
-    vulnerabilities
-  } = params
+  const { ourColor, oppColor, ourProfile, oppProfile, opponentTree, repSampleMap, vulnerabilities } = params
 
   // 1. Asymmetric strategic & style edges
   const edges: AsymmetricEdge[] = []
@@ -223,7 +215,11 @@ function assembleMatchPrepReport(params: {
   // Opponent weakest phase
   const oppPhasesRaw: Array<{ phase: GamePhase; acc: number | null; blunders: number }> = [
     { phase: 'opening', acc: oppProfile.phases.opening.avgAccuracy, blunders: oppProfile.phases.opening.blunders },
-    { phase: 'middlegame', acc: oppProfile.phases.middlegame.avgAccuracy, blunders: oppProfile.phases.middlegame.blunders },
+    {
+      phase: 'middlegame',
+      acc: oppProfile.phases.middlegame.avgAccuracy,
+      blunders: oppProfile.phases.middlegame.blunders
+    },
     { phase: 'endgame', acc: oppProfile.phases.endgame.avgAccuracy, blunders: oppProfile.phases.endgame.blunders }
   ]
   const oppPhases = oppPhasesRaw.filter((p) => p.acc !== null)
@@ -440,7 +436,17 @@ export async function buildMatchPrepReportAsync(params: {
   signal?: AbortSignal
   onProgress?: (done: number, total: number) => void
 }): Promise<MatchPrepReport> {
-  const { player, opponent, ourColor, playerGames, opponentGames, playerAnalyses, opponentAnalyses, signal, onProgress } = params
+  const {
+    player,
+    opponent,
+    ourColor,
+    playerGames,
+    opponentGames,
+    playerAnalyses,
+    opponentAnalyses,
+    signal,
+    onProgress
+  } = params
   const oppColor: PrepColor = ourColor === 'w' ? 'b' : 'w'
   const budget = createFrameBudget(10)
   const totalSteps = Math.max(1, opponentGames.length * 2 + 2)
@@ -465,9 +471,7 @@ export async function buildMatchPrepReportAsync(params: {
   const vulnerabilities: OpponentVulnerability[] = []
   for (let i = 0; i < opponentGames.length; i += 1) {
     signal?.throwIfAborted()
-    vulnerabilities.push(
-      ...collectVulnerabilitiesFromGame(opponent, oppColor, opponentGames[i], opponentAnalyses)
-    )
+    vulnerabilities.push(...collectVulnerabilitiesFromGame(opponent, oppColor, opponentGames[i], opponentAnalyses))
     if ((i + 1) % 6 === 0 || i === opponentGames.length - 1) {
       onProgress?.(2 + opponentGames.length + i + 1, totalSteps)
     }

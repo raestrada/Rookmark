@@ -79,14 +79,7 @@ const FLAGS: Record<string, FlagSpec> = {
 
 function renderFlagSvg(spec: FlagSpec, label: string) {
   return (
-    <svg
-      className="fed-flag"
-      viewBox="0 0 24 16"
-      width="16"
-      height="11"
-      role="img"
-      aria-label={label}
-    >
+    <svg className="fed-flag" viewBox="0 0 24 16" width="16" height="11" role="img" aria-label={label}>
       <defs>
         <clipPath id="fedClip">
           <rect width="24" height="16" rx="2" />

@@ -142,9 +142,10 @@ export function PlayerEvolutionCharts({ tournaments, games }: PlayerEvolutionCha
   const yPos = (value: number) => PAD_T + plotH - (Math.max(0, Math.min(100, value)) / 100) * plotH
 
   const activeTournament =
-    hoveredTournamentIdx !== null ? tournamentSeries[hoveredTournamentIdx] : tournamentSeries[tournamentSeries.length - 1]
-  const activeGame =
-    hoveredGameIdx !== null ? gameSeries[hoveredGameIdx] : gameSeries[gameSeries.length - 1]
+    hoveredTournamentIdx !== null
+      ? tournamentSeries[hoveredTournamentIdx]
+      : tournamentSeries[tournamentSeries.length - 1]
+  const activeGame = hoveredGameIdx !== null ? gameSeries[hoveredGameIdx] : gameSeries[gameSeries.length - 1]
 
   return (
     <div className="evolution-stack">
@@ -183,7 +184,12 @@ export function PlayerEvolutionCharts({ tournaments, games }: PlayerEvolutionCha
         {tournamentSeries.length >= 2 ? (
           <>
             <div className="chart-wrap">
-              <svg viewBox={`0 0 ${W} ${H}`} className="chart-svg" role="img" aria-label="Tournament performance evolution">
+              <svg
+                viewBox={`0 0 ${W} ${H}`}
+                className="chart-svg"
+                role="img"
+                aria-label="Tournament performance evolution"
+              >
                 {[0, 25, 50, 75, 100].map((tick) => {
                   const y = yPos(tick)
                   return (
@@ -227,7 +233,12 @@ export function PlayerEvolutionCharts({ tournaments, games }: PlayerEvolutionCha
                       onFocus={() => setHoveredTournamentIdx(i)}
                       tabIndex={0}
                     >
-                      <circle cx={cx} cy={cy} r={isActive ? 6 : 4} className={`chart-dot chart-dot--accent ${isActive ? 'is-active' : ''}`} />
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={isActive ? 6 : 4}
+                        className={`chart-dot chart-dot--accent ${isActive ? 'is-active' : ''}`}
+                      />
                       <circle cx={cx} cy={cy} r={14} fill="transparent" />
                       {showLabel ? (
                         <text x={cx} y={H - 10} textAnchor="middle" className="chart-axis-text">
@@ -245,7 +256,8 @@ export function PlayerEvolutionCharts({ tournaments, games }: PlayerEvolutionCha
                 <div>
                   <strong>{activeTournament.name}</strong>
                   <small>
-                    {formatDate(activeTournament.dateText, locale)} · #{activeTournament.rank ?? '—'}/{activeTournament.playersCount}
+                    {formatDate(activeTournament.dateText, locale)} · #{activeTournament.rank ?? '—'}/
+                    {activeTournament.playersCount}
                     {activeTournament.points !== null
                       ? ` · ${activeTournament.points}${activeTournament.totalRounds ? `/${activeTournament.totalRounds}` : ''} pts`
                       : ''}
@@ -333,12 +345,9 @@ export function PlayerEvolutionCharts({ tournaments, games }: PlayerEvolutionCha
                 {gameSeries.map((g, i) => {
                   const cx = xPos(i, gameSeries.length)
                   const cy = yPos(g.acc)
-                  const isActive =
-                    hoveredGameIdx === i || (hoveredGameIdx === null && i === gameSeries.length - 1)
+                  const isActive = hoveredGameIdx === i || (hoveredGameIdx === null && i === gameSeries.length - 1)
                   const showLabel =
-                    i === 0 ||
-                    i === gameSeries.length - 1 ||
-                    i % Math.max(1, Math.ceil(gameSeries.length / 6)) === 0
+                    i === 0 || i === gameSeries.length - 1 || i % Math.max(1, Math.ceil(gameSeries.length / 6)) === 0
                   return (
                     <g
                       key={g.game.id}
@@ -372,8 +381,10 @@ export function PlayerEvolutionCharts({ tournaments, games }: PlayerEvolutionCha
                     {activeGame.game.white} vs {activeGame.game.black}
                   </strong>
                   <small>
-                    {activeGame.game.event ?? 'PGN'} · {activeGame.game.date ? formatDate(activeGame.game.date, locale) : '—'}
-                    {activeGame.openingEco ? ` · ${activeGame.openingEco} ${activeGame.openingName}` : ''} · {activeGame.game.result}
+                    {activeGame.game.event ?? 'PGN'} ·{' '}
+                    {activeGame.game.date ? formatDate(activeGame.game.date, locale) : '—'}
+                    {activeGame.openingEco ? ` · ${activeGame.openingEco} ${activeGame.openingName}` : ''} ·{' '}
+                    {activeGame.game.result}
                     {activeGame.acpl !== null ? ` · ${activeGame.acpl} CP` : ''}
                   </small>
                 </div>
@@ -412,7 +423,11 @@ export function PlayerEvolutionCharts({ tournaments, games }: PlayerEvolutionCha
               className={`filter-pill ${monthlyData.activeYear === 'all' ? 'is-active' : ''}`}
               onClick={() => setSelectedYear('all')}
             >
-              {isEs ? 'Todos' : 'All'} ({monthlyData.years.length > 0 ? `${monthlyData.years[monthlyData.years.length - 1]}–${monthlyData.years[0]}` : '0'})
+              {isEs ? 'Todos' : 'All'} (
+              {monthlyData.years.length > 0
+                ? `${monthlyData.years[monthlyData.years.length - 1]}–${monthlyData.years[0]}`
+                : '0'}
+              )
             </button>
             {monthlyData.years.map((yr) => (
               <button
@@ -447,7 +462,12 @@ export function PlayerEvolutionCharts({ tournaments, games }: PlayerEvolutionCha
             </div>
 
             <div className="chart-wrap">
-              <svg viewBox={`0 0 ${W} ${H}`} className="evolution-svg" role="img" aria-label={isEs ? 'Torneos por mes' : 'Tournaments per month'}>
+              <svg
+                viewBox={`0 0 ${W} ${H}`}
+                className="evolution-svg"
+                role="img"
+                aria-label={isEs ? 'Torneos por mes' : 'Tournaments per month'}
+              >
                 {[0, 0.5, 1].map((ratio) => {
                   const val = Math.round(monthlyData.maxCount * ratio)
                   const y = PAD_T + plotH - ratio * plotH
@@ -478,7 +498,12 @@ export function PlayerEvolutionCharts({ tournaments, games }: PlayerEvolutionCha
                         opacity={count > 0 ? 0.9 : 0.4}
                       />
                       {count > 0 ? (
-                        <text x={bx + barW / 2} y={Math.max(PAD_T + 10, by - 5)} textAnchor="middle" className="chart-axis-text">
+                        <text
+                          x={bx + barW / 2}
+                          y={Math.max(PAD_T + 10, by - 5)}
+                          textAnchor="middle"
+                          className="chart-axis-text"
+                        >
                           {count}
                         </text>
                       ) : null}

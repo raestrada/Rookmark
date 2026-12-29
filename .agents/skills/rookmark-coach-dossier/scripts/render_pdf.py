@@ -7,7 +7,8 @@ import argparse
 import base64
 import mimetypes
 import shutil
-import subprocess
+# subprocess is only used with fixed argv lists below.
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 
@@ -73,8 +74,9 @@ def main() -> int:
     try:
         embedded_html.write_text(content, encoding="utf-8")
         browser = find_browser()
-        res = subprocess.run(
-            [
+        # Browser comes from a fixed allow-list; argv list, no shell=True.
+        res = subprocess.run(  # nosec B603
+            [  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
                 browser,
                 "--headless=new",
                 "--disable-gpu",

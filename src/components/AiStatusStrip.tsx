@@ -70,10 +70,7 @@ export function useOpenRouterConfig() {
     window.dispatchEvent(new Event(CHANGE_EVENT))
   }, [])
 
-  const modelLabel = useMemo(
-    () => SUGGESTED_OPENROUTER_MODELS.find((m) => m.id === model)?.name ?? model,
-    [model]
-  )
+  const modelLabel = useMemo(() => SUGGESTED_OPENROUTER_MODELS.find((m) => m.id === model)?.name ?? model, [model])
 
   return {
     apiKey,
@@ -161,8 +158,7 @@ export function AiStatusStrip({
         setStatus({
           ok: true,
           text:
-            (isEs ? 'Token válido' : 'Valid token') +
-            (res.balance !== undefined ? ` · $${res.balance.toFixed(2)}` : '')
+            (isEs ? 'Token válido' : 'Valid token') + (res.balance !== undefined ? ` · $${res.balance.toFixed(2)}` : '')
         })
         if (!alwaysExpanded) {
           setInternalOpen(false)
@@ -198,13 +194,7 @@ export function AiStatusStrip({
             aria-expanded={expanded}
           >
             <SlidersHorizontal size={12} />
-            {expanded
-              ? isEs
-                ? 'Ocultar'
-                : 'Hide'
-              : isEs
-                ? 'Configurar'
-                : 'Configure'}
+            {expanded ? (isEs ? 'Ocultar' : 'Hide') : isEs ? 'Configurar' : 'Configure'}
           </button>
         </div>
       ) : null}
@@ -243,9 +233,7 @@ export function AiStatusStrip({
               {isEs ? 'Probar y guardar' : 'Test & save'}
             </button>
           </div>
-          {status ? (
-            <p className={status.ok ? 'ai-key-status is-ok' : 'ai-key-status is-err'}>{status.text}</p>
-          ) : null}
+          {status ? <p className={status.ok ? 'ai-key-status is-ok' : 'ai-key-status is-err'}>{status.text}</p> : null}
         </div>
       ) : null}
     </div>

@@ -41,16 +41,11 @@ export function defaultAnalysisConcurrency(): number {
  * run; only different games run at the same time. Results are handed to
  * `onResult` immediately, which persists them one by one.
  */
-export async function runParallelAnalysis(
-  params: RunParallelAnalysisParams
-): Promise<ParallelAnalysisResult> {
+export async function runParallelAnalysis(params: RunParallelAnalysisParams): Promise<ParallelAnalysisResult> {
   const { games, depth, signal } = params
   if (!games.length) return { completed: 0, skipped: 0 }
 
-  const concurrency = Math.max(
-    1,
-    Math.min(params.concurrency ?? defaultAnalysisConcurrency(), games.length)
-  )
+  const concurrency = Math.max(1, Math.min(params.concurrency ?? defaultAnalysisConcurrency(), games.length))
   const engines = Array.from({ length: concurrency }, () => new StockfishEngine(0))
   const active = new Map<string, { title: string; ply: number; totalPlies: number }>()
   let nextIndex = 0
@@ -62,10 +57,7 @@ export async function runParallelAnalysis(
       (sum, item) => sum + Math.min(1, item.ply / Math.max(1, item.totalPlies)),
       0
     )
-    const percent = Math.min(
-      100,
-      Math.round(((completed + activeFraction) / Math.max(1, games.length)) * 100)
-    )
+    const percent = Math.min(100, Math.round(((completed + activeFraction) / Math.max(1, games.length)) * 100))
     params.onProgress?.({
       completed,
       total: games.length,

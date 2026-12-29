@@ -29,8 +29,12 @@ export const EMPTY_FILTERS: PlayerFilters = {
 
 export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onCloseMobile }: PlayerFiltersPanelProps) {
   const intl = useIntl()
-  const federations = [...new Set(players.map((player) => player.federation).filter((value): value is string => Boolean(value)))].sort()
-  const titles = [...new Set(players.map((player) => player.title).filter((value): value is string => Boolean(value)))].sort()
+  const federations = [
+    ...new Set(players.map((player) => player.federation).filter((value): value is string => Boolean(value)))
+  ].sort()
+  const titles = [
+    ...new Set(players.map((player) => player.title).filter((value): value is string => Boolean(value)))
+  ].sort()
 
   const update = <K extends keyof PlayerFilters>(key: K, value: PlayerFilters[K]) => {
     onChange({ ...filters, [key]: value })
@@ -76,7 +80,12 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
           >
             {intl.formatMessage({ id: 'common.clear' })}
           </button>
-          <button className="icon-button filter-mobile-close" onClick={onCloseMobile} type="button" aria-label={intl.formatMessage({ id: 'common.close' })}>
+          <button
+            className="icon-button filter-mobile-close"
+            onClick={onCloseMobile}
+            type="button"
+            aria-label={intl.formatMessage({ id: 'common.close' })}
+          >
             <X size={18} />
           </button>
         </div>
@@ -198,15 +207,13 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
       <details
         className="filter-more-disclosure"
         open={Boolean(
-          filters.minFide ||
-          filters.maxFide ||
-          filters.minNational ||
-          filters.maxNational ||
-          filters.unratedOnly
+          filters.minFide || filters.maxFide || filters.minNational || filters.maxNational || filters.unratedOnly
         )}
       >
         <summary className="filter-more-disclosure__summary">
-          <span>{intl.formatMessage({ id: 'tournament.eloFide' })} / {intl.formatMessage({ id: 'tournament.eloNational' })}</span>
+          <span>
+            {intl.formatMessage({ id: 'tournament.eloFide' })} / {intl.formatMessage({ id: 'tournament.eloNational' })}
+          </span>
         </summary>
         <div className="filter-more-disclosure__body">
           <div className="filter-group">
@@ -268,7 +275,10 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
     <>
       <aside className="filter-panel">{content}</aside>
       {mobileOpen ? (
-        <div className="filter-sheet-backdrop" onClick={(event) => event.target === event.currentTarget && onCloseMobile()}>
+        <div
+          className="filter-sheet-backdrop"
+          onClick={(event) => event.target === event.currentTarget && onCloseMobile()}
+        >
           <div className="filter-sheet">{content}</div>
         </div>
       ) : null}

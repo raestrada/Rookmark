@@ -61,24 +61,21 @@ export async function fetchChessResultsGamesByFideId(
   // The public proxy is normally fast; the timeout keeps a stalled request from
   // blocking the whole batch forever.
   const requestSignal = signal ?? AbortSignal.timeout(30000)
-  const formResponse = await fetch(
-    `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(FORM_PATH)}`,
-    { signal: requestSignal, headers: { Accept: 'text/html' } }
-  )
+  const formResponse = await fetch(`${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(FORM_PATH)}`, {
+    signal: requestSignal,
+    headers: { Accept: 'text/html' }
+  })
   if (!formResponse.ok) throw new Error(`chess-results-form-http-${formResponse.status}`)
   const html = await formResponse.text()
   const body = formBody(html, fideId)
   if (!body.has('__VIEWSTATE')) throw new Error('chess-results-form-invalid')
 
-  const response = await fetch(
-    `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(FORM_PATH)}`,
-    {
-      method: 'POST',
-      signal: requestSignal,
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/plain,text/html' },
-      body: body.toString()
-    }
-  )
+  const response = await fetch(`${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(FORM_PATH)}`, {
+    method: 'POST',
+    signal: requestSignal,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/plain,text/html' },
+    body: body.toString()
+  })
   if (!response.ok) throw new Error(`chess-results-pgn-http-${response.status}`)
   const text = await response.text()
   if (/no game was found|no games found|no records found/i.test(text) || !/\[Event\s+"/i.test(text)) {

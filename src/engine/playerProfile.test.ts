@@ -257,7 +257,12 @@ describe('buildPlayerCoachingProfile time windows and evolution', () => {
     const rec1 = { ...makeGame('rec1', player.name, 'Rival D', '1-0'), date: '2026.05.15' }
     const rec2 = { ...makeGame('rec2', player.name, 'Rival E', '1-0'), date: '2026.06.15' }
 
-    const makeEnriched = (plies: number, whiteAcpl: number, whiteAcc: number, whiteBlunders: number): FullGameAnalysis => ({
+    const makeEnriched = (
+      plies: number,
+      whiteAcpl: number,
+      whiteAcc: number,
+      whiteBlunders: number
+    ): FullGameAnalysis => ({
       ...makeAnalysis(plies, whiteAcpl, whiteAcc, whiteBlunders),
       opening: null
     })
@@ -307,8 +312,24 @@ describe('buildPlayerCoachingProfile time windows and evolution', () => {
     const base = makeAnalysis(40, 62, 74, 1)
     const moves = base.moves.map((m) =>
       m.ply === 11
-        ? { ...m, scoreBeforeWhite: 220, scoreAfterWhite: -300, centipawnLoss: 520, winPercentDrop: 38, classification: 'blunder' as const, phase: 'middlegame' as const }
-        : { ...m, scoreBeforeWhite: 180, scoreAfterWhite: 180, centipawnLoss: 8, winPercentDrop: 0.4, classification: 'good' as const, phase: 'middlegame' as const }
+        ? {
+            ...m,
+            scoreBeforeWhite: 220,
+            scoreAfterWhite: -300,
+            centipawnLoss: 520,
+            winPercentDrop: 38,
+            classification: 'blunder' as const,
+            phase: 'middlegame' as const
+          }
+        : {
+            ...m,
+            scoreBeforeWhite: 180,
+            scoreAfterWhite: 180,
+            centipawnLoss: 8,
+            winPercentDrop: 0.4,
+            classification: 'good' as const,
+            phase: 'middlegame' as const
+          }
     )
     const enriched: FullGameAnalysis = {
       ...base,

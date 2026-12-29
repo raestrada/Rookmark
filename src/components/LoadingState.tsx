@@ -30,10 +30,7 @@ export function LoadingState({
   const intl = useIntl()
   const heading = title ?? `${intl.formatMessage({ id: 'common.loading' })}…`
   const hasCounts =
-    progress &&
-    typeof progress.current === 'number' &&
-    typeof progress.total === 'number' &&
-    progress.total > 0
+    progress && typeof progress.current === 'number' && typeof progress.total === 'number' && progress.total > 0
   const computedPercent =
     typeof progress?.percent === 'number'
       ? Math.max(0, Math.min(100, Math.round(progress.percent)))
@@ -63,9 +60,7 @@ export function LoadingState({
       <div className="loading-panel__text">
         <div className="loading-panel__head">
           <strong>{heading}</strong>
-          {computedPercent !== null ? (
-            <span className="loading-panel__pct">{computedPercent}%</span>
-          ) : null}
+          {computedPercent !== null ? <span className="loading-panel__pct">{computedPercent}%</span> : null}
         </div>
         {subtitle ? <p className="muted">{subtitle}</p> : null}
         {progress ? (

@@ -51,8 +51,12 @@ function exerciseReasonLabel(exercise: Exercise, isEs: boolean): string {
     return isEs ? 'Buena decisión' : 'Good decision'
   }
   return exercise.classification === 'blunder'
-    ? isEs ? 'Error grave (??)' : 'Blunder (??)'
-    : isEs ? 'Error (?)' : 'Mistake (?)'
+    ? isEs
+      ? 'Error grave (??)'
+      : 'Blunder (??)'
+    : isEs
+      ? 'Error (?)'
+      : 'Mistake (?)'
 }
 
 export function ExercisesPage() {
@@ -64,9 +68,7 @@ export function ExercisesPage() {
   const followed = useMemo(() => db.listFollowing(), [db, revision])
   const primaryId = db.getPrimaryFavoriteId()
   const [params, setParams] = useSearchParams()
-  const [playerId, setPlayerId] = useState(
-    () => params.get('player') ?? primaryId ?? followed[0]?.id ?? ''
-  )
+  const [playerId, setPlayerId] = useState(() => params.get('player') ?? primaryId ?? followed[0]?.id ?? '')
   const player = useMemo<FollowedPlayer | null>(
     () => (playerId ? db.getPlayerRecord(playerId) : null),
     [db, playerId, revision]
@@ -167,16 +169,10 @@ export function ExercisesPage() {
   }, [db, player, storageKey])
 
   const summary = useMemo(() => summarizeExercises(pool, progress), [pool, progress])
-  const ownCount = useMemo(
-    () => pool.filter((exercise) => exercise.source === 'player').length,
-    [pool]
-  )
+  const ownCount = useMemo(() => pool.filter((exercise) => exercise.source === 'player').length, [pool])
   const activeExercise: Exercise | null = plan[activeIndex] ?? null
   const planIds = useMemo(() => new Set(plan.map((exercise) => exercise.id)), [plan])
-  const hasMoreCandidates = useMemo(
-    () => pool.some((exercise) => !planIds.has(exercise.id)),
-    [pool, planIds]
-  )
+  const hasMoreCandidates = useMemo(() => pool.some((exercise) => !planIds.has(exercise.id)), [pool, planIds])
   const completed = plan.filter((exercise) => progress.entries[exercise.id]?.lastResult === 'solved').length
   const categoryProgress = useMemo(() => {
     const map = new Map<ExerciseCategory, { total: number; done: number }>()
@@ -360,12 +356,11 @@ export function ExercisesPage() {
           return (
             <div className="stat-card" key={category.category}>
               <Target size={18} />
-              <strong>
-                {planStat ? `${planStat.done}/${planStat.total}` : '0/0'}
-              </strong>
+              <strong>{planStat ? `${planStat.done}/${planStat.total}` : '0/0'}</strong>
               <span>{categoryLabel(category.category, isEs)}</span>
               <small className="exercise-stat-note">
-                {isEs ? 'Debilidades' : 'Weaknesses'} {category.weaknesses} · {isEs ? 'Refuerzo' : 'Strength'} {category.strengths}
+                {isEs ? 'Debilidades' : 'Weaknesses'} {category.weaknesses} · {isEs ? 'Refuerzo' : 'Strength'}{' '}
+                {category.strengths}
                 {category.accuracy !== null ? ` · ${Math.round(category.accuracy * 100)}%` : ''}
               </small>
             </div>
@@ -396,7 +391,10 @@ export function ExercisesPage() {
           <div className="trainer-stats">
             <FocusModeButton active={focusMode} onToggle={toggleFocusMode} isEs={isEs} />
             <span className="snapshot-chip">
-              <Trophy size={12} /> {isEs ? 'Plan' : 'Plan'}: <strong>{completed}/{plan.length}</strong>
+              <Trophy size={12} /> {isEs ? 'Plan' : 'Plan'}:{' '}
+              <strong>
+                {completed}/{plan.length}
+              </strong>
             </span>
             <span className="snapshot-chip">
               <Flame size={12} /> {isEs ? 'Racha' : 'Streak'}: <strong>{sessionStreak}</strong>
@@ -526,8 +524,7 @@ export function ExercisesPage() {
               <p className="muted trainer-game-info">
                 {activeExercise.source === 'library' ? (
                   <>
-                    <strong>{activeExercise.gameWhite}</strong> vs{' '}
-                    <strong>{activeExercise.gameBlack}</strong>
+                    <strong>{activeExercise.gameWhite}</strong> vs <strong>{activeExercise.gameBlack}</strong>
                   </>
                 ) : (
                   <>
@@ -603,11 +600,7 @@ export function ExercisesPage() {
                     >
                       <HelpCircle size={14} /> {isEs ? 'Pista' : 'Hint'}
                     </button>
-                    <button
-                      type="button"
-                      className="button button--outline button--sm"
-                      onClick={handleReveal}
-                    >
+                    <button type="button" className="button button--outline button--sm" onClick={handleReveal}>
                       <Eye size={14} /> {isEs ? 'Ver solución' : 'Show solution'}
                     </button>
                     {status === 'wrong' ? (
@@ -694,10 +687,22 @@ export function ExercisesPage() {
                         <span className={`exercise-dot exercise-dot--${exercise.category}`} />
                         <span className="trainer-queue__opp">
                           {categoryLabel(exercise.category, isEs)} ·{' '}
-                          {exercise.kind === 'weakness' ? (isEs ? 'debilidad' : 'weakness') : isEs ? 'refuerzo' : 'strength'}
+                          {exercise.kind === 'weakness'
+                            ? isEs
+                              ? 'debilidad'
+                              : 'weakness'
+                            : isEs
+                              ? 'refuerzo'
+                              : 'strength'}
                           {exercise.source === 'library' ? (isEs ? ' · biblioteca' : ' · library') : ''}
                         </span>
-                        <span className={exercise.classification === 'blunder' ? 'move-glyph move-glyph--blunder' : 'move-glyph move-glyph--mistake'}>
+                        <span
+                          className={
+                            exercise.classification === 'blunder'
+                              ? 'move-glyph move-glyph--blunder'
+                              : 'move-glyph move-glyph--mistake'
+                          }
+                        >
                           {exercise.classification === 'blunder' ? '??' : exercise.kind === 'strength' ? '★' : '?'}
                         </span>
                         {entry ? <span className="soft-badge">B{entry.box}</span> : null}

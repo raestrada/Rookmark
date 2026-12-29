@@ -45,9 +45,7 @@ const PlayerDashboardPage = lazyWithRetry(() =>
 const ComparePlayersPage = lazyWithRetry(() =>
   import('./pages/ComparePlayersPage').then((module) => ({ default: module.ComparePlayersPage }))
 )
-const ClubsPage = lazyWithRetry(() =>
-  import('./pages/ClubsPage').then((module) => ({ default: module.ClubsPage }))
-)
+const ClubsPage = lazyWithRetry(() => import('./pages/ClubsPage').then((module) => ({ default: module.ClubsPage })))
 const ExercisesPage = lazyWithRetry(() =>
   import('./pages/ExercisesPage').then((module) => ({ default: module.ExercisesPage }))
 )

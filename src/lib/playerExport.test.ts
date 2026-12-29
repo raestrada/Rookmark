@@ -113,7 +113,17 @@ const profile: PlayerCoachingProfile = {
     confidence: 'medium'
   },
   repertoireWhite: [
-    { eco: 'C50', name: 'Italian Game', family: 'open', games: 4, wins: 2, draws: 1, losses: 1, scorePercent: 62.5, avgAccuracy: 84 }
+    {
+      eco: 'C50',
+      name: 'Italian Game',
+      family: 'open',
+      games: 4,
+      wins: 2,
+      draws: 1,
+      losses: 1,
+      scorePercent: 62.5,
+      avgAccuracy: 84
+    }
   ],
   repertoireBlack: [],
   process: {

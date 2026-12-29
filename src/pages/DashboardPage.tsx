@@ -144,7 +144,13 @@ export function DashboardPage() {
                 onClick={() => setShowShowcase((v) => !v)}
               >
                 <Images size={17} />
-                {isEs ? (showShowcase ? 'Ocultar galería' : 'Ver galería') : (showShowcase ? 'Hide tour' : 'Feature tour')}
+                {isEs
+                  ? showShowcase
+                    ? 'Ocultar galería'
+                    : 'Ver galería'
+                  : showShowcase
+                    ? 'Hide tour'
+                    : 'Feature tour'}
               </button>
             </div>
           </div>
@@ -180,7 +186,13 @@ export function DashboardPage() {
                 onClick={() => setShowShowcase((v) => !v)}
               >
                 <Images size={17} />
-                {isEs ? (showShowcase ? 'Ocultar galería' : 'Explorar galería') : (showShowcase ? 'Hide tour' : 'Feature tour')}
+                {isEs
+                  ? showShowcase
+                    ? 'Ocultar galería'
+                    : 'Explorar galería'
+                  : showShowcase
+                    ? 'Hide tour'
+                    : 'Feature tour'}
               </button>
             </div>
           </div>
@@ -210,7 +222,10 @@ export function DashboardPage() {
       ) : null}
 
       {!hasData ? (
-        <section className="landing-pillars landing-pillars--compact" aria-label={isEs ? 'Capacidades de Rookmark' : 'Rookmark features'}>
+        <section
+          className="landing-pillars landing-pillars--compact"
+          aria-label={isEs ? 'Capacidades de Rookmark' : 'Rookmark features'}
+        >
           <article className="pillar-card pillar-card--accent">
             <div className="pillar-card__icon">
               <Brain size={20} />
@@ -279,7 +294,9 @@ export function DashboardPage() {
             {isEs ? 'Abrir ejercicios' : 'Open exercises'} <ArrowRight size={15} />
           </Link>
           <small>
-            {isEs ? 'Basado en tus jugadores seguidos y su biblioteca.' : 'Based on your followed players and their library.'}
+            {isEs
+              ? 'Basado en tus jugadores seguidos y su biblioteca.'
+              : 'Based on your followed players and their library.'}
           </small>
         </div>
       </section>
@@ -328,7 +345,9 @@ export function DashboardPage() {
                   <div className="tournament-row__body">
                     <div className="title-row">
                       <strong>{tournament.name}</strong>
-                      {tournament.isDemo ? <span className="soft-badge">{intl.formatMessage({ id: 'tournament.demoBadge' })}</span> : null}
+                      {tournament.isDemo ? (
+                        <span className="soft-badge">{intl.formatMessage({ id: 'tournament.demoBadge' })}</span>
+                      ) : null}
                       <span className={`snapshot-status ${tournament.isFinal ? 'is-final' : 'is-partial'}`}>
                         {intl.formatMessage({ id: tournament.isFinal ? 'tournament.final' : 'tournament.notFinal' })}
                       </span>

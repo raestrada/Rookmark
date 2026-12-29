@@ -44,7 +44,10 @@ function makePlayer(name = 'Rivera, Alex'): FollowedPlayer {
     id: 'p1',
     fideId: '12345678',
     name,
-    normalizedName: name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(),
+    normalizedName: name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim(),
     federation: 'CHI',
     title: null,
     sex: 'F',
@@ -138,8 +141,14 @@ describe('humanCompass', () => {
       critical
     ]
     const analyses = new Map([
-      ['g1', { depth: 12, analyzedAt: '2026-12-01', analysis: makeMockAnalysis(padMoves(mv(10, 220, -250, 'blunder'))) }],
-      ['g2', { depth: 12, analyzedAt: '2026-12-01', analysis: makeMockAnalysis(padMoves(mv(10, 230, 50, 'inaccuracy'))) }]
+      [
+        'g1',
+        { depth: 12, analyzedAt: '2026-12-01', analysis: makeMockAnalysis(padMoves(mv(10, 220, -250, 'blunder'))) }
+      ],
+      [
+        'g2',
+        { depth: 12, analyzedAt: '2026-12-01', analysis: makeMockAnalysis(padMoves(mv(10, 230, 50, 'inaccuracy'))) }
+      ]
     ])
 
     const actor = buildCompassActorFromDbPlayer({
@@ -188,42 +197,22 @@ describe('humanCompass', () => {
           }
           // Follow-up after Bb5 a6: Ba4 rare/fragile!
           if (item.fen.includes('p1n5/1B')) {
-            return makeMaiaEval(
-              item.fen,
-              { b5a4: 0.04, b5c6: 1.50 },
-              { whiteWin: 0.32, draw: 0.42, blackWin: 0.26 }
-            )
+            return makeMaiaEval(item.fen, { b5a4: 0.04, b5c6: 1.5 }, { whiteWin: 0.32, draw: 0.42, blackWin: 0.26 })
           }
           // After Bb5 (f1b5): drawish
           if (item.fen.includes('1B2p3')) {
-            return makeMaiaEval(
-              item.fen,
-              { a7a6: 1.5 },
-              { whiteWin: 0.30, draw: 0.44, blackWin: 0.26 }
-            )
+            return makeMaiaEval(item.fen, { a7a6: 1.5 }, { whiteWin: 0.3, draw: 0.44, blackWin: 0.26 })
           }
           // After Bc4 (f1c4): venomous!
           if (item.fen.includes('2B1P3') || item.fen.includes('Bc4')) {
-            return makeMaiaEval(
-              item.fen,
-              { f8c5: 0.05 },
-              { whiteWin: 0.66, draw: 0.14, blackWin: 0.20 }
-            )
+            return makeMaiaEval(item.fen, { f8c5: 0.05 }, { whiteWin: 0.66, draw: 0.14, blackWin: 0.2 })
           }
           // After Nxe5 blunder: even if fake high wdl, safe corridor must keep it below!
           if (item.fen.includes('4N3')) {
-            return makeMaiaEval(
-              item.fen,
-              { c6e5: 0.01 },
-              { whiteWin: 0.90, draw: 0.05, blackWin: 0.05 }
-            )
+            return makeMaiaEval(item.fen, { c6e5: 0.01 }, { whiteWin: 0.9, draw: 0.05, blackWin: 0.05 })
           }
           // Default (after Bc4 Bc5 -> c3 easy follow-up)
-          return makeMaiaEval(
-            item.fen,
-            { c2c3: 0.55 },
-            { whiteWin: 0.62, draw: 0.16, blackWin: 0.22 }
-          )
+          return makeMaiaEval(item.fen, { c2c3: 0.55 }, { whiteWin: 0.62, draw: 0.16, blackWin: 0.22 })
         })
       }
     }
@@ -268,11 +257,7 @@ describe('humanCompass', () => {
     const mockMaia = {
       evaluateBatch: async (items: Array<{ fen: string; eloSelf: number; eloOppo: number }>) =>
         items.map((i) =>
-          makeMaiaEval(
-            i.fen,
-            { e2e4: 0.4, d2d4: 0.35, c2c4: 0.08 },
-            { whiteWin: 0.36, draw: 0.32, blackWin: 0.32 }
-          )
+          makeMaiaEval(i.fen, { e2e4: 0.4, d2d4: 0.35, c2c4: 0.08 }, { whiteWin: 0.36, draw: 0.32, blackWin: 0.32 })
         )
     }
 
@@ -362,13 +347,55 @@ describe('humanCompass', () => {
 
     const analysis = makeMockAnalysis([
       // White ply 8: Regan hard find & sets tightrope for Black ply 9
-      baseMove({ ply: 8, moveNumber: 4, color: 'w', san: 'Qh5', scoreBeforeWhite: 10, scoreAfterWhite: 30, winPercentDrop: 0.4, secondBestGap: 160 }),
+      baseMove({
+        ply: 8,
+        moveNumber: 4,
+        color: 'w',
+        san: 'Qh5',
+        scoreBeforeWhite: 10,
+        scoreAfterWhite: 30,
+        winPercentDrop: 0.4,
+        secondBestGap: 160
+      }),
       // Black ply 9: complexity-induced blunder
-      baseMove({ ply: 9, moveNumber: 4, color: 'b', san: 'g6', scoreBeforeWhite: 30, scoreAfterWhite: 320, centipawnLoss: 290, winPercentDrop: 24, classification: 'blunder', secondBestGap: 170 }),
+      baseMove({
+        ply: 9,
+        moveNumber: 4,
+        color: 'b',
+        san: 'g6',
+        scoreBeforeWhite: 30,
+        scoreAfterWhite: 320,
+        centipawnLoss: 290,
+        winPercentDrop: 24,
+        classification: 'blunder',
+        secondBestGap: 170
+      }),
       // White ply 10: unforced error in simple position
-      baseMove({ ply: 10, moveNumber: 5, color: 'w', san: 'Be2', scoreBeforeWhite: 320, scoreAfterWhite: 150, centipawnLoss: 170, winPercentDrop: 14, classification: 'mistake', secondBestGap: 20 }),
+      baseMove({
+        ply: 10,
+        moveNumber: 5,
+        color: 'w',
+        san: 'Be2',
+        scoreBeforeWhite: 320,
+        scoreAfterWhite: 150,
+        centipawnLoss: 170,
+        winPercentDrop: 14,
+        classification: 'mistake',
+        secondBestGap: 20
+      }),
       // Black ply 11: practical rescue (flagged inaccuracy, strong human pressure)
-      baseMove({ ply: 11, moveNumber: 5, color: 'b', san: 'd5', scoreBeforeWhite: 150, scoreAfterWhite: 185, centipawnLoss: 35, winPercentDrop: 4.1, classification: 'inaccuracy', phase: 'endgame' })
+      baseMove({
+        ply: 11,
+        moveNumber: 5,
+        color: 'b',
+        san: 'd5',
+        scoreBeforeWhite: 150,
+        scoreAfterWhite: 185,
+        centipawnLoss: 35,
+        winPercentDrop: 4.1,
+        classification: 'inaccuracy',
+        phase: 'endgame'
+      })
     ])
 
     const lensV3: HumanGameLens = {
@@ -486,7 +513,7 @@ describe('humanCompass', () => {
           practicalVerdict: 'practical_rescue',
           practicalReasonEs: 'Buena decisión práctica.',
           practicalReasonEn: 'Good practical choice.',
-          bestMoveProb1600: 0.30,
+          bestMoveProb1600: 0.3,
           policyEntropy1600: 0.55
         }
       ]
@@ -517,7 +544,16 @@ describe('humanCompass', () => {
     const legacyLens: HumanGameLens = {
       ...lensV3,
       version: 1,
-      moves: lensV3.moves.map(({ bestMoveProb1600: _b, policyEntropy1600: _p, humanWinPctBefore: _hb, humanWinDelta: _hd, practicalVerdict: _v, ...rest }) => rest)
+      moves: lensV3.moves.map(
+        ({
+          bestMoveProb1600: _b,
+          policyEntropy1600: _p,
+          humanWinPctBefore: _hb,
+          humanWinDelta: _hd,
+          practicalVerdict: _v,
+          ...rest
+        }) => rest
+      )
     }
     const legacyReport = buildCompassGameReport({ analysis, humanLens: legacyLens })
     expect(legacyReport.lensVersion).toBe(1)

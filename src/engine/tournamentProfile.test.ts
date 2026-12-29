@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { buildTournamentProfile, type TournamentHistoryPoint } from './tournamentProfile'
 
-function event(overrides: Partial<TournamentHistoryPoint> & Pick<TournamentHistoryPoint, 'id' | 'name'>): TournamentHistoryPoint {
+function event(
+  overrides: Partial<TournamentHistoryPoint> & Pick<TournamentHistoryPoint, 'id' | 'name'>
+): TournamentHistoryPoint {
   return {
     dateText: '2024-01-01',
     rank: null,
@@ -20,8 +22,26 @@ function event(overrides: Partial<TournamentHistoryPoint> & Pick<TournamentHisto
 describe('buildTournamentProfile', () => {
   it('computes weighted score, performance and rank metrics from tournaments only', () => {
     const profile = buildTournamentProfile([
-      event({ id: 'a', name: 'Open A', dateText: '2024-03-01', points: 7, totalRounds: 9, rank: 1, playersCount: 20, performance: 2200 }),
-      event({ id: 'b', name: 'Open B', dateText: '2024-02-01', points: 4, totalRounds: 7, rank: 5, playersCount: 20, performance: 2000 }),
+      event({
+        id: 'a',
+        name: 'Open A',
+        dateText: '2024-03-01',
+        points: 7,
+        totalRounds: 9,
+        rank: 1,
+        playersCount: 20,
+        performance: 2200
+      }),
+      event({
+        id: 'b',
+        name: 'Open B',
+        dateText: '2024-02-01',
+        points: 4,
+        totalRounds: 7,
+        rank: 5,
+        playersCount: 20,
+        performance: 2000
+      }),
       event({
         id: 'c',
         name: 'Open C',

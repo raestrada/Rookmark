@@ -59,7 +59,13 @@ export function Modal({ open, title, onClose, children, footer, wide, closeLabel
   if (!open) return null
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section ref={dialogRef} className={cx('modal', wide && 'modal--wide')} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <section
+        ref={dialogRef}
+        className={cx('modal', wide && 'modal--wide')}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
         <header className="modal__head">
           <h2 id={titleId}>{title}</h2>
           <button className="icon-button" type="button" onClick={onClose} aria-label={closeLabel} ref={closeRef}>

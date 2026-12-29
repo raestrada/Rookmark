@@ -1,18 +1,40 @@
 {
   "name": "rookmark",
   "private": true,
-  "version": "0.32.1",
+  "version": "0.33.0",
   "type": "module",
   "description": "A local-first chess tournament companion. Your chess, bookmarked.",
   "license": "AGPL-3.0-or-later",
+  "homepage": "https://rookmark.app",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/raestrada/Rookmark.git"
+  },
+  "bugs": {
+    "url": "https://github.com/raestrada/Rookmark/issues"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "packageManager": "npm@10.9.9",
   "scripts": {
+    "prepare": "husky",
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc -b",
+    "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
     "check:i18n": "node scripts/check-i18n.mjs",
-    "audit": "npm audit --audit-level=low"
+    "check:csp": "node scripts/check-csp.mjs",
+    "audit": "npm audit --audit-level=low",
+    "security:secrets": "secretlint \"**/*\"",
+    "security:semgrep": "node scripts/run-semgrep.mjs",
+    "security:bandit": "node scripts/run-bandit.mjs",
+    "security": "npm run audit && npm run security:secrets && npm run security:semgrep && npm run security:bandit",
+    "ci": "npm run format:check && npm run check:i18n && npm run check:csp && npm run security && npm test && npm run build"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.0",
@@ -33,6 +55,9 @@
     "@types/react-dom": "^19.3.0",
     "@types/sql.js": "^1.16.1",
     "@vitejs/plugin-react": "^6.3.1",
+    "husky": "^9.1.7",
+    "prettier": "^3.10.3",
+    "secretlint": "^15.5.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vite-plugin-pwa": "^2.0.0",

@@ -78,8 +78,18 @@ const OPENING_BOOK: OpeningEntry[] = [
   { eco: 'B50', name: 'Sicilian Defense: Open', family: 'semi-open', moves: 'e4 c5 Nf3 d6' },
   { eco: 'B51', name: 'Sicilian: Moscow Variation', family: 'semi-open', moves: 'e4 c5 Nf3 d6 Bb5+' },
   { eco: 'B54', name: 'Sicilian: Open', family: 'semi-open', moves: 'e4 c5 Nf3 d6 d4 cxd4 Nxd4' },
-  { eco: 'B70', name: 'Sicilian: Dragon Variation', family: 'semi-open', moves: 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6' },
-  { eco: 'B90', name: 'Sicilian: Najdorf Variation', family: 'semi-open', moves: 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6' },
+  {
+    eco: 'B70',
+    name: 'Sicilian: Dragon Variation',
+    family: 'semi-open',
+    moves: 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6'
+  },
+  {
+    eco: 'B90',
+    name: 'Sicilian: Najdorf Variation',
+    family: 'semi-open',
+    moves: 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6'
+  },
   { eco: 'C00', name: 'French Defense', family: 'semi-open', moves: 'e4 e6' },
   { eco: 'C00', name: 'French Defense: King’s Indian Attack', family: 'semi-open', moves: 'e4 e6 d3' },
   { eco: 'C01', name: 'French Defense: Exchange Variation', family: 'semi-open', moves: 'e4 e6 d4 d5 exd5 exd5' },
@@ -119,7 +129,7 @@ const OPENING_BOOK: OpeningEntry[] = [
 
   // Flank Openings — A00–A39
   { eco: 'A00', name: 'Irregular / Flank Opening', family: 'flank', moves: 'g3' },
-  { eco: 'A01', name: "Nimzo-Larsen Attack", family: 'flank', moves: 'b3' },
+  { eco: 'A01', name: 'Nimzo-Larsen Attack', family: 'flank', moves: 'b3' },
   { eco: 'A02', name: "Bird's Opening", family: 'flank', moves: 'f4' },
   { eco: 'A04', name: 'Réti Opening', family: 'flank', moves: 'Nf3' },
   { eco: 'A09', name: 'Réti Opening: Advance', family: 'flank', moves: 'Nf3 d5 c4' },
@@ -144,10 +154,7 @@ function familyFromEco(eco: string): OpeningFamily {
   return 'flank'
 }
 
-export function detectOpening(
-  sanMoves: string[],
-  headers?: Record<string, string>
-): DetectedOpening | null {
+export function detectOpening(sanMoves: string[], headers?: Record<string, string>): DetectedOpening | null {
   const cleanMoves = sanMoves.slice(0, 16).map((m) => m.replace(/[+#?!]+$/g, ''))
   for (const entry of BOOK_INDEX) {
     if (entry.tokens.length > cleanMoves.length) continue

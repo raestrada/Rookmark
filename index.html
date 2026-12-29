@@ -4,15 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#112a24" />
-    <script>
-      // Apply the saved tablet layout before the first paint to avoid a flash.
-      try {
-        if (localStorage.getItem('rookmark.forceTablet') === 'true') {
-          document.documentElement.dataset.forceTablet = 'true'
-        }
-      } catch (error) {}
-    </script>
-    <title>Rookmark — Live Chess Clone Simulator (Maia ONNX), Swiss Tournament Predictor, Stockfish PGN &amp; AI Coach</title>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-uNylDtbLju7wJbWWtoOZeYpmK9xMadCMF0pfqHYsVPI=' https://accounts.google.com/gsi/ https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' blob: https://openrouter.ai https://lichess.org https://explorer.lichess.ovh https://api.chess.com https://rookmark-proxy.rodrigo-estrada.workers.dev https://www.googleapis.com https://accounts.google.com https://cdn.jsdelivr.net https://raw.githubusercontent.com; worker-src 'self' blob:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'"
+    />
+    <!-- Apply the saved tablet layout before the first paint to avoid a flash. -->
+    <script src="./theme-init.js"></script>
+    <title>
+      Rookmark — Live Chess Clone Simulator (Maia ONNX), Swiss Tournament Predictor, Stockfish PGN &amp; AI Coach
+    </title>
     <meta
       name="description"
       content="Private, 100% local chess workbench in your browser. Simulate live games between player clones (Maia Neural ONNX + Boltzmann MultiPV), play against any player clone, run Stockfish-calibrated Swiss Monte Carlo tournament predictions, batch-analyze PGNs with Stockfish WASM &amp; SRS Mistake Trainer, and query your SQLite DB with an AI Data Assistant. Free, offline PWA, zero servers."
@@ -22,6 +22,7 @@
       content="maia chess onnx, live chess match simulator, play against chess clone, swiss tournament simulator, chess-results viewer, monte carlo chess prediction, stockfish wasm pgn analyzer, chess mistake trainer srs, fen position search, chess opening tree, ai chess sql assistant, fide lichess chess.com sync, simulador ajedrez maia, jugar contra clon ajedrez, simulador torneo suizo, visor chess-results, analisis stockfish navegador"
     />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity -- canonical metadata link, not a subresource -->
     <link rel="canonical" href="https://rookmark.app/" />
 
     <!-- Open Graph / Social -->
@@ -39,13 +40,19 @@
     <meta property="og:image" content="https://rookmark.app/art/showcase/sim-live.webp" />
     <meta property="og:image:width" content="1024" />
     <meta property="og:image:height" content="640" />
-    <meta property="og:image:alt" content="Rookmark Live Match Simulator featuring move probabilities, Stockfish arrows, and live Monte Carlo projection" />
+    <meta
+      property="og:image:alt"
+      content="Rookmark Live Match Simulator featuring move probabilities, Stockfish arrows, and live Monte Carlo projection"
+    />
     <meta property="og:locale" content="en_US" />
     <meta property="og:locale:alternate" content="es_ES" />
 
     <!-- Twitter / X -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Rookmark — Live Chess Clone Simulator, Swiss Predictor, Stockfish WASM &amp; AI" />
+    <meta
+      name="twitter:title"
+      content="Rookmark — Live Chess Clone Simulator, Swiss Predictor, Stockfish WASM &amp; AI"
+    />
     <meta
       name="twitter:description"
       content="100% local chess workbench: Maia ONNX live match simulator &amp; Play vs Clone, Swiss Monte Carlo predictions, batch Stockfish WASM, SRS Mistake Trainer, and SQL+Stockfish AI assistant."
@@ -146,14 +153,16 @@
   <body>
     <div id="root"></div>
     <noscript>
-      <main style="max-width:800px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;color:#172a24;">
+      <main
+        style="max-width: 800px; margin: 40px auto; padding: 0 20px; font-family: system-ui, sans-serif; color: #172a24"
+      >
         <h1>Rookmark — Live Chess Clone Simulator (Maia ONNX), Swiss Predictor, Stockfish PGN &amp; AI Coach</h1>
         <p>
-          Rookmark is a free, 100% local-first chess workbench for competitive players, coaches, and academies.
-          Simulate live move-by-move games between player clones with Maia Neural ONNX and Monte Carlo projections,
-          play against any rival clone, predict Swiss tournaments, batch-analyze PGN files with Stockfish WASM and
-          a didactic GM commentator, review mistakes with SRS, import Chess-Results Excel/CSV standings, sync
-          FIDE/Lichess/Chess.com profiles, and query your private SQLite database with an AI Assistant.
+          Rookmark is a free, 100% local-first chess workbench for competitive players, coaches, and academies. Simulate
+          live move-by-move games between player clones with Maia Neural ONNX and Monte Carlo projections, play against
+          any rival clone, predict Swiss tournaments, batch-analyze PGN files with Stockfish WASM and a didactic GM
+          commentator, review mistakes with SRS, import Chess-Results Excel/CSV standings, sync FIDE/Lichess/Chess.com
+          profiles, and query your private SQLite database with an AI Assistant.
         </p>
         <p>Please enable JavaScript to launch Rookmark.</p>
       </main>

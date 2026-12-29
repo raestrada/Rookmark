@@ -34,11 +34,13 @@ import {
   TIME_CONTROL_PRESETS,
   buildPlayerSimModelPairAsync,
   buildSimulatedPgn,
+  computeEffectiveMaiaQueryElo,
   computeSeriesScore,
   cpToWinPercent,
   detectCurrentPhase,
   runLiveMonteCarloProjection,
   selectHumanMove,
+  type MaiaCloneProfile,
   type MonteCarloProjection,
   type PlayerSimModel,
   type SelectedHumanMove,
@@ -133,6 +135,7 @@ function createHumanDummyModel(rating: number, side: 'w' | 'b', name: string): P
     style: { aggressiveness: 50, tactical: 50, positional: 50, prophylaxis: 50, endgame: 50 },
     archetypeId: 'universal',
     archetypeLabel: null,
+    archetypeConfidence: 'low',
     schoolId: 'universal',
     schoolLabel: null,
     analyzedGames: 0,
@@ -171,6 +174,7 @@ export function LiveMatchSimulator({
   const [speed, setSpeed] = useState<SpeedPreset>('1x')
   const [engineDepth, setEngineDepth] = useState<7 | 9>(7)
   const [policyMode, setPolicyMode] = useState<'boltzmann' | 'maia'>('boltzmann')
+  const [maiaProfile, setMaiaProfile] = useState<MaiaCloneProfile>('sparring')
   const [maiaSnap, setMaiaSnap] = useState<MaiaSnapshot>({ status: 'idle', progress: 0, error: null })
   const [orientation, setOrientation] = useState<'white' | 'black'>('white')
 
@@ -206,7 +210,9 @@ export function LiveMatchSimulator({
 
   const [modelPairA, setModelPairA] = useState<{ w: PlayerSimModel; b: PlayerSimModel } | null>(null)
   const [modelPairB, setModelPairB] = useState<{ w: PlayerSimModel; b: PlayerSimModel } | null>(null)
-  const [modelPrepProgress, setModelPrepProgress] = useState<{ done: number; total: number; label: string } | null>(null)
+  const [modelPrepProgress, setModelPrepProgress] = useState<{ done: number; total: number; label: string } | null>(
+    null
+  )
 
   // Asynchronously prepare White & Black cognitive models for Player A & B without freezing UI
   useEffect(() => {
@@ -238,7 +244,8 @@ export function LiveMatchSimulator({
         const pairB = await buildPlayerSimModelPairAsync(blackPlayer, gamesB, analysesB, fideB, isEs, {
           signal: controller.signal,
           onProgress: (done) => {
-            if (active) setModelPrepProgress({ done: gamesA.length * 2 + done, total: totalWork, label: blackPlayer.name })
+            if (active)
+              setModelPrepProgress({ done: gamesA.length * 2 + done, total: totalWork, label: blackPlayer.name })
           }
         })
         if (!active || controller.signal.aborted) return
@@ -297,11 +304,37 @@ export function LiveMatchSimulator({
     if (simMode === 'series') {
       const aIsWhite = seriesActiveGameNum % 2 === 1
       return aIsWhite
-        ? { activeWhitePlayer: whitePlayer, activeBlackPlayer: blackPlayer, whiteModel: resolvedPairA.w, blackModel: resolvedPairB.b }
-        : { activeWhitePlayer: blackPlayer, activeBlackPlayer: whitePlayer, whiteModel: resolvedPairB.w, blackModel: resolvedPairA.b }
+        ? {
+            activeWhitePlayer: whitePlayer,
+            activeBlackPlayer: blackPlayer,
+            whiteModel: resolvedPairA.w,
+            blackModel: resolvedPairB.b
+          }
+        : {
+            activeWhitePlayer: blackPlayer,
+            activeBlackPlayer: whitePlayer,
+            whiteModel: resolvedPairB.w,
+            blackModel: resolvedPairA.b
+          }
     }
-    return { activeWhitePlayer: whitePlayer, activeBlackPlayer: blackPlayer, whiteModel: resolvedPairA.w, blackModel: resolvedPairB.b }
-  }, [simMode, humanColor, cloneModelPair, clonePlayer, isEs, seriesActiveGameNum, whitePlayer, blackPlayer, resolvedPairA, resolvedPairB])
+    return {
+      activeWhitePlayer: whitePlayer,
+      activeBlackPlayer: blackPlayer,
+      whiteModel: resolvedPairA.w,
+      blackModel: resolvedPairB.b
+    }
+  }, [
+    simMode,
+    humanColor,
+    cloneModelPair,
+    clonePlayer,
+    isEs,
+    seriesActiveGameNum,
+    whitePlayer,
+    blackPlayer,
+    resolvedPairA,
+    resolvedPairB
+  ])
 
   const initialMc = useMemo(
     () =>
@@ -337,6 +370,8 @@ export function LiveMatchSimulator({
   depthRef.current = engineDepth
   const policyModeRef = useRef<'boltzmann' | 'maia'>(policyMode)
   policyModeRef.current = policyMode
+  const maiaProfileRef = useRef<MaiaCloneProfile>(maiaProfile)
+  maiaProfileRef.current = maiaProfile
   const userChosePolicyRef = useRef(false)
   const maiaStatusRef = useRef<MaiaSnapshot['status']>(maiaSnap.status)
   maiaStatusRef.current = maiaSnap.status
@@ -466,7 +501,11 @@ export function LiveMatchSimulator({
       return { result: '1/2-1/2', reasonEs: 'Tablas por triple repetición', reasonEn: 'Draw by threefold repetition' }
     }
     if (chess.isInsufficientMaterial()) {
-      return { result: '1/2-1/2', reasonEs: 'Tablas por material insuficiente', reasonEn: 'Draw by insufficient material' }
+      return {
+        result: '1/2-1/2',
+        reasonEs: 'Tablas por material insuficiente',
+        reasonEn: 'Draw by insufficient material'
+      }
     }
     if (chess.isDraw()) {
       return { result: '1/2-1/2', reasonEs: 'Tablas por regla de 50 jugadas', reasonEn: 'Draw by 50-move rule' }
@@ -489,7 +528,11 @@ export function LiveMatchSimulator({
       }
     }
     if (records.length >= 200) {
-      return { result: '1/2-1/2', reasonEs: 'Tablas por límite de 100 jugadas', reasonEn: 'Draw at 100-move simulation cap' }
+      return {
+        result: '1/2-1/2',
+        reasonEs: 'Tablas por límite de 100 jugadas',
+        reasonEn: 'Draw at 100-move simulation cap'
+      }
     }
     return null
   }
@@ -523,13 +566,25 @@ export function LiveMatchSimulator({
     setEngineError(null)
     try {
       const engine = getOrCreateEngine()
-      const useMaiaNow = policyModeRef.current === 'maia' && maiaStatusRef.current === 'ready' && maiaRef.current !== null
-      const effectiveSelfMaia = moverModel.maiaCeilingElo
+      const useMaiaNow =
+        policyModeRef.current === 'maia' && maiaStatusRef.current === 'ready' && maiaRef.current !== null
+      const moverCpBefore = prevRecord ? (turnColor === 'w' ? prevRecord.evalWhiteCp : -prevRecord.evalWhiteCp) : 20
+      const phaseNow = detectCurrentPhase(chess, currentRecords.length)
+      const timePressureNow = timeControl.initialSec > 0 && remainingClock / timeControl.initialSec < 0.15
+      const { queryElo: effectiveSelfMaia } = computeEffectiveMaiaQueryElo({
+        model: moverModel,
+        phase: phaseNow,
+        moverCpBefore,
+        timePressure: timePressureNow,
+        maiaProfile: maiaProfileRef.current
+      })
 
       const [evaluation, maiaEval] = await Promise.all([
         engine.evaluate(currentFen, depthRef.current, 6),
         useMaiaNow
-          ? maiaRef.current!.evaluate(currentFen, effectiveSelfMaia, opponentModel.maiaElo).catch((): MaiaEvaluation | null => null)
+          ? maiaRef
+              .current!.evaluate(currentFen, effectiveSelfMaia, opponentModel.maiaElo)
+              .catch((): MaiaEvaluation | null => null)
           : Promise.resolve(null)
       ])
       if (runTokenRef.current !== token) return { moved: false, ended: null }
@@ -544,6 +599,7 @@ export function LiveMatchSimulator({
         initialClockSec: timeControl.initialSec,
         maia: maiaEval,
         maiaMode: useMaiaNow,
+        maiaProfile: maiaProfileRef.current,
         opponentRating: opponentModel.rating,
         opponentModel
       })
@@ -557,9 +613,13 @@ export function LiveMatchSimulator({
 
       const nextFen = chess.fen()
       const nextWhiteClock =
-        turnColor === 'w' ? Math.max(1, prevWhiteClock - selected.spentSeconds) + timeControl.incrementSec : prevWhiteClock
+        turnColor === 'w'
+          ? Math.max(1, prevWhiteClock - selected.spentSeconds) + timeControl.incrementSec
+          : prevWhiteClock
       const nextBlackClock =
-        turnColor === 'b' ? Math.max(1, prevBlackClock - selected.spentSeconds) + timeControl.incrementSec : prevBlackClock
+        turnColor === 'b'
+          ? Math.max(1, prevBlackClock - selected.spentSeconds) + timeControl.incrementSec
+          : prevBlackClock
 
       const nextPly = currentRecords.length + 1
       const mc = runLiveMonteCarloProjection({
@@ -917,10 +977,7 @@ export function LiveMatchSimulator({
       })
       const id = await savePgnAndLink(pgn, [activeWhitePlayer.id, activeBlackPlayer.id])
       setSavedGameId(id)
-      showToast(
-        isEs ? 'Partida guardada en tu biblioteca SQLite.' : 'Game saved to your SQLite library.',
-        'success'
-      )
+      showToast(isEs ? 'Partida guardada en tu biblioteca SQLite.' : 'Game saved to your SQLite library.', 'success')
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error')
     } finally {
@@ -934,10 +991,7 @@ export function LiveMatchSimulator({
     try {
       const id = await savePgnAndLink(target.pgn, [target.whiteId, target.blackId])
       setSeriesGames((prev) => prev.map((g) => (g.gameNumber === gameNum ? { ...g, savedGameId: id } : g)))
-      showToast(
-        isEs ? `Partida #${gameNum} guardada en SQLite.` : `Game #${gameNum} saved to SQLite.`,
-        'success'
-      )
+      showToast(isEs ? `Partida #${gameNum} guardada en SQLite.` : `Game #${gameNum} saved to SQLite.`, 'success')
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error')
     }
@@ -1016,11 +1070,17 @@ export function LiveMatchSimulator({
     return list
   }, [liveEval, liveSuggestionFen])
 
-  const liveEvalWhite =
-    liveSuggestionFen && liveEval ? evaluationWhite(liveEval.data, liveSuggestionFen) : null
+  const liveEvalWhite = liveSuggestionFen && liveEval ? evaluationWhite(liveEval.data, liveSuggestionFen) : null
   const barScoreWhite = liveEvalWhite ?? displayEvalCp
   const barBusy = liveEvalBusy && isHumanTurn && !liveEval
-  const opening = useMemo(() => detectOpening(plies.map((p) => p.san), {}), [plies])
+  const opening = useMemo(
+    () =>
+      detectOpening(
+        plies.map((p) => p.san),
+        {}
+      ),
+    [plies]
+  )
 
   const boardArrows: BoardArrow[] = useMemo(() => {
     if (assistHidden) return []
@@ -1098,9 +1158,7 @@ export function LiveMatchSimulator({
           </small>
         </div>
       </div>
-      <div className={cx('live-sim-clock', clockSec < 60 && 'is-low')}>
-        {formatClock(clockSec)}
-      </div>
+      <div className={cx('live-sim-clock', clockSec < 60 && 'is-low')}>{formatClock(clockSec)}</div>
     </div>
   )
 
@@ -1118,11 +1176,7 @@ export function LiveMatchSimulator({
         <LoadingState
           title={isEs ? 'Preparando clones cognitivos…' : 'Preparing cognitive clones…'}
           subtitle={modelPrepProgress?.label}
-          progress={
-            modelPrepProgress
-              ? { current: modelPrepProgress.done, total: modelPrepProgress.total }
-              : undefined
-          }
+          progress={modelPrepProgress ? { current: modelPrepProgress.done, total: modelPrepProgress.total } : undefined}
         />
       </section>
     )
@@ -1164,15 +1218,16 @@ export function LiveMatchSimulator({
       </div>
 
       {/* Prominent Maia-first 2-card Cognitive Clone Engine Picker */}
-      <div className="live-sim-engine-picker" role="radiogroup" aria-label={isEs ? 'Motor de clon cognitivo' : 'Clone engine'}>
+      <div
+        className="live-sim-engine-picker"
+        role="radiogroup"
+        aria-label={isEs ? 'Motor de clon cognitivo' : 'Clone engine'}
+      >
         <div
           role="radio"
           tabIndex={0}
           aria-checked={policyMode === 'maia'}
-          className={cx(
-            'sim-engine-card sim-engine-card--featured',
-            policyMode === 'maia' && 'is-active'
-          )}
+          className={cx('sim-engine-card sim-engine-card--featured', policyMode === 'maia' && 'is-active')}
           onClick={() => selectPolicyMode('maia')}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -1198,16 +1253,60 @@ export function LiveMatchSimulator({
             </div>
           </div>
 
+          <div
+            role="group"
+            aria-label={isEs ? 'Perfil del clon Maia' : 'Maia clone profile'}
+            style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className={cx('button button--xs', maiaProfile === 'sparring' ? 'button--primary' : 'button--outline')}
+              aria-pressed={maiaProfile === 'sparring'}
+              onClick={() => {
+                setMaiaProfile('sparring')
+                selectPolicyMode('maia')
+              }}
+            >
+              {isEs ? 'Sparring · Estilo' : 'Sparring · Style'}
+            </button>
+            <button
+              type="button"
+              className={cx('button button--xs', maiaProfile === 'calibrated' ? 'button--primary' : 'button--outline')}
+              aria-pressed={maiaProfile === 'calibrated'}
+              onClick={() => {
+                setMaiaProfile('calibrated')
+                selectPolicyMode('maia')
+              }}
+            >
+              {isEs ? 'M3d Calibrado' : 'M3d Calibrated'}
+            </button>
+          </div>
+
           <p className="sim-engine-card__desc">
-            {isEs
-              ? 'Simula decisiones con Maia-3 calibrada al jugador y el Corredor Seguro de Stockfish (modo M3d: sin libro ni slip heurístico en Maia).'
-              : 'Simulates decisions with player-calibrated Maia-3 and Stockfish Safe Corridor (M3d mode: no book or heuristic slip in Maia).'}
+            {maiaProfile === 'sparring'
+              ? isEs
+                ? 'Maia-3 + Stockfish con repertorio real filtrado (Book24, N≥2), sesgo de estilo y escuela en el corredor seguro, y fragilidad contextual natural.'
+                : 'Maia-3 + Stockfish with SF-filtered empirical opening book (Book24, N≥2), safe-corridor style & school steering, and natural contextual fragility.'
+              : isEs
+                ? 'Simula decisiones con Maia-3 calibrada al jugador y el Corredor Seguro de Stockfish (modo M3d exacto del paper: sin libro ni slip heurístico).'
+                : 'Simulates decisions with player-calibrated Maia-3 and Stockfish Safe Corridor (exact paper M3d mode: book-free and slip-free).'}
           </p>
 
           <div className="sim-engine-card__features">
-            <span>{isEs ? 'Techo P85 personalizado' : 'Personalized P85 ceiling'}</span>
-            <span>{isEs ? 'Boost SF 0.42γ' : '0.42γ SF boost'}</span>
-            <span>{isEs ? 'Sin libro en M3d' : 'Book-free M3d'}</span>
+            {maiaProfile === 'sparring' ? (
+              <>
+                <span>{isEs ? 'Repertorio Book24 (N≥2)' : 'Book24 repertoire (N≥2)'}</span>
+                <span>{isEs ? 'Estilo en corredor seguro' : 'Safe-corridor style'}</span>
+                <span>{isEs ? 'Fragilidad contextual' : 'Contextual fragility'}</span>
+              </>
+            ) : (
+              <>
+                <span>{isEs ? 'Techo P85 personalizado' : 'Personalized P85 ceiling'}</span>
+                <span>{isEs ? 'Boost SF 0.42γ' : '0.42γ SF boost'}</span>
+                <span>{isEs ? 'Sin libro en M3d' : 'Book-free M3d'}</span>
+              </>
+            )}
             <span>{isEs ? 'WDL humano' : 'Human WDL'}</span>
             <span>{isEs ? 'Inferencia local' : 'Local inference'}</span>
           </div>
@@ -1224,11 +1323,7 @@ export function LiveMatchSimulator({
                       ? 'Descarga única de 45 MB (queda guardada en tu navegador)'
                       : 'One-time 45 MB download (cached locally in browser)'}
                 </span>
-                <button
-                  type="button"
-                  className="button button--primary button--xs"
-                  onClick={downloadAndEnableMaia}
-                >
+                <button type="button" className="button button--primary button--xs" onClick={downloadAndEnableMaia}>
                   <Download size={12} /> {isEs ? 'Descargar y activar Maia-3' : 'Download & enable Maia-3'}
                 </button>
               </>
@@ -1316,7 +1411,8 @@ export function LiveMatchSimulator({
                   onClick={() => void startWatchLoop()}
                   disabled={Boolean(terminal)}
                 >
-                  <Play size={14} /> {plies.length > 0 ? (isEs ? 'Reanudar' : 'Resume') : isEs ? 'Simular partida' : 'Simulate live'}
+                  <Play size={14} />{' '}
+                  {plies.length > 0 ? (isEs ? 'Reanudar' : 'Resume') : isEs ? 'Simular partida' : 'Simulate live'}
                 </button>
               )}
 
@@ -1419,7 +1515,11 @@ export function LiveMatchSimulator({
                 type="button"
                 className="button button--outline button--sm"
                 onClick={() => setHideAssist((v) => !v)}
-                title={isEs ? 'Ocultar o mostrar evaluación y flechas mientras juegas' : 'Hide or show eval and hints while playing'}
+                title={
+                  isEs
+                    ? 'Ocultar o mostrar evaluación y flechas mientras juegas'
+                    : 'Hide or show eval and hints while playing'
+                }
               >
                 {hideAssist ? <Eye size={14} /> : <EyeOff size={14} />}
                 {hideAssist ? (isEs ? 'Mostrar pistas' : 'Show eval') : isEs ? 'Modo real' : 'Hide eval'}
@@ -1479,7 +1579,8 @@ export function LiveMatchSimulator({
               <SlidersHorizontal size={14} />
               <span>{isEs ? 'Motor y reloj' : 'Engine & clock'}</span>
               <span className="soft-badge">
-                {isEs ? TIME_CONTROL_PRESETS[timeControlId].labelEs : TIME_CONTROL_PRESETS[timeControlId].labelEn} · D{engineDepth}
+                {isEs ? TIME_CONTROL_PRESETS[timeControlId].labelEs : TIME_CONTROL_PRESETS[timeControlId].labelEn} · D
+                {engineDepth}
               </span>
               <ChevronDown size={14} />
             </summary>
@@ -1625,8 +1726,7 @@ export function LiveMatchSimulator({
                   <Trophy size={14} /> {isEs ? 'Marcador del Match' : 'Match Scoreboard'}
                 </strong>
                 <small className="muted">
-                  {seriesScore.completedGames}/{seriesScore.totalGames}{' '}
-                  {isEs ? 'completadas' : 'done'}
+                  {seriesScore.completedGames}/{seriesScore.totalGames} {isEs ? 'completadas' : 'done'}
                 </small>
               </div>
 
@@ -1636,7 +1736,9 @@ export function LiveMatchSimulator({
                   <span className="live-sim-scoreboard__pts">{seriesScore.scoreA}</span>
                 </div>
                 <div className="live-sim-scoreboard__mid">
-                  <span>+{seriesScore.winsA} ={seriesScore.draws} -{seriesScore.winsB}</span>
+                  <span>
+                    +{seriesScore.winsA} ={seriesScore.draws} -{seriesScore.winsB}
+                  </span>
                   <small>
                     {running
                       ? isEs
@@ -1660,7 +1762,9 @@ export function LiveMatchSimulator({
               <div className="async-progress-bar">
                 <div
                   className="async-progress-bar__fill"
-                  style={{ width: `${Math.round((seriesScore.completedGames / Math.max(1, seriesScore.totalGames)) * 100)}%` }}
+                  style={{
+                    width: `${Math.round((seriesScore.completedGames / Math.max(1, seriesScore.totalGames)) * 100)}%`
+                  }}
                 />
               </div>
 
@@ -1712,9 +1816,15 @@ export function LiveMatchSimulator({
               </div>
 
               <div className="live-sim-mc-labels">
-                <span>♔ {whiteModel.name.split(',')[0]}: <strong>{displayMc.whiteWinPct}%</strong></span>
-                <span>½: <strong>{displayMc.drawPct}%</strong></span>
-                <span>♚ {blackModel.name.split(',')[0]}: <strong>{displayMc.blackWinPct}%</strong></span>
+                <span>
+                  ♔ {whiteModel.name.split(',')[0]}: <strong>{displayMc.whiteWinPct}%</strong>
+                </span>
+                <span>
+                  ½: <strong>{displayMc.drawPct}%</strong>
+                </span>
+                <span>
+                  ♚ {blackModel.name.split(',')[0]}: <strong>{displayMc.blackWinPct}%</strong>
+                </span>
               </div>
 
               <div className="live-sim-mc-bar" role="img" aria-label="Monte Carlo WDL bar">
@@ -1754,19 +1864,16 @@ export function LiveMatchSimulator({
                 </strong>
                 {isHumanTurn ? (
                   <span className="soft-badge">
-                    <Cpu size={12} />{' '}
-                    {liveEvalBusy ? 'Stockfish…' : `Stockfish D${liveEval?.data.depth ?? '—'}`}
+                    <Cpu size={12} /> {liveEvalBusy ? 'Stockfish…' : `Stockfish D${liveEval?.data.depth ?? '—'}`}
                   </span>
                 ) : thinking ? (
                   <span className="soft-badge">
-                    <Cpu size={12} /> {policyMode === 'maia' && maiaSnap.status === 'ready' ? 'Maia + SF…' : 'Stockfish…'}
+                    <Cpu size={12} />{' '}
+                    {policyMode === 'maia' && maiaSnap.status === 'ready' ? 'Maia + SF…' : 'Stockfish…'}
                   </span>
                 ) : activeRecord ? (
                   <span
-                    className={cx(
-                      'soft-badge',
-                      activeRecord.selected.source === 'blunder' && 'move-glyph--blunder'
-                    )}
+                    className={cx('soft-badge', activeRecord.selected.source === 'blunder' && 'move-glyph--blunder')}
                   >
                     {activeRecord.selected.source === 'book'
                       ? isEs
@@ -1785,49 +1892,47 @@ export function LiveMatchSimulator({
 
               {isHumanTurn ? (
                 currentSuggestions.length ? (
-                <div className="live-sim-thought">
-                  <p className="live-sim-thought__reason">
-                    <strong>
-                      {isEs ? 'Tu turno' : 'Your turn'} (
-                      {humanColor === 'w' ? (isEs ? 'Blancas' : 'White') : isEs ? 'Negras' : 'Black'})
-                    </strong>{' '}
-                    —{' '}
-                    {isEs
-                      ? 'Jugadas sugeridas por Stockfish para esta posición.'
-                      : 'Stockfish suggestions for this position.'}
-                  </p>
-                  <div className="live-sim-thought__meta">
-                    <span>
-                      {isEs ? 'Profundidad' : 'Depth'}:{' '}
-                      <strong>{currentSuggestions[0]?.depth ?? '—'}</strong>
-                    </span>
-                    <span>
-                      {isEs ? 'Mejor' : 'Best'}:{' '}
-                      <strong>{currentSuggestions[0]?.san ?? '—'}</strong>
-                    </span>
-                    <span>
-                      {isEs ? 'Perspectiva' : 'Perspective'}:{' '}
-                      <strong>{humanColor === 'w' ? (isEs ? 'Blancas' : 'White') : isEs ? 'Negras' : 'Black'}</strong>
-                    </span>
-                  </div>
-                  <div className="live-sim-candidates">
-                    {currentSuggestions.map((suggestion, idx) => (
-                      <div className="live-sim-cand-row" key={suggestion.uci}>
-                        <span className="live-sim-cand-row__san">{suggestion.san}</span>
-                        <div className="live-sim-cand-row__track">
-                          <div
-                            className="live-sim-cand-row__fill"
-                            style={{ width: `${Math.max(10, 100 - idx * 26)}%` }}
-                          />
+                  <div className="live-sim-thought">
+                    <p className="live-sim-thought__reason">
+                      <strong>
+                        {isEs ? 'Tu turno' : 'Your turn'} (
+                        {humanColor === 'w' ? (isEs ? 'Blancas' : 'White') : isEs ? 'Negras' : 'Black'})
+                      </strong>{' '}
+                      —{' '}
+                      {isEs
+                        ? 'Jugadas sugeridas por Stockfish para esta posición.'
+                        : 'Stockfish suggestions for this position.'}
+                    </p>
+                    <div className="live-sim-thought__meta">
+                      <span>
+                        {isEs ? 'Profundidad' : 'Depth'}: <strong>{currentSuggestions[0]?.depth ?? '—'}</strong>
+                      </span>
+                      <span>
+                        {isEs ? 'Mejor' : 'Best'}: <strong>{currentSuggestions[0]?.san ?? '—'}</strong>
+                      </span>
+                      <span>
+                        {isEs ? 'Perspectiva' : 'Perspective'}:{' '}
+                        <strong>{humanColor === 'w' ? (isEs ? 'Blancas' : 'White') : isEs ? 'Negras' : 'Black'}</strong>
+                      </span>
+                    </div>
+                    <div className="live-sim-candidates">
+                      {currentSuggestions.map((suggestion, idx) => (
+                        <div className="live-sim-cand-row" key={suggestion.uci}>
+                          <span className="live-sim-cand-row__san">{suggestion.san}</span>
+                          <div className="live-sim-cand-row__track">
+                            <div
+                              className="live-sim-cand-row__fill"
+                              style={{ width: `${Math.max(10, 100 - idx * 26)}%` }}
+                            />
+                          </div>
+                          <span className="live-sim-cand-row__pct">#{idx + 1}</span>
+                          <span className="live-sim-cand-row__eval">
+                            {formatEvaluation(humanColor === 'w' ? suggestion.evalWhite : -suggestion.evalWhite)}
+                          </span>
                         </div>
-                        <span className="live-sim-cand-row__pct">#{idx + 1}</span>
-                        <span className="live-sim-cand-row__eval">
-                          {formatEvaluation(humanColor === 'w' ? suggestion.evalWhite : -suggestion.evalWhite)}
-                        </span>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
-                </div>
                 ) : (
                   <p className="muted" style={{ fontSize: '12.5px', margin: 0 }}>
                     {isEs
@@ -1894,11 +1999,7 @@ export function LiveMatchSimulator({
                 {isEs ? 'Jugadas' : 'Moves'} ({plies.length})
               </strong>
               {inspectPly !== null && inspectPly < plies.length ? (
-                <button
-                  type="button"
-                  className="button button--outline button--xs"
-                  onClick={() => setInspectPly(null)}
-                >
+                <button type="button" className="button button--outline button--xs" onClick={() => setInspectPly(null)}>
                   {isEs ? 'Ir al directo' : 'Back to live'}
                 </button>
               ) : null}

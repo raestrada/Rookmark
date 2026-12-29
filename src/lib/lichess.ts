@@ -12,8 +12,7 @@ export interface LichessMasterMatch {
 }
 
 type LichessTarget =
-  | { kind: 'game'; gameId: string; url: string }
-  | { kind: 'broadcast'; roundId: string; gameId: string; url: string }
+  { kind: 'game'; gameId: string; url: string } | { kind: 'broadcast'; roundId: string; gameId: string; url: string }
 
 export function parseLichessTarget(input: string): LichessTarget | null {
   const trimmed = input.trim()
@@ -59,17 +58,14 @@ export async function fetchLichessGame(input: string): Promise<{ game: ParsedGam
   if (!target) throw new Error('invalid-lichess')
 
   if (target.kind === 'broadcast') {
-    const response = await fetch(
-      `https://lichess.org/api/broadcast/round/${target.roundId}.pgn`,
-      { headers: { Accept: 'application/x-chess-pgn' } }
-    )
+    const response = await fetch(`https://lichess.org/api/broadcast/round/${target.roundId}.pgn`, {
+      headers: { Accept: 'application/x-chess-pgn' }
+    })
     if (!response.ok) throw new Error('lichess-not-found')
     const pgn = await response.text()
     const { games, errors } = parsePgnGames(pgn, 'lichess')
     const game = games.find(
-      (candidate) =>
-        candidate.lichessId === target.gameId ||
-        candidate.lichessUrl?.endsWith(`/${target.gameId}`)
+      (candidate) => candidate.lichessId === target.gameId || candidate.lichessUrl?.endsWith(`/${target.gameId}`)
     )
     if (!game) throw new Error('lichess-game-not-found')
     return {
@@ -83,10 +79,9 @@ export async function fetchLichessGame(input: string): Promise<{ game: ParsedGam
     }
   }
 
-  const response = await fetch(
-    `https://lichess.org/game/export/${target.gameId}?clocks=false&evals=false`,
-    { headers: { Accept: 'application/x-chess-pgn' } }
-  )
+  const response = await fetch(`https://lichess.org/game/export/${target.gameId}?clocks=false&evals=false`, {
+    headers: { Accept: 'application/x-chess-pgn' }
+  })
   if (!response.ok) throw new Error('lichess-not-found')
   const pgn = await response.text()
   const { games, errors } = parsePgnGames(pgn, 'lichess', target.gameId)

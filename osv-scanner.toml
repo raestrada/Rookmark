@@ -1,0 +1,13 @@
+# OSV-Scanner configuration.
+# package.json installs SheetJS xlsx directly from the official CDN tarball:
+#   https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+# The public npm registry stopped updating `xlsx` at 0.18.5, so OSV matches
+# advisories fixed in later official SheetJS CDN releases as if 0.20.3 were unfixed.
+
+[[IgnoredVulns]]
+id = "GHSA-4r6h-8v6p-xvw6"
+reason = "CVE-2023-30533 (Prototype Pollution) was fixed upstream in SheetJS 0.19.3; project installs xlsx 0.20.3 from cdn.sheetjs.com."
+
+[[IgnoredVulns]]
+id = "GHSA-5pgg-2g8v-p4x9"
+reason = "CVE-2024-22363 (ReDoS) was fixed upstream in SheetJS 0.20.2; project installs xlsx 0.20.3 from cdn.sheetjs.com."

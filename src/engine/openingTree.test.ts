@@ -61,8 +61,6 @@ describe('buildPlayerOpeningTree', () => {
 
     const controller = new AbortController()
     controller.abort()
-    await expect(
-      buildPlayerOpeningTreeAsync(player, games, 'all', 16, { signal: controller.signal })
-    ).rejects.toThrow()
+    await expect(buildPlayerOpeningTreeAsync(player, games, 'all', 16, { signal: controller.signal })).rejects.toThrow()
   })
 })

@@ -108,15 +108,15 @@ export function TournamentsPage() {
   const filtered = useMemo(() => {
     const normalizedQuery = normalizeName(query).replace(/\bsub\s+0?(\d+)\b/g, 'sub$1')
     const expandAlias = (text: string) =>
-      text
-        .replace(/\bsub\s*-?\s*0?(\d+)\b/g, '$& sub$1 u$1 u0$1')
-        .replace(/\bu0?(\d+)f?\b/g, '$& u$1 u0$1 sub$1')
+      text.replace(/\bsub\s*-?\s*0?(\d+)\b/g, '$& sub$1 u$1 u0$1').replace(/\bu0?(\d+)f?\b/g, '$& u$1 u0$1 sub$1')
     const queryTokens = normalizedQuery ? normalizedQuery.split(/\s+/).filter(Boolean) : []
     return tournaments.filter((tournament) => {
       if (allowedIds && !allowedIds.has(tournament.id)) return false
       if (!queryTokens.length) return true
       const haystack = expandAlias(
-        normalizeName(`${tournament.name} ${tournament.federation ?? ''} ${tournament.dateText ?? ''} ${tournament.year ?? ''}`)
+        normalizeName(
+          `${tournament.name} ${tournament.federation ?? ''} ${tournament.dateText ?? ''} ${tournament.year ?? ''}`
+        )
       )
       return queryTokens.every((token) => haystack.includes(token))
     })
@@ -153,7 +153,11 @@ export function TournamentsPage() {
 
   const renderSortIcon = (key: TournamentSortKey) => {
     if (sortKey !== key) return <ArrowUpDown size={11} className="sort-icon sort-icon--idle" aria-hidden="true" />
-    return sortAsc ? <ArrowUp size={11} className="sort-icon" aria-hidden="true" /> : <ArrowDown size={11} className="sort-icon" aria-hidden="true" />
+    return sortAsc ? (
+      <ArrowUp size={11} className="sort-icon" aria-hidden="true" />
+    ) : (
+      <ArrowDown size={11} className="sort-icon" aria-hidden="true" />
+    )
   }
 
   const pager = usePagination(sorted, 12, `${favFilter}:${query}:${sortKey}:${sortAsc}`)
@@ -260,7 +264,11 @@ export function TournamentsPage() {
               })
               updateActivity(actId, {
                 detail: `${index + 1}/${targets.length} · ${target.name} (R${progress.round})`,
-                percent: Math.round(((index + (progress.totalRounds ? progress.round / progress.totalRounds : 0.5)) / Math.max(1, targets.length)) * 100)
+                percent: Math.round(
+                  ((index + (progress.totalRounds ? progress.round / progress.totalRounds : 0.5)) /
+                    Math.max(1, targets.length)) *
+                    100
+                )
               })
             }
           })
@@ -422,9 +430,7 @@ export function TournamentsPage() {
                   disabled={updating || selectedIds.size === 0}
                 >
                   {updating ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />}
-                  {isEs
-                    ? `Actualizar seleccionados (${selectedIds.size})`
-                    : `Update selected (${selectedIds.size})`}
+                  {isEs ? `Actualizar seleccionados (${selectedIds.size})` : `Update selected (${selectedIds.size})`}
                 </button>
               ) : null}
               <button
@@ -439,9 +445,7 @@ export function TournamentsPage() {
                 }
               >
                 <RefreshCw size={15} />
-                {isEs
-                  ? `Actualizar todos (${filtered.length})`
-                  : `Update all (${filtered.length})`}
+                {isEs ? `Actualizar todos (${filtered.length})` : `Update all (${filtered.length})`}
               </button>
               {selectedIds.size > 0 && !updating ? (
                 <button
@@ -491,9 +495,7 @@ export function TournamentsPage() {
                           100,
                           ((updateProgress.index -
                             1 +
-                            (updateProgress.totalRounds > 0
-                              ? updateProgress.round / updateProgress.totalRounds
-                              : 0)) /
+                            (updateProgress.totalRounds > 0 ? updateProgress.round / updateProgress.totalRounds : 0)) /
                             Math.max(1, updateProgress.total)) *
                             100
                         )
@@ -513,19 +515,39 @@ export function TournamentsPage() {
           <div className="tournament-select-row tournament-select-row--head">
             <span className="tournament-select-spacer" aria-hidden="true" />
             <div className="tournament-index__head">
-              <button type="button" className={sortKey === 'name' ? 'is-sorted' : undefined} onClick={() => toggleSort('name')}>
+              <button
+                type="button"
+                className={sortKey === 'name' ? 'is-sorted' : undefined}
+                onClick={() => toggleSort('name')}
+              >
                 {isEs ? 'Torneo' : 'Tournament'} {renderSortIcon('name')}
               </button>
-              <button type="button" className={sortKey === 'date' ? 'is-sorted' : undefined} onClick={() => toggleSort('date')}>
+              <button
+                type="button"
+                className={sortKey === 'date' ? 'is-sorted' : undefined}
+                onClick={() => toggleSort('date')}
+              >
                 {isEs ? 'Fecha' : 'Date'} {renderSortIcon('date')}
               </button>
-              <button type="button" className={sortKey === 'players' ? 'is-sorted' : undefined} onClick={() => toggleSort('players')}>
+              <button
+                type="button"
+                className={sortKey === 'players' ? 'is-sorted' : undefined}
+                onClick={() => toggleSort('players')}
+              >
                 {isEs ? 'Jugadores' : 'Players'} {renderSortIcon('players')}
               </button>
-              <button type="button" className={sortKey === 'round' ? 'is-sorted' : undefined} onClick={() => toggleSort('round')}>
+              <button
+                type="button"
+                className={sortKey === 'round' ? 'is-sorted' : undefined}
+                onClick={() => toggleSort('round')}
+              >
                 {isEs ? 'Ronda' : 'Round'} {renderSortIcon('round')}
               </button>
-              <button type="button" className={sortKey === 'status' ? 'is-sorted' : undefined} onClick={() => toggleSort('status')}>
+              <button
+                type="button"
+                className={sortKey === 'status' ? 'is-sorted' : undefined}
+                onClick={() => toggleSort('status')}
+              >
                 {isEs ? 'Estado' : 'Status'} {renderSortIcon('status')}
               </button>
               <span />
@@ -547,11 +569,7 @@ export function TournamentsPage() {
                     checked={selectedIds.has(tournament.id)}
                     onChange={() => toggleSelected(tournament.id)}
                     disabled={updating && updatingScope !== 'auto'}
-                    aria-label={
-                      isEs
-                        ? `Seleccionar ${tournament.name}`
-                        : `Select ${tournament.name}`
-                    }
+                    aria-label={isEs ? `Seleccionar ${tournament.name}` : `Select ${tournament.name}`}
                     title={
                       tnr
                         ? isEs

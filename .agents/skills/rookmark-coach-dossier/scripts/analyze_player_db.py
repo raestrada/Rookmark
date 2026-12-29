@@ -16,7 +16,8 @@ import math
 import os
 import re
 import sqlite3
-import subprocess
+# subprocess is only used with fixed argv lists below.
+import subprocess  # nosec B404
 import sys
 import tempfile
 import unicodedata
@@ -336,7 +337,8 @@ def ensure_maia_model() -> Path:
     cache_path = Path(tempfile.gettempdir()) / "maia3_simplified_cache.onnx"
     if not cache_path.exists() or cache_path.stat().st_size < 40_000_000:
         print("Downloading maia3_simplified.onnx to temp cache...", file=sys.stderr)
-        urllib.request.urlretrieve(MAIA_MODEL_URL, cache_path)
+        # Constant HTTPS URL from the pinned Maia repository above.
+        urllib.request.urlretrieve(MAIA_MODEL_URL, cache_path)  # nosec B310  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
     return cache_path
 
 
@@ -363,7 +365,8 @@ def compute_maia_layer(
 
     if before_fens:
         all_fens = list(before_fens | after_fens)
-        proc = subprocess.run(
+        # Fixed argv, no shell=True.
+        proc = subprocess.run(  # nosec B603 B607
             ["node", "--input-type=module", "-e", NODE_ENCODE_SCRIPT],
             input=json.dumps(all_fens).encode("utf-8"),
             capture_output=True,

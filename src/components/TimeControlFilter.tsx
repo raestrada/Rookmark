@@ -16,7 +16,11 @@ export function TimeControlFilter({ value, onChange, counts, className }: TimeCo
     { id: 'standard', label: 'Standard', title: isEs ? 'Ajedrez clásico / standard' : 'Classical / standard chess' },
     { id: 'rapid', label: isEs ? 'Rápidas' : 'Rapid', title: isEs ? 'Ajedrez rápido' : 'Rapid chess' },
     { id: 'blitz', label: 'Blitz', title: isEs ? 'Ajedrez blitz' : 'Blitz chess' },
-    { id: 'all', label: isEs ? 'Total' : 'Total', title: isEs ? 'Ajedrez total: incluye standard, rápidas y blitz' : 'All chess: standard, rapid and blitz' }
+    {
+      id: 'all',
+      label: isEs ? 'Total' : 'Total',
+      title: isEs ? 'Ajedrez total: incluye standard, rápidas y blitz' : 'All chess: standard, rapid and blitz'
+    }
   ]
 
   return (

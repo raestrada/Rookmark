@@ -241,7 +241,11 @@ export function LandingShowcaseCarousel({
           route: '/following/compare?mode=sim',
           tabLabel: isEs ? 'Inicio' : 'Overview',
           eyebrow: heroEyebrow ?? (isEs ? 'Privado. Local. Tuyo.' : 'Private. Local. Yours.'),
-          title: heroTitle ?? (isEs ? 'Torneos, simulación y análisis de ajedrez en un solo lugar.' : 'Tournaments, simulation, and chess analysis in one place.'),
+          title:
+            heroTitle ??
+            (isEs
+              ? 'Torneos, simulación y análisis de ajedrez en un solo lugar.'
+              : 'Tournaments, simulation, and chess analysis in one place.'),
           description:
             heroSubtitle ??
             (isEs
@@ -363,19 +367,11 @@ export function LandingShowcaseCarousel({
               </>
             ) : (
               <>
-                <button
-                  type="button"
-                  className="button button--primary"
-                  onClick={() => navigate(current.route)}
-                >
+                <button type="button" className="button button--primary" onClick={() => navigate(current.route)}>
                   {current.ctaLabel}
                   <ArrowRight size={16} />
                 </button>
-                <button
-                  type="button"
-                  className="button button--glass"
-                  onClick={() => setLightboxOpen(true)}
-                >
+                <button type="button" className="button button--glass" onClick={() => setLightboxOpen(true)}>
                   <Maximize2 size={15} />
                   {isEs ? 'Ampliar captura' : 'Expand view'}
                 </button>

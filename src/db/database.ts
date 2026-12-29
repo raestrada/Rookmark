@@ -78,13 +78,47 @@ const yieldToBrowser = (): Promise<void> =>
   })
 
 const CLUB_STOP_WORDS = new Set([
-  'de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'da', 'do', 'das', 'dos', 'di', 'du',
-  'des', 'le', 'les', 'l', 'd', 'the', 'of', 'and', 'a', 'al'
+  'de',
+  'del',
+  'la',
+  'las',
+  'los',
+  'el',
+  'y',
+  'e',
+  'da',
+  'do',
+  'das',
+  'dos',
+  'di',
+  'du',
+  'des',
+  'le',
+  'les',
+  'l',
+  'd',
+  'the',
+  'of',
+  'and',
+  'a',
+  'al'
 ])
 
 const CLUB_GENERIC_WORDS = new Set([
-  'club', 'clubes', 'asociacion', 'academia', 'escuela', 'centro', 'circulo', 'sociedad',
-  'deportivo', 'deportiva', 'ajedrez', 'chess', 'xadrez', 'instituto'
+  'club',
+  'clubes',
+  'asociacion',
+  'academia',
+  'escuela',
+  'centro',
+  'circulo',
+  'sociedad',
+  'deportivo',
+  'deportiva',
+  'ajedrez',
+  'chess',
+  'xadrez',
+  'instituto'
 ])
 
 const FAMILY_NAME_SUFFIXES = new Set(['hijo', 'hija', 'jr', 'junior', 'sr', 'senior'])
@@ -142,14 +176,10 @@ function parseGameFideTags(pgn: string): {
     whiteFide: clean(tag(/\[WhiteFideI[dD]\s+"([^"]+)"\]/i)),
     blackFide: clean(tag(/\[BlackFideI[dD]\s+"([^"]+)"\]/i)),
     whiteFed: fed(
-      tag(/\[WhiteFed\s+"([^"]+)"\]/i) ??
-        tag(/\[WhiteFederation\s+"([^"]+)"\]/i) ??
-        tag(/\[WhiteTeam\s+"([^"]+)"\]/i)
+      tag(/\[WhiteFed\s+"([^"]+)"\]/i) ?? tag(/\[WhiteFederation\s+"([^"]+)"\]/i) ?? tag(/\[WhiteTeam\s+"([^"]+)"\]/i)
     ),
     blackFed: fed(
-      tag(/\[BlackFed\s+"([^"]+)"\]/i) ??
-        tag(/\[BlackFederation\s+"([^"]+)"\]/i) ??
-        tag(/\[BlackTeam\s+"([^"]+)"\]/i)
+      tag(/\[BlackFed\s+"([^"]+)"\]/i) ?? tag(/\[BlackFederation\s+"([^"]+)"\]/i) ?? tag(/\[BlackTeam\s+"([^"]+)"\]/i)
     )
   }
 }
@@ -944,14 +974,10 @@ export class RookmarkDatabase {
          player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE
        )`
     )
-    db.run(
-      `CREATE INDEX IF NOT EXISTS idx_player_fide_aliases_player ON player_fide_aliases(player_id)`
-    )
+    db.run(`CREATE INDEX IF NOT EXISTS idx_player_fide_aliases_player ON player_fide_aliases(player_id)`)
   }
 
-  static open(
-    onProgress?: (progress: { percent: number; label: string }) => void
-  ): Promise<RookmarkDatabase> {
+  static open(onProgress?: (progress: { percent: number; label: string }) => void): Promise<RookmarkDatabase> {
     if (this.openPromise) return this.openPromise
     this.openPromise = (async () => {
       const report = async (percent: number, label: string) => {
@@ -1025,9 +1051,7 @@ export class RookmarkDatabase {
            player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE
          )`
       )
-      service.db.run(
-        `CREATE INDEX IF NOT EXISTS idx_player_fide_aliases_player ON player_fide_aliases(player_id)`
-      )
+      service.db.run(`CREATE INDEX IF NOT EXISTS idx_player_fide_aliases_player ON player_fide_aliases(player_id)`)
 
       await report(66, 'Preparando índices')
       const schemaVersion = service.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, [
@@ -1059,10 +1083,9 @@ export class RookmarkDatabase {
         service.dedupeRemoved = await service.dedupeExistingGames()
         mutatedOnBoot = true
       }
-      const timeControlVersion = service.one<{ value: string }>(
-        `SELECT value FROM meta WHERE key = ?`,
-        ['time_control_version']
-      )?.value
+      const timeControlVersion = service.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, [
+        'time_control_version'
+      ])?.value
       if (timeControlVersion !== '1') {
         const rows = service.query<Pick<GameRow, 'id' | 'pgn' | 'event' | 'site'>>(
           `SELECT id, pgn, event, site FROM games`
@@ -1075,15 +1098,12 @@ export class RookmarkDatabase {
           })
           service.db.run(`UPDATE games SET time_control = ? WHERE id = ?`, [timeControl, row.id])
         }
-        service.db.run(
-          `INSERT OR REPLACE INTO meta(key, value) VALUES ('time_control_version', '1')`
-        )
+        service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('time_control_version', '1')`)
         mutatedOnBoot = true
       }
-      const openingVersion = service.one<{ value: string }>(
-        `SELECT value FROM meta WHERE key = ?`,
-        ['opening_detection_version']
-      )?.value
+      const openingVersion = service.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, [
+        'opening_detection_version'
+      ])?.value
       if (openingVersion !== '2') {
         const rows = service.query<{ game_id: string; analysis_json: string; pgn: string }>(
           `SELECT a.game_id, a.analysis_json, g.pgn
@@ -1111,16 +1131,13 @@ export class RookmarkDatabase {
             // Keep the previous opening if a PGN cannot be parsed.
           }
         }
-        service.db.run(
-          `INSERT OR REPLACE INTO meta(key, value) VALUES ('opening_detection_version', '2')`
-        )
+        service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('opening_detection_version', '2')`)
         if (updated > 0) mutatedOnBoot = true
       }
       await report(74, 'Revisando datos')
-      const startupCleanupVersion = service.one<{ value: string }>(
-        `SELECT value FROM meta WHERE key = ?`,
-        ['startup_cleanup_version']
-      )?.value
+      const startupCleanupVersion = service.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, [
+        'startup_cleanup_version'
+      ])?.value
       if (mutatedOnBoot || startupCleanupVersion !== '3') {
         const dedupedPlayers = await service.dedupeTournamentPlayers()
         const cleanedRosterRows = service.cleanupStaleSnapshotPlayers()
@@ -1131,31 +1148,21 @@ export class RookmarkDatabase {
         service.db.run(
           `DELETE FROM game_player_links WHERE game_id NOT IN (SELECT id FROM games) OR player_id NOT IN (SELECT id FROM players)`
         )
-        service.db.run(
-          `DELETE FROM player_fide_aliases WHERE player_id NOT IN (SELECT id FROM players)`
-        )
+        service.db.run(`DELETE FROM player_fide_aliases WHERE player_id NOT IN (SELECT id FROM players)`)
         service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('startup_cleanup_version', '3')`)
-        if (
-          dedupedPlayers > 0 ||
-          cleanedRosterRows > 0 ||
-          repairedCounts > 0 ||
-          startupCleanupVersion !== '3'
-        ) {
+        if (dedupedPlayers > 0 || cleanedRosterRows > 0 || repairedCounts > 0 || startupCleanupVersion !== '3') {
           mutatedOnBoot = true
         }
       }
       await report(84, 'Vinculando partidas')
-      const autoLinkVersion = service.one<{ value: string }>(
-        `SELECT value FROM meta WHERE key = ?`,
-        ['game_auto_link_version']
-      )?.value
+      const autoLinkVersion = service.one<{ value: string }>(`SELECT value FROM meta WHERE key = ?`, [
+        'game_auto_link_version'
+      ])?.value
       if (autoLinkVersion !== '1') {
         try {
           const linked = await service.autoLinkGames()
           if (linked.linksAdded > 0) mutatedOnBoot = true
-          service.db.run(
-            `INSERT OR REPLACE INTO meta(key, value) VALUES ('game_auto_link_version', '1')`
-          )
+          service.db.run(`INSERT OR REPLACE INTO meta(key, value) VALUES ('game_auto_link_version', '1')`)
           mutatedOnBoot = true
         } catch {
           // A failed auto-link must not block the app from opening.
@@ -1368,11 +1375,7 @@ export class RookmarkDatabase {
     ).map(asSnapshot)
   }
 
-  async saveTournamentPairings(
-    tournamentId: string,
-    round: number,
-    pairings: ParsedPairing[]
-  ): Promise<number> {
+  async saveTournamentPairings(tournamentId: string, round: number, pairings: ParsedPairing[]): Promise<number> {
     const roster = this.query<{ id: string; normalized_name: string }>(
       `SELECT p.id, p.normalized_name
        FROM tournament_players tp
@@ -1388,10 +1391,7 @@ export class RookmarkDatabase {
     let saved = 0
     this.db.run('BEGIN TRANSACTION')
     try {
-      this.db.run(`DELETE FROM tournament_pairings WHERE tournament_id = ? AND round = ?`, [
-        tournamentId,
-        round
-      ])
+      this.db.run(`DELETE FROM tournament_pairings WHERE tournament_id = ? AND round = ?`, [tournamentId, round])
       for (const pairing of pairings) {
         const boardKey = pairing.board ?? `${pairing.whiteName}|${pairing.blackName}`
         const id = `pairing-${hashString(`${tournamentId}|${round}|${boardKey}`)}`
@@ -1481,15 +1481,12 @@ export class RookmarkDatabase {
     for (const player of mapped) {
       const fideKey = player.fideId?.trim() || null
       const nameKey = player.normalizedName
-      const existingIdx =
-        (fideKey ? seenByFide.get(fideKey) : undefined) ??
-        seenByName.get(nameKey)
+      const existingIdx = (fideKey ? seenByFide.get(fideKey) : undefined) ?? seenByName.get(nameKey)
       if (existingIdx !== undefined) {
         const current = deduped[existingIdx]
         // Prefer followed player or row with lower (better) rank
         const preferIncoming =
-          (!followed.has(current.id) && followed.has(player.id)) ||
-          (current.rank === null && player.rank !== null)
+          (!followed.has(current.id) && followed.has(player.id)) || (current.rank === null && player.rank !== null)
         if (preferIncoming) deduped[existingIdx] = player
         continue
       }
@@ -1515,7 +1512,9 @@ export class RookmarkDatabase {
 
   async setPrimaryFavoriteId(playerIdValue: string | null): Promise<void> {
     if (playerIdValue) {
-      this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES ('primary_favorite_player_id', ?)`, [playerIdValue])
+      this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES ('primary_favorite_player_id', ?)`, [
+        playerIdValue
+      ])
     } else {
       this.db.run(`DELETE FROM settings WHERE key = 'primary_favorite_player_id'`)
     }
@@ -1590,9 +1589,7 @@ export class RookmarkDatabase {
         latest_tournament: latest?.name ?? null
       })
     })
-    const ordered = primaryId
-      ? mapped.sort((a, b) => (a.id === primaryId ? -1 : b.id === primaryId ? 1 : 0))
-      : mapped
+    const ordered = primaryId ? mapped.sort((a, b) => (a.id === primaryId ? -1 : b.id === primaryId ? 1 : 0)) : mapped
     if (cacheSignature) this.followingCache = { signature: cacheSignature, players: ordered }
     return ordered
   }
@@ -1602,10 +1599,7 @@ export class RookmarkDatabase {
    * Tokens are matched against name, federation, club and FIDE id. The result
    * is intentionally over-fetched and ranked in memory by the picker helper.
    */
-  searchPlayers(
-    query = '',
-    options: { limit?: number; excludeId?: string } = {}
-  ): PlayerDirectoryEntry[] {
+  searchPlayers(query = '', options: { limit?: number; excludeId?: string } = {}): PlayerDirectoryEntry[] {
     return this.searchPlayersPage(query, options).entries
   }
 
@@ -1729,16 +1723,12 @@ export class RookmarkDatabase {
     if (options.ageGroup && options.ageGroup !== 'all') {
       const referenceYear = new Date().getFullYear()
       if (options.ageGroup === 'unknown') {
-        clauses.push(
-          '(p.birth_year IS NULL OR p.birth_year < 1900 OR p.birth_year > ?)'
-        )
+        clauses.push('(p.birth_year IS NULL OR p.birth_year < 1900 OR p.birth_year > ?)')
         params.push(referenceYear)
       } else {
         const bounds = ageGroupBounds(options.ageGroup, referenceYear)
         if (bounds) {
-          clauses.push(
-            'p.birth_year IS NOT NULL AND p.birth_year <= ? AND (? - p.birth_year) BETWEEN ? AND ?'
-          )
+          clauses.push('p.birth_year IS NOT NULL AND p.birth_year <= ? AND (? - p.birth_year) BETWEEN ? AND ?')
           params.push(referenceYear, referenceYear, bounds.minAge, bounds.maxAge)
         }
       }
@@ -2083,8 +2073,9 @@ export class RookmarkDatabase {
     onProgress?.({ percent: 30, label: 'Cruzando torneos' })
     await yieldToBrowser()
 
-    const uniqueRoots = (roots: Iterable<string> | undefined): string[] =>
-      [...new Set([...(roots ?? [])].map((root) => find(root)))]
+    const uniqueRoots = (roots: Iterable<string> | undefined): string[] => [
+      ...new Set([...(roots ?? [])].map((root) => find(root)))
+    ]
     const componentCompatible = (root: string, player: Player): boolean =>
       (members.get(find(root)) ?? []).some(
         (member) => federationsCompatible(member, player) && birthsCompatible(member, player)
@@ -2094,9 +2085,7 @@ export class RookmarkDatabase {
         (member) => member.id !== player.id && evidencePairs.has(pairKey(member.id, player.id))
       )
 
-    const fideNameMaps = (
-      strongOnly: boolean
-    ): { strict: Map<string, string[]>; loose: Map<string, string[]> } => {
+    const fideNameMaps = (strongOnly: boolean): { strict: Map<string, string[]>; loose: Map<string, string[]> } => {
       const strict = new Map<string, string[]>()
       const loose = new Map<string, string[]>()
       for (const player of players) {
@@ -2127,8 +2116,8 @@ export class RookmarkDatabase {
     await yieldToBrowser()
     for (const player of players) {
       if (!player.fideId || isStrongFideId(player.fideId)) continue
-      let candidates = uniqueRoots(strongAnchors.strict.get(nameKey(player))).filter(
-        (root) => componentCompatible(root, player)
+      let candidates = uniqueRoots(strongAnchors.strict.get(nameKey(player))).filter((root) =>
+        componentCompatible(root, player)
       )
       if (!candidates.length) {
         candidates = uniqueRoots(strongAnchors.loose.get(looseKey(player))).filter(
@@ -2165,8 +2154,8 @@ export class RookmarkDatabase {
     const assigned = new Set<string>()
     for (const player of players) {
       if (player.fideId) continue
-      let candidates = uniqueRoots(fideAnchors.strict.get(nameKey(player))).filter(
-        (root) => componentCompatible(root, player)
+      let candidates = uniqueRoots(fideAnchors.strict.get(nameKey(player))).filter((root) =>
+        componentCompatible(root, player)
       )
       if (!candidates.length) {
         candidates = uniqueRoots(fideAnchors.loose.get(looseKey(player))).filter(
@@ -2233,9 +2222,7 @@ export class RookmarkDatabase {
     const groups = [...components.values()]
       .filter((list) => list.length > 1)
       .map((list) => {
-        const ordered = [...list].sort(
-          (a, b) => score(b) - score(a) || a.name.localeCompare(b.name)
-        )
+        const ordered = [...list].sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))
         return {
           keeper: ordered[0],
           duplicates: ordered.slice(1),
@@ -2288,34 +2275,26 @@ export class RookmarkDatabase {
       for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
         const group = groups[groupIndex]
         const keeper = { ...group.keeper }
-        let keeperFollowed = Boolean(
-          this.one(`SELECT 1 FROM follows WHERE player_id = ?`, [keeper.id])
-        )
+        let keeperFollowed = Boolean(this.one(`SELECT 1 FROM follows WHERE player_id = ?`, [keeper.id]))
 
         for (const duplicate of group.duplicates) {
           const previousKeeperFide = keeper.fideId
-          if (
-            !keeper.fideId ||
-            (!isStrongFideId(keeper.fideId) && isStrongFideId(duplicate.fideId))
-          ) {
+          if (!keeper.fideId || (!isStrongFideId(keeper.fideId) && isStrongFideId(duplicate.fideId))) {
             keeper.fideId = duplicate.fideId
           }
           if (previousKeeperFide && previousKeeperFide !== keeper.fideId) {
-            this.db.run(
-              `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
-              [previousKeeperFide, keeper.id]
-            )
+            this.db.run(`INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`, [
+              previousKeeperFide,
+              keeper.id
+            ])
           }
           if (duplicate.fideId && duplicate.fideId !== keeper.fideId) {
-            this.db.run(
-              `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
-              [duplicate.fideId, keeper.id]
-            )
+            this.db.run(`INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`, [
+              duplicate.fideId,
+              keeper.id
+            ])
           }
-          this.db.run(
-            `UPDATE player_fide_aliases SET player_id = ? WHERE player_id = ?`,
-            [keeper.id, duplicate.id]
-          )
+          this.db.run(`UPDATE player_fide_aliases SET player_id = ? WHERE player_id = ?`, [keeper.id, duplicate.id])
           keeper.federation = keeper.federation ?? duplicate.federation
           keeper.title = keeper.title ?? duplicate.title
           keeper.sex = keeper.sex ?? duplicate.sex
@@ -2331,10 +2310,11 @@ export class RookmarkDatabase {
             [duplicate.id]
           )
           if (follow && !keeperFollowed) {
-            this.db.run(
-              `INSERT OR REPLACE INTO follows(player_id, note, created_at) VALUES (?, ?, ?)`,
-              [keeper.id, follow.note, follow.created_at]
-            )
+            this.db.run(`INSERT OR REPLACE INTO follows(player_id, note, created_at) VALUES (?, ?, ?)`, [
+              keeper.id,
+              follow.note,
+              follow.created_at
+            ])
             keeperFollowed = true
           }
           this.db.run(`DELETE FROM follows WHERE player_id = ?`, [duplicate.id])
@@ -2384,10 +2364,11 @@ export class RookmarkDatabase {
               [row.tournament_id, keeper.id]
             )
             if (!existing) {
-              this.db.run(
-                `UPDATE tournament_players SET player_id = ? WHERE tournament_id = ? AND player_id = ?`,
-                [keeper.id, row.tournament_id, duplicate.id]
-              )
+              this.db.run(`UPDATE tournament_players SET player_id = ? WHERE tournament_id = ? AND player_id = ?`, [
+                keeper.id,
+                row.tournament_id,
+                duplicate.id
+              ])
             } else {
               this.db.run(
                 `UPDATE tournament_players SET
@@ -2419,10 +2400,10 @@ export class RookmarkDatabase {
                   keeper.id
                 ]
               )
-              this.db.run(
-                `DELETE FROM tournament_players WHERE tournament_id = ? AND player_id = ?`,
-                [row.tournament_id, duplicate.id]
-              )
+              this.db.run(`DELETE FROM tournament_players WHERE tournament_id = ? AND player_id = ?`, [
+                row.tournament_id,
+                duplicate.id
+              ])
             }
           }
 
@@ -2444,10 +2425,11 @@ export class RookmarkDatabase {
               [keeper.id, row.normalized_club]
             )
             if (!existing) {
-              this.db.run(
-                `UPDATE player_clubs SET player_id = ? WHERE player_id = ? AND normalized_club = ?`,
-                [keeper.id, duplicate.id, row.normalized_club]
-              )
+              this.db.run(`UPDATE player_clubs SET player_id = ? WHERE player_id = ? AND normalized_club = ?`, [
+                keeper.id,
+                duplicate.id,
+                row.normalized_club
+              ])
             } else {
               this.db.run(
                 `UPDATE player_clubs SET
@@ -2477,21 +2459,21 @@ export class RookmarkDatabase {
                   row.normalized_club
                 ]
               )
-              this.db.run(
-                `DELETE FROM player_clubs WHERE player_id = ? AND normalized_club = ?`,
-                [duplicate.id, row.normalized_club]
-              )
+              this.db.run(`DELETE FROM player_clubs WHERE player_id = ? AND normalized_club = ?`, [
+                duplicate.id,
+                row.normalized_club
+              ])
             }
           }
 
-          this.db.run(
-            `UPDATE tournament_pairings SET white_player_id = ? WHERE white_player_id = ?`,
-            [keeper.id, duplicate.id]
-          )
-          this.db.run(
-            `UPDATE tournament_pairings SET black_player_id = ? WHERE black_player_id = ?`,
-            [keeper.id, duplicate.id]
-          )
+          this.db.run(`UPDATE tournament_pairings SET white_player_id = ? WHERE white_player_id = ?`, [
+            keeper.id,
+            duplicate.id
+          ])
+          this.db.run(`UPDATE tournament_pairings SET black_player_id = ? WHERE black_player_id = ?`, [
+            keeper.id,
+            duplicate.id
+          ])
 
           const fideSetting = this.getSetting(`player_fide:${duplicate.id}`)
           if (fideSetting) {
@@ -2527,10 +2509,10 @@ export class RookmarkDatabase {
             this.db.run(`DELETE FROM settings WHERE key = ?`, [`player_handles:${duplicate.id}`])
           }
 
-          this.db.run(
-            `UPDATE settings SET value = ? WHERE key = 'primary_favorite_player_id' AND value = ?`,
-            [keeper.id, duplicate.id]
-          )
+          this.db.run(`UPDATE settings SET value = ? WHERE key = 'primary_favorite_player_id' AND value = ?`, [
+            keeper.id,
+            duplicate.id
+          ])
           const coachThread = this.getSetting(`ai_coach_thread:${duplicate.id}`)
           if (coachThread) {
             if (!this.getSetting(`ai_coach_thread:${keeper.id}`)) {
@@ -2795,9 +2777,7 @@ export class RookmarkDatabase {
         playerCount: data.playerCount,
         averageAge: data.ageCount ? Math.round(data.ageSum / data.ageCount) : null,
         averageRating: data.ratingCount ? Math.round(data.ratingSum / data.ratingCount) : null,
-        averageFideRating: data.fideRatingCount
-          ? Math.round(data.fideRatingSum / data.fideRatingCount)
-          : null,
+        averageFideRating: data.fideRatingCount ? Math.round(data.fideRatingSum / data.fideRatingCount) : null,
         averagePerformance: aggregate?.averagePerformance ?? null,
         averageScorePercent:
           aggregate?.averageScorePercent !== null && aggregate?.averageScorePercent !== undefined
@@ -2851,9 +2831,7 @@ export class RookmarkDatabase {
       playerCount: rows.length,
       averageAge: ageCount ? Math.round(ageSum / ageCount) : null,
       averageRating: ratingCount ? Math.round(ratingSum / ratingCount) : null,
-      averageFideRating: fideRatingCount
-        ? Math.round(fideRatingSum / fideRatingCount)
-        : null,
+      averageFideRating: fideRatingCount ? Math.round(fideRatingSum / fideRatingCount) : null,
       averagePerformance: aggregate?.averagePerformance ?? null,
       averageScorePercent:
         aggregate?.averageScorePercent !== null && aggregate?.averageScorePercent !== undefined
@@ -2878,16 +2856,11 @@ export class RookmarkDatabase {
         podiums: player.podiums,
         averagePerformance: player.averagePerformance,
         averageScorePercent:
-          player.averageScorePercent !== null
-            ? Math.round(player.averageScorePercent * 10) / 10
-            : null,
+          player.averageScorePercent !== null ? Math.round(player.averageScorePercent * 10) / 10 : null,
         lastSeen: player.lastSeen
       }))
       .sort(
-        (a, b) =>
-          (b.rating ?? 0) - (a.rating ?? 0) ||
-          b.tournaments - a.tournaments ||
-          a.name.localeCompare(b.name)
+        (a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.tournaments - a.tournaments || a.name.localeCompare(b.name)
       )
 
     const wins = this.query<{
@@ -3017,9 +2990,7 @@ export class RookmarkDatabase {
   } {
     const ordered = [...list].sort(
       (a, b) =>
-        b.currentPlayers.size - a.currentPlayers.size ||
-        b.name.length - a.name.length ||
-        a.name.localeCompare(b.name)
+        b.currentPlayers.size - a.currentPlayers.size || b.name.length - a.name.length || a.name.localeCompare(b.name)
     )
     return { keeper: ordered[0], variants: ordered.slice(1) }
   }
@@ -3061,22 +3032,16 @@ export class RookmarkDatabase {
 
           const sameTokens = a.tokenList.join(' ') === b.tokenList.join(' ')
           const sameSet =
-            a.tokenSet.size >= 2 &&
-            a.tokenSet.size === b.tokenSet.size &&
-            isClubTokenSubset(a.tokenSet, b.tokenSet)
+            a.tokenSet.size >= 2 && a.tokenSet.size === b.tokenSet.size && isClubTokenSubset(a.tokenSet, b.tokenSet)
           if (sameTokens || sameSet) {
             union(a.key, b.key)
             continue
           }
 
-          const subset =
-            isClubTokenSubset(a.tokenSet, b.tokenSet) ||
-            isClubTokenSubset(b.tokenSet, a.tokenSet)
+          const subset = isClubTokenSubset(a.tokenSet, b.tokenSet) || isClubTokenSubset(b.tokenSet, a.tokenSet)
           if (subset) {
             const [small, large] =
-              a.tokenSet.size <= b.tokenSet.size
-                ? [a.tokenSet, b.tokenSet]
-                : [b.tokenSet, a.tokenSet]
+              a.tokenSet.size <= b.tokenSet.size ? [a.tokenSet, b.tokenSet] : [b.tokenSet, a.tokenSet]
             const extras = [...large].filter((token) => !small.has(token))
             if (
               extras.length > 0 &&
@@ -3112,9 +3077,7 @@ export class RookmarkDatabase {
       components.set(root, list)
     }
 
-    return [...components.values()]
-      .filter((list) => list.length > 1)
-      .map((list) => this.orderClubGroup(list))
+    return [...components.values()].filter((list) => list.length > 1).map((list) => this.orderClubGroup(list))
   }
 
   private buildClubDuplicateGroups(): {
@@ -3190,9 +3153,7 @@ export class RookmarkDatabase {
       list.push(entry)
       components.set(root, list)
     }
-    const groups = [...components.values()]
-      .filter((list) => list.length > 1)
-      .map((list) => this.orderClubGroup(list))
+    const groups = [...components.values()].filter((list) => list.length > 1).map((list) => this.orderClubGroup(list))
     const clubsRemoved = groups.reduce((sum, group) => sum + group.variants.length, 0)
     onProgress?.({ percent: 100, label: 'Listo' })
 
@@ -3285,8 +3246,7 @@ export class RookmarkDatabase {
             : existing.last_seen
         const keepVariantTournament =
           row.last_tournament_date &&
-          (!existing.last_tournament_date ||
-            row.last_tournament_date >= existing.last_tournament_date)
+          (!existing.last_tournament_date || row.last_tournament_date >= existing.last_tournament_date)
         this.db.run(
           `UPDATE player_clubs SET
              first_seen = ?, last_seen = ?, last_tournament_id = ?, last_tournament_date = ?,
@@ -3310,15 +3270,10 @@ export class RookmarkDatabase {
       }
     }
 
-    this.db.run(`UPDATE player_clubs SET club = ? WHERE normalized_club = ?`, [
-      keeperName,
-      group.keeper.key
-    ])
+    this.db.run(`UPDATE player_clubs SET club = ? WHERE normalized_club = ?`, [keeperName, group.keeper.key])
   }
 
-  async dedupeClubs(options?: {
-    onProgress?: (done: number, total: number) => void
-  }): Promise<ClubDedupeResult> {
+  async dedupeClubs(options?: { onProgress?: (done: number, total: number) => void }): Promise<ClubDedupeResult> {
     const initial = this.buildClubDuplicateGroups()
     const clubsBefore = initial.clubsBefore
     if (!initial.groups.length) {
@@ -3394,10 +3349,10 @@ export class RookmarkDatabase {
     const normalizedClub = normalizeClubName(club)
     if (!normalizedClub) return
     const seenAt = options.seenAt ?? this.eventDate(options.tournamentDate)
-    const existing = this.one<PlayerClubRow>(
-      `SELECT * FROM player_clubs WHERE player_id = ? AND normalized_club = ?`,
-      [playerIdValue, normalizedClub]
-    )
+    const existing = this.one<PlayerClubRow>(`SELECT * FROM player_clubs WHERE player_id = ? AND normalized_club = ?`, [
+      playerIdValue,
+      normalizedClub
+    ])
     if (!existing) {
       this.db.run(
         `INSERT INTO player_clubs(
@@ -3417,8 +3372,7 @@ export class RookmarkDatabase {
       return
     }
     const isLatest = seenAt >= (existing.last_seen ?? existing.first_seen ?? '')
-    const firstSeen =
-      !existing.first_seen || seenAt < existing.first_seen ? seenAt : existing.first_seen
+    const firstSeen = !existing.first_seen || seenAt < existing.first_seen ? seenAt : existing.first_seen
     this.db.run(
       `UPDATE player_clubs SET
          club = ?, first_seen = ?, last_seen = ?,
@@ -3428,10 +3382,8 @@ export class RookmarkDatabase {
         isLatest ? club : existing.club,
         firstSeen,
         isLatest ? seenAt : existing.last_seen,
-        isLatest ? options.tournamentId ?? existing.last_tournament_id : existing.last_tournament_id,
-        isLatest
-          ? options.tournamentDate ?? existing.last_tournament_date
-          : existing.last_tournament_date,
+        isLatest ? (options.tournamentId ?? existing.last_tournament_id) : existing.last_tournament_id,
+        isLatest ? (options.tournamentDate ?? existing.last_tournament_date) : existing.last_tournament_date,
         playerIdValue,
         normalizedClub
       ]
@@ -3506,10 +3458,9 @@ export class RookmarkDatabase {
       [input.fideId]
     )
     if (!existing) {
-      const alias = this.one<{ player_id: string }>(
-        `SELECT player_id FROM player_fide_aliases WHERE fide_id = ?`,
-        [input.fideId]
-      )
+      const alias = this.one<{ player_id: string }>(`SELECT player_id FROM player_fide_aliases WHERE fide_id = ?`, [
+        input.fideId
+      ])
       if (alias) existing = { id: alias.player_id }
     }
     // Reuse a player already imported from a tournament before this FIDE ID flow
@@ -3536,26 +3487,17 @@ export class RookmarkDatabase {
       existing?.id ??
       nameMatchId ??
       playerId(input.fideId, input.name, input.federation ?? null, input.birthYear ?? null)
-    const existingFide = this.one<{ fide_id: string | null }>(
-      `SELECT fide_id FROM players WHERE id = ?`,
-      [id]
-    )?.fide_id
+    const existingFide = this.one<{ fide_id: string | null }>(`SELECT fide_id FROM players WHERE id = ?`, [id])?.fide_id
     let incomingFide: string | null = input.fideId
     if (existingFide && existingFide !== incomingFide) {
       if (isStrongFideId(existingFide)) {
         incomingFide = null
       } else if (incomingFide) {
-        this.db.run(
-          `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
-          [existingFide, id]
-        )
+        this.db.run(`INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`, [existingFide, id])
       }
     }
     if (incomingFide && incomingFide !== input.fideId) {
-      this.db.run(
-        `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
-        [input.fideId, id]
-      )
+      this.db.run(`INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`, [input.fideId, id])
     }
     this.db.run(
       `INSERT INTO players(id, fide_id, name, normalized_name, federation, title, sex, birth_year, club)
@@ -3649,7 +3591,14 @@ export class RookmarkDatabase {
   }
 
   async dedupeTournamentPlayers(): Promise<number> {
-    const dupGroups = this.query<{ tournament_id: string; player_id: string; fide_id: string | null; normalized_name: string; is_followed: number; rank: number | null }>(
+    const dupGroups = this.query<{
+      tournament_id: string
+      player_id: string
+      fide_id: string | null
+      normalized_name: string
+      is_followed: number
+      rank: number | null
+    }>(
       `SELECT tp.tournament_id, tp.player_id, p.fide_id, p.normalized_name,
               CASE WHEN f.player_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed,
               tp.rank
@@ -3794,13 +3743,8 @@ export class RookmarkDatabase {
         const fide = row.fide_id?.trim()
         const key = dedupeNameKey(row.name)
         const duplicateOfLatest =
-          Boolean(fide && latestFides.has(fide)) ||
-          latestNames.has(row.normalized_name) ||
-          latestKeys.has(key)
-        const hasResults =
-          row.points !== null ||
-          row.performance !== null ||
-          rawHasResults(row.raw_json ?? '')
+          Boolean(fide && latestFides.has(fide)) || latestNames.has(row.normalized_name) || latestKeys.has(key)
+        const hasResults = row.points !== null || row.performance !== null || rawHasResults(row.raw_json ?? '')
 
         if (row.snapshot_round !== 0 || duplicateOfLatest || !hasResults) {
           deleteIds.add(row.player_id)
@@ -3814,9 +3758,7 @@ export class RookmarkDatabase {
       const kept = allRows.filter((row) => !deleteIds.has(row.player_id))
       const promoted = kept.filter((row) => promoteIds.has(row.player_id))
       if (!promoted.length) continue
-      const usePerformance =
-        kept.every((row) => row.points === null) &&
-        kept.some((row) => row.performance !== null)
+      const usePerformance = kept.every((row) => row.points === null) && kept.some((row) => row.performance !== null)
       const metricOf = (row: { points: number | null; performance: number | null }): number | null =>
         usePerformance ? row.performance : row.points
       const nonPromoted = kept.filter((row) => !promoteIds.has(row.player_id))
@@ -3830,8 +3772,7 @@ export class RookmarkDatabase {
       const repairedRanks = new Map<string, number>()
       promoted.sort(
         (a, b) =>
-          (metricOf(b) ?? Number.NEGATIVE_INFINITY) -
-            (metricOf(a) ?? Number.NEGATIVE_INFINITY) ||
+          (metricOf(b) ?? Number.NEGATIVE_INFINITY) - (metricOf(a) ?? Number.NEGATIVE_INFINITY) ||
           (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER) ||
           a.player_id.localeCompare(b.player_id)
       )
@@ -4005,10 +3946,9 @@ export class RookmarkDatabase {
       event: game.event,
       site: game.site
     })
-    const existing = this.one<GameRow>(
-      `SELECT * FROM games WHERE identity_key = ? ORDER BY imported_at LIMIT 1`,
-      [identityKey]
-    )
+    const existing = this.one<GameRow>(`SELECT * FROM games WHERE identity_key = ? ORDER BY imported_at LIMIT 1`, [
+      identityKey
+    ])
     if (existing) {
       this.db.run(
         `UPDATE games SET
@@ -4310,9 +4250,7 @@ export class RookmarkDatabase {
       tournamentId: string | null
     ): { id: string | null; ambiguous: boolean } => {
       const nameKey = dedupeNameKey(side)
-      const sources = tournamentId
-        ? [tournamentIndex(tournamentId), globalIndex]
-        : [globalIndex]
+      const sources = tournamentId ? [tournamentIndex(tournamentId), globalIndex] : [globalIndex]
       let candidates: PlayerLinkCandidate[] = []
       for (const source of sources) {
         const pool = new Map<string, PlayerLinkCandidate>()
@@ -4331,19 +4269,13 @@ export class RookmarkDatabase {
       if (!candidates.length) return { id: null, ambiguous: false }
       if (candidates.length === 1) {
         const candidate = candidates[0]
-        if (
-          fedTag &&
-          candidate.federation &&
-          candidate.federation !== fedTag.toUpperCase()
-        ) {
+        if (fedTag && candidate.federation && candidate.federation !== fedTag.toUpperCase()) {
           return { id: null, ambiguous: false }
         }
         return { id: candidate.id, ambiguous: false }
       }
       if (fedTag) {
-        const filtered = candidates.filter(
-          (candidate) => candidate.federation === fedTag.toUpperCase()
-        )
+        const filtered = candidates.filter((candidate) => candidate.federation === fedTag.toUpperCase())
         if (filtered.length === 1) return { id: filtered[0].id, ambiguous: false }
       }
       return { id: null, ambiguous: true }
@@ -4374,9 +4306,7 @@ export class RookmarkDatabase {
             !isPlaceholderGameName(side.name)
           ) {
             const existing = side.fide
-              ? this.one<{ id: string }>(`SELECT id FROM players WHERE fide_id = ? LIMIT 1`, [
-                  side.fide
-                ])
+              ? this.one<{ id: string }>(`SELECT id FROM players WHERE fide_id = ? LIMIT 1`, [side.fide])
               : null
             if (existing?.id) {
               resolved = { id: existing.id, ambiguous: false }
@@ -4386,13 +4316,7 @@ export class RookmarkDatabase {
                 `INSERT OR IGNORE INTO players(
                    id, fide_id, name, normalized_name, federation, title, sex, birth_year, club
                  ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL)`,
-                [
-                  newId,
-                  side.fide,
-                  side.name,
-                  normalizeName(side.name),
-                  side.fed ? side.fed.toUpperCase() : null
-                ]
+                [newId, side.fide, side.name, normalizeName(side.name), side.fed ? side.fed.toUpperCase() : null]
               )
               const candidate: PlayerLinkCandidate = {
                 id: newId,
@@ -4420,10 +4344,9 @@ export class RookmarkDatabase {
             continue
           }
           if (side.fide && !fideAssigned.has(resolved.id)) {
-            const current = this.one<{ fide_id: string | null }>(
-              `SELECT fide_id FROM players WHERE id = ?`,
-              [resolved.id]
-            )
+            const current = this.one<{ fide_id: string | null }>(`SELECT fide_id FROM players WHERE id = ?`, [
+              resolved.id
+            ])
             if (current && !current.fide_id?.trim()) {
               this.db.run(`UPDATE players SET fide_id = ? WHERE id = ?`, [side.fide, resolved.id])
               result.fideIdsAssigned += 1
@@ -4431,10 +4354,11 @@ export class RookmarkDatabase {
             fideAssigned.add(resolved.id)
           }
           if (linked.has(resolved.id)) continue
-          this.db.run(
-            `INSERT OR IGNORE INTO game_player_links(game_id, player_id, created_at) VALUES (?, ?, ?)`,
-            [game.id, resolved.id, new Date().toISOString()]
-          )
+          this.db.run(`INSERT OR IGNORE INTO game_player_links(game_id, player_id, created_at) VALUES (?, ?, ?)`, [
+            game.id,
+            resolved.id,
+            new Date().toISOString()
+          ])
           linked.add(resolved.id)
           addedForGame += 1
           result.linksAdded += 1
@@ -4720,8 +4644,7 @@ export class RookmarkDatabase {
     return rows.map((row) => {
       const rounds = row.total_rounds ?? row.current_round ?? null
       const pts = row.points ?? null
-      const scorePercent =
-        pts !== null && rounds && rounds > 0 ? Math.min(100, Math.round((pts / rounds) * 100)) : null
+      const scorePercent = pts !== null && rounds && rounds > 0 ? Math.min(100, Math.round((pts / rounds) * 100)) : null
       return {
         id: row.id,
         name: row.name,
@@ -4861,10 +4784,9 @@ export class RookmarkDatabase {
 
   gameIdsForPlayer(playerIdValue: string): Set<string> {
     return new Set(
-      this.query<{ game_id: string }>(
-        `SELECT DISTINCT game_id FROM game_player_links WHERE player_id = ?`,
-        [playerIdValue]
-      ).map((r) => r.game_id)
+      this.query<{ game_id: string }>(`SELECT DISTINCT game_id FROM game_player_links WHERE player_id = ?`, [
+        playerIdValue
+      ]).map((r) => r.game_id)
     )
   }
 
@@ -4952,15 +4874,15 @@ export class RookmarkDatabase {
     const stableSourceKey = providedSourceKey ?? existing?.source_key ?? sourceKey
     const id = existing?.id ?? `trn-${hashString(stableSourceKey)}`
     const previousRound = existing?.current_round ?? null
-    const currentRound =
-      incomingRound === null ? previousRound : Math.max(incomingRound, previousRound ?? -1)
+    const currentRound = incomingRound === null ? previousRound : Math.max(incomingRound, previousRound ?? -1)
     const totalRounds =
-      Math.max(existing?.total_rounds ?? 0, incomingTotalRounds ?? 0, incomingIsFinal ? incomingRound ?? 0 : 0) || null
+      Math.max(existing?.total_rounds ?? 0, incomingTotalRounds ?? 0, incomingIsFinal ? (incomingRound ?? 0) : 0) ||
+      null
     const isFinal = Boolean(existing?.is_final) || incomingIsFinal
     const lastSourceUpdate =
       incomingRound === null || previousRound === null || incomingRound >= previousRound
-        ? incomingLastSourceUpdate ?? existing?.last_source_update ?? null
-        : existing?.last_source_update ?? null
+        ? (incomingLastSourceUpdate ?? existing?.last_source_update ?? null)
+        : (existing?.last_source_update ?? null)
     const importedAt = new Date().toISOString()
     const sourceUrl = options.sourceUrl || existing?.source_url || null
     const dateText = options.dateText || existing?.date_text || null
@@ -5019,9 +4941,7 @@ export class RookmarkDatabase {
       const existingHasResults =
         existingPlayerRows.some((row) => row.points !== null || row.performance !== null) ||
         (previousMaxSnapshotRound ?? -1) > 0
-      const incomingHasResults = parsed.players.some(
-        (player) => player.points !== null || player.performance !== null
-      )
+      const incomingHasResults = parsed.players.some((player) => player.points !== null || player.performance !== null)
       const existingPriority = Math.max(
         previousRound ?? -1,
         previousMaxSnapshotRound ?? -1,
@@ -5039,117 +4959,110 @@ export class RookmarkDatabase {
         (incomingPriority >= existingPriority && (incomingHasResults || !existingHasResults))
 
       if (replaceRoster) {
-      const identities = this.query<{
-        player_id: string
-        fide_id: string | null
-        normalized_name: string
-        federation: string | null
-        name: string
-      }>(
-        `SELECT tp.player_id, p.fide_id, p.normalized_name, p.federation, p.name
+        const identities = this.query<{
+          player_id: string
+          fide_id: string | null
+          normalized_name: string
+          federation: string | null
+          name: string
+        }>(
+          `SELECT tp.player_id, p.fide_id, p.normalized_name, p.federation, p.name
          FROM tournament_players tp JOIN players p ON p.id = tp.player_id
          WHERE tp.tournament_id = ?`,
-        [id]
-      )
-      const byFideInTournament = new Map<string, string>()
-      const byName = new Map<string, Array<{ playerId: string; federation: string | null }>>()
-      for (const identity of identities) {
-        if (identity.fide_id) byFideInTournament.set(identity.fide_id, identity.player_id)
-        const list = byName.get(identity.normalized_name) ?? []
-        list.push({ playerId: identity.player_id, federation: identity.federation })
-        byName.set(identity.normalized_name, list)
-      }
+          [id]
+        )
+        const byFideInTournament = new Map<string, string>()
+        const byName = new Map<string, Array<{ playerId: string; federation: string | null }>>()
+        for (const identity of identities) {
+          if (identity.fide_id) byFideInTournament.set(identity.fide_id, identity.player_id)
+          const list = byName.get(identity.normalized_name) ?? []
+          list.push({ playerId: identity.player_id, federation: identity.federation })
+          byName.set(identity.normalized_name, list)
+        }
 
-      // Also reuse an existing global player with the same FIDE ID (preferring followed players)
-      // or the same canonical name. This avoids creating a new player when a later
-      // tournament import uses a different source ID or a missing FIDE ID.
-      const globalByFide = new Map<string, string>()
-      const globalByName = new Map<
-        string,
-        Array<{ playerId: string; federation: string | null; birthYear: number | null }>
-      >()
-      for (const row of this.query<{
-        id: string
-        fide_id: string | null
-        name: string
-        federation: string | null
-        birth_year: number | null
-        is_followed: number
-      }>(
-        `SELECT p.id, p.fide_id, p.name, p.federation, p.birth_year,
+        // Also reuse an existing global player with the same FIDE ID (preferring followed players)
+        // or the same canonical name. This avoids creating a new player when a later
+        // tournament import uses a different source ID or a missing FIDE ID.
+        const globalByFide = new Map<string, string>()
+        const globalByName = new Map<
+          string,
+          Array<{ playerId: string; federation: string | null; birthYear: number | null }>
+        >()
+        for (const row of this.query<{
+          id: string
+          fide_id: string | null
+          name: string
+          federation: string | null
+          birth_year: number | null
+          is_followed: number
+        }>(
+          `SELECT p.id, p.fide_id, p.name, p.federation, p.birth_year,
                 CASE WHEN f.player_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed
          FROM players p
          LEFT JOIN follows f ON f.player_id = p.id
          ORDER BY is_followed DESC`
-      )) {
-        if (row.fide_id && !globalByFide.has(row.fide_id)) {
-          globalByFide.set(row.fide_id, row.id)
+        )) {
+          if (row.fide_id && !globalByFide.has(row.fide_id)) {
+            globalByFide.set(row.fide_id, row.id)
+          }
+          const key = dedupeNameKey(row.name)
+          if (key) {
+            const list = globalByName.get(key) ?? []
+            list.push({
+              playerId: row.id,
+              federation: row.federation,
+              birthYear: row.birth_year
+            })
+            globalByName.set(key, list)
+          }
         }
-        const key = dedupeNameKey(row.name)
-        if (key) {
-          const list = globalByName.get(key) ?? []
-          list.push({
-            playerId: row.id,
-            federation: row.federation,
-            birthYear: row.birth_year
-          })
-          globalByName.set(key, list)
+        for (const alias of this.query<{ fide_id: string; player_id: string }>(
+          `SELECT fide_id, player_id FROM player_fide_aliases`
+        )) {
+          if (!globalByFide.has(alias.fide_id)) globalByFide.set(alias.fide_id, alias.player_id)
         }
-      }
-      for (const alias of this.query<{ fide_id: string; player_id: string }>(
-        `SELECT fide_id, player_id FROM player_fide_aliases`
-      )) {
-        if (!globalByFide.has(alias.fide_id)) globalByFide.set(alias.fide_id, alias.player_id)
-      }
-      const clubPlayers = new Set<string>()
-      const seenPlayerIds = new Set<string>()
+        const clubPlayers = new Set<string>()
+        const seenPlayerIds = new Set<string>()
 
-      for (const player of parsed.players) {
-        const normalizedPlayerName = normalizeName(player.name)
-        const namedCandidates = byName.get(normalizedPlayerName) ?? []
-        const namedMatch =
-          namedCandidates.find((candidate) => candidate.federation === player.federation) ??
-          (namedCandidates.length === 1 ? namedCandidates[0] : undefined)
-        const fideMatch = player.fideId
-          ? byFideInTournament.get(player.fideId) ?? globalByFide.get(player.fideId)
-          : undefined
-        const globalNameCandidates =
-          namedMatch || (player.fideId && isStrongFideId(player.fideId))
-            ? []
-            : (globalByName.get(dedupeNameKey(player.name)) ?? []).filter(
-                (candidate) =>
-                  (!player.federation ||
-                    !candidate.federation ||
-                    candidate.federation === player.federation) &&
-                  (!player.birthYear ||
-                    candidate.birthYear === null ||
-                    candidate.birthYear === player.birthYear)
-              )
-        const globalNameMatch =
-          globalNameCandidates.length === 1 ? globalNameCandidates[0] : undefined
-        const computedId = playerId(player.fideId, player.name, player.federation, player.birthYear)
-        const idForPlayer =
-          fideMatch ?? namedMatch?.playerId ?? globalNameMatch?.playerId ?? computedId
-        const existingPlayerFide = this.one<{ fide_id: string | null }>(
-          `SELECT fide_id FROM players WHERE id = ?`,
-          [idForPlayer]
-        )?.fide_id
-        let incomingFide = player.fideId
-        if (
-          existingPlayerFide &&
-          incomingFide &&
-          existingPlayerFide !== incomingFide &&
-          isStrongFideId(existingPlayerFide)
-        ) {
-          // Never downgrade a real FIDE ID when an alias/short ID is imported.
+        for (const player of parsed.players) {
+          const normalizedPlayerName = normalizeName(player.name)
+          const namedCandidates = byName.get(normalizedPlayerName) ?? []
+          const namedMatch =
+            namedCandidates.find((candidate) => candidate.federation === player.federation) ??
+            (namedCandidates.length === 1 ? namedCandidates[0] : undefined)
+          const fideMatch = player.fideId
+            ? (byFideInTournament.get(player.fideId) ?? globalByFide.get(player.fideId))
+            : undefined
+          const globalNameCandidates =
+            namedMatch || (player.fideId && isStrongFideId(player.fideId))
+              ? []
+              : (globalByName.get(dedupeNameKey(player.name)) ?? []).filter(
+                  (candidate) =>
+                    (!player.federation || !candidate.federation || candidate.federation === player.federation) &&
+                    (!player.birthYear || candidate.birthYear === null || candidate.birthYear === player.birthYear)
+                )
+          const globalNameMatch = globalNameCandidates.length === 1 ? globalNameCandidates[0] : undefined
+          const computedId = playerId(player.fideId, player.name, player.federation, player.birthYear)
+          const idForPlayer = fideMatch ?? namedMatch?.playerId ?? globalNameMatch?.playerId ?? computedId
+          const existingPlayerFide = this.one<{ fide_id: string | null }>(`SELECT fide_id FROM players WHERE id = ?`, [
+            idForPlayer
+          ])?.fide_id
+          let incomingFide = player.fideId
+          if (
+            existingPlayerFide &&
+            incomingFide &&
+            existingPlayerFide !== incomingFide &&
+            isStrongFideId(existingPlayerFide)
+          ) {
+            // Never downgrade a real FIDE ID when an alias/short ID is imported.
+            this.db.run(`INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`, [
+              incomingFide,
+              idForPlayer
+            ])
+            incomingFide = null
+          }
           this.db.run(
-            `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
-            [incomingFide, idForPlayer]
-          )
-          incomingFide = null
-        }
-        this.db.run(
-          `INSERT INTO players(id, fide_id, name, normalized_name, federation, title, sex, birth_year, club)
+            `INSERT INTO players(id, fide_id, name, normalized_name, federation, title, sex, birth_year, club)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              fide_id=COALESCE(excluded.fide_id, players.fide_id),
@@ -5159,24 +5072,24 @@ export class RookmarkDatabase {
              sex=COALESCE(excluded.sex, players.sex),
              birth_year=COALESCE(excluded.birth_year, players.birth_year),
              club=COALESCE(excluded.club, players.club)`,
-          [
-            idForPlayer,
-            incomingFide,
-            player.name,
-            normalizedPlayerName,
-            player.federation,
-            player.title,
-            player.sex,
-            player.birthYear,
-            player.club
-          ]
-        )
+            [
+              idForPlayer,
+              incomingFide,
+              player.name,
+              normalizedPlayerName,
+              player.federation,
+              player.title,
+              player.sex,
+              player.birthYear,
+              player.club
+            ]
+          )
 
-        const previous = existingPlayers.get(idForPlayer)
-        const ageFromBirth = year && player.birthYear ? year - player.birthYear : null
-        const age = ageFromBirth ?? previous?.age ?? null
-        this.db.run(
-          `INSERT INTO tournament_players(
+          const previous = existingPlayers.get(idForPlayer)
+          const ageFromBirth = year && player.birthYear ? year - player.birthYear : null
+          const age = ageFromBirth ?? previous?.age ?? null
+          this.db.run(
+            `INSERT INTO tournament_players(
             tournament_id, player_id, rank, rating_used, fide_rating, national_rating,
             points, performance, board, age, raw_json, snapshot_round
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -5185,63 +5098,60 @@ export class RookmarkDatabase {
             national_rating=excluded.national_rating, points=excluded.points,
             performance=excluded.performance, board=excluded.board, age=excluded.age,
             raw_json=excluded.raw_json, snapshot_round=excluded.snapshot_round`,
-          [
-            id,
-            idForPlayer,
-            player.rank,
-            player.ratingUsed ?? previous?.rating_used ?? null,
-            player.fideRating ?? previous?.fide_rating ?? null,
-            player.nationalRating ?? previous?.national_rating ?? null,
-            player.points,
-            player.performance,
-            player.board,
-            age,
-            JSON.stringify(player.raw),
-            incomingRound ?? null
-          ]
-        )
-        seenPlayerIds.add(idForPlayer)
-        existingPlayers.set(idForPlayer, {
-          player_id: idForPlayer,
-          rank: player.rank,
-          rating_used: player.ratingUsed ?? previous?.rating_used ?? null,
-          fide_rating: player.fideRating ?? previous?.fide_rating ?? null,
-          national_rating: player.nationalRating ?? previous?.national_rating ?? null,
-          points: player.points,
-          performance: player.performance,
-          board: player.board,
-          age,
-          raw_json: JSON.stringify(player.raw),
-          snapshot_round: incomingRound ?? null
-        })
-        if (!namedMatch) {
-          const list = byName.get(normalizedPlayerName) ?? []
-          list.push({ playerId: idForPlayer, federation: player.federation })
-          byName.set(normalizedPlayerName, list)
-        }
-        if (player.club) {
-          clubPlayers.add(idForPlayer)
-          this.recordPlayerClubSync(idForPlayer, player.club, {
-            tournamentId: id,
-            tournamentDate: dateText,
-            seenAt: this.eventDate(dateText)
-          })
-        }
-      }
-      for (const playerIdValue of clubPlayers) this.refreshPlayerClubSync(playerIdValue)
-      for (const row of existingPlayerRows) {
-        if (!seenPlayerIds.has(row.player_id)) {
-          this.db.run(
-            `DELETE FROM tournament_players WHERE tournament_id = ? AND player_id = ?`,
-            [id, row.player_id]
+            [
+              id,
+              idForPlayer,
+              player.rank,
+              player.ratingUsed ?? previous?.rating_used ?? null,
+              player.fideRating ?? previous?.fide_rating ?? null,
+              player.nationalRating ?? previous?.national_rating ?? null,
+              player.points,
+              player.performance,
+              player.board,
+              age,
+              JSON.stringify(player.raw),
+              incomingRound ?? null
+            ]
           )
+          seenPlayerIds.add(idForPlayer)
+          existingPlayers.set(idForPlayer, {
+            player_id: idForPlayer,
+            rank: player.rank,
+            rating_used: player.ratingUsed ?? previous?.rating_used ?? null,
+            fide_rating: player.fideRating ?? previous?.fide_rating ?? null,
+            national_rating: player.nationalRating ?? previous?.national_rating ?? null,
+            points: player.points,
+            performance: player.performance,
+            board: player.board,
+            age,
+            raw_json: JSON.stringify(player.raw),
+            snapshot_round: incomingRound ?? null
+          })
+          if (!namedMatch) {
+            const list = byName.get(normalizedPlayerName) ?? []
+            list.push({ playerId: idForPlayer, federation: player.federation })
+            byName.set(normalizedPlayerName, list)
+          }
+          if (player.club) {
+            clubPlayers.add(idForPlayer)
+            this.recordPlayerClubSync(idForPlayer, player.club, {
+              tournamentId: id,
+              tournamentDate: dateText,
+              seenAt: this.eventDate(dateText)
+            })
+          }
         }
-      }
-      const count = this.one<{ count: number }>(
-        `SELECT COUNT(*) AS count FROM tournament_players WHERE tournament_id = ?`,
-        [id]
-      )?.count
-      this.db.run(`UPDATE tournaments SET players_count = ? WHERE id = ?`, [count ?? 0, id])
+        for (const playerIdValue of clubPlayers) this.refreshPlayerClubSync(playerIdValue)
+        for (const row of existingPlayerRows) {
+          if (!seenPlayerIds.has(row.player_id)) {
+            this.db.run(`DELETE FROM tournament_players WHERE tournament_id = ? AND player_id = ?`, [id, row.player_id])
+          }
+        }
+        const count = this.one<{ count: number }>(
+          `SELECT COUNT(*) AS count FROM tournament_players WHERE tournament_id = ?`,
+          [id]
+        )?.count
+        this.db.run(`UPDATE tournaments SET players_count = ? WHERE id = ?`, [count ?? 0, id])
       }
 
       if (parsed.players.length) {
@@ -5287,35 +5197,30 @@ export class RookmarkDatabase {
     removeRounds: number[],
     removePairingRounds: number[] = []
   ): Promise<boolean> {
-    const rounds = [
-      ...new Set(removeRounds.filter((round) => Number.isInteger(round) && round > 0))
-    ]
-    const pairingRounds = [
-      ...new Set(removePairingRounds.filter((round) => Number.isInteger(round) && round > 0))
-    ]
+    const rounds = [...new Set(removeRounds.filter((round) => Number.isInteger(round) && round > 0))]
+    const pairingRounds = [...new Set(removePairingRounds.filter((round) => Number.isInteger(round) && round > 0))]
     this.db.run('BEGIN')
     try {
       if (rounds.length) {
         const placeholders = rounds.map(() => '?').join(', ')
-        this.db.run(
-          `DELETE FROM tournament_snapshots WHERE tournament_id = ? AND round IN (${placeholders})`,
-          [tournamentId, ...rounds]
-        )
+        this.db.run(`DELETE FROM tournament_snapshots WHERE tournament_id = ? AND round IN (${placeholders})`, [
+          tournamentId,
+          ...rounds
+        ])
       }
       if (pairingRounds.length) {
         const placeholders = pairingRounds.map(() => '?').join(', ')
-        this.db.run(
-          `DELETE FROM tournament_pairings WHERE tournament_id = ? AND round IN (${placeholders})`,
-          [tournamentId, ...pairingRounds]
-        )
+        this.db.run(`DELETE FROM tournament_pairings WHERE tournament_id = ? AND round IN (${placeholders})`, [
+          tournamentId,
+          ...pairingRounds
+        ])
       }
       const remaining = this.query<{ round: number | null; is_final: number; players_count: number }>(
         `SELECT round, is_final, players_count FROM tournament_snapshots WHERE tournament_id = ?`,
         [tournamentId]
       )
       const maxRound = remaining.reduce<number | null>(
-        (max, row) =>
-          row.round === null ? max : max === null ? row.round : Math.max(max, row.round),
+        (max, row) => (row.round === null ? max : max === null ? row.round : Math.max(max, row.round)),
         null
       )
       const currentRound = maxRound ?? (remaining.some((row) => row.round === 0) ? 0 : null)
@@ -5337,18 +5242,18 @@ export class RookmarkDatabase {
           ((roster?.total ?? 0) === 0 ||
             (roster?.stale ?? 0) > 0 ||
             (roster?.withPoints ?? 0) > 0 ||
-            (startingSnapshot.players_count > 0 &&
-              roster?.total !== startingSnapshot.players_count))
+            (startingSnapshot.players_count > 0 && roster?.total !== startingSnapshot.players_count))
         ) {
           this.db.run(`DELETE FROM tournament_players WHERE tournament_id = ?`, [tournamentId])
           clearedRoster = true
         }
       }
 
-      this.db.run(
-        `UPDATE tournaments SET current_round = ?, is_final = ? WHERE id = ?`,
-        [currentRound, hasFinal ? 1 : 0, tournamentId]
-      )
+      this.db.run(`UPDATE tournaments SET current_round = ?, is_final = ? WHERE id = ?`, [
+        currentRound,
+        hasFinal ? 1 : 0,
+        tournamentId
+      ])
       this.db.run(
         `UPDATE tournaments SET players_count = (
            SELECT COUNT(*) FROM tournament_players WHERE tournament_id = tournaments.id
@@ -5377,10 +5282,7 @@ export class RookmarkDatabase {
     this.db.run('BEGIN')
     try {
       for (const row of mismatched) {
-        this.db.run(`UPDATE tournaments SET players_count = ? WHERE id = ?`, [
-          row.actual,
-          row.id
-        ])
+        this.db.run(`UPDATE tournaments SET players_count = ? WHERE id = ?`, [row.actual, row.id])
       }
       this.db.run('COMMIT')
     } catch (error) {
@@ -5396,10 +5298,11 @@ export class RookmarkDatabase {
     this.db.run(`DELETE FROM players WHERE id NOT IN (SELECT DISTINCT player_id FROM tournament_players)`)
     this.db.run(`DELETE FROM player_fide_aliases WHERE player_id NOT IN (SELECT id FROM players)`)
     this.db.run(`DELETE FROM player_clubs WHERE player_id NOT IN (SELECT id FROM players)`)
-    this.db.run(
-      `DELETE FROM settings WHERE key IN (?, ?, ?)`,
-      [`tournament_r1_pairing:${id}`, `tournament_prediction:${id}`, `ai_tournament_prediction:${id}`]
-    )
+    this.db.run(`DELETE FROM settings WHERE key IN (?, ?, ?)`, [
+      `tournament_r1_pairing:${id}`,
+      `tournament_prediction:${id}`,
+      `ai_tournament_prediction:${id}`
+    ])
     await this.persist()
   }
 
@@ -5535,23 +5438,22 @@ export class RookmarkDatabase {
   }
 
   async savePlayerFideProfile(playerIdValue: string, profile: PlayerFideProfile): Promise<void> {
-    const existingFide = this.one<{ fide_id: string | null }>(
-      `SELECT fide_id FROM players WHERE id = ?`,
-      [playerIdValue]
-    )?.fide_id
+    const existingFide = this.one<{ fide_id: string | null }>(`SELECT fide_id FROM players WHERE id = ?`, [
+      playerIdValue
+    ])?.fide_id
     let nextFide = profile.fideId || null
     if (existingFide && nextFide && existingFide !== nextFide) {
       if (isStrongFideId(existingFide)) {
-        this.db.run(
-          `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
-          [nextFide, playerIdValue]
-        )
+        this.db.run(`INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`, [
+          nextFide,
+          playerIdValue
+        ])
         nextFide = null
       } else {
-        this.db.run(
-          `INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`,
-          [existingFide, playerIdValue]
-        )
+        this.db.run(`INSERT OR REPLACE INTO player_fide_aliases(fide_id, player_id) VALUES (?, ?)`, [
+          existingFide,
+          playerIdValue
+        ])
       }
     }
     this.db.run(
@@ -5561,13 +5463,7 @@ export class RookmarkDatabase {
            federation = COALESCE(?, federation),
            title = COALESCE(?, title)
        WHERE id = ?`,
-      [
-        nextFide,
-        profile.birthYear ?? null,
-        profile.federation ?? null,
-        profile.title ?? null,
-        playerIdValue
-      ]
+      [nextFide, profile.birthYear ?? null, profile.federation ?? null, profile.title ?? null, playerIdValue]
     )
     if (profile.birthYear) this.backfillTournamentAges(playerIdValue)
     this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
@@ -5677,11 +5573,7 @@ export class RookmarkDatabase {
             if (dedupeNameKey(candidate.name) !== key) return false
             const candidateFed = (candidate.federation ?? '').trim().toUpperCase()
             if (playerFed && candidateFed && playerFed !== candidateFed) return false
-            if (
-              player.birth_year &&
-              candidate.birthYear &&
-              player.birth_year !== candidate.birthYear
-            ) {
+            if (player.birth_year && candidate.birthYear && player.birth_year !== candidate.birthYear) {
               return false
             }
             return true
@@ -5692,9 +5584,7 @@ export class RookmarkDatabase {
               `SELECT id, name FROM players WHERE fide_id = ?`,
               [candidate.fideId]
             )
-            const conflict = existing.some(
-              (row) => row.id !== player.id && dedupeNameKey(row.name) !== key
-            )
+            const conflict = existing.some((row) => row.id !== player.id && dedupeNameKey(row.name) !== key)
             if (conflict) {
               notFound += 1
             } else {
@@ -5723,10 +5613,7 @@ export class RookmarkDatabase {
                 rapid: candidate.rapid,
                 blitz: candidate.blitz,
                 updatedAt: new Date().toISOString(),
-                unrated:
-                  candidate.standard === null &&
-                  candidate.rapid === null &&
-                  candidate.blitz === null
+                unrated: candidate.standard === null && candidate.rapid === null && candidate.blitz === null
               }
               this.db.run(`INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)`, [
                 `player_fide:${player.id}`,
@@ -5833,12 +5720,7 @@ export class RookmarkDatabase {
 
   async syncFideBirthYears(options?: {
     signal?: AbortSignal
-    onProgress?: (progress: {
-      done: number
-      total: number
-      updated: number
-      found: number
-    }) => void
+    onProgress?: (progress: { done: number; total: number; updated: number; found: number }) => void
   }): Promise<{
     total: number
     checked: number
@@ -5851,9 +5733,7 @@ export class RookmarkDatabase {
        WHERE fide_id IS NOT NULL AND trim(fide_id) != '' AND birth_year IS NULL
        ORDER BY fide_id`
     )
-    const ids = rows
-      .map((row) => row.fide_id.replace(/\D/g, ''))
-      .filter((id) => /^\d{4,12}$/.test(id))
+    const ids = rows.map((row) => row.fide_id.replace(/\D/g, '')).filter((id) => /^\d{4,12}$/.test(id))
     const total = ids.length
     if (!total) {
       return { total: 0, checked: 0, found: 0, updated: 0, remaining: 0 }
@@ -5911,12 +5791,7 @@ export class RookmarkDatabase {
                    title = COALESCE(title, ?),
                    federation = COALESCE(federation, ?)
                  WHERE id = ?`,
-                [
-                  profile.birthYear ?? null,
-                  profile.title ?? null,
-                  profile.federation ?? null,
-                  row.id
-                ]
+                [profile.birthYear ?? null, profile.title ?? null, profile.federation ?? null, row.id]
               )
               const raw = this.getSetting(`player_fide:${row.id}`)
               if (raw) {

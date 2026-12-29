@@ -53,12 +53,7 @@ export function computeRoundPerformance(
   const gamesByIdAcc = new Map<string, Set<string>>()
   const gamesByNameAcc = new Map<string, Set<string>>()
 
-  const add = (
-    acc: Map<string, Accumulator>,
-    key: string,
-    opponentRating: number,
-    score: number
-  ) => {
+  const add = (acc: Map<string, Accumulator>, key: string, opponentRating: number, score: number) => {
     const current = acc.get(key) ?? { opponentSum: 0, scoreSum: 0, games: 0 }
     current.opponentSum += opponentRating
     current.scoreSum += score
@@ -106,9 +101,7 @@ export function computeRoundPerformance(
     const result = new Map<string, number>()
     for (const [key, value] of acc) {
       if (value.games <= 0) continue
-      const performance = Math.round(
-        value.opponentSum / value.games + dpFromScore(value.scoreSum / value.games)
-      )
+      const performance = Math.round(value.opponentSum / value.games + dpFromScore(value.scoreSum / value.games))
       result.set(key, performance)
     }
     return result

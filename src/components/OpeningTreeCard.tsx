@@ -138,12 +138,7 @@ export function OpeningTreeCard({ player, games }: OpeningTreeCardProps) {
       ) : (
         <div className="opening-tree-layout">
           <div className="opening-tree-board">
-            <Chessboard
-              fen={node.fen}
-              lastMove={lastMove}
-              orientation={orientation}
-              showFlipButton
-            />
+            <Chessboard fen={node.fen} lastMove={lastMove} orientation={orientation} showFlipButton />
             <div className="opening-tree-nav">
               <button
                 type="button"
@@ -243,9 +238,7 @@ export function OpeningTreeCard({ player, games }: OpeningTreeCardProps) {
 
             {node.sampleGames.length > 0 ? (
               <div className="opening-tree-samples">
-                <small className="muted">
-                  {isEs ? 'Partidas en esta posición:' : 'Games reaching this position:'}
-                </small>
+                <small className="muted">{isEs ? 'Partidas en esta posición:' : 'Games reaching this position:'}</small>
                 <div className="opening-sample-list">
                   {node.sampleGames.map((g) => (
                     <Link key={g.id} to={`/analysis?game=${g.id}`} className="opening-sample-item">

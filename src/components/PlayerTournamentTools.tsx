@@ -33,8 +33,7 @@ function existingTournamentTnrs(db: ReturnType<typeof useDatabase>['db']): Set<s
   const ids = new Set<string>()
   for (const tournament of db.listTournaments()) {
     const match =
-      tournament.sourceKey?.match(/chess-results-tnr-(\d+)/i) ??
-      tournament.sourceUrl?.match(/tnr(\d+)\.aspx/i)
+      tournament.sourceKey?.match(/chess-results-tnr-(\d+)/i) ?? tournament.sourceUrl?.match(/tnr(\d+)\.aspx/i)
     if (match) ids.add(match[1])
   }
   return ids
@@ -93,10 +92,7 @@ export function PlayerTournamentTools({
     try {
       const found = await fetchChessResultsTournamentsByFideId(fideId, controller.signal)
       if (controller.signal.aborted) {
-        showToast(
-          isEs ? 'Búsqueda de torneos cancelada.' : 'Tournament search cancelled.',
-          'info'
-        )
+        showToast(isEs ? 'Búsqueda de torneos cancelada.' : 'Tournament search cancelled.', 'info')
         return
       }
       const existing = existingTournamentTnrs(db)
@@ -139,10 +135,7 @@ export function PlayerTournamentTools({
           percent
         })
         try {
-          const buffer = await fetchChessResultsTournamentExport(
-            candidate.tnr,
-            controller.signal
-          )
+          const buffer = await fetchChessResultsTournamentExport(candidate.tnr, controller.signal)
           const parsed = parseSpreadsheetBuffer(buffer, {
             name: candidate.name,
             dateText: candidate.date ?? undefined
@@ -186,10 +179,7 @@ export function PlayerTournamentTools({
       }
     } catch (reason) {
       if (controller.signal.aborted || (reason as Error)?.name === 'AbortError') {
-        showToast(
-          isEs ? 'Búsqueda de torneos cancelada.' : 'Tournament search cancelled.',
-          'info'
-        )
+        showToast(isEs ? 'Búsqueda de torneos cancelada.' : 'Tournament search cancelled.', 'info')
       } else {
         console.error(reason)
         showToast(
@@ -268,9 +258,7 @@ export function PlayerTournamentTools({
           const result = await updateTournamentFromChessResults(db, target, {
             signal: controller.signal,
             onProgress: (event) => {
-              const fraction = event.totalRounds
-                ? Math.min(1, event.round / event.totalRounds)
-                : 0.5
+              const fraction = event.totalRounds ? Math.min(1, event.round / event.totalRounds) : 0.5
               const percent = Math.round(((index + fraction) / Math.max(1, targets.length)) * 100)
               setProgress({
                 label: `${index + 1}/${targets.length} · ${target.name}`,
@@ -348,11 +336,7 @@ export function PlayerTournamentTools({
                   : 'Add a FIDE ID to search for new tournaments'
             }
           >
-            {busy === 'search' ? (
-              <LoaderCircle size={15} className="spin" />
-            ) : (
-              <Search size={15} />
-            )}
+            {busy === 'search' ? <LoaderCircle size={15} className="spin" /> : <Search size={15} />}
             {isEs ? 'Buscar torneos nuevos' : 'Search new tournaments'}
           </button>
           <button
@@ -366,21 +350,11 @@ export function PlayerTournamentTools({
                 : 'Update every imported tournament for this player from Chess-Results'
             }
           >
-            {busy === 'update' ? (
-              <LoaderCircle size={15} className="spin" />
-            ) : (
-              <RefreshCw size={15} />
-            )}
-            {isEs
-              ? `Actualizar sus torneos (${tournamentCount})`
-              : `Update their tournaments (${tournamentCount})`}
+            {busy === 'update' ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />}
+            {isEs ? `Actualizar sus torneos (${tournamentCount})` : `Update their tournaments (${tournamentCount})`}
           </button>
           {busy ? (
-            <button
-              type="button"
-              className="button button--outline button--sm"
-              onClick={stop}
-            >
+            <button type="button" className="button button--outline button--sm" onClick={stop}>
               <Square size={13} />
               {isEs ? 'Detener' : 'Stop'}
             </button>

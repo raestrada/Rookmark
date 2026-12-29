@@ -1,13 +1,6 @@
 import * as XLSX from 'xlsx'
 import type { ImportMetadata, ParsedPlayer, ParsedTournament } from '../types'
-import {
-  cleanText,
-  extractYear,
-  normalizeName,
-  parseFloatOrNull,
-  parseIntOrNull,
-  playerId
-} from './utils'
+import { cleanText, extractYear, normalizeName, parseFloatOrNull, parseIntOrNull, playerId } from './utils'
 
 type Field =
   | 'name'
@@ -27,61 +20,204 @@ type Field =
 
 const ALIASES: Record<Field, string[]> = {
   name: [
-    'name', 'player', 'player name', 'nombre', 'nome', 'nome do jogador', 'joueur', 'nom',
-    'spieler', 'name des spielers', 'игрок', 'имя', '选手', '選手', '名前', 'اللاعب', 'الاسم',
-    'nombre del jugador', 'nom du joueur', 'nama pemain', 'nama'
+    'name',
+    'player',
+    'player name',
+    'nombre',
+    'nome',
+    'nome do jogador',
+    'joueur',
+    'nom',
+    'spieler',
+    'name des spielers',
+    'игрок',
+    'имя',
+    '选手',
+    '選手',
+    '名前',
+    'اللاعب',
+    'الاسم',
+    'nombre del jugador',
+    'nom du joueur',
+    'nama pemain',
+    'nama'
   ],
   fideId: [
-    'fideid', 'fide id', 'fide-id', 'fide no', 'id fide', 'id. fide', 'fide', 'fide number',
-    'fide nr', 'fide no.', 'número fide', 'numero fide', 'identifiant fide', 'fide-id.'
+    'fideid',
+    'fide id',
+    'fide-id',
+    'fide no',
+    'id fide',
+    'id. fide',
+    'fide',
+    'fide number',
+    'fide nr',
+    'fide no.',
+    'número fide',
+    'numero fide',
+    'identifiant fide',
+    'fide-id.'
   ],
   federation: [
-    'fed', 'fed.', 'federation', 'federación', 'federacao', 'federação', 'fédération',
-    'verband', 'land', 'country', 'país', 'pais', 'nation', 'nazione', 'фед', 'страна'
+    'fed',
+    'fed.',
+    'federation',
+    'federación',
+    'federacao',
+    'federação',
+    'fédération',
+    'verband',
+    'land',
+    'country',
+    'país',
+    'pais',
+    'nation',
+    'nazione',
+    'фед',
+    'страна'
   ],
-  title: [
-    'title', 'tit', 'tit.', 'título', 'titulo', 'titre', 'titel', 'титул', '称号', 'タイトル', 'اللقب'
-  ],
-  sex: [
-    'sex', 'sx', 'sexo', 'geschlecht', 'genre', 'm/f', 'пол', '性别', '性別', 'الجنس'
-  ],
+  title: ['title', 'tit', 'tit.', 'título', 'titulo', 'titre', 'titel', 'титул', '称号', 'タイトル', 'اللقب'],
+  sex: ['sex', 'sx', 'sexo', 'geschlecht', 'genre', 'm/f', 'пол', '性别', '性別', 'الجنس'],
   birthYear: [
-    'brth', 'birth', 'birth year', 'born', 'b-day', 'bday', 'year of birth', 'año nac',
-    'ano nac', 'año de nacimiento', 'naissance', 'année de naissance', 'geb', 'geburtsjahr',
-    'год рождения', '出生年', '生年', 'سنة الميلاد'
+    'brth',
+    'birth',
+    'birth year',
+    'born',
+    'b-day',
+    'bday',
+    'year of birth',
+    'año nac',
+    'ano nac',
+    'año de nacimiento',
+    'naissance',
+    'année de naissance',
+    'geb',
+    'geburtsjahr',
+    'год рождения',
+    '出生年',
+    '生年',
+    'سنة الميلاد'
   ],
   club: [
-    'club', 'club/city', 'club city', 'club/ciudad', 'club/ville', 'verein', 'equipe', 'équipe',
-    'team', 'city', 'ciudad', 'clube', 'club/cidade', 'клуб', 'город', '俱乐部', '城市', 'النادي', 'المدينة'
+    'club',
+    'club/city',
+    'club city',
+    'club/ciudad',
+    'club/ville',
+    'verein',
+    'equipe',
+    'équipe',
+    'team',
+    'city',
+    'ciudad',
+    'clube',
+    'club/cidade',
+    'клуб',
+    'город',
+    '俱乐部',
+    '城市',
+    'النادي',
+    'المدينة'
   ],
   rank: [
-    'rank', 'rk', 'rk.', 'rango', 'clasificación', 'clasificacion', 'classificação',
-    'classement', 'platz', 'rang', 'место', '排名', '順位', 'الترتيب', 'pos', 'pos.', 'position',
-    'no', 'no.', 'nº', 'n°'
+    'rank',
+    'rk',
+    'rk.',
+    'rango',
+    'clasificación',
+    'clasificacion',
+    'classificação',
+    'classement',
+    'platz',
+    'rang',
+    'место',
+    '排名',
+    '順位',
+    'الترتيب',
+    'pos',
+    'pos.',
+    'position',
+    'no',
+    'no.',
+    'nº',
+    'n°'
   ],
   ratingUsed: [
-    'rtg', 'rtg.', 'rating', 'elo', 'rtng', 'rating used', 'elo usado', 'classement elo',
-    'wertung', 'рейтинг', '等级分', 'レーティング', 'التصنيف'
+    'rtg',
+    'rtg.',
+    'rating',
+    'elo',
+    'rtng',
+    'rating used',
+    'elo usado',
+    'classement elo',
+    'wertung',
+    'рейтинг',
+    '等级分',
+    'レーティング',
+    'التصنيف'
   ],
   fideRating: [
-    'rtgi', 'rtg i', 'fide rtg', 'fide rating', 'fide elo', 'elo fide', 'rtg fide', 'rating fide',
-    'standard rating', 'fide-elo', 'fide elo rating', 'elo fide standard'
+    'rtgi',
+    'rtg i',
+    'fide rtg',
+    'fide rating',
+    'fide elo',
+    'elo fide',
+    'rtg fide',
+    'rating fide',
+    'standard rating',
+    'fide-elo',
+    'fide elo rating',
+    'elo fide standard'
   ],
   nationalRating: [
-    'rtgn', 'rtg n', 'national rtg', 'national rating', 'national elo', 'elo nacional',
-    'rtg nacional', 'rating nacional', 'classement national', 'nationales elo', 'национальный рейтинг'
+    'rtgn',
+    'rtg n',
+    'national rtg',
+    'national rating',
+    'national elo',
+    'elo nacional',
+    'rtg nacional',
+    'rating nacional',
+    'classement national',
+    'nationales elo',
+    'национальный рейтинг'
   ],
   points: [
-    'pts', 'pts.', 'points', 'puntos', 'pontos', 'score', 'punkte', 'pkte', 'pkt', 'очки',
-    '积分', '得点', 'النقاط', 'total'
+    'pts',
+    'pts.',
+    'points',
+    'puntos',
+    'pontos',
+    'score',
+    'punkte',
+    'pkte',
+    'pkt',
+    'очки',
+    '积分',
+    '得点',
+    'النقاط',
+    'total'
   ],
   performance: [
-    'rp', 'rp.', 'perf', 'perf.', 'performance', 'performance rating', 'rtg perf', 'desempeño',
-    'desempenho', 'performance elo', 'ergebnis', 'перф', '表现分', 'パフォーマンス', 'الأداء'
+    'rp',
+    'rp.',
+    'perf',
+    'perf.',
+    'performance',
+    'performance rating',
+    'rtg perf',
+    'desempeño',
+    'desempenho',
+    'performance elo',
+    'ergebnis',
+    'перф',
+    '表现分',
+    'パフォーマンス',
+    'الأداء'
   ],
-  board: [
-    'bo', 'bo.', 'board', 'brd', 'tablero', 'tab.', 'tableau', 'brett', 'доска', '台', 'طاولة'
-  ]
+  board: ['bo', 'bo.', 'board', 'brd', 'tablero', 'tab.', 'tableau', 'brett', 'доска', '台', 'طاولة']
 }
 
 function normalizeHeader(value: unknown): string {
@@ -116,7 +252,10 @@ function findHeaderRow(
         used.add(field)
       }
     })
-    if (used.has('name') && (used.has('fideId') || used.has('federation') || used.has('ratingUsed') || used.has('points') || used.has('rank'))) {
+    if (
+      used.has('name') &&
+      (used.has('fideId') || used.has('federation') || used.has('ratingUsed') || used.has('points') || used.has('rank'))
+    ) {
       const nameIndex = [...columns.entries()].find(([, field]) => field === 'name')?.[0]
       if (
         chessResultsFormat &&
@@ -134,11 +273,7 @@ function findHeaderRow(
   return null
 }
 
-function parsePlayerRow(
-  row: unknown[],
-  columns: Map<number, Field>,
-  headerRow?: unknown[]
-): ParsedPlayer | null {
+function parsePlayerRow(row: unknown[], columns: Map<number, Field>, headerRow?: unknown[]): ParsedPlayer | null {
   const values: Partial<Record<Field, unknown>> = {}
   for (const [index, field] of columns) values[field] = row[index]
 
@@ -150,9 +285,15 @@ function parsePlayerRow(
 
   const federationRaw = cleanText(values.federation)
   const federation = federationRaw
-    ? federationRaw.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || null
+    ? federationRaw
+        .replace(/[^A-Za-z]/g, '')
+        .slice(0, 3)
+        .toUpperCase() || null
     : null
-  const title = cleanText(values.title)?.toUpperCase().replace(/[^A-Z]/g, '') || null
+  const title =
+    cleanText(values.title)
+      ?.toUpperCase()
+      .replace(/[^A-Z]/g, '') || null
   const sexRaw = cleanText(values.sex)?.toLowerCase()
   const sex = sexRaw?.startsWith('f') || sexRaw === 'w' ? 'F' : sexRaw?.startsWith('m') ? 'M' : null
   const birthYear = extractYear(values.birthYear)
@@ -295,7 +436,12 @@ function extractChessResultsMetadata(
   }
 
   const federationLine = lines.find((line) => /^(Federation|Federaci[oó]n)\s*:/i.test(line))
-  const federation = federationLine?.match(/\(([^)]+)\)/)?.[1]?.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() ?? null
+  const federation =
+    federationLine
+      ?.match(/\(([^)]+)\)/)?.[1]
+      ?.replace(/[^A-Za-z]/g, '')
+      .slice(0, 3)
+      .toUpperCase() ?? null
   const dateLine = lines.find((line) => /^(Date|Fecha)\s*:/i.test(line))
   const dateMatches = dateLine?.match(/\d{4}[/.]\d{1,2}[/.]\d{1,2}/g) ?? []
   const lastUpdate =
@@ -308,10 +454,14 @@ function extractChessResultsMetadata(
     ? `${fallbackDmy[3]}-${fallbackDmy[2].padStart(2, '0')}-${fallbackDmy[1].padStart(2, '0')}`
     : null
   const dateText = dateMatches.length
-    ? dateMatches.map((value) => value.replace(/[/.]/g, '-')).slice(0, 2).join(' to ')
+    ? dateMatches
+        .map((value) => value.replace(/[/.]/g, '-'))
+        .slice(0, 2)
+        .join(' to ')
     : dateLine?.replace(/^(Date|Fecha)\s*:\s*/i, '').trim() || fallbackIsoDate
   const urlLine = lines.find((line) => /chess-results\.com\/tnr\d+\.aspx/i.test(line))
-  const sourceUrl = urlLine?.match(/https?:\/\/chess-results\.com\/tnr\d+\.aspx[^\s]*/i)?.[0]?.replace(/&amp;/g, '&') ?? null
+  const sourceUrl =
+    urlLine?.match(/https?:\/\/chess-results\.com\/tnr\d+\.aspx[^\s]*/i)?.[0]?.replace(/&amp;/g, '&') ?? null
   const tournamentNumber = sourceUrl?.match(/tnr(\d+)\.aspx/i)?.[1] ?? null
   const sourceKey = tournamentNumber ? `chess-results-tnr-${tournamentNumber}` : null
   const totalRoundsLine = lines.find((line) => /^(Number of rounds|N[uú]mero de rondas)\s*:/i.test(line))

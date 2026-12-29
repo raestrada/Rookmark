@@ -64,11 +64,7 @@ export function kFactorFor(rating: number, age?: number | null): number {
   return 20
 }
 
-export function eloProjection(
-  rating: number,
-  opponentRating: number,
-  age?: number | null
-): EloProjection {
+export function eloProjection(rating: number, opponentRating: number, age?: number | null): EloProjection {
   const expected = expectedScore(rating, opponentRating)
   const k = kFactorFor(rating, age)
   return {
@@ -85,12 +81,7 @@ export function scoreFromResult(result: string, side: 'white' | 'black'): EloGam
   let whiteScore: EloGameScore | null = null
   if (compact === '1-0' || compact === '+--' || compact === '+-') whiteScore = 1
   else if (compact === '0-1' || compact === '--+' || compact === '-+') whiteScore = 0
-  else if (
-    compact === '1/2-1/2' ||
-    compact === '½-½' ||
-    compact === '0.5-0.5' ||
-    compact === '0,5-0,5'
-  ) {
+  else if (compact === '1/2-1/2' || compact === '½-½' || compact === '0.5-0.5' || compact === '0,5-0,5') {
     whiteScore = 0.5
   }
   if (whiteScore === null) return null
@@ -136,9 +127,7 @@ export function pairingEloInfo(
     black: {
       rating: blackRating,
       projection: blackProjection,
-      actual: roundRatingDelta(
-        blackProjection.k * (1 - whiteScore - blackProjection.expectedScore)
-      )
+      actual: roundRatingDelta(blackProjection.k * (1 - whiteScore - blackProjection.expectedScore))
     }
   }
 }
@@ -157,11 +146,7 @@ export function computeCumulativeEloChanges(
   const gamesById = new Map<string, number>()
   const gamesByName = new Map<string, number>()
 
-  const add = (
-    maps: { values: Map<string, number>; games: Map<string, number> },
-    key: string,
-    delta: number
-  ) => {
+  const add = (maps: { values: Map<string, number>; games: Map<string, number> }, key: string, delta: number) => {
     maps.values.set(key, (maps.values.get(key) ?? 0) + delta)
     maps.games.set(key, (maps.games.get(key) ?? 0) + 1)
   }

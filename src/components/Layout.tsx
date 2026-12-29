@@ -74,7 +74,9 @@ export function Layout() {
       }
       refresh()
       showToast(
-        isEs ? 'Base reiniciada a cero. Ya puedes cargar tus propios datos.' : 'Workspace reset to zero. Ready for your own data.',
+        isEs
+          ? 'Base reiniciada a cero. Ya puedes cargar tus propios datos.'
+          : 'Workspace reset to zero. Ready for your own data.',
         'success'
       )
       navigate('/')
@@ -102,7 +104,12 @@ export function Layout() {
 
         <nav className="side-nav" aria-label={intl.formatMessage({ id: 'nav.home' })}>
           {navItems.map(({ to, label, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end} className={({ isActive }) => cx('side-nav__link', isActive && 'is-active')}>
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) => cx('side-nav__link', isActive && 'is-active')}
+            >
               <Icon size={19} strokeWidth={1.9} />
               <span>{intl.formatMessage({ id: label })}</span>
             </NavLink>
@@ -151,10 +158,18 @@ export function Layout() {
             </strong>
           </NavLink>
           <div className="mobile-header__actions">
-            <NavLink to="/tournaments?import=1" className="icon-button" aria-label={intl.formatMessage({ id: 'common.import' })}>
+            <NavLink
+              to="/tournaments?import=1"
+              className="icon-button"
+              aria-label={intl.formatMessage({ id: 'common.import' })}
+            >
               <Upload size={19} />
             </NavLink>
-            <button className="icon-button" onClick={toggleTheme} aria-label={intl.formatMessage({ id: 'settings.theme' })}>
+            <button
+              className="icon-button"
+              onClick={toggleTheme}
+              aria-label={intl.formatMessage({ id: 'settings.theme' })}
+            >
               {resolvedTheme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
             </button>
             <NavLink to="/settings" className="icon-button" aria-label={intl.formatMessage({ id: 'nav.settings' })}>

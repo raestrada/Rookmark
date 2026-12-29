@@ -213,7 +213,8 @@ export function computeRobustAccuracy(moves: MoveAnalysis[], color: 'w' | 'b'): 
   const valid = moves.filter((m) => m.color === color && m.scoreAfterWhite !== null)
   if (valid.length === 0) return null
   const sorted = [...valid].sort((a, b) => (a.winPercentDrop ?? 0) - (b.winPercentDrop ?? 0))
-  const keep = sorted.length >= 7 ? Math.max(1, Math.floor(sorted.length * 0.85)) : Math.max(1, Math.ceil(sorted.length * 0.85))
+  const keep =
+    sorted.length >= 7 ? Math.max(1, Math.floor(sorted.length * 0.85)) : Math.max(1, Math.ceil(sorted.length * 0.85))
   const subset = sorted.slice(0, keep)
   return round1(computeLichessAccuracy(subset, color, moves))
 }
@@ -336,9 +337,7 @@ export function computePlayerCompetitiveProcess(
     const cpls = sideMoves.map((m) => m.centipawnLoss ?? 0)
     const trimRaw = computeTrimmedAcpl85Raw(cpls)
     if (trimRaw !== null) gameTrims.push(trimRaw)
-    const acplRaw = cpls.length
-      ? cpls.reduce((s, v) => s + v, 0) / cpls.length
-      : g.acpl
+    const acplRaw = cpls.length ? cpls.reduce((s, v) => s + v, 0) / cpls.length : g.acpl
     if (Number.isFinite(acplRaw) && acplRaw >= 0) gameAcpls.push(acplRaw)
     const robAcc = computeRobustAccuracy(g.moves, g.side)
     if (robAcc !== null) gameRobustAccs.push(robAcc)
@@ -380,9 +379,7 @@ export function computePlayerCompetitiveProcess(
     }
   }
 
-  const rawTrimMean = gameTrims.length
-    ? gameTrims.reduce((s, v) => s + v, 0) / gameTrims.length
-    : null
+  const rawTrimMean = gameTrims.length ? gameTrims.reduce((s, v) => s + v, 0) / gameTrims.length : null
   const trimmedAcpl85 = rawTrimMean !== null ? round1(rawTrimMean) : null
   const avgAcplRaw = gameAcpls.length ? gameAcpls.reduce((s, v) => s + v, 0) / gameAcpls.length : null
   const blunderTaxCp =
@@ -554,9 +551,7 @@ export function classifyPracticalMoveVerdict(params: {
 
   // 2. Healthy anti-prep / out-of-book exit
   const rareHealthySideline =
-    params.classification === 'inaccuracy' &&
-    params.probAt1600 <= 0.08 &&
-    (params.humanWinPctAfter ?? 0) >= 48
+    params.classification === 'inaccuracy' && params.probAt1600 <= 0.08 && (params.humanWinPctAfter ?? 0) >= 48
 
   if (
     params.ply <= 24 &&
@@ -905,9 +900,7 @@ export async function analyzeGameHumanLens(
     const oppElo = m.color === 'w' ? whiteOppElo : blackOppElo
     const whiteHumanBefore = interpolateGridExpectedWhite(evals, oppElo)
     const humanWinPctBefore =
-      whiteHumanBefore !== null
-        ? round1(m.color === 'w' ? whiteHumanBefore : 100 - whiteHumanBefore)
-        : null
+      whiteHumanBefore !== null ? round1(m.color === 'w' ? whiteHumanBefore : 100 - whiteHumanBefore) : null
 
     let humanWinPctAfter: number | null = null
     let humanWinDelta: number | null = null
@@ -942,7 +935,7 @@ export async function analyzeGameHumanLens(
       const afterKey = m.fenAfter ? normalizeFenKey(m.fenAfter) : null
       const movesAtBefore = oppBook.get(beforeKey) ?? []
       const matched = movesAtBefore.find((b) => b.san === m.san)
-      const repliesAtAfter = afterKey ? oppBook.get(afterKey) ?? [] : []
+      const repliesAtAfter = afterKey ? (oppBook.get(afterKey) ?? []) : []
       if (movesAtBefore.length > 0 && !matched && repliesAtAfter.length === 0) {
         exitedOpponentBook = true
       }

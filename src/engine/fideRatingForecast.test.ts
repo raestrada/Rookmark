@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PlayerPairingHistory } from '../types'
-import {
-  dpFromScore,
-  estimateNextMonthFideRating,
-  parseTournamentEndDate
-} from './fideRatingForecast'
+import { dpFromScore, estimateNextMonthFideRating, parseTournamentEndDate } from './fideRatingForecast'
 
 const NOW = new Date(2026, 11, 19, 12, 0, 0)
 
@@ -90,8 +86,22 @@ describe('fideRatingForecast', () => {
 
   it('uses the FIDE initial rating formula for unrated players and ignores a zero first event', () => {
     const zeroEvent = [
-      pairing({ tournamentId: 't0', tournamentName: 'Torneo Clásico Octubre', dateText: '2026-10-01', round: 1, opponentRating: 1600, result: '0-1' }),
-      pairing({ tournamentId: 't0', tournamentName: 'Torneo Clásico Octubre', dateText: '2026-10-01', round: 2, opponentRating: 1600, result: '0-1' })
+      pairing({
+        tournamentId: 't0',
+        tournamentName: 'Torneo Clásico Octubre',
+        dateText: '2026-10-01',
+        round: 1,
+        opponentRating: 1600,
+        result: '0-1'
+      }),
+      pairing({
+        tournamentId: 't0',
+        tournamentName: 'Torneo Clásico Octubre',
+        dateText: '2026-10-01',
+        round: 2,
+        opponentRating: 1600,
+        result: '0-1'
+      })
     ]
     const currentEvent = [
       pairing({ round: 1, opponentRating: 1600, result: '1-0' }),

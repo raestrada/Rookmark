@@ -69,6 +69,7 @@ python .agents/skills/rookmark-coach-dossier/scripts/render_pdf.py \
 ```
 
 **Mandatory visual check:** Call `read_file` on the generated PDF and verify every page:
+
 - Exactly **3 A4 pages** (no 4th overflow page, no clipped footers).
 - Clean inline `<strong>` formatting (no accidental line breaks inside cards).
 - Crisp framing of the cover portrait and vignette, accurate accents/diacritics, and numbers matching `player_report.json`.

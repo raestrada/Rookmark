@@ -33,11 +33,7 @@ export function GameListControls({
   return (
     <div className="game-list-controls">
       {timeControlFilter && onTimeControlChange ? (
-        <TimeControlFilter
-          value={timeControlFilter}
-          onChange={onTimeControlChange}
-          counts={timeControlCounts}
-        />
+        <TimeControlFilter value={timeControlFilter} onChange={onTimeControlChange} counts={timeControlCounts} />
       ) : null}
 
       {showColorFilter ? (

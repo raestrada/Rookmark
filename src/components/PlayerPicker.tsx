@@ -1,4 +1,12 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import {
+  useDeferredValue,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent
+} from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, Heart, Search, Star, X } from 'lucide-react'
 import { useDatabase } from '../contexts/DatabaseContext'
@@ -261,7 +269,7 @@ export function PlayerPicker({
     ? selectedEntry.name
     : value
       ? value
-      : placeholder ?? (isEs ? 'Elegir jugador…' : 'Choose a player…')
+      : (placeholder ?? (isEs ? 'Elegir jugador…' : 'Choose a player…'))
 
   return (
     <div className={cx('player-picker', className)} ref={rootRef}>
@@ -269,11 +277,7 @@ export function PlayerPicker({
       <button
         type="button"
         ref={triggerRef}
-        className={cx(
-          'player-picker__trigger',
-          size === 'sm' && 'player-picker__trigger--sm',
-          open && 'is-open'
-        )}
+        className={cx('player-picker__trigger', size === 'sm' && 'player-picker__trigger--sm', open && 'is-open')}
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
@@ -313,166 +317,157 @@ export function PlayerPicker({
                 maxHeight: coords.maxHeight
               }}
             >
-          <div className="player-picker__search">
-            <Search size={14} />
-            <input
-              ref={inputRef}
-              type="text"
-              role="combobox"
-              aria-expanded="true"
-              aria-controls={listId}
-              aria-autocomplete="list"
-              aria-activedescendant={results.length ? `${listId}-option-${activeOption}` : undefined}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onKeyDown={onSearchKeyDown}
-              placeholder={
-                isEs ? 'Nombre, FIDE, federación o club…' : 'Name, FIDE, federation or club…'
-              }
-              autoComplete="off"
-              spellCheck={false}
-            />
-            {search ? (
-              <button
-                type="button"
-                className="player-picker__clear"
-                onClick={() => {
-                  setSearch('')
-                  inputRef.current?.focus()
-                }}
-                aria-label={isEs ? 'Limpiar búsqueda' : 'Clear search'}
-              >
-                <X size={13} />
-              </button>
-            ) : null}
-          </div>
-
-          <div className="player-picker__hint">
-            <span>
-              {search.trim()
-                ? isEs
-                  ? `${results.length} resultados`
-                  : `${results.length} results`
-                : isEs
-                  ? `Seguidos (${results.length})`
-                  : `Followed (${results.length})`}
-            </span>
-            <span>
-              {search.trim()
-                ? isEs
-                  ? 'Busca en todos los torneos'
-                  : 'Search every tournament'
-                : isEs
-                  ? 'Escribe para buscar en el directorio'
-                  : 'Type to search the directory'}
-            </span>
-          </div>
-
-          <div className="player-picker__list" role="listbox" id={listId} ref={listRef}>
-            {results.length ? (
-              results.map((player, index) => {
-                const showFollowedDivider =
-                  index > 0 && Boolean(results[index - 1].isFollowed) && !player.isFollowed
-                return (
-                  <div key={player.id} role="presentation">
-                    {showFollowedDivider ? (
-                      <div className="player-picker__group" role="presentation">
-                        {isEs ? 'Más jugadores' : 'More players'}
-                      </div>
-                    ) : null}
-                    <div
-                      id={`${listId}-option-${index}`}
-                      role="option"
-                      aria-selected={player.id === value}
-                      data-option-index={index}
-                      className={cx(
-                        'player-picker__option',
-                        index === activeOption && 'is-active',
-                        player.id === value && 'is-selected'
-                      )}
-                      onMouseEnter={() => setActiveIndex(index)}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => choose(player.id)}
-                    >
-                      {player.federation ? (
-                        <FederationFlag code={player.federation} />
-                      ) : (
-                        <span className="player-picker__flag-placeholder" />
-                      )}
-                      <span className="player-picker__option-body">
-                        <span className="player-picker__option-name">
-                          <span className="player-picker__option-name-text">{player.name}</span>
-                          {player.title ? <em>{player.title}</em> : null}
-                          {player.isPrimary ? (
-                            <Star size={11} fill="currentColor" className="player-picker__primary" />
-                          ) : null}
-                        </span>
-                        <span className="player-picker__option-meta">{optionMeta(player, isEs)}</span>
-                      </span>
-                      <button
-                        type="button"
-                        className={cx(
-                          'player-picker__follow',
-                          player.isFollowed && 'is-followed'
-                        )}
-                        title={
-                          player.isFollowed
-                            ? isEs
-                              ? 'Dejar de seguir'
-                              : 'Unfollow'
-                            : isEs
-                              ? 'Seguir jugador'
-                              : 'Follow player'
-                        }
-                        aria-label={
-                          player.isFollowed
-                            ? isEs
-                              ? `Dejar de seguir a ${player.name}`
-                              : `Unfollow ${player.name}`
-                            : isEs
-                              ? `Seguir a ${player.name}`
-                              : `Follow ${player.name}`
-                        }
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          void toggleFollow(player)
-                        }}
-                      >
-                        {player.isFollowed ? (
-                          <Star size={14} fill="currentColor" />
-                        ) : (
-                          <Heart size={14} />
-                        )}
-                      </button>
-                      {player.id === value ? <Check size={15} className="player-picker__check" /> : null}
-                    </div>
-                  </div>
-                )
-              })
-            ) : (
-              <div className="player-picker__empty">
-                {search.trim()
-                  ? isEs
-                    ? 'Sin coincidencias. Prueba con otro nombre, FIDE, país o club.'
-                    : 'No matches. Try another name, FIDE id, country or club.'
-                  : isEs
-                    ? 'No sigues a nadie todavía. Escribe para buscar en todo el directorio.'
-                    : 'You are not following anyone yet. Type to search the full directory.'}
+              <div className="player-picker__search">
+                <Search size={14} />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  role="combobox"
+                  aria-expanded="true"
+                  aria-controls={listId}
+                  aria-autocomplete="list"
+                  aria-activedescendant={results.length ? `${listId}-option-${activeOption}` : undefined}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={onSearchKeyDown}
+                  placeholder={isEs ? 'Nombre, FIDE, federación o club…' : 'Name, FIDE, federation or club…'}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                {search ? (
+                  <button
+                    type="button"
+                    className="player-picker__clear"
+                    onClick={() => {
+                      setSearch('')
+                      inputRef.current?.focus()
+                    }}
+                    aria-label={isEs ? 'Limpiar búsqueda' : 'Clear search'}
+                  >
+                    <X size={13} />
+                  </button>
+                ) : null}
               </div>
-            )}
-          </div>
 
-          <div className="player-picker__footer">
-            <span>
-              <kbd>↑</kbd> <kbd>↓</kbd> {isEs ? 'navegar' : 'navigate'}
-            </span>
-            <span>
-              <kbd>Enter</kbd> {isEs ? 'elegir' : 'select'}
-            </span>
-            <span>
-              <kbd>Esc</kbd> {isEs ? 'cerrar' : 'close'}
-            </span>
-          </div>
+              <div className="player-picker__hint">
+                <span>
+                  {search.trim()
+                    ? isEs
+                      ? `${results.length} resultados`
+                      : `${results.length} results`
+                    : isEs
+                      ? `Seguidos (${results.length})`
+                      : `Followed (${results.length})`}
+                </span>
+                <span>
+                  {search.trim()
+                    ? isEs
+                      ? 'Busca en todos los torneos'
+                      : 'Search every tournament'
+                    : isEs
+                      ? 'Escribe para buscar en el directorio'
+                      : 'Type to search the directory'}
+                </span>
+              </div>
+
+              <div className="player-picker__list" role="listbox" id={listId} ref={listRef}>
+                {results.length ? (
+                  results.map((player, index) => {
+                    const showFollowedDivider =
+                      index > 0 && Boolean(results[index - 1].isFollowed) && !player.isFollowed
+                    return (
+                      <div key={player.id} role="presentation">
+                        {showFollowedDivider ? (
+                          <div className="player-picker__group" role="presentation">
+                            {isEs ? 'Más jugadores' : 'More players'}
+                          </div>
+                        ) : null}
+                        <div
+                          id={`${listId}-option-${index}`}
+                          role="option"
+                          aria-selected={player.id === value}
+                          data-option-index={index}
+                          className={cx(
+                            'player-picker__option',
+                            index === activeOption && 'is-active',
+                            player.id === value && 'is-selected'
+                          )}
+                          onMouseEnter={() => setActiveIndex(index)}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => choose(player.id)}
+                        >
+                          {player.federation ? (
+                            <FederationFlag code={player.federation} />
+                          ) : (
+                            <span className="player-picker__flag-placeholder" />
+                          )}
+                          <span className="player-picker__option-body">
+                            <span className="player-picker__option-name">
+                              <span className="player-picker__option-name-text">{player.name}</span>
+                              {player.title ? <em>{player.title}</em> : null}
+                              {player.isPrimary ? (
+                                <Star size={11} fill="currentColor" className="player-picker__primary" />
+                              ) : null}
+                            </span>
+                            <span className="player-picker__option-meta">{optionMeta(player, isEs)}</span>
+                          </span>
+                          <button
+                            type="button"
+                            className={cx('player-picker__follow', player.isFollowed && 'is-followed')}
+                            title={
+                              player.isFollowed
+                                ? isEs
+                                  ? 'Dejar de seguir'
+                                  : 'Unfollow'
+                                : isEs
+                                  ? 'Seguir jugador'
+                                  : 'Follow player'
+                            }
+                            aria-label={
+                              player.isFollowed
+                                ? isEs
+                                  ? `Dejar de seguir a ${player.name}`
+                                  : `Unfollow ${player.name}`
+                                : isEs
+                                  ? `Seguir a ${player.name}`
+                                  : `Follow ${player.name}`
+                            }
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              void toggleFollow(player)
+                            }}
+                          >
+                            {player.isFollowed ? <Star size={14} fill="currentColor" /> : <Heart size={14} />}
+                          </button>
+                          {player.id === value ? <Check size={15} className="player-picker__check" /> : null}
+                        </div>
+                      </div>
+                    )
+                  })
+                ) : (
+                  <div className="player-picker__empty">
+                    {search.trim()
+                      ? isEs
+                        ? 'Sin coincidencias. Prueba con otro nombre, FIDE, país o club.'
+                        : 'No matches. Try another name, FIDE id, country or club.'
+                      : isEs
+                        ? 'No sigues a nadie todavía. Escribe para buscar en todo el directorio.'
+                        : 'You are not following anyone yet. Type to search the full directory.'}
+                  </div>
+                )}
+              </div>
+
+              <div className="player-picker__footer">
+                <span>
+                  <kbd>↑</kbd> <kbd>↓</kbd> {isEs ? 'navegar' : 'navigate'}
+                </span>
+                <span>
+                  <kbd>Enter</kbd> {isEs ? 'elegir' : 'select'}
+                </span>
+                <span>
+                  <kbd>Esc</kbd> {isEs ? 'cerrar' : 'close'}
+                </span>
+              </div>
             </div>,
             document.body
           )

@@ -492,20 +492,13 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       await db.saveGameAnalysis(game.id, analysisMeta?.depth ?? targetAnalysis.depth ?? depth, updated)
       setAnalysis(updated)
       showToast(
-        isEs
-          ? 'Compás Humano (Maia-3) guardado en SQLite.'
-          : 'Human Compass (Maia-3) saved to SQLite.',
+        isEs ? 'Compás Humano (Maia-3) guardado en SQLite.' : 'Human Compass (Maia-3) saved to SQLite.',
         'success'
       )
     } catch (error) {
       if (String((error as Error)?.message) !== 'human-lens-stopped') {
         console.error(error)
-        showToast(
-          isEs
-            ? 'No se pudo completar el análisis Maia-3.'
-            : 'Could not complete Maia-3 analysis.',
-          'error'
-        )
+        showToast(isEs ? 'No se pudo completar el análisis Maia-3.' : 'Could not complete Maia-3 analysis.', 'error')
       }
     } finally {
       setHumanLensBusy(false)
@@ -567,19 +560,23 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     setLinkedIds(db.linkedPlayerIds(game.id))
   }, [db, game.id, revision])
 
-  const bookPlies = useMemo(
-    () => (replay ? getBookPlyCount(replay.moves.map((m) => m.san)) : 0),
-    [replay]
-  )
+  const bookPlies = useMemo(() => (replay ? getBookPlyCount(replay.moves.map((m) => m.san)) : 0), [replay])
   const detectedOpening = useMemo(
-    () => analysis?.opening ?? (replay ? detectOpening(replay.moves.map((m) => m.san), replay.headers) : null),
+    () =>
+      analysis?.opening ??
+      (replay
+        ? detectOpening(
+            replay.moves.map((m) => m.san),
+            replay.headers
+          )
+        : null),
     [analysis, replay]
   )
 
   const currentFen = replay?.positions[currentPly] ?? ''
   const currentMove = currentPly > 0 ? replay?.moves[currentPly - 1] : null
   const currentMoveAnalysis = currentPly > 0 ? analysis?.moves[currentPly - 1] : null
-  const currentHumanInsight = currentPly > 0 ? humanMoveMap.get(currentPly) ?? null : null
+  const currentHumanInsight = currentPly > 0 ? (humanMoveMap.get(currentPly) ?? null) : null
   const currentCategory: DisplayMoveCategory | null = currentMoveAnalysis
     ? getDisplayMoveCategory(currentMoveAnalysis, bookPlies)
     : currentPly > 0 && currentPly <= bookPlies
@@ -587,13 +584,18 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       : null
 
   const boardFen = variation
-    ? variation.fens[variation.step] ?? currentFen
+    ? (variation.fens[variation.step] ?? currentFen)
     : previewBetter && currentMoveAnalysis
       ? currentMoveAnalysis.fenBefore
       : currentFen
 
   const boardAnnotation =
-    !variation && !previewBetter && currentCategory && currentCategory !== 'good' && currentCategory !== 'unknown' && currentMove
+    !variation &&
+    !previewBetter &&
+    currentCategory &&
+    currentCategory !== 'good' &&
+    currentCategory !== 'unknown' &&
+    currentMove
       ? {
           square: currentMove.to,
           glyph: DISPLAY_MOVE_GLYPH[currentCategory],
@@ -603,8 +605,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
 
   const shownEvaluation = evaluation?.fen === currentFen ? evaluation.data : null
   const lastEvaluatedScore = evaluation ? evaluationWhite(evaluation.data, evaluation.fen) : 0
-  const whiteScore =
-    shownEvaluation && currentFen ? evaluationWhite(shownEvaluation, currentFen) : lastEvaluatedScore
+  const whiteScore = shownEvaluation && currentFen ? evaluationWhite(shownEvaluation, currentFen) : lastEvaluatedScore
   const engineLines = shownEvaluation?.lines.slice(0, 3) ?? []
   const bestMove = null
 
@@ -637,8 +638,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     const compassArrowsSource =
       engineMode === 'compass' && compassResult?.fen === currentFen ? compassResult.candidates : null
     if (compassArrowsSource && compassArrowsSource.length > 0) {
-      const topList =
-        arrowMode === 'best' ? compassArrowsSource.slice(0, 1) : compassArrowsSource.slice(0, 3)
+      const topList = arrowMode === 'best' ? compassArrowsSource.slice(0, 1) : compassArrowsSource.slice(0, 3)
       const compassPalette = [
         { color: '#2e9d68', width: 19, opacity: 0.9, label: '1' },
         { color: '#2f80ed', width: 14, opacity: 0.68, label: '2' },
@@ -681,7 +681,18 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       })
     })
     return arrows
-  }, [variation, previewBetter, currentMoveAnalysis, arrowMode, engineLines, hoveredLine, engineMode, compassResult, currentFen, hoveredCompassIdx])
+  }, [
+    variation,
+    previewBetter,
+    currentMoveAnalysis,
+    arrowMode,
+    engineLines,
+    hoveredLine,
+    engineMode,
+    compassResult,
+    currentFen,
+    hoveredCompassIdx
+  ])
 
   const chessisCounts = useMemo(() => {
     const empty = () => ({
@@ -726,13 +737,8 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       if (prev !== undefined) setCurrentPly(prev)
     }
   }
-  const advantageSide = !shownEvaluation || evalBusy
-    ? null
-    : whiteScore > 30
-      ? 'white'
-      : whiteScore < -30
-        ? 'black'
-        : 'level'
+  const advantageSide =
+    !shownEvaluation || evalBusy ? null : whiteScore > 30 ? 'white' : whiteScore < -30 ? 'black' : 'level'
 
   useEffect(() => {
     let active = true
@@ -968,12 +974,18 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     setOppManualElo(oppEloHdr ?? selfEloHdr ?? 1500)
     setCompassResult(null)
     setCompassError(null)
-  }, [db, game.id, game.white, game.black, replay?.headers.WhiteElo, replay?.headers.BlackElo, whiteFollowed, blackFollowed])
+  }, [
+    db,
+    game.id,
+    game.white,
+    game.black,
+    replay?.headers.WhiteElo,
+    replay?.headers.BlackElo,
+    whiteFollowed,
+    blackFollowed
+  ])
 
-  const loadDbActorProfile = (
-    playerId: string,
-    colorFilter: 'all' | 'w' | 'b'
-  ): CompassActorProfile | null => {
+  const loadDbActorProfile = (playerId: string, colorFilter: 'all' | 'w' | 'b'): CompassActorProfile | null => {
     if (!playerId) return null
     const record = db.getPlayerRecord(playerId)
     if (!record) return null
@@ -1020,7 +1032,20 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       timeControl: game.timeControl ?? 'standard'
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, revision, selfMode, selfPlayerId, selfManualElo, selfManualArchetype, selfManualSchool, mySide, game.white, game.black, game.timeControl, following])
+  }, [
+    db,
+    revision,
+    selfMode,
+    selfPlayerId,
+    selfManualElo,
+    selfManualArchetype,
+    selfManualSchool,
+    mySide,
+    game.white,
+    game.black,
+    game.timeControl,
+    following
+  ])
 
   const oppProfile = useMemo<CompassActorProfile>(() => {
     const oppColor: 'w' | 'b' = mySide === 'w' ? 'b' : 'w'
@@ -1045,7 +1070,22 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       timeControl: game.timeControl ?? 'standard'
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, revision, oppMode, oppPlayerId, oppManualElo, oppManualArchetype, oppManualSchool, mySide, game.white, game.black, game.timeControl, selfProfile.targetOtbElo, isEs, following])
+  }, [
+    db,
+    revision,
+    oppMode,
+    oppPlayerId,
+    oppManualElo,
+    oppManualArchetype,
+    oppManualSchool,
+    mySide,
+    game.white,
+    game.black,
+    game.timeControl,
+    selfProfile.targetOtbElo,
+    isEs,
+    following
+  ])
 
   // Check local IndexedDB Maia-3 cache whenever user enters Compass mode (never auto-downloads)
   useEffect(() => {
@@ -1095,7 +1135,18 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       active = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engineMode, maiaStatus, shownEvaluation, currentFen, currentPly, evalBusy, mySide, selfProfile, oppProfile, compassIntent])
+  }, [
+    engineMode,
+    maiaStatus,
+    shownEvaluation,
+    currentFen,
+    currentPly,
+    evalBusy,
+    mySide,
+    selfProfile,
+    oppProfile,
+    compassIntent
+  ])
 
   const lookupMasters = async () => {
     if (!replay) return
@@ -1155,11 +1206,10 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
         <div className="compass-config-drawer">
           <div className="compass-config-col">
             <div className="compass-config-col__head">
-              <strong>{isEs ? 'Yo' : 'Me'} ({mySide === 'w' ? '♔' : '♚'})</strong>
-              <select
-                value={selfMode}
-                onChange={(e) => setSelfMode(e.target.value as 'db' | 'manual')}
-              >
+              <strong>
+                {isEs ? 'Yo' : 'Me'} ({mySide === 'w' ? '♔' : '♚'})
+              </strong>
+              <select value={selfMode} onChange={(e) => setSelfMode(e.target.value as 'db' | 'manual')}>
                 <option value="db">{isEs ? 'Jugador BD' : 'DB Player'}</option>
                 <option value="manual">{isEs ? 'Manual' : 'Manual'}</option>
               </select>
@@ -1216,21 +1266,16 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             )}
             <small className="compass-actor-meta">
               {isEs ? 'Techo' : 'Ceil'} {selfProfile.ceilingOtbElo} · Maia {selfProfile.maiaElo}
-              {selfProfile.needsConversionBrake
-                ? isEs
-                  ? ' · 🛑 Freno auto'
-                  : ' · 🛑 Auto-brake'
-                : ''}
+              {selfProfile.needsConversionBrake ? (isEs ? ' · 🛑 Freno auto' : ' · 🛑 Auto-brake') : ''}
             </small>
           </div>
 
           <div className="compass-config-col">
             <div className="compass-config-col__head">
-              <strong>{isEs ? 'Rival' : 'Opponent'} ({mySide === 'w' ? '♚' : '♔'})</strong>
-              <select
-                value={oppMode}
-                onChange={(e) => setOppMode(e.target.value as 'auto' | 'db' | 'manual')}
-              >
+              <strong>
+                {isEs ? 'Rival' : 'Opponent'} ({mySide === 'w' ? '♚' : '♔'})
+              </strong>
+              <select value={oppMode} onChange={(e) => setOppMode(e.target.value as 'auto' | 'db' | 'manual')}>
                 <option value="auto">{isEs ? 'Espejo Elo' : 'Mirror Elo'}</option>
                 <option value="db">{isEs ? 'Jugador BD' : 'DB Player'}</option>
                 <option value="manual">{isEs ? 'Manual' : 'Manual'}</option>
@@ -1273,10 +1318,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                 </label>
                 <label>
                   <span>{isEs ? 'Escuela' : 'School'}</span>
-                  <select
-                    value={oppManualSchool}
-                    onChange={(e) => setOppManualSchool(e.target.value as ChessSchoolId)}
-                  >
+                  <select value={oppManualSchool} onChange={(e) => setOppManualSchool(e.target.value as ChessSchoolId)}>
                     {SCHOOL_OPTIONS.map((id) => (
                       <option key={id} value={id}>
                         {isEs ? CHESS_SCHOOL_INFO[id].es : CHESS_SCHOOL_INFO[id].en}
@@ -1356,14 +1398,19 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       <header className="game-header game-header--compact">
         <div className="game-header__info">
           <span className="kicker">
-            {game.event ?? intl.formatMessage({ id: 'analysis.title' })} · {game.date ? formatDate(game.date, locale) : '—'}
+            {game.event ?? intl.formatMessage({ id: 'analysis.title' })} ·{' '}
+            {game.date ? formatDate(game.date, locale) : '—'}
           </span>
           <h1>
             {whiteFollowed ? (
               <Link
                 to={`/following/${whiteFollowed.id}`}
                 className="player-inline-link"
-                title={locale.startsWith('es') ? `Ver perfil de ${whiteFollowed.name}` : `Open profile: ${whiteFollowed.name}`}
+                title={
+                  locale.startsWith('es')
+                    ? `Ver perfil de ${whiteFollowed.name}`
+                    : `Open profile: ${whiteFollowed.name}`
+                }
               >
                 {game.white}
               </Link>
@@ -1375,7 +1422,11 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
               <Link
                 to={`/following/${blackFollowed.id}`}
                 className="player-inline-link"
-                title={locale.startsWith('es') ? `Ver perfil de ${blackFollowed.name}` : `Open profile: ${blackFollowed.name}`}
+                title={
+                  locale.startsWith('es')
+                    ? `Ver perfil de ${blackFollowed.name}`
+                    : `Open profile: ${blackFollowed.name}`
+                }
               >
                 {game.black}
               </Link>
@@ -1385,7 +1436,11 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
           </h1>
           <div className="meta-row">
             <span className="soft-badge">{game.result}</span>
-            {displayRound ? <span>{intl.formatMessage({ id: 'analysis.round' })} {displayRound}</span> : null}
+            {displayRound ? (
+              <span>
+                {intl.formatMessage({ id: 'analysis.round' })} {displayRound}
+              </span>
+            ) : null}
             {detectedOpening ? (
               <span title={detectedOpening.name}>
                 {detectedOpening.eco} · {detectedOpening.name}
@@ -1505,18 +1560,40 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
           {(() => {
             const whiteElo = replay.headers.WhiteElo && replay.headers.WhiteElo !== '?' ? replay.headers.WhiteElo : null
             const blackElo = replay.headers.BlackElo && replay.headers.BlackElo !== '?' ? replay.headers.BlackElo : null
-            const whiteTitle = replay.headers.WhiteTitle && replay.headers.WhiteTitle !== '?' ? replay.headers.WhiteTitle : null
-            const blackTitle = replay.headers.BlackTitle && replay.headers.BlackTitle !== '?' ? replay.headers.BlackTitle : null
-            const whiteSide = { color: 'w' as const, name: game.white, elo: whiteElo, title: whiteTitle, followedId: whiteFollowed?.id ?? null }
-            const blackSide = { color: 'b' as const, name: game.black, elo: blackElo, title: blackTitle, followedId: blackFollowed?.id ?? null }
+            const whiteTitle =
+              replay.headers.WhiteTitle && replay.headers.WhiteTitle !== '?' ? replay.headers.WhiteTitle : null
+            const blackTitle =
+              replay.headers.BlackTitle && replay.headers.BlackTitle !== '?' ? replay.headers.BlackTitle : null
+            const whiteSide = {
+              color: 'w' as const,
+              name: game.white,
+              elo: whiteElo,
+              title: whiteTitle,
+              followedId: whiteFollowed?.id ?? null
+            }
+            const blackSide = {
+              color: 'b' as const,
+              name: game.black,
+              elo: blackElo,
+              title: blackTitle,
+              followedId: blackFollowed?.id ?? null
+            }
             const topPlayer = boardOrientation === 'white' ? blackSide : whiteSide
             const bottomPlayer = boardOrientation === 'white' ? whiteSide : blackSide
             const renderPlayerBar = (
-              p: { color: 'w' | 'b'; name: string; elo: string | null; title: string | null; followedId: string | null },
+              p: {
+                color: 'w' | 'b'
+                name: string
+                elo: string | null
+                title: string | null
+                followedId: string | null
+              },
               position: 'top' | 'bottom'
             ) => (
               <div className={`board-player-bar board-player-bar--${position}`}>
-                <span className={`game-side-dot ${p.color === 'b' ? 'game-side-dot--black' : 'game-side-dot--white'}`} />
+                <span
+                  className={`game-side-dot ${p.color === 'b' ? 'game-side-dot--black' : 'game-side-dot--white'}`}
+                />
                 {p.title ? <span className="title-badge">{p.title}</span> : null}
                 {p.followedId ? (
                   <Link to={`/following/${p.followedId}`} className="board-player-bar__name player-inline-link">
@@ -1540,11 +1617,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                   <Chessboard
                     fen={boardFen}
                     lastMove={
-                      variation
-                        ? variation.moves[variation.step - 1] ?? null
-                        : previewBetter
-                          ? null
-                          : lastMove
+                      variation ? (variation.moves[variation.step - 1] ?? null) : previewBetter ? null : lastMove
                     }
                     bestMove={bestMove}
                     arrows={boardArrows}
@@ -1586,9 +1659,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                         <button
                           type="button"
                           className="button button--outline button--sm"
-                          onClick={() =>
-                            setVariation((v) => (v ? { ...v, step: Math.max(0, v.step - 1) } : null))
-                          }
+                          onClick={() => setVariation((v) => (v ? { ...v, step: Math.max(0, v.step - 1) } : null))}
                           disabled={variation.step === 0}
                         >
                           <ChevronLeft size={14} />
@@ -1597,9 +1668,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                           type="button"
                           className="button button--outline button--sm"
                           onClick={() =>
-                            setVariation((v) =>
-                              v ? { ...v, step: Math.min(v.sans.length, v.step + 1) } : null
-                            )
+                            setVariation((v) => (v ? { ...v, step: Math.min(v.sans.length, v.step + 1) } : null))
                           }
                           disabled={variation.step >= variation.sans.length}
                         >
@@ -1636,7 +1705,12 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             <button className="icon-button" onClick={() => setCurrentPly(0)} aria-label="First move" title="Home">
               <ChevronFirst size={17} />
             </button>
-            <button className="icon-button" onClick={() => setCurrentPly((value) => Math.max(0, value - 1))} aria-label="Previous move" title="←">
+            <button
+              className="icon-button"
+              onClick={() => setCurrentPly((value) => Math.max(0, value - 1))}
+              aria-label="Previous move"
+              title="←"
+            >
               <ChevronLeft size={17} />
             </button>
             <span className="ply-counter">
@@ -1681,9 +1755,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
             <button
               type="button"
               className={cx('button button--outline button--sm', arrowMode !== 'off' && 'is-arrow-active')}
-              onClick={() =>
-                setArrowMode((m) => (m === 'top3' ? 'best' : m === 'best' ? 'off' : 'top3'))
-              }
+              onClick={() => setArrowMode((m) => (m === 'top3' ? 'best' : m === 'best' ? 'off' : 'top3'))}
               title={isEs ? 'Flechas de mejores líneas en el tablero' : 'Best-line arrows on board'}
             >
               {arrowMode === 'top3'
@@ -1766,7 +1838,11 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                   </button>
                 </>
               ) : (
-                <button className="button button--primary button--sm" onClick={runAnalysis} disabled={engineState !== 'ready'}>
+                <button
+                  className="button button--primary button--sm"
+                  onClick={runAnalysis}
+                  disabled={engineState !== 'ready'}
+                >
                   <Zap size={14} />
                   {intl.formatMessage({ id: analysisMeta ? 'analysis.analyzeAgain' : 'analysis.analyze' })}
                 </button>
@@ -1790,7 +1866,8 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                 currentCategory !== 'great' &&
                 currentCategory !== 'book' ? (
                   <small>
-                    {intl.formatMessage({ id: 'analysis.bestMove' })}: <strong>{currentMoveAnalysis.bestMoveSan}</strong>
+                    {intl.formatMessage({ id: 'analysis.bestMove' })}:{' '}
+                    <strong>{currentMoveAnalysis.bestMoveSan}</strong>
                   </small>
                 ) : null}
               </div>
@@ -1815,18 +1892,20 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                     : `−${((currentMoveAnalysis.centipawnLoss ?? 0) / 100).toFixed(2)}`}
                 </div>
               </div>
-              {currentHumanInsight?.practicalVerdict ? (() => {
-                const vm = practicalVerdictMeta(currentHumanInsight.practicalVerdict, isEs)
-                const vText = isEs ? currentHumanInsight.practicalReasonEs : currentHumanInsight.practicalReasonEn
-                return (
-                  <div className={`move-verdict__practical move-verdict__practical--${vm.cls}`}>
-                    <strong>
-                      {vm.glyph} {vm.label}
-                    </strong>
-                    {vText ? <span>{vText}</span> : null}
-                  </div>
-                )
-              })() : null}
+              {currentHumanInsight?.practicalVerdict
+                ? (() => {
+                    const vm = practicalVerdictMeta(currentHumanInsight.practicalVerdict, isEs)
+                    const vText = isEs ? currentHumanInsight.practicalReasonEs : currentHumanInsight.practicalReasonEn
+                    return (
+                      <div className={`move-verdict__practical move-verdict__practical--${vm.cls}`}>
+                        <strong>
+                          {vm.glyph} {vm.label}
+                        </strong>
+                        {vText ? <span>{vText}</span> : null}
+                      </div>
+                    )
+                  })()
+                : null}
             </div>
           ) : currentMove && currentCategory === 'book' ? (
             <div className="move-verdict move-verdict--book">
@@ -1900,7 +1979,8 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
               <span>{isEs ? 'Compás' : 'Compass'}</span>
               {compassGameReport ? (
                 <em className="analysis-tab__badge">
-                  {Math.round(compassGameReport.white.practicalAccuracy)}% / {Math.round(compassGameReport.black.practicalAccuracy)}%
+                  {Math.round(compassGameReport.white.practicalAccuracy)}% /{' '}
+                  {Math.round(compassGameReport.black.practicalAccuracy)}%
                 </em>
               ) : null}
             </button>
@@ -1938,7 +2018,11 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                     ) : null}
                   </span>
                   <div className="eval-card__head-right">
-                    <div className="engine-mode-switch" role="tablist" aria-label={isEs ? 'Modo de motor' : 'Engine mode'}>
+                    <div
+                      className="engine-mode-switch"
+                      role="tablist"
+                      aria-label={isEs ? 'Modo de motor' : 'Engine mode'}
+                    >
                       <button
                         type="button"
                         role="tab"
@@ -1996,7 +2080,10 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                           return (
                             <button
                               type="button"
-                              className={cx('engine-line engine-line--interactive', hoveredLine === idx && 'is-hovered')}
+                              className={cx(
+                                'engine-line engine-line--interactive',
+                                hoveredLine === idx && 'is-hovered'
+                              )}
                               key={line.multipv}
                               onMouseEnter={() => setHoveredLine(idx)}
                               onMouseLeave={() => setHoveredLine(null)}
@@ -2007,7 +2094,11 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                                   setVariation(nextVar)
                                 }
                               }}
-                              title={isEs ? 'Clic para explorar esta línea en el tablero' : 'Click to explore this line on board'}
+                              title={
+                                isEs
+                                  ? 'Clic para explorar esta línea en el tablero'
+                                  : 'Click to explore this line on board'
+                              }
                             >
                               <span className={`engine-line__rank engine-line__rank--${idx + 1}`}>{idx + 1}</span>
                               <span className="engine-line__score">{evalLabel}</span>
@@ -2020,16 +2111,18 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                         })}
                       </div>
                     ) : (
-                      <div className="principal-variation">
-                        {intl.formatMessage({ id: 'analysis.analysisIntro' })}
-                      </div>
+                      <div className="principal-variation">{intl.formatMessage({ id: 'analysis.analysisIntro' })}</div>
                     )}
                   </>
                 ) : (
                   <div className="compass-panel">
                     {renderCompassMatchupControls()}
 
-                    <div className="compass-intents" role="group" aria-label={isEs ? 'Intención estratégica' : 'Intent'}>
+                    <div
+                      className="compass-intents"
+                      role="group"
+                      aria-label={isEs ? 'Intención estratégica' : 'Intent'}
+                    >
                       {COMPASS_INTENT_ORDER.map((id) => (
                         <button
                           key={id}
@@ -2134,9 +2227,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                                         {cand.compassRank}
                                       </span>
                                       <strong>{cand.san}</strong>
-                                      <span className="compass-card__score">
-                                        {Math.round(cand.practicalScore)} pts
-                                      </span>
+                                      <span className="compass-card__score">{Math.round(cand.practicalScore)} pts</span>
                                     </div>
                                     <div className="compass-card__metrics">
                                       <span>SF {cand.sfEvalLabel}</span>
@@ -2158,9 +2249,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                                       )
                                     })}
                                   </div>
-                                  <p className="compass-card__reason">
-                                    {isEs ? cand.reasonEs : cand.reasonEn}
-                                  </p>
+                                  <p className="compass-card__reason">{isEs ? cand.reasonEs : cand.reasonEn}</p>
                                   {sanLine.length > 1 ? (
                                     <small className="compass-card__pv">{sanLine.join(' ')}</small>
                                   ) : null}
@@ -2214,16 +2303,12 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                           >
                             <span>{pair.white.san}</span>
                             {wCat && wCat !== 'good' && wCat !== 'unknown' ? (
-                              <em className={`move-glyph move-glyph--${wCat}`}>
-                                {DISPLAY_MOVE_GLYPH[wCat]}
-                              </em>
+                              <em className={`move-glyph move-glyph--${wCat}`}>{DISPLAY_MOVE_GLYPH[wCat]}</em>
                             ) : null}
                             {(() => {
                               const hm = humanMoveMap.get(pair.white!.ply)
                               if (!hm) return null
-                              const pMeta = hm.practicalVerdict
-                                ? practicalVerdictMeta(hm.practicalVerdict, isEs)
-                                : null
+                              const pMeta = hm.practicalVerdict ? practicalVerdictMeta(hm.practicalVerdict, isEs) : null
                               const lead = hm.tags[0]
                               return (
                                 <>
@@ -2244,7 +2329,11 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                               )
                             })()}
                             {pair.white.analyzed ? (
-                              <small>{formatEvaluation(pair.white.analyzed.scoreAfterWhite ?? pair.white.analyzed.scoreBeforeWhite)}</small>
+                              <small>
+                                {formatEvaluation(
+                                  pair.white.analyzed.scoreAfterWhite ?? pair.white.analyzed.scoreBeforeWhite
+                                )}
+                              </small>
                             ) : null}
                           </button>
                         ) : (
@@ -2262,16 +2351,12 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                           >
                             <span>{pair.black.san}</span>
                             {bCat && bCat !== 'good' && bCat !== 'unknown' ? (
-                              <em className={`move-glyph move-glyph--${bCat}`}>
-                                {DISPLAY_MOVE_GLYPH[bCat]}
-                              </em>
+                              <em className={`move-glyph move-glyph--${bCat}`}>{DISPLAY_MOVE_GLYPH[bCat]}</em>
                             ) : null}
                             {(() => {
                               const hm = humanMoveMap.get(pair.black!.ply)
                               if (!hm) return null
-                              const pMeta = hm.practicalVerdict
-                                ? practicalVerdictMeta(hm.practicalVerdict, isEs)
-                                : null
+                              const pMeta = hm.practicalVerdict ? practicalVerdictMeta(hm.practicalVerdict, isEs) : null
                               const lead = hm.tags[0]
                               return (
                                 <>
@@ -2292,7 +2377,11 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                               )
                             })()}
                             {pair.black.analyzed ? (
-                              <small>{formatEvaluation(pair.black.analyzed.scoreAfterWhite ?? pair.black.analyzed.scoreBeforeWhite)}</small>
+                              <small>
+                                {formatEvaluation(
+                                  pair.black.analyzed.scoreAfterWhite ?? pair.black.analyzed.scoreBeforeWhite
+                                )}
+                              </small>
                             ) : null}
                           </button>
                         ) : (
@@ -2349,7 +2438,10 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                       if (!graphMoves.length) return
                       const rect = e.currentTarget.getBoundingClientRect()
                       const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-                      const targetPly = Math.max(1, Math.min(graphMoves.length, Math.round(ratio * (graphMoves.length - 1)) + 1))
+                      const targetPly = Math.max(
+                        1,
+                        Math.min(graphMoves.length, Math.round(ratio * (graphMoves.length - 1)) + 1)
+                      )
                       setCurrentPly(targetPly)
                     }}
                     title={isEs ? 'Clic para saltar a cualquier jugada' : 'Click to jump to any move'}
@@ -2376,10 +2468,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                   </div>
 
                   {analysis.keyMoment ? (
-                    <button
-                      className="key-moment"
-                      onClick={() => setCurrentPly(analysis.keyMoment?.ply ?? 0)}
-                    >
+                    <button className="key-moment" onClick={() => setCurrentPly(analysis.keyMoment?.ply ?? 0)}>
                       <span className="key-moment__icon">
                         <ShieldAlert size={18} />
                       </span>
@@ -2478,7 +2567,12 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                 {masterState === 'searching' ? (
                   <span className="inline-loading">{intl.formatMessage({ id: 'analysis.searching' })}</span>
                 ) : masterMatch ? (
-                  <a className="button button--primary button--sm" href={masterMatch.url} target="_blank" rel="noreferrer">
+                  <a
+                    className="button button--primary button--sm"
+                    href={masterMatch.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
                     <ExternalLink size={14} /> {intl.formatMessage({ id: 'analysis.openLichess' })}
                   </a>
                 ) : (
@@ -2584,11 +2678,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
 
                   <div className="compass-exec-banner">
                     <Sparkles size={15} />
-                    <p>
-                      {isEs
-                        ? compassGameReport.executiveSummaryEs
-                        : compassGameReport.executiveSummaryEn}
-                    </p>
+                    <p>{isEs ? compassGameReport.executiveSummaryEs : compassGameReport.executiveSummaryEn}</p>
                   </div>
 
                   {/* Side-by-Side Whole-Game Cards */}
@@ -2617,9 +2707,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                             />
                             {label}
                           </span>
-                          <span className="compass-style-pill">
-                            {isEs ? m.gameStyleEs : m.gameStyleEn}
-                          </span>
+                          <span className="compass-style-pill">{isEs ? m.gameStyleEs : m.gameStyleEn}</span>
                         </div>
 
                         <div className="compass-game-side-card__hero">
@@ -2642,11 +2730,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                           <div className="is-right">
                             <small>{isEs ? 'Elo Humano' : 'Human Elo'}</small>
                             <strong>
-                              {m.saturatedTop
-                                ? '≥1900'
-                                : m.otbEquivalentElo !== null
-                                  ? `~${m.otbEquivalentElo}`
-                                  : '—'}
+                              {m.saturatedTop ? '≥1900' : m.otbEquivalentElo !== null ? `~${m.otbEquivalentElo}` : '—'}
                             </strong>
                             <small className="muted">
                               {m.saturatedTop
@@ -2703,85 +2787,87 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                   </div>
 
                   {/* Dual Interactive Curve: Maia-3 Human Expected Score vs Stockfish Win% */}
-                  {compassGameReport.timeline.length > 1 ? (() => {
-                    const pts = compassGameReport.timeline
-                    const n = pts.length
-                    const toCoords = (vals: number[]) =>
-                      vals
-                        .map((v, idx) => `${(idx / Math.max(1, n - 1)) * 600},${100 - Math.max(2, Math.min(98, v))}`)
-                        .join(' ')
-                    const sfLine = toCoords(pts.map((p) => p.sfWhitePct))
-                    const huLine = toCoords(pts.map((p) => p.humanWhitePct))
-                    const huBack = [...pts]
-                      .reverse()
-                      .map((p, rIdx) => {
-                        const idx = n - 1 - rIdx
-                        return `${(idx / Math.max(1, n - 1)) * 600},${100 - Math.max(2, Math.min(98, p.sfWhitePct))}`
-                      })
-                      .join(' ')
-                    const gapPolygon = `${huLine} ${huBack}`
-                    const activeIdx = currentPly > 0 ? Math.min(n - 1, currentPly - 1) : null
-                    const activePt = activeIdx !== null ? pts[activeIdx] : null
+                  {compassGameReport.timeline.length > 1
+                    ? (() => {
+                        const pts = compassGameReport.timeline
+                        const n = pts.length
+                        const toCoords = (vals: number[]) =>
+                          vals
+                            .map(
+                              (v, idx) => `${(idx / Math.max(1, n - 1)) * 600},${100 - Math.max(2, Math.min(98, v))}`
+                            )
+                            .join(' ')
+                        const sfLine = toCoords(pts.map((p) => p.sfWhitePct))
+                        const huLine = toCoords(pts.map((p) => p.humanWhitePct))
+                        const huBack = [...pts]
+                          .reverse()
+                          .map((p, rIdx) => {
+                            const idx = n - 1 - rIdx
+                            return `${(idx / Math.max(1, n - 1)) * 600},${100 - Math.max(2, Math.min(98, p.sfWhitePct))}`
+                          })
+                          .join(' ')
+                        const gapPolygon = `${huLine} ${huBack}`
+                        const activeIdx = currentPly > 0 ? Math.min(n - 1, currentPly - 1) : null
+                        const activePt = activeIdx !== null ? pts[activeIdx] : null
 
-                    return (
-                      <section className="compass-dual-graph-card">
-                        <div className="compass-dual-graph__head">
-                          <strong>
-                            {isEs
-                              ? 'Curva Dual: Expectativa Humana vs Stockfish'
-                              : 'Dual Curve: Human Expected Score vs Stockfish'}
-                          </strong>
-                          <div className="compass-dual-legend">
-                            <span className="legend-dot legend-dot--human">
-                              Maia-3 {isEs ? 'Humano' : 'Human'}
-                            </span>
-                            <span className="legend-dot legend-dot--sf">Stockfish</span>
-                          </div>
-                        </div>
-                        <div
-                          className="eval-graph eval-graph--interactive compass-dual-graph"
-                          onClick={(e) => {
-                            const rect = e.currentTarget.getBoundingClientRect()
-                            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-                            const targetIdx = Math.max(0, Math.min(n - 1, Math.round(ratio * (n - 1))))
-                            setCurrentPly(pts[targetIdx].ply)
-                          }}
-                          title={isEs ? 'Clic para saltar a cualquier jugada' : 'Click to jump to any move'}
-                        >
-                          <div className="eval-graph__labels">
-                            <span>100%</span>
-                            <span>50%</span>
-                            <span>0%</span>
-                          </div>
-                          <svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
-                            <line x1="0" y1="50" x2="600" y2="50" className="graph-mid" />
-                            <polygon points={gapPolygon} className="compass-gap-area" />
-                            <polyline points={sfLine} className="compass-sf-line" />
-                            <polyline points={huLine} className="compass-human-line" />
-                            {activeIdx !== null ? (
-                              <line
-                                x1={(activeIdx / Math.max(1, n - 1)) * 600}
-                                y1="0"
-                                x2={(activeIdx / Math.max(1, n - 1)) * 600}
-                                y2="100"
-                                className="graph-cursor"
-                              />
+                        return (
+                          <section className="compass-dual-graph-card">
+                            <div className="compass-dual-graph__head">
+                              <strong>
+                                {isEs
+                                  ? 'Curva Dual: Expectativa Humana vs Stockfish'
+                                  : 'Dual Curve: Human Expected Score vs Stockfish'}
+                              </strong>
+                              <div className="compass-dual-legend">
+                                <span className="legend-dot legend-dot--human">Maia-3 {isEs ? 'Humano' : 'Human'}</span>
+                                <span className="legend-dot legend-dot--sf">Stockfish</span>
+                              </div>
+                            </div>
+                            <div
+                              className="eval-graph eval-graph--interactive compass-dual-graph"
+                              onClick={(e) => {
+                                const rect = e.currentTarget.getBoundingClientRect()
+                                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+                                const targetIdx = Math.max(0, Math.min(n - 1, Math.round(ratio * (n - 1))))
+                                setCurrentPly(pts[targetIdx].ply)
+                              }}
+                              title={isEs ? 'Clic para saltar a cualquier jugada' : 'Click to jump to any move'}
+                            >
+                              <div className="eval-graph__labels">
+                                <span>100%</span>
+                                <span>50%</span>
+                                <span>0%</span>
+                              </div>
+                              <svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
+                                <line x1="0" y1="50" x2="600" y2="50" className="graph-mid" />
+                                <polygon points={gapPolygon} className="compass-gap-area" />
+                                <polyline points={sfLine} className="compass-sf-line" />
+                                <polyline points={huLine} className="compass-human-line" />
+                                {activeIdx !== null ? (
+                                  <line
+                                    x1={(activeIdx / Math.max(1, n - 1)) * 600}
+                                    y1="0"
+                                    x2={(activeIdx / Math.max(1, n - 1)) * 600}
+                                    y2="100"
+                                    className="graph-cursor"
+                                  />
+                                ) : null}
+                              </svg>
+                            </div>
+                            {activePt ? (
+                              <small className="compass-dual-caption">
+                                {activePt.moveNumber}
+                                {activePt.color === 'w' ? '.' : '…'}
+                                {activePt.san} · Maia {Math.round(activePt.humanWhitePct)}% vs SF{' '}
+                                {Math.round(activePt.sfWhitePct)}% ({isEs ? 'brecha' : 'gap'}{' '}
+                                {activePt.venomGapWhite >= 0 ? '+' : ''}
+                                {activePt.venomGapWhite}%)
+                              </small>
                             ) : null}
-                          </svg>
-                        </div>
-                        {activePt ? (
-                          <small className="compass-dual-caption">
-                            {activePt.moveNumber}
-                            {activePt.color === 'w' ? '.' : '…'}
-                            {activePt.san} · Maia {Math.round(activePt.humanWhitePct)}% vs SF{' '}
-                            {Math.round(activePt.sfWhitePct)}% ({isEs ? 'brecha' : 'gap'}{' '}
-                            {activePt.venomGapWhite >= 0 ? '+' : ''}
-                            {activePt.venomGapWhite}%)
-                          </small>
-                        ) : null}
-                      </section>
-                    )
-                  })() : null}
+                          </section>
+                        )
+                      })()
+                    : null}
 
                   {/* Decision & Error Taxonomy */}
                   <section className="compass-section-card">
@@ -2893,9 +2979,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                             className={`compass-highlight-card compass-highlight-card--${h.tone}`}
                             onClick={() => setCurrentPly(h.ply)}
                           >
-                            <span className="compass-highlight-card__glyph">
-                              {compassHighlightGlyph(h.kind)}
-                            </span>
+                            <span className="compass-highlight-card__glyph">{compassHighlightGlyph(h.kind)}</span>
                             <div className="compass-highlight-card__body">
                               <strong>{isEs ? h.titleEs : h.titleEn}</strong>
                               <small>{isEs ? h.detailEs : h.detailEn}</small>
@@ -3054,7 +3138,9 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                     <tbody>
                       {posSearchResult.nextMoves.slice(0, 12).map((stat) => (
                         <tr key={stat.san}>
-                          <td className="align-left"><strong>{stat.san}</strong></td>
+                          <td className="align-left">
+                            <strong>{stat.san}</strong>
+                          </td>
                           <td>{stat.games}</td>
                           <td className="muted">
                             {stat.whiteWins} / {stat.draws} / {stat.blackWins}
@@ -3100,9 +3186,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                             {fm.name} ({fm.side === 'w' ? '♔' : '♚'})
                           </span>
                         ))}
-                        {m.nextMoveSan ? (
-                          <span className="soft-badge">→ {m.nextMoveSan}</span>
-                        ) : null}
+                        {m.nextMoveSan ? <span className="soft-badge">→ {m.nextMoveSan}</span> : null}
                         <span className="soft-badge">{m.result}</span>
                         {m.date ? <span>{formatDate(m.date, locale)}</span> : null}
                       </div>

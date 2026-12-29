@@ -1,10 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useState,
-  type ReactNode
-} from 'react'
+import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
 import { Modal } from '../components/Modal'
 
 export interface ConfirmOptions {

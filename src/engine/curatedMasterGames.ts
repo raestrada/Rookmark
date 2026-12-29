@@ -2,13 +2,7 @@ import type { ArchetypeId } from './playerArchetype'
 import type { OpeningFamily } from './openings'
 
 export type ImprovementFocusId =
-  | 'tactics'
-  | 'attack'
-  | 'prophylaxis'
-  | 'endgame'
-  | 'positional'
-  | 'opening'
-  | 'conversion'
+  'tactics' | 'attack' | 'prophylaxis' | 'endgame' | 'positional' | 'opening' | 'conversion'
 
 export interface CuratedMasterGame {
   id: string
@@ -55,7 +49,8 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'w',
     archetypes: ['attacker', 'tactician'],
     focuses: ['opening', 'attack', 'tactics'],
-    whyEs: 'La lección definitiva sobre desarrollo rápido, columnas abiertas y cómo castigar un rey atrapado en el centro.',
+    whyEs:
+      'La lección definitiva sobre desarrollo rápido, columnas abiertas y cómo castigar un rey atrapado en el centro.',
     whyEn: 'The ultimate lesson on rapid development, open files, and punishing an uncastled king in the center.',
     watchForEs: [
       'Cada jugada de Morphy desarrolla una pieza con amenaza.',
@@ -96,8 +91,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'w',
     archetypes: ['attacker', 'tactician', 'universal'],
     focuses: ['attack', 'tactics', 'conversion'],
-    whyEs: 'Un modelo inolvidable de cálculo concreto e iniciativa imparable sacrificando ambas torres para cazar al rey rival.',
-    whyEn: 'An unforgettable model of concrete calculation and unstoppable initiative, sacrificing both rooks in a king hunt.',
+    whyEs:
+      'Un modelo inolvidable de cálculo concreto e iniciativa imparable sacrificando ambas torres para cazar al rey rival.',
+    whyEn:
+      'An unforgettable model of concrete calculation and unstoppable initiative, sacrificing both rooks in a king hunt.',
     watchForEs: [
       '24. Rxd4! inicia una secuencia táctica forzada de más de 15 jugadas.',
       'La jugada silenciosa 36. Bf1! corta todas las escapatorias del rey negro.',
@@ -141,7 +138,8 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'b',
     archetypes: ['tactician', 'attacker', 'practical_fighter'],
     focuses: ['tactics', 'opening', 'attack'],
-    whyEs: 'Fischer, con solo 13 años, demuestra cómo castigar la pérdida de tiempos en la apertura con un sacrificio de dama devastador.',
+    whyEs:
+      'Fischer, con solo 13 años, demuestra cómo castigar la pérdida de tiempos en la apertura con un sacrificio de dama devastador.',
     whyEn: 'At just 13 years old, Fischer punishes wasted opening tempos with a jaw-dropping queen sacrifice.',
     watchForEs: [
       '11... Na4! ataca el centro y descoordina las piezas blancas.',
@@ -186,8 +184,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'w',
     archetypes: ['prophylactic', 'endgame_technician', 'universal'],
     focuses: ['prophylaxis', 'positional', 'conversion'],
-    whyEs: 'Karpov enseña el arte de anular todo contrajuego rival antes de iniciar el ataque decisivo en el otro flanco.',
-    whyEn: 'Karpov teaches the art of neutralizing every drop of counterplay before launching the decisive wing attack.',
+    whyEs:
+      'Karpov enseña el arte de anular todo contrajuego rival antes de iniciar el ataque decisivo en el otro flanco.',
+    whyEn:
+      'Karpov teaches the art of neutralizing every drop of counterplay before launching the decisive wing attack.',
     watchForEs: [
       '24. Ba7!! cierra permanentemente la columna a y deja a las torres negras sin vida.',
       'Observa cómo Karpov maniobra con paciencia (f3, Nf2, g4) sin prisa alguna.',
@@ -231,8 +231,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'w',
     archetypes: ['endgame_technician', 'prophylactic', 'universal'],
     focuses: ['endgame', 'conversion', 'positional'],
-    whyEs: 'Uno de los finales de torres más instructivos de la historia: Capablanca entrega dos peones solo para activar su rey y crear un peón pasado imparable.',
-    whyEn: 'One of the most instructive rook endgames ever played: Capablanca gives up two pawns purely to unleash his king and create an unstoppable passer.',
+    whyEs:
+      'Uno de los finales de torres más instructivos de la historia: Capablanca entrega dos peones solo para activar su rey y crear un peón pasado imparable.',
+    whyEn:
+      'One of the most instructive rook endgames ever played: Capablanca gives up two pawns purely to unleash his king and create an unstoppable passer.',
     watchForEs: [
       '35. Kg3! — en finales de torres, un rey activo vale más que uno o dos peones.',
       'Observa cómo Capablanca calcula exactamente cuándo sacrificar el peón de c3 y el de f2.',
@@ -278,8 +280,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'w',
     archetypes: ['universal', 'prophylactic'],
     focuses: ['positional', 'conversion', 'attack'],
-    whyEs: 'Fischer sorprende jugando 1. c4 y da una clase magistral de juego estratégico fluido que se transforma naturalmente en ataque al rey.',
-    whyEn: 'Fischer surprises with 1. c4 and delivers a masterclass in harmonious strategic play that flows naturally into a kingside attack.',
+    whyEs:
+      'Fischer sorprende jugando 1. c4 y da una clase magistral de juego estratégico fluido que se transforma naturalmente en ataque al rey.',
+    whyEn:
+      'Fischer surprises with 1. c4 and delivers a masterclass in harmonious strategic play that flows naturally into a kingside attack.',
     watchForEs: [
       '14. Bb5! y 20. e4! muestran cómo ganar espacio central paso a paso.',
       '26. f4! y 28. Rf1! preparan la entrada demoledora de las torres por el flanco de rey.',
@@ -323,8 +327,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'b',
     archetypes: ['tactician', 'attacker', 'universal'],
     focuses: ['tactics', 'attack', 'positional'],
-    whyEs: 'Posiblemente la combinación más elegante de la historia: Rubinstein coordina todas sus piezas hacia el rey blanco con una precisión artística.',
-    whyEn: 'Arguably the most elegant combination in chess history: Rubinstein aims every single piece at the White king with artistic precision.',
+    whyEs:
+      'Posiblemente la combinación más elegante de la historia: Rubinstein coordina todas sus piezas hacia el rey blanco con una precisión artística.',
+    whyEn:
+      'Arguably the most elegant combination in chess history: Rubinstein aims every single piece at the White king with artistic precision.',
     watchForEs: [
       '22... Rxc3!! y 23... Rd2!! — dos sacrificios consecutivos que sobrecargan la defensa blanca.',
       'Cada pieza negra apunta a la diagonal a8-h1 y a la casilla h2.',
@@ -363,8 +369,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'b',
     archetypes: ['prophylactic', 'endgame_technician', 'practical_fighter'],
     focuses: ['prophylaxis', 'positional'],
-    whyEs: 'Nimzowitsch paraliza completamente a un gran maestro en pleno medio juego hasta dejarlo en zugzwang absoluto con una jugada tranquila de rey.',
-    whyEn: 'Nimzowitsch completely paralyzes a grandmaster in the middlegame, putting him in total zugzwang with a quiet king move.',
+    whyEs:
+      'Nimzowitsch paraliza completamente a un gran maestro en pleno medio juego hasta dejarlo en zugzwang absoluto con una jugada tranquila de rey.',
+    whyEn:
+      'Nimzowitsch completely paralyzes a grandmaster in the middlegame, putting him in total zugzwang with a quiet king move.',
     watchForEs: [
       'El control de las casillas negras y el bloqueo de los peones blancos.',
       '25... h6!! — una jugada de espera profiláctica que deja a las blancas sin movimientos útiles.',
@@ -403,8 +411,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'w',
     archetypes: ['attacker', 'tactician', 'practical_fighter'],
     focuses: ['attack', 'tactics', 'opening'],
-    whyEs: 'En la partida decisiva del match, Tal desata un sacrificio de pieza en el centro que ilustra cómo crear caos práctico y problemas imposibles de resolver ante el tablero.',
-    whyEn: 'In the deciding game of the match, Tal unleashes a central piece sacrifice showing how to pose unbearable practical problems over the board.',
+    whyEs:
+      'En la partida decisiva del match, Tal desata un sacrificio de pieza en el centro que ilustra cómo crear caos práctico y problemas imposibles de resolver ante el tablero.',
+    whyEn:
+      'In the deciding game of the match, Tal unleashes a central piece sacrifice showing how to pose unbearable practical problems over the board.',
     watchForEs: [
       '16. Nd5! rompe la estructura siciliana y abre todas las líneas contra el rey en e8.',
       '21. f5! y 23. e6! muestran cómo usar los peones centrales como arietes de ataque.',
@@ -447,8 +457,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'b',
     archetypes: ['universal', 'tactician', 'attacker'],
     focuses: ['tactics', 'opening', 'attack'],
-    whyEs: 'Con negras contra un 2800+, Anand despliega una contraofensiva explosiva desde la apertura que culmina en sacrificios sucesivos de piezas.',
-    whyEn: 'With Black against a 2800+ rival, Anand unleashes an explosive opening counterattack culminating in wave after wave of piece sacrifices.',
+    whyEs:
+      'Con negras contra un 2800+, Anand despliega una contraofensiva explosiva desde la apertura que culmina en sacrificios sucesivos de piezas.',
+    whyEn:
+      'With Black against a 2800+ rival, Anand unleashes an explosive opening counterattack culminating in wave after wave of piece sacrifices.',
     watchForEs: [
       '15... Nde5! y 16... Bc5!! activan todas las piezas negras con ganancias de tiempo.',
       'La energía táctica en posiciones semi-cerradas cuando el rey rival sigue en el centro.',
@@ -491,8 +503,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'w',
     archetypes: ['endgame_technician', 'universal', 'practical_fighter'],
     focuses: ['endgame', 'conversion', 'prophylaxis'],
-    whyEs: 'Carlsen muestra el arte moderno de exprimir una micro-ventaja en el final haciendo preguntas incómodas jugada tras jugada hasta que el rival cede.',
-    whyEn: 'Carlsen showcases the modern art of squeezing a tiny endgame edge, posing uncomfortable questions move after move until the defender cracks.',
+    whyEs:
+      'Carlsen muestra el arte moderno de exprimir una micro-ventaja en el final haciendo preguntas incómodas jugada tras jugada hasta que el rival cede.',
+    whyEn:
+      'Carlsen showcases the modern art of squeezing a tiny endgame edge, posing uncomfortable questions move after move until the defender cracks.',
     watchForEs: [
       'Cómo mantener la presión en un final aparentemente igualado sin correr riesgos.',
       'La importancia de mejorar la peor pieza y fijar debilidades en la estructura contraria.',
@@ -539,8 +553,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'w',
     archetypes: ['attacker', 'tactician'],
     focuses: ['attack', 'tactics', 'opening'],
-    whyEs: 'Un clásico romántico inolvidable: Anderssen sacrifica primero una torre y luego la dama para construir una red de mate geométrica imparable.',
-    whyEn: 'An unforgettable romantic classic: Anderssen sacrifices a rook and then his queen to weave an unstoppable geometric mating net.',
+    whyEs:
+      'Un clásico romántico inolvidable: Anderssen sacrifica primero una torre y luego la dama para construir una red de mate geométrica imparable.',
+    whyEn:
+      'An unforgettable romantic classic: Anderssen sacrifices a rook and then his queen to weave an unstoppable geometric mating net.',
     watchForEs: [
       '19. Rad1!! — una jugada silenciosa de desarrollo y clavada antes del golpe final.',
       '21. Qxd7+!! entrega la dama para arrastrar al rey negro hacia el mate en el centro.',
@@ -579,8 +595,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'b',
     archetypes: ['tactician', 'practical_fighter', 'universal'],
     focuses: ['tactics', 'positional', 'conversion'],
-    whyEs: 'Alekhine convierte una ventaja de espacio en el flanco de rey en una combinación de 15 jugadas repleta de motivos tácticos encadenados.',
-    whyEn: 'Alekhine transforms a kingside space advantage into a 15-move cascading combination packed with linked tactical motifs.',
+    whyEs:
+      'Alekhine convierte una ventaja de espacio en el flanco de rey en una combinación de 15 jugadas repleta de motivos tácticos encadenados.',
+    whyEn:
+      'Alekhine transforms a kingside space advantage into a 15-move cascading combination packed with linked tactical motifs.',
     watchForEs: [
       '26... Re3! inicia la secuencia táctica contra las piezas blancas sobrecargadas.',
       'Observa el tema de desviación y clavada en la casilla e1.',
@@ -624,8 +642,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'w',
     archetypes: ['prophylactic', 'endgame_technician', 'universal'],
     focuses: ['prophylaxis', 'endgame', 'positional'],
-    whyEs: 'Kramnik derrota a Kasparov con una claridad estratégica asombrosa: domina el centro, apaga el contrajuego dinámico de la Grünfeld y convierte un final técnico con precisión quirúrgica.',
-    whyEn: 'Kramnik defeats Kasparov with crystal-clear strategy: controlling the center, extinguishing Grünfeld counterplay, and converting a technical endgame with surgical precision.',
+    whyEs:
+      'Kramnik derrota a Kasparov con una claridad estratégica asombrosa: domina el centro, apaga el contrajuego dinámico de la Grünfeld y convierte un final técnico con precisión quirúrgica.',
+    whyEn:
+      'Kramnik defeats Kasparov with crystal-clear strategy: controlling the center, extinguishing Grünfeld counterplay, and converting a technical endgame with surgical precision.',
     watchForEs: [
       'Cómo neutralizar la pareja de alfiles y la actividad de la Grünfeld mediante profilaxis.',
       'El control de las casillas claras y el avance paciente del centro blanco.',
@@ -671,8 +691,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'b',
     archetypes: ['practical_fighter', 'attacker', 'tactician'],
     focuses: ['attack', 'tactics', 'conversion'],
-    whyEs: 'Una de las peleas más electrizantes del ajedrez moderno: Yusupov contraataca en el flanco de rey con sacrificios audaces frente a uno de los mayores genios creativos.',
-    whyEn: 'One of the most electrifying fights in modern chess: Yusupov launches a fearless kingside counterattack with bold sacrifices against a creative genius.',
+    whyEs:
+      'Una de las peleas más electrizantes del ajedrez moderno: Yusupov contraataca en el flanco de rey con sacrificios audaces frente a uno de los mayores genios creativos.',
+    whyEn:
+      'One of the most electrifying fights in modern chess: Yusupov launches a fearless kingside counterattack with bold sacrifices against a creative genius.',
     watchForEs: [
       '20... Nf4!! y 25... Ng4!! — el ataque al rey cuando las piezas blancas están en el otro flanco.',
       'Nunca rendirse ante la presión: buscar contrajuego activo es a menudo la mejor defensa.',
@@ -718,8 +740,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'b',
     archetypes: ['tactician', 'attacker', 'practical_fighter'],
     focuses: ['tactics', 'opening', 'attack'],
-    whyEs: 'Judit Polgar supera a Shirov en su propio terreno: cálculo concreto, sacrificio de calidad y dominio de las casillas oscuras en la Siciliana.',
-    whyEn: 'Judit Polgar beats Shirov on his own turf: sharp concrete calculation, an exchange sacrifice, and dark-square domination in the Sicilian.',
+    whyEs:
+      'Judit Polgar supera a Shirov en su propio terreno: cálculo concreto, sacrificio de calidad y dominio de las casillas oscuras en la Siciliana.',
+    whyEn:
+      'Judit Polgar beats Shirov on his own turf: sharp concrete calculation, an exchange sacrifice, and dark-square domination in the Sicilian.',
     watchForEs: [
       'Cómo las negras convierten una estructura aparentemente debilitada en dinamismo puro.',
       'El poder de la pareja de alfiles y las diagonales abiertas en la Siciliana.',
@@ -744,7 +768,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
 8. Na3 b5 9. Nd5 Be7 10. Bxf6 Bxf6 11. c3 Bg5 12. Nc2 O-O 13. a4 bxa4 14. Rxa4 a5
 15. Bc4 Rb8 16. b3 Kh8 17. Nce3 g6 18. Qe2 f5 19. h4 Bxh4 20. exf5 Bxf5
 21. g3 Bg5 22. f4 exf4 23. gxf4 Bh4+ 24. Kd1 Be4 25. Rh2 Bg3 26. Rh3 Bxf4
-27. Nxf4 Rxf4 28. Qh2 Qf6 29. Rxh7# 0-1`.replace('29. Rxh7# 0-1', '29. Nd5 Rf1+ 30. Bxf1 Qxf1+ 31. Kd2 Qg2+ 32. Qxg2 Bxg2 33. Rd4 Bxd5 34. Rxd5 Rxb3 35. Rxd6 Rb2+ 36. Kc1 Rb6 37. Kc2 h5 0-1')
+27. Nxf4 Rxf4 28. Qh2 Qf6 29. Rxh7# 0-1`.replace(
+      '29. Rxh7# 0-1',
+      '29. Nd5 Rf1+ 30. Bxf1 Qxf1+ 31. Kd2 Qg2+ 32. Qxg2 Bxg2 33. Rd4 Bxd5 34. Rxd5 Rxb3 35. Rxd6 Rb2+ 36. Kc1 Rb6 37. Kc2 h5 0-1'
+    )
   },
   {
     id: 'petrosian-spassky-1966-g10',
@@ -761,8 +788,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'w',
     archetypes: ['prophylactic', 'practical_fighter'],
     focuses: ['prophylaxis', 'positional', 'tactics'],
-    whyEs: 'Petrosian demuestra que un maestro de la profilaxis también sabe golpear con una táctica demoledora en cuanto el rival baja la guardia.',
-    whyEn: 'Petrosian proves that a master of prophylaxis can strike with lethal tactics the instant the opponent lets their guard down.',
+    whyEs:
+      'Petrosian demuestra que un maestro de la profilaxis también sabe golpear con una táctica demoledora en cuanto el rival baja la guardia.',
+    whyEn:
+      'Petrosian proves that a master of prophylaxis can strike with lethal tactics the instant the opponent lets their guard down.',
     watchForEs: [
       'El control tranquilo del centro y las casillas críticas antes de atacar.',
       '20. Rxf8+ seguido de la presión sobre las casillas blancas alrededor del rey negro.',
@@ -804,8 +833,10 @@ export const CURATED_MASTER_GAMES: CuratedMasterGame[] = [
     perspective: 'b',
     archetypes: ['attacker', 'practical_fighter', 'universal'],
     focuses: ['opening', 'positional', 'attack'],
-    whyEs: 'Una de las partidas más famosas de la historia: Kasparov entrega un peón en la apertura para instalar un caballo monstruoso en d3 que paraliza todo el ejército de Karpov.',
-    whyEn: 'One of the most famous games ever played: Kasparov gambits a pawn in the opening to plant a monster octopus knight on d3 that paralyzes Karpov’s entire army.',
+    whyEs:
+      'Una de las partidas más famosas de la historia: Kasparov entrega un peón en la apertura para instalar un caballo monstruoso en d3 que paraliza todo el ejército de Karpov.',
+    whyEn:
+      'One of the most famous games ever played: Kasparov gambits a pawn in the opening to plant a monster octopus knight on d3 that paralyzes Karpov’s entire army.',
     watchForEs: [
       '8... d5! y 11... d4! — un gambito posicional moderno para tomar la iniciativa.',
       'El caballo en d3 ("el pulpo") domina ocho casillas en el corazón de las blancas.',

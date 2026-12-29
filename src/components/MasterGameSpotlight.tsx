@@ -166,10 +166,7 @@ export function MasterGameSpotlight({ following, onOpenGame }: MasterGameSpotlig
       onOpenGame(saved.id)
     } catch (reason) {
       console.error(reason)
-      showToast(
-        isEs ? 'No se pudo abrir la partida en el tablero.' : 'Could not open the game on the board.',
-        'error'
-      )
+      showToast(isEs ? 'No se pudo abrir la partida en el tablero.' : 'Could not open the game on the board.', 'error')
     } finally {
       setOpeningBoard(false)
     }
@@ -179,10 +176,7 @@ export function MasterGameSpotlight({ following, onOpenGame }: MasterGameSpotlig
     if (!selectedPlayerId) return
     clearSeenMasterGameKeys(selectedPlayerId)
     setSeenKeys([])
-    showToast(
-      isEs ? 'Historial de partidas descubiertas reiniciado.' : 'Discovered games history reset.',
-      'info'
-    )
+    showToast(isEs ? 'Historial de partidas descubiertas reiniciado.' : 'Discovered games history reset.', 'info')
   }
 
   if (!sortedFollowing.length) {
@@ -191,12 +185,9 @@ export function MasterGameSpotlight({ following, onOpenGame }: MasterGameSpotlig
         <div className="master-spotlight__head">
           <div>
             <span className="kicker">
-              <Sparkles size={13} />{' '}
-              {isEs ? 'Partida inspiradora · Entrenamiento' : 'Inspiring Master Game · Training'}
+              <Sparkles size={13} /> {isEs ? 'Partida inspiradora · Entrenamiento' : 'Inspiring Master Game · Training'}
             </span>
-            <h2>
-              {isEs ? 'Descubre partidas magistrales a tu medida' : 'Discover master games tailored to you'}
-            </h2>
+            <h2>{isEs ? 'Descubre partidas magistrales a tu medida' : 'Discover master games tailored to you'}</h2>
             <p className="muted">
               {isEs
                 ? 'Sigue al menos a un jugador (y marca tu favorito con ★) para que Rookmark encuentre partidas maestras diferentes cada vez según su estilo y área de mejora.'
@@ -214,18 +205,17 @@ export function MasterGameSpotlight({ following, onOpenGame }: MasterGameSpotlig
   const isSelectedPrimary = selectedPlayer?.id === primaryFavoriteId
 
   return (
-    <section className="master-spotlight" aria-label={isEs ? 'Partida inspiradora para mejorar' : 'Master game spotlight'}>
+    <section
+      className="master-spotlight"
+      aria-label={isEs ? 'Partida inspiradora para mejorar' : 'Master game spotlight'}
+    >
       <div className="master-spotlight__head">
         <div className="master-spotlight__title">
           <span className="kicker">
             <Sparkles size={13} />{' '}
             {isEs ? 'Partida inspiradora · Descubrimiento diario' : 'Master Game Spotlight · Daily Discovery'}
           </span>
-          <h2>
-            {isEs
-              ? 'Una joya magistral para potenciar tu ajedrez'
-              : 'A master gem to elevate your chess'}
-          </h2>
+          <h2>{isEs ? 'Una joya magistral para potenciar tu ajedrez' : 'A master gem to elevate your chess'}</h2>
           <p className="muted">
             {isEs
               ? 'Elige un jugador seguido y descubre una partida distinta cada vez, seleccionada según su estilo, aperturas y punto de mejora.'
@@ -335,9 +325,7 @@ export function MasterGameSpotlight({ following, onOpenGame }: MasterGameSpotlig
               <Compass size={13} />
               <strong>{isEs ? 'Perfil inicial' : 'Starter profile'}</strong>
               <small>
-                {isEs
-                  ? 'Analiza 2+ partidas para detectar arquetipo'
-                  : 'Analyze 2+ games to detect archetype'}
+                {isEs ? 'Analiza 2+ partidas para detectar arquetipo' : 'Analyze 2+ games to detect archetype'}
               </small>
             </span>
           )}
@@ -414,20 +402,15 @@ export function MasterGameSpotlight({ following, onOpenGame }: MasterGameSpotlig
                 </span>
                 <span className="soft-badge">{recommendation.result}</span>
               </div>
-              {recommendation.event ? (
-                <small className="muted">{recommendation.event}</small>
-              ) : null}
+              {recommendation.event ? <small className="muted">{recommendation.event}</small> : null}
             </div>
           </div>
 
           <div className="master-spotlight__coaching">
-            <p className="master-spotlight__why">
-              {isEs ? recommendation.whyEs : recommendation.whyEn}
-            </p>
+            <p className="master-spotlight__why">{isEs ? recommendation.whyEs : recommendation.whyEn}</p>
             <div className="master-spotlight__tips">
               <span className="master-spotlight__tips-label">
-                <Lightbulb size={13} />{' '}
-                {isEs ? 'Qué observar al reproducirla' : 'What to watch for while replaying'}
+                <Lightbulb size={13} /> {isEs ? 'Qué observar al reproducirla' : 'What to watch for while replaying'}
               </span>
               <ul>
                 {(isEs ? recommendation.watchForEs : recommendation.watchForEn).map((tip, idx) => (
