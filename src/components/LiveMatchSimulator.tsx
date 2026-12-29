@@ -32,6 +32,7 @@ import type { RookmarkDatabase } from '../db/database'
 import { formatEvaluation, evaluationWhite, lineToWhite, uciToSan } from '../engine/analysis'
 import {
   TIME_CONTROL_PRESETS,
+  acplFromElo,
   buildPlayerSimModelPairAsync,
   buildSimulatedPgn,
   computeEffectiveMaiaQueryElo,
@@ -56,7 +57,7 @@ import { useToast } from '../contexts/ToastContext'
 import { paintFrame } from '../lib/asyncYield'
 import { parsePgnGames } from '../lib/pgn'
 import { START_FEN, cx } from '../lib/utils'
-import type { FollowedPlayer, EngineEvaluation } from '../types'
+import type { FollowedPlayer, EngineEvaluation, Game } from '../types'
 import { Chessboard, EvaluationBar, type BoardArrow } from './Chessboard'
 import { FocusModeButton } from './FocusModeButton'
 import { LoadingState } from './LoadingState'
@@ -144,12 +145,119 @@ function createHumanDummyModel(rating: number, side: 'w' | 'b', name: string): P
   }
 }
 
+function applyCloneRatingOverride(model: PlayerSimModel, overrideElo: number): PlayerSimModel {
+  const rating = Math.max(700, Math.min(2650, Math.round(overrideElo)))
+  const ceilingGap = Math.max(0, Math.min(180, model.ceilingRating - model.rating))
+  const ceilingRating = Math.max(rating, Math.min(2750, Math.round(rating + ceilingGap)))
+  const baseTarget = acplFromElo(rating)
+  const rawBase = Math.max(12, model.phaseAcpl.middlegame)
+  const scale = (phaseVal: number) =>
+    Math.max(12, Math.min(240, Math.round(baseTarget * Math.max(0.65, Math.min(1.45, phaseVal / rawBase)))))
+  return {
+    ...model,
+    rating,
+    ceilingRating,
+    maiaElo: otbToMaiaBlitzElo(rating, 'standard'),
+    maiaCeilingElo: otbToMaiaBlitzElo(ceilingRating, 'standard'),
+    phaseAcpl: {
+      opening: scale(model.phaseAcpl.opening),
+      middlegame: Math.max(14, Math.min(240, baseTarget)),
+      endgame: scale(model.phaseAcpl.endgame)
+    }
+  }
+}
+
+function buildSeededPlies(
+  sans: string[],
+  initialClockSec: number,
+  whiteModel: PlayerSimModel,
+  blackModel: PlayerSimModel,
+  isEs: boolean
+): SimPlyRecord[] {
+  if (!sans.length) return []
+  const chess = new Chess()
+  const out: SimPlyRecord[] = []
+  for (let i = 0; i < sans.length; i += 1) {
+    const fenBefore = chess.fen()
+    let played
+    try {
+      played = chess.move(sans[i])
+    } catch {
+      break
+    }
+    if (!played) break
+    const ply = i + 1
+    const color = played.color
+    const uci = `${played.from}${played.to}${played.promotion ?? ''}`
+    const fenAfter = chess.fen()
+    const phase = detectCurrentPhase(chess, ply)
+    out.push({
+      ply,
+      moveNumber: Math.floor(i / 2) + 1,
+      color,
+      san: played.san,
+      uci,
+      from: played.from,
+      to: played.to,
+      fenBefore,
+      fenAfter,
+      evalWhiteCp: 20,
+      winPercentWhite: cpToWinPercent(20),
+      mc: runLiveMonteCarloProjection({
+        evalWhiteCp: 20,
+        ply,
+        whiteModel,
+        blackModel,
+        whiteClockSec: initialClockSec,
+        blackClockSec: initialClockSec,
+        trials: 120
+      }),
+      selected: {
+        uci,
+        san: played.san,
+        from: played.from,
+        to: played.to,
+        ...(played.promotion ? { promotion: played.promotion } : {}),
+        source: 'book',
+        evalWhiteCp: 20,
+        winPercentWhite: cpToWinPercent(20),
+        complexity: { score: 0.35, legalMoves: 24, captures: 0, checks: 0, sharpness: 0 },
+        phase,
+        spentSeconds: 0,
+        candidates: [
+          {
+            uci,
+            san: played.san,
+            from: played.from,
+            to: played.to,
+            evalLabel: formatEvaluation(20),
+            winDrop: 0,
+            prob: 1
+          }
+        ],
+        reasonEs: 'Posición inicial de entrenamiento (tabiya / momento clave).',
+        reasonEn: 'Seeded training starting position (tabiya / key moment).'
+      },
+      whiteClockSec: initialClockSec,
+      blackClockSec: initialClockSec
+    })
+  }
+  if (out.length === 0 && isEs) return []
+  return out
+}
+
 interface LiveMatchSimulatorProps {
   db: RookmarkDatabase
   whitePlayer: FollowedPlayer
   blackPlayer: FollowedPlayer
   initialSimMode?: LiveSimMode
   initialCloneId?: string
+  initialHumanColor?: 'w' | 'b'
+  initialTimeControl?: TimeControlPresetId
+  initialMovesSan?: string[]
+  cloneRatingOverride?: number | null
+  extraCloneGames?: Game[]
+  onGameCompleted?: (summary: { result: '1-0' | '0-1' | '1/2-1/2'; plies: number; humanSide: 'w' | 'b' }) => void
   onSwapColors: () => void
   onSavedToDb?: () => void
 }
@@ -160,6 +268,12 @@ export function LiveMatchSimulator({
   blackPlayer,
   initialSimMode = 'watch',
   initialCloneId,
+  initialHumanColor,
+  initialTimeControl = 'rapid',
+  initialMovesSan,
+  cloneRatingOverride = null,
+  extraCloneGames,
+  onGameCompleted,
   onSwapColors,
   onSavedToDb
 }: LiveMatchSimulatorProps) {
@@ -170,16 +284,16 @@ export function LiveMatchSimulator({
   const { focusMode, toggleFocusMode } = useFocusMode()
 
   const [simMode, setSimMode] = useState<LiveSimMode>(initialSimMode)
-  const [timeControlId, setTimeControlId] = useState<TimeControlPresetId>('rapid')
+  const [timeControlId, setTimeControlId] = useState<TimeControlPresetId>(initialTimeControl)
   const [speed, setSpeed] = useState<SpeedPreset>('1x')
   const [engineDepth, setEngineDepth] = useState<7 | 9>(7)
   const [policyMode, setPolicyMode] = useState<'boltzmann' | 'maia'>('boltzmann')
   const [maiaProfile, setMaiaProfile] = useState<MaiaCloneProfile>('sparring')
   const [maiaSnap, setMaiaSnap] = useState<MaiaSnapshot>({ status: 'idle', progress: 0, error: null })
-  const [orientation, setOrientation] = useState<'white' | 'black'>('white')
+  const [orientation, setOrientation] = useState<'white' | 'black'>(initialHumanColor === 'b' ? 'black' : 'white')
 
   // Play-vs-Clone state
-  const [humanColor, setHumanColor] = useState<'w' | 'b'>('w')
+  const [humanColor, setHumanColor] = useState<'w' | 'b'>(initialHumanColor ?? 'w')
   const [cloneTargetId, setCloneTargetId] = useState<string>(() =>
     initialCloneId && (initialCloneId === whitePlayer.id || initialCloneId === blackPlayer.id)
       ? initialCloneId
@@ -197,6 +311,22 @@ export function LiveMatchSimulator({
   useEffect(() => {
     setSimMode(initialSimMode)
   }, [initialSimMode])
+
+  useEffect(() => {
+    if (initialTimeControl) {
+      setTimeControlId(initialTimeControl)
+    }
+  }, [initialTimeControl])
+
+  useEffect(() => {
+    if (initialHumanColor) {
+      setHumanColor(initialHumanColor)
+      setOrientation(initialHumanColor === 'b' ? 'black' : 'white')
+    }
+  }, [initialHumanColor])
+
+  const initialMovesKey = initialMovesSan ? initialMovesSan.join(' ') : ''
+  const extraCloneGamesKey = extraCloneGames ? extraCloneGames.map((g) => g.id).join(',') : ''
 
   useEffect(() => {
     if (initialCloneId && (initialCloneId === whitePlayer.id || initialCloneId === blackPlayer.id)) {
@@ -225,10 +355,16 @@ export function LiveMatchSimulator({
       try {
         await paintFrame()
         if (!active || controller.signal.aborted) return
-        const gamesA = db.gamesForPlayer(whitePlayer.id)
+        const mergeExtra = (base: Game[], playerId: string): Game[] => {
+          if (!extraCloneGames?.length) return base
+          if (initialCloneId && playerId !== initialCloneId) return base
+          const seen = new Set(base.map((g) => g.id))
+          return [...base, ...extraCloneGames.filter((g) => !seen.has(g.id))]
+        }
+        const gamesA = mergeExtra(db.gamesForPlayer(whitePlayer.id), whitePlayer.id)
         const analysesA = db.getGameAnalysesMap(gamesA.map((g) => g.id))
         const fideA = db.getPlayerFideProfile(whitePlayer.id)
-        const gamesB = db.gamesForPlayer(blackPlayer.id)
+        const gamesB = mergeExtra(db.gamesForPlayer(blackPlayer.id), blackPlayer.id)
         const analysesB = db.getGameAnalysesMap(gamesB.map((g) => g.id))
         const fideB = db.getPlayerFideProfile(blackPlayer.id)
         const totalWork = Math.max(1, gamesA.length * 2 + gamesB.length * 2)
@@ -262,7 +398,7 @@ export function LiveMatchSimulator({
       active = false
       controller.abort()
     }
-  }, [db, whitePlayer, blackPlayer, isEs])
+  }, [db, whitePlayer, blackPlayer, isEs, extraCloneGamesKey, initialCloneId])
 
   const fallbackPairA = useMemo(
     () => ({
@@ -289,7 +425,11 @@ export function LiveMatchSimulator({
   const { activeWhitePlayer, activeBlackPlayer, whiteModel, blackModel } = useMemo(() => {
     if (simMode === 'play') {
       const cloneSide: 'w' | 'b' = humanColor === 'w' ? 'b' : 'w'
-      const cModel = cloneModelPair[cloneSide]
+      const rawCloneModel = cloneModelPair[cloneSide]
+      const cModel =
+        cloneRatingOverride && Number.isFinite(cloneRatingOverride)
+          ? applyCloneRatingOverride(rawCloneModel, cloneRatingOverride)
+          : rawCloneModel
       const hName = isEs ? 'Tú (Humano)' : 'You (Human)'
       const hModel = createHumanDummyModel(cModel.rating, humanColor, hName)
       const humanAsFollowed: FollowedPlayer = {
@@ -333,7 +473,8 @@ export function LiveMatchSimulator({
     whitePlayer,
     blackPlayer,
     resolvedPairA,
-    resolvedPairB
+    resolvedPairB,
+    cloneRatingOverride
   ])
 
   const initialMc = useMemo(
@@ -440,14 +581,35 @@ export function LiveMatchSimulator({
     setThinking(false)
     setEngineError(null)
     engineRef.current?.stop()
-    setPlies([])
-    pliesRef.current = []
+    const seeded =
+      initialMovesSan && initialMovesSan.length > 0
+        ? buildSeededPlies(initialMovesSan, timeControl.initialSec, whiteModel, blackModel, isEs)
+        : []
+    setPlies(seeded)
+    pliesRef.current = seeded
     setTerminal(null)
     terminalRef.current = null
     setInspectPly(null)
     setSavedGameId(null)
+    reportedTerminalRef.current = false
     humanTurnStartedAtRef.current = Date.now()
   }
+
+  const reportedTerminalRef = useRef(false)
+  useEffect(() => {
+    if (!terminal) {
+      reportedTerminalRef.current = false
+      return
+    }
+    if (simMode === 'play' && onGameCompleted && !reportedTerminalRef.current) {
+      reportedTerminalRef.current = true
+      onGameCompleted({
+        result: terminal.result,
+        plies: pliesRef.current.length,
+        humanSide: humanColor
+      })
+    }
+  }, [terminal, simMode, onGameCompleted, humanColor])
 
   const resetAll = () => {
     resetBoardOnly()
@@ -458,7 +620,7 @@ export function LiveMatchSimulator({
   useEffect(() => {
     resetAll()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [whitePlayer.id, blackPlayer.id, timeControlId, simMode])
+  }, [whitePlayer.id, blackPlayer.id, timeControlId, simMode, initialMovesKey])
 
   useEffect(() => {
     if (simMode === 'play') {
@@ -909,9 +1071,10 @@ export function LiveMatchSimulator({
   }
 
   const startPlayAsBlack = async () => {
-    if (simMode !== 'play' || humanColor !== 'b' || plies.length > 0 || thinking || terminal) return
+    const turnNow = plies.length % 2 === 0 ? 'w' : 'b'
+    if (simMode !== 'play' || turnNow === humanColor || thinking || terminal) return
     const token = ++runTokenRef.current
-    await advanceBotMove(token, whiteModel, blackModel, false)
+    await advanceBotMove(token, whiteModel, blackModel, plies.length > 0)
   }
 
   const handleTakeback = () => {
@@ -1473,14 +1636,21 @@ export function LiveMatchSimulator({
                 </select>
               </label>
 
-              {humanColor === 'b' && plies.length === 0 && !terminal ? (
+              {(plies.length % 2 === 0 ? 'w' : 'b') !== humanColor && !terminal ? (
                 <button
                   type="button"
                   className="button button--primary button--sm"
                   disabled={thinking}
                   onClick={() => void startPlayAsBlack()}
                 >
-                  <Play size={14} /> {isEs ? 'Que mueva el Clon' : 'Let Clone play 1st'}
+                  <Play size={14} />{' '}
+                  {plies.length === 0
+                    ? isEs
+                      ? 'Que mueva el Clon'
+                      : 'Let Clone play 1st'
+                    : isEs
+                      ? 'Turno del Clon'
+                      : 'Clone to move'}
                 </button>
               ) : null}
 
