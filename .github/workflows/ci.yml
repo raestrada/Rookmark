@@ -33,6 +33,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/security-tools"
           "$RUNNER_TEMP/security-tools/bin/pip" install --upgrade pip
           "$RUNNER_TEMP/security-tools/bin/pip" install -r requirements-security.txt
+          "$RUNNER_TEMP/security-tools/bin/semgrep" --version
           echo "$RUNNER_TEMP/security-tools/bin" >> "$GITHUB_PATH"
       - run: npm ci
       - name: Run full CI suite (same as pre-commit hook)

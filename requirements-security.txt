@@ -2,3 +2,5 @@
 # Kept pinned for reproducibility; Dependabot updates this file weekly.
 bandit==1.9.4
 semgrep==1.120.0
+setuptools<81
+click<8.2

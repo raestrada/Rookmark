@@ -149,6 +149,30 @@ const SAFE_SVG_ATTRS = new Set([
   'class'
 ])
 
+function stripHtmlComments(html: string): string {
+  let out = ''
+  let cursor = 0
+  while (cursor < html.length) {
+    const start = html.indexOf('<!--', cursor)
+    if (start === -1) {
+      out += html.slice(cursor)
+      break
+    }
+    out += html.slice(cursor, start)
+    const endStd = html.indexOf('-->', start + 4)
+    const endBang = html.indexOf('--!>', start + 4)
+    let next = -1
+    if (endStd !== -1 && (endBang === -1 || endStd < endBang)) {
+      next = endStd + 3
+    } else if (endBang !== -1) {
+      next = endBang + 4
+    }
+    if (next === -1) break
+    cursor = next
+  }
+  return out
+}
+
 /**
  * Strip dangerous tags/attributes while keeping clean semantic HTML for Rookmark cards.
  */
@@ -227,9 +251,7 @@ export function sanitizeReportHtml(rawHtml: string, allowSvg = false): string {
     : 'script|style|iframe|object|embed|form|input|button|svg|math|meta|base|link'
   while (prev !== cleaned) {
     prev = cleaned
-    cleaned = cleaned
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .replace(/<!--|-->/g, '')
+    cleaned = stripHtmlComments(cleaned)
       .replace(new RegExp(`<(${stripTag})\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>`, 'gi'), '')
       .replace(new RegExp(`<(${stripTag})\\b[^>]*\\/?>`, 'gi'), '')
       .replace(/[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
