@@ -10,6 +10,31 @@ export function normalizeName(value: string): string {
 }
 
 /**
+ * Extracts a PGN header value by tag name without building a dynamic RegExp.
+ * Header tags are case-insensitive and values are returned trimmed.
+ */
+export function extractPgnTag(pgn: string, tag: string): string | null {
+  const wanted = `[${tag.toLowerCase()}`
+  for (const rawLine of pgn.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line.toLowerCase().startsWith(wanted)) continue
+    const rest = line.slice(wanted.length).trimStart()
+    if (!rest.startsWith('"')) continue
+    const end = rest.indexOf('"', 1)
+    if (end < 1) continue
+    if (
+      !rest
+        .slice(end + 1)
+        .trimStart()
+        .startsWith(']')
+    )
+      continue
+    return rest.slice(1, end).trim() || null
+  }
+  return null
+}
+
+/**
  * Club names exported by Chess-Results are sometimes truncated ("... de S").
  * This keeps accent/case variants together without merging genuinely different
  * clubs.
@@ -31,7 +56,12 @@ export function hashString(value: string): string {
   return (hash >>> 0).toString(36)
 }
 
-export function playerId(fideId: string | null, name: string, federation: string | null, birthYear: number | null): string {
+export function playerId(
+  fideId: string | null,
+  name: string,
+  federation: string | null,
+  birthYear: number | null
+): string {
   if (fideId) return `fide-${fideId}`
   return `local-${hashString(`${normalizeName(name)}|${federation ?? ''}|${birthYear ?? ''}`)}`
 }

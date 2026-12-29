@@ -205,12 +205,10 @@ export function AnalysisPage() {
     [baseFilteredGames, analyzedIds]
   )
 
-  const allPendingGames = useMemo(
-    () => games.filter((g) => !analyzedIds.has(g.id)),
-    [games, analyzedIds]
-  )
+  const allPendingGames = useMemo(() => games.filter((g) => !analyzedIds.has(g.id)), [games, analyzedIds])
 
-  const isFiltered = favFilter !== 'all' || query.trim().length > 0 || timeControlFilter !== 'all' || linkFilter !== 'all'
+  const isFiltered =
+    favFilter !== 'all' || query.trim().length > 0 || timeControlFilter !== 'all' || linkFilter !== 'all'
 
   const unlinkedGames = useMemo(() => db.countUnlinkedGames(), [db, revision])
   const partialGames = useMemo(() => db.countPartiallyLinkedGames(), [db, revision])
@@ -268,10 +266,7 @@ export function AnalysisPage() {
       )
     } catch (error) {
       console.error(error)
-      showToast(
-        isEs ? 'No se pudieron vincular las partidas.' : 'Could not link the games.',
-        'error'
-      )
+      showToast(isEs ? 'No se pudieron vincular las partidas.' : 'Could not link the games.', 'error')
     } finally {
       endActivity(actId)
       setAutoLinkBusy(false)
@@ -305,7 +300,17 @@ export function AnalysisPage() {
     const metricsOf = (item: Game) => {
       const cached = allScopeAnalyses.get(item.id)
       if (!cached) {
-        return { analyzed: false, acc: null, acpl: null, blunders: 0, mistakes: 0, brilliant: 0, plies: null, anomaly: null, outcome: 'unknown' as const }
+        return {
+          analyzed: false,
+          acc: null,
+          acpl: null,
+          blunders: 0,
+          mistakes: 0,
+          brilliant: 0,
+          plies: null,
+          anomaly: null,
+          outcome: 'unknown' as const
+        }
       }
       const side = selectedFollowedPlayer ? detectPlayerSide(selectedFollowedPlayer, item) : null
       const plies = cached.plies
@@ -373,8 +378,8 @@ export function AnalysisPage() {
       const ma = metricsOf(a)
       const mb = metricsOf(b)
       if (sortOrder === 'accuracy') {
-        const aa = ma.analyzed && !ma.anomaly ? ma.acc ?? -1 : -1
-        const bb = mb.analyzed && !mb.anomaly ? mb.acc ?? -1 : -1
+        const aa = ma.analyzed && !ma.anomaly ? (ma.acc ?? -1) : -1
+        const bb = mb.analyzed && !mb.anomaly ? (mb.acc ?? -1) : -1
         return bb - aa
       }
       const diff = mb.brilliant - ma.brilliant
@@ -536,7 +541,12 @@ export function AnalysisPage() {
     setParams({ game: id })
   }
 
-  const saveImportedPgn = async (text: string, source: string, lichessId: string | null = null, single?: ParsedGame) => {
+  const saveImportedPgn = async (
+    text: string,
+    source: string,
+    lichessId: string | null = null,
+    single?: ParsedGame
+  ) => {
     await paintFrame()
     let parsedGames: ParsedGame[]
     if (single) {
@@ -588,10 +598,7 @@ export function AnalysisPage() {
     refresh()
     if (added > 0) showToast(intl.formatMessage({ id: 'analysis.pgnImported' }), 'success')
     if (duplicates > 0) {
-      showToast(
-        intl.formatMessage({ id: 'analysis.duplicatesSkipped' }, { count: duplicates }),
-        'info'
-      )
+      showToast(intl.formatMessage({ id: 'analysis.duplicatesSkipped' }, { count: duplicates }), 'info')
     }
     if (firstId) openGame(firstId)
     return added
@@ -706,9 +713,7 @@ export function AnalysisPage() {
     const ids = parseFideIds(fideInput)
     if (!ids.length) {
       setError(
-        isEs
-          ? 'Pega al menos un FIDE ID válido (4 a 12 dígitos).'
-          : 'Paste at least one valid FIDE ID (4–12 digits).'
+        isEs ? 'Pega al menos un FIDE ID válido (4 a 12 dígitos).' : 'Paste at least one valid FIDE ID (4–12 digits).'
       )
       return
     }
@@ -755,9 +760,7 @@ export function AnalysisPage() {
           const name = profile?.name?.trim() || `FIDE ${fideId}`
           const { games, errors } = gamesResult.value
           setFideProgress((current) =>
-            current
-              ? { ...current, phase: 'saving', gamesTotal: games.length, gamesDone: 0 }
-              : current
+            current ? { ...current, phase: 'saving', gamesTotal: games.length, gamesDone: 0 } : current
           )
           let added = 0
           let duplicates = 0
@@ -929,19 +932,11 @@ export function AnalysisPage() {
     ? fideProgress.phase === 'fetching'
       ? 0.1
       : fideProgress.phase === 'saving'
-        ? 0.15 +
-          (fideProgress.gamesTotal > 0
-            ? 0.8 * (fideProgress.gamesDone / fideProgress.gamesTotal)
-            : 0.3)
+        ? 0.15 + (fideProgress.gamesTotal > 0 ? 0.8 * (fideProgress.gamesDone / fideProgress.gamesTotal) : 0.3)
         : 1
     : 0
   const fidePercent = fideProgress
-    ? Math.min(
-        100,
-        Math.round(
-          ((fideProgress.index - 1 + fidePhaseFraction) / Math.max(1, fideProgress.total)) * 100
-        )
-      )
+    ? Math.min(100, Math.round(((fideProgress.index - 1 + fidePhaseFraction) / Math.max(1, fideProgress.total)) * 100))
     : 0
   const fideElapsed = fideProgress ? Math.max(0, (Date.now() - fideProgress.startedAt) / 1000) : 0
   const fideCompletedIds = fideProgress ? fideProgress.index - 1 : 0
@@ -983,22 +978,30 @@ export function AnalysisPage() {
 
           <section className={cx('analysis-launch-grid', games.length > 0 && 'is-compact')}>
             <button className="launch-card launch-card--accent" onClick={() => setModal('upload')}>
-              <span className="launch-card__icon"><FileUp size={23} /></span>
+              <span className="launch-card__icon">
+                <FileUp size={23} />
+              </span>
               <strong>{intl.formatMessage({ id: 'analysis.upload' })}</strong>
               <span>.pgn · {intl.formatMessage({ id: 'common.localOnly' })}</span>
             </button>
             <button className="launch-card" onClick={() => setModal('paste')}>
-              <span className="launch-card__icon"><ClipboardPaste size={23} /></span>
+              <span className="launch-card__icon">
+                <ClipboardPaste size={23} />
+              </span>
               <strong>{intl.formatMessage({ id: 'analysis.paste' })}</strong>
               <span>PGN · {intl.formatMessage({ id: 'common.localOnly' })}</span>
             </button>
             <button className="launch-card" onClick={() => setModal('lichess')}>
-              <span className="launch-card__icon"><Link2 size={23} /></span>
+              <span className="launch-card__icon">
+                <Link2 size={23} />
+              </span>
               <strong>{intl.formatMessage({ id: 'analysis.fromLichess' })}</strong>
               <span>lichess.org</span>
             </button>
             <button className="launch-card" onClick={() => setModal('fide')}>
-              <span className="launch-card__icon"><Globe size={23} /></span>
+              <span className="launch-card__icon">
+                <Globe size={23} />
+              </span>
               <strong>{isEs ? 'Buscar por FIDE ID' : 'Search by FIDE ID'}</strong>
               <span>chess-results.com</span>
             </button>
@@ -1048,11 +1051,7 @@ export function AnalysisPage() {
                       <div className="progress-track">
                         <span
                           style={{
-                            width: `${
-                              batchProgress.starting
-                                ? 4
-                                : Math.max(2, batchProgress.percent ?? 0)
-                            }%`
+                            width: `${batchProgress.starting ? 4 : Math.max(2, batchProgress.percent ?? 0)}%`
                           }}
                         />
                       </div>
@@ -1152,9 +1151,7 @@ export function AnalysisPage() {
                 <span>{isEs ? 'Vínculo' : 'Link'}</span>
                 <select
                   value={linkFilter}
-                  onChange={(event) =>
-                    setLinkFilter(event.target.value as 'all' | 'linked' | 'unlinked' | 'partial')
-                  }
+                  onChange={(event) => setLinkFilter(event.target.value as 'all' | 'linked' | 'unlinked' | 'partial')}
                 >
                   <option value="all">{isEs ? 'Todas' : 'All'}</option>
                   <option value="linked">{isEs ? 'Vinculadas' : 'Linked'}</option>
@@ -1174,13 +1171,7 @@ export function AnalysisPage() {
                   disabled={autoLinkBusy}
                 >
                   {autoLinkBusy ? <LoaderCircle size={14} className="spin" /> : <Link2 size={14} />}
-                  {autoLinkBusy
-                    ? isEs
-                      ? 'Vinculando…'
-                      : 'Linking…'
-                    : isEs
-                      ? 'Vincular'
-                      : 'Auto-link'}
+                  {autoLinkBusy ? (isEs ? 'Vinculando…' : 'Linking…') : isEs ? 'Vincular' : 'Auto-link'}
                 </button>
               ) : null}
               <details className="action-menu">
@@ -1239,7 +1230,13 @@ export function AnalysisPage() {
               </details>
               <span className="result-count">
                 {formatNumber(filteredGames.length, locale)}{' '}
-                {isEs ? (filteredGames.length === 1 ? 'partida' : 'partidas') : filteredGames.length === 1 ? 'game' : 'games'}
+                {isEs
+                  ? filteredGames.length === 1
+                    ? 'partida'
+                    : 'partidas'
+                  : filteredGames.length === 1
+                    ? 'game'
+                    : 'games'}
               </span>
             </div>
 
@@ -1261,75 +1258,75 @@ export function AnalysisPage() {
 
             {filteredGames.length ? (
               <>
-              <div className="game-library">
-                {gamesPager.pagedItems.map((savedGame) => {
-                  const cached = analyses.get(savedGame.id)
-                  const whiteAcc = cached ? Math.round(cached.whiteAccuracy) : null
-                  const blackAcc = cached ? Math.round(cached.blackAccuracy) : null
-                  const eco = cached?.openingEco ?? null
-                  const openingTitle = cached?.openingName ?? undefined
-                  const totalBrilliant = (cached?.whiteBrilliant ?? 0) + (cached?.blackBrilliant ?? 0)
-                  return (
-                  <div className="game-library__row" key={savedGame.id}>
-                    <button className="game-library__main" onClick={() => openGame(savedGame.id)}>
-                      <div className="game-library__players">
-                        <span className="game-side-dot game-side-dot--white" />
-                        <strong>{savedGame.white}</strong>
-                        <span className="vs">vs</span>
-                        <strong>{savedGame.black}</strong>
+                <div className="game-library">
+                  {gamesPager.pagedItems.map((savedGame) => {
+                    const cached = analyses.get(savedGame.id)
+                    const whiteAcc = cached ? Math.round(cached.whiteAccuracy) : null
+                    const blackAcc = cached ? Math.round(cached.blackAccuracy) : null
+                    const eco = cached?.openingEco ?? null
+                    const openingTitle = cached?.openingName ?? undefined
+                    const totalBrilliant = (cached?.whiteBrilliant ?? 0) + (cached?.blackBrilliant ?? 0)
+                    return (
+                      <div className="game-library__row" key={savedGame.id}>
+                        <button className="game-library__main" onClick={() => openGame(savedGame.id)}>
+                          <div className="game-library__players">
+                            <span className="game-side-dot game-side-dot--white" />
+                            <strong>{savedGame.white}</strong>
+                            <span className="vs">vs</span>
+                            <strong>{savedGame.black}</strong>
+                          </div>
+                          <div className="game-library__meta">
+                            <span>{savedGame.event ?? 'PGN'}</span>
+                            <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
+                            {eco ? (
+                              <span className="soft-badge" title={openingTitle}>
+                                {eco}
+                              </span>
+                            ) : null}
+                            {cached && whiteAcc !== null && blackAcc !== null ? (
+                              <span className="snapshot-status is-final" title={`Stockfish D${cached.depth}`}>
+                                {whiteAcc}% / {blackAcc}%
+                              </span>
+                            ) : (
+                              <span className="snapshot-status is-partial">
+                                <Clock3 size={11} /> {isEs ? 'Pendiente' : 'Pending'}
+                              </span>
+                            )}
+                            {totalBrilliant > 0 ? (
+                              <span className="move-glyph move-glyph--best">!! {totalBrilliant}</span>
+                            ) : null}
+                            <TimeControlBadge value={savedGame.timeControl} isEs={isEs} />
+                            <span className="soft-badge">{savedGame.result}</span>
+                            {savedGame.lichessId ? <span className="soft-badge">Lichess</span> : null}
+                            {partialGameIds.has(savedGame.id) ? (
+                              <span className="soft-badge unlinked-badge">
+                                {isEs ? 'Falta 1 jugador' : '1 player missing'}
+                              </span>
+                            ) : linkedGameIds.has(savedGame.id) ? (
+                              <span className="soft-badge">{isEs ? 'Vinculada' : 'Linked'}</span>
+                            ) : (
+                              <span className="soft-badge unlinked-badge">{isEs ? 'Sin vincular' : 'Unlinked'}</span>
+                            )}
+                          </div>
+                        </button>
+                        <DeleteGameButton
+                          gameId={savedGame.id}
+                          gameLabel={`${savedGame.white} vs ${savedGame.black}`}
+                          className="game-library__delete"
+                          disabled={batchRunning}
+                        />
                       </div>
-                      <div className="game-library__meta">
-                        <span>{savedGame.event ?? 'PGN'}</span>
-                        <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
-                        {eco ? (
-                          <span className="soft-badge" title={openingTitle}>
-                            {eco}
-                          </span>
-                        ) : null}
-                        {cached && whiteAcc !== null && blackAcc !== null ? (
-                          <span className="snapshot-status is-final" title={`Stockfish D${cached.depth}`}>
-                            {whiteAcc}% / {blackAcc}%
-                          </span>
-                        ) : (
-                          <span className="snapshot-status is-partial">
-                            <Clock3 size={11} /> {isEs ? 'Pendiente' : 'Pending'}
-                          </span>
-                        )}
-                        {totalBrilliant > 0 ? <span className="move-glyph move-glyph--best">!! {totalBrilliant}</span> : null}
-                        <TimeControlBadge value={savedGame.timeControl} isEs={isEs} />
-                        <span className="soft-badge">{savedGame.result}</span>
-                        {savedGame.lichessId ? <span className="soft-badge">Lichess</span> : null}
-                        {partialGameIds.has(savedGame.id) ? (
-                          <span className="soft-badge unlinked-badge">
-                            {isEs ? 'Falta 1 jugador' : '1 player missing'}
-                          </span>
-                        ) : linkedGameIds.has(savedGame.id) ? (
-                          <span className="soft-badge">{isEs ? 'Vinculada' : 'Linked'}</span>
-                        ) : (
-                          <span className="soft-badge unlinked-badge">
-                            {isEs ? 'Sin vincular' : 'Unlinked'}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                    <DeleteGameButton
-                      gameId={savedGame.id}
-                      gameLabel={`${savedGame.white} vs ${savedGame.black}`}
-                      className="game-library__delete"
-                      disabled={batchRunning}
-                    />
-                  </div>
-                  )
-                })}
-              </div>
-              <Pagination
-                page={gamesPager.page}
-                totalPages={gamesPager.totalPages}
-                totalItems={gamesPager.totalItems}
-                pageSize={gamesPager.pageSize}
-                onPageChange={gamesPager.setPage}
-                onPageSizeChange={gamesPager.setPageSize}
-              />
+                    )
+                  })}
+                </div>
+                <Pagination
+                  page={gamesPager.page}
+                  totalPages={gamesPager.totalPages}
+                  totalItems={gamesPager.totalItems}
+                  pageSize={gamesPager.pageSize}
+                  onPageChange={gamesPager.setPage}
+                  onPageSizeChange={gamesPager.setPageSize}
+                />
               </>
             ) : (
               <div className="empty-state empty-state--compact">
@@ -1410,7 +1407,11 @@ export function AnalysisPage() {
       >
         <button className="drop-zone" onClick={() => uploadRef.current?.click()} type="button" disabled={busy}>
           {busy ? <LoaderCircle size={28} className="spin" /> : <Upload size={28} />}
-          <strong>{busy ? (importProgress?.label ?? intl.formatMessage({ id: 'common.loading' })) : intl.formatMessage({ id: 'import.dropTitle' })}</strong>
+          <strong>
+            {busy
+              ? (importProgress?.label ?? intl.formatMessage({ id: 'common.loading' }))
+              : intl.formatMessage({ id: 'import.dropTitle' })}
+          </strong>
           <span>PGN</span>
           <input
             ref={uploadRef}
@@ -1454,13 +1455,19 @@ export function AnalysisPage() {
                   inputMode="url"
                   disabled={busy}
                 />
-                <button className="button button--primary button--sm" onClick={loadLichessUrl} disabled={busy || !lichessUrl.trim()}>
+                <button
+                  className="button button--primary button--sm"
+                  onClick={loadLichessUrl}
+                  disabled={busy || !lichessUrl.trim()}
+                >
                   {busy ? <LoaderCircle size={14} className="spin" /> : null}
                   {intl.formatMessage({ id: 'analysis.fetch' })}
                 </button>
               </div>
             </label>
-            <div className="or-divider"><span>—</span></div>
+            <div className="or-divider">
+              <span>—</span>
+            </div>
             <label className="field">
               <span>{intl.formatMessage({ id: 'analysis.username' })}</span>
               <div className="inline-field">
@@ -1482,7 +1489,11 @@ export function AnalysisPage() {
                 </button>
                 <a
                   className={`button button--outline button--sm ${!lichessUser.trim() ? 'is-disabled' : ''}`}
-                  href={lichessUser.trim() ? `https://lichess.org/@/${encodeURIComponent(lichessUser.trim().replace(/^@/, ''))}` : undefined}
+                  href={
+                    lichessUser.trim()
+                      ? `https://lichess.org/@/${encodeURIComponent(lichessUser.trim().replace(/^@/, ''))}`
+                      : undefined
+                  }
                   target="_blank"
                   rel="noreferrer"
                   aria-disabled={!lichessUser.trim()}
@@ -1525,11 +1536,7 @@ export function AnalysisPage() {
             <button className="button button--ghost" onClick={closeModal} disabled={busy}>
               {intl.formatMessage({ id: 'common.cancel' })}
             </button>
-            <button
-              className="button button--primary"
-              onClick={importFideGames}
-              disabled={busy || !fideInput.trim()}
-            >
+            <button className="button button--primary" onClick={importFideGames} disabled={busy || !fideInput.trim()}>
               {busy ? (
                 <>
                   <LoaderCircle size={16} className="spin" />
@@ -1578,8 +1585,7 @@ export function AnalysisPage() {
             </div>
             <div className="fide-progress__meta">
               <strong>
-                FIDE {fideProgress.index} {isEs ? 'de' : 'of'} {fideProgress.total} ·{' '}
-                {fideProgress.fideId}
+                FIDE {fideProgress.index} {isEs ? 'de' : 'of'} {fideProgress.total} · {fideProgress.fideId}
               </strong>
               <span>{fideStageLabel}</span>
             </div>
@@ -1609,9 +1615,7 @@ export function AnalysisPage() {
               <li key={row.fideId} className={row.error ? 'is-error' : undefined}>
                 <div>
                   <strong>{row.name}</strong>
-                  <small>
-                    FIDE {row.fideId} · chess-results
-                  </small>
+                  <small>FIDE {row.fideId} · chess-results</small>
                 </div>
                 <span>
                   {row.error
@@ -1621,21 +1625,17 @@ export function AnalysisPage() {
                         ? 'Sin PGN publicados en Chess-Results.'
                         : 'No PGNs published on Chess-Results.'
                       : [
-                        isEs ? `+${row.added} nuevas` : `+${row.added} new`,
-                        isEs ? `${row.duplicates} ya existían` : `${row.duplicates} already saved`,
-                        row.repeated
-                          ? isEs
-                            ? `${row.repeated} repetidas en el origen`
-                            : `${row.repeated} repeated at the source`
-                          : null,
-                        row.discarded
-                          ? isEs
-                            ? `${row.discarded} descartadas`
-                            : `${row.discarded} discarded`
-                          : null
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
+                          isEs ? `+${row.added} nuevas` : `+${row.added} new`,
+                          isEs ? `${row.duplicates} ya existían` : `${row.duplicates} already saved`,
+                          row.repeated
+                            ? isEs
+                              ? `${row.repeated} repetidas en el origen`
+                              : `${row.repeated} repeated at the source`
+                            : null,
+                          row.discarded ? (isEs ? `${row.discarded} descartadas` : `${row.discarded} discarded`) : null
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                 </span>
               </li>
             ))}

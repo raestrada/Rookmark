@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  ageFromBirthYear,
-  ageGroupBounds,
-  ageGroupFromBirthYear,
-  ageGroupLabel,
-  birthYearMatchesAgeGroup
-} from './age'
+import { ageFromBirthYear, ageGroupBounds, ageGroupFromBirthYear, ageGroupLabel, birthYearMatchesAgeGroup } from './age'
 
 describe('age groups', () => {
   it('computes ages and age categories from a birth year', () => {

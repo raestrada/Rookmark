@@ -8,10 +8,10 @@ Este documento resume la base teórica, las fórmulas exactas y los criterios pe
 
 Las métricas clásicas de motor fueron diseñadas para comparar jugadores consolidados o detectar irregularidades, pero tienen tres puntos ciegos graves en niños y jugadores en desarrollo:
 
-1. **La paradoja *Jekyll & Hyde* del ACPL medio (Regan; Guid & Bratko; análisis por cuantiles):**
+1. **La paradoja _Jekyll & Hyde_ del ACPL medio (Regan; Guid & Bratko; análisis por cuantiles):**
    Dos jugadores con el mismo `ACPL` pueden ser opuestos:
-   - *Jugador plano/pasivo:* comete pequeñas imprecisiones constantes sin plan ni iniciativa.
-   - *Jugador creativo/en formación:* juega ~85% de la partida con planes activos y gran limpieza (`0–15 cp`), pero sufre 1 o 2 desconexiones tácticas aisladas (`-500 a -900 cp`) que arruinan la media aritmética.
+   - _Jugador plano/pasivo:_ comete pequeñas imprecisiones constantes sin plan ni iniciativa.
+   - _Jugador creativo/en formación:_ juega ~85% de la partida con planes activos y gran limpieza (`0–15 cp`), pero sufre 1 o 2 desconexiones tácticas aisladas (`-500 a -900 cp`) que arruinan la media aritmética.
 2. **Colapso de la media armónica en la precisión Lichess:**
    La fórmula oficial combina `50%` media ponderada por volatilidad y `50%` **media armónica** (`1 / max(1, acc)`). Si un jugador construye ventaja real (`+4.6`) y comete un único blunder grave (`-68% Win%`), la media armónica hunde la precisión de toda la partida; en cambio, quien juega pasivamente estando perdido sufre menos caída porcentual.
 3. **Asumir un rival perfecto e ignorar la belleza posicional:**
@@ -21,12 +21,12 @@ Las métricas clásicas de motor fueron diseñadas para comparar jugadores conso
 
 ## 2. Referencias académicas
 
-- **Maia-1** — McIlroy-Young, Sen, Kleinberg, Anderson (*KDD 2020*, *"Aligning Superhuman AI with Human Behavior: Chess as a Model System"*): redes separadas por tramos `1100–1900` Elo entrenadas en partidas humanas reales de Lichess.
-- **Maia-2** — Tang, Jiao, McIlroy-Young, Kleinberg, Sen, Anderson (*NeurIPS 2024*, *"Maia-2: A Unified Model for Human-AI Alignment in Chess"*): arquitectura unificada con *skill-aware attention* para modelar trayectorias continuas de habilidad.
-- **Maia-3 / Chessformer** — Monroe, Eilender, Chalmers, Tang, Anderson (*ICLR 2026*, *"Chessformer: A Unified Architecture for Chess Modeling"*): Transformer con *Geometric Attention Bias* entrenado continuamente desde **`600` hasta `2600` Elo** (Lichess Blitz).
-- **Estilometría y firma individual** — McIlroy-Young et al. (*NeurIPS 2021*, *"Detecting Individual Decision-Making Style"*).
-- **Cuantiles de pérdida y rendimiento intrínseco** — Kenneth Regan (*Intrinsic Performance Ratings*) y Matej Guid & Ivan Bratko.
-- **Estética computacional** — Azlan Iqbal & Matej Guid (*Chesthetica*): belleza modelada como **corrección objetiva + paradoja/sorpresa + economía** relativa a la expectativa humana.
+- **Maia-1** — McIlroy-Young, Sen, Kleinberg, Anderson (_KDD 2020_, _"Aligning Superhuman AI with Human Behavior: Chess as a Model System"_): redes separadas por tramos `1100–1900` Elo entrenadas en partidas humanas reales de Lichess.
+- **Maia-2** — Tang, Jiao, McIlroy-Young, Kleinberg, Sen, Anderson (_NeurIPS 2024_, _"Maia-2: A Unified Model for Human-AI Alignment in Chess"_): arquitectura unificada con _skill-aware attention_ para modelar trayectorias continuas de habilidad.
+- **Maia-3 / Chessformer** — Monroe, Eilender, Chalmers, Tang, Anderson (_ICLR 2026_, _"Chessformer: A Unified Architecture for Chess Modeling"_): Transformer con _Geometric Attention Bias_ entrenado continuamente desde **`600` hasta `2600` Elo** (Lichess Blitz).
+- **Estilometría y firma individual** — McIlroy-Young et al. (_NeurIPS 2021_, _"Detecting Individual Decision-Making Style"_).
+- **Cuantiles de pérdida y rendimiento intrínseco** — Kenneth Regan (_Intrinsic Performance Ratings_) y Matej Guid & Ivan Bratko.
+- **Estética computacional** — Azlan Iqbal & Matej Guid (_Chesthetica_): belleza modelada como **corrección objetiva + paradoja/sorpresa + economía** relativa a la expectativa humana.
 
 ---
 
@@ -43,9 +43,9 @@ Calculadas de forma instantánea sobre los análisis Stockfish almacenados en `g
   $$\text{Elo}_{\text{Techo SF}} = \text{Elo}_{\text{SF}}(2.45 \times \text{Trim85 ACPL})$$
 - **Precisión robusta (`robustAccuracy85`):** fórmula Lichess aplicada tras excluir el peor 15% de caídas `winPercentDrop`, mostrando el nivel real de precisión sin el castigo extremo de una sola colgada.
 - **Generación de ventaja vs. Conversión:**
-  - *Ventaja lograda:* partida donde el jugador alcanzó `≥ +150 cp` a partir de `ply >= 8`.
-  - *Conversión:* porcentaje de victorias entre las partidas con ventaja lograda.
-  - *Partida escapada:* alcanzó `≥ +200 cp` y terminó en tablas o derrota.
+  - _Ventaja lograda:_ partida donde el jugador alcanzó `≥ +150 cp` a partir de `ply >= 8`.
+  - _Conversión:_ porcentaje de victorias entre las partidas con ventaja lograda.
+  - _Partida escapada:_ alcanzó `≥ +200 cp` y terminó en tablas o derrota.
 - **Anatomía de blunders:** clasificación de cada jugada `blunder` por fase (`opening`, `middlegame`, `endgame`) y por estado previo del marcador desde la perspectiva del jugador (`winning`: `≥ +150 cp`, `equal`: `-120..+149 cp`, `losing`: `< -120 cp`).
 
 ---
@@ -55,6 +55,7 @@ Calculadas de forma instantánea sobre los análisis Stockfish almacenados en `g
 Ejecutada en batch con `maia3_simplified.onnx` (reutilizando `analysis.humanLens` si ya está cacheado en SQLite por Rookmark `v0.26.0+`). Se evalúan todas las jugadas elegibles (`ply >= 7` / fuera de apertura de libro) donde haya `≥ 2` jugadas legales.
 
 ### 4.1 Grilla y estimación MAP de Elo Humano
+
 - Grilla de evaluación: `ELO_GRID = [800, 1200, 1600, 2000, 2450]` (escala Lichess Blitz).
 - Piso robusto de probabilidad: `ε = 0.008` (evita que un único movimiento atípico domine la suma logarítmica).
 - Verosimilitud logarítmica con prior gaussiano suave (`μ = 1600`, `σ = 340`):
@@ -63,18 +64,21 @@ Ejecutada en batch con `maia3_simplified.onnx` (reutilizando `analysis.humanLens
 - **Techo Humano P85 (`maiaCeilingBlitzElo`):** mismo estimador MAP aplicado sobre el 85% de jugadas con menor `winPercentDrop` en Stockfish.
 
 ### 4.2 Conversión Blitz → OTB Clásico y detección de saturación
+
 Maia-3 está entrenada en **Lichess Blitz**, por lo que en partidas clásicas OTB un jugador piensa mucho más tiempo que en 3+2. Conversión calibrada:
+
 - **Clásico OTB (`standard`):** `clamp(round₅(760 + 0.76 × (r_Maia − 800)), 650, 2000)`
 - **Rápido (`rapid`):** `clamp(round₅(700 + 0.78 × (r_Maia − 800)), 650, 2150)`
 - **Blitz (`blitz`):** `clamp(round₅(r_Maia − 195), 650, 2350)`
-- **Umbral de saturación:** `r_Maia ≥ 2360` (típico de jugadores `1800+` FIDE en ritmo clásico). En ese caso el informe debe indicar explícitamente *"Saturado (>1800 OTB)"* y apoyarse en Stockfish P85 + etiquetas de jugadas.
+- **Umbral de saturación:** `r_Maia ≥ 2360` (típico de jugadores `1800+` FIDE en ritmo clásico). En ese caso el informe debe indicar explícitamente _"Saturado (>1800 OTB)"_ y apoyarse en Stockfish P85 + etiquetas de jugadas.
 
 ### 4.3 Etiquetas por jugada (`Maia-3 × Stockfish`)
+
 - **`✦ Madura` (`mature`):** `winPercentDrop ≤ 3.0%`, `|scoreBeforeWhite| < 500`, `P(2450) ≥ 0.18` y `P(2450) / max(0.008, P(1200)) ≥ 2.2`. Jugada aprobada por Stockfish que un jugador fuerte elige mucho más seguido que un jugador de club.
 - **`◆ Creativa` (`creative`):** `winPercentDrop ≤ 2.0%`, `|scoreBeforeWhite| < 450` y `P(1200) ≤ 0.06`. Sorpresa sana (estilo Iqbal): idea oculta para la mayoría de humanos de nivel básico/intermedio aunque no exista sacrificio material.
 - **`▲ Veneno práctico` (`venom`):** `winPercentDrop ≤ 6.0%`, `|scoreBeforeWhite| < 400` y `practicalVenom ≥ +12.0%`, donde:
   $$\text{practicalVenom} = \big(100 \times (1 - E_{\text{Maia 1600}}[\text{rival en fenAfter}])\big) - \text{Win\%}_{\text{SF}}^{\text{jugador}}(\text{fenAfter})$$
-  *Nota de implementación:* la cabeza de valor de `maia3_simplified.onnx` siempre devuelve `[loss, draw, win]` desde la perspectiva del **bando al que le toca mover** (`fenAfter` siempre es turno del rival).
+  _Nota de implementación:_ la cabeza de valor de `maia3_simplified.onnx` siempre devuelve `[loss, draw, win]` desde la perspectiva del **bando al que le toca mover** (`fenAfter` siempre es turno del rival).
 
 ---
 

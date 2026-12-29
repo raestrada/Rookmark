@@ -47,10 +47,7 @@ function parsedPlayer(input: Partial<ParsedPlayer> & { name: string }): ParsedPl
   }
 }
 
-function parsedTournament(
-  players: ParsedPlayer[],
-  extra: Partial<ParsedTournament> = {}
-): ParsedTournament {
+function parsedTournament(players: ParsedPlayer[], extra: Partial<ParsedTournament> = {}): ParsedTournament {
   return {
     name: 'Roster Test Open',
     federation: 'CHI',
@@ -66,20 +63,23 @@ describe('tournament roster snapshots', () => {
     const db = await createDb()
 
     await db.importTournament(
-      parsedTournament([
-        parsedPlayer({
-          name: 'Vasquez Schroeder, Rodrigo',
-          fideId: '3400042',
-          rank: 1,
-          ratingUsed: 2515
-        }),
-        parsedPlayer({
-          name: 'Seguel Caro, Andres',
-          fideId: '3453910',
-          rank: 2,
-          ratingUsed: 1705
-        })
-      ], { snapshotType: 'starting' }),
+      parsedTournament(
+        [
+          parsedPlayer({
+            name: 'Vasquez Schroeder, Rodrigo',
+            fideId: '3400042',
+            rank: 1,
+            ratingUsed: 2515
+          }),
+          parsedPlayer({
+            name: 'Seguel Caro, Andres',
+            fideId: '3453910',
+            rank: 2,
+            ratingUsed: 1705
+          })
+        ],
+        { snapshotType: 'starting' }
+      ),
       {
         name: 'Challenger Open',
         dateText: '2026-10-05',
@@ -125,10 +125,7 @@ describe('tournament roster snapshots', () => {
     )
 
     const players = db.getTournamentPlayers(tournamentId)
-    expect(players.map((player) => player.name).sort()).toEqual([
-      'PEREZ PONSA, Federico',
-      'VASQUEZ SCHROEDER, Rodrigo'
-    ])
+    expect(players.map((player) => player.name).sort()).toEqual(['PEREZ PONSA, Federico', 'VASQUEZ SCHROEDER, Rodrigo'])
     const vasquez = players.find((player) => player.name.includes('VASQUEZ'))
     expect(vasquez?.id).toBe('fide-3400042')
     expect(vasquez?.rank).toBe(1)
@@ -138,17 +135,20 @@ describe('tournament roster snapshots', () => {
 
   it('ignores an older starting snapshot imported after final standings', async () => {
     const db = await createDb()
-    const finalImport = parsedTournament([
-      parsedPlayer({
-        name: 'VASQUEZ SCHROEDER, Rodrigo',
-        rank: 1,
-        ratingUsed: 2453,
-        fideRating: 2453,
-        points: 8,
-        performance: 2663,
-        raw: { points: 8, performance: 2663 }
-      })
-    ], { snapshotType: 'final' })
+    const finalImport = parsedTournament(
+      [
+        parsedPlayer({
+          name: 'VASQUEZ SCHROEDER, Rodrigo',
+          rank: 1,
+          ratingUsed: 2453,
+          fideRating: 2453,
+          points: 8,
+          performance: 2663,
+          raw: { points: 8, performance: 2663 }
+        })
+      ],
+      { snapshotType: 'final' }
+    )
     const tournamentId = await db.importTournament(finalImport, {
       name: 'Challenger Open',
       dateText: '2026-10-05',
@@ -159,20 +159,23 @@ describe('tournament roster snapshots', () => {
     })
 
     await db.importTournament(
-      parsedTournament([
-        parsedPlayer({
-          name: 'Vasquez Schroeder Rodrigo',
-          fideId: '3400042',
-          rank: 1,
-          ratingUsed: 2515
-        }),
-        parsedPlayer({
-          name: 'Seguel Caro Andres',
-          fideId: '3453910',
-          rank: 2,
-          ratingUsed: 1705
-        })
-      ], { snapshotType: 'starting' }),
+      parsedTournament(
+        [
+          parsedPlayer({
+            name: 'Vasquez Schroeder Rodrigo',
+            fideId: '3400042',
+            rank: 1,
+            ratingUsed: 2515
+          }),
+          parsedPlayer({
+            name: 'Seguel Caro Andres',
+            fideId: '3453910',
+            rank: 2,
+            ratingUsed: 1705
+          })
+        ],
+        { snapshotType: 'starting' }
+      ),
       {
         name: 'Challenger Open',
         dateText: '2026-10-05',

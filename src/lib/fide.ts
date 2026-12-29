@@ -36,19 +36,13 @@ export interface FideSearchResult {
 export const ROOKMARK_PROXY_BASE = 'https://rookmark-proxy.rodrigo-estrada.workers.dev'
 
 /** Search the official FIDE list by name. Returns up to 100 candidates. */
-export async function searchFidePlayers(
-  name: string,
-  signal?: AbortSignal
-): Promise<FideSearchResult[]> {
+export async function searchFidePlayers(name: string, signal?: AbortSignal): Promise<FideSearchResult[]> {
   const query = name.trim()
   if (query.length < 3) return []
-  const res = await fetch(
-    `${ROOKMARK_PROXY_BASE}/fide/search?name=${encodeURIComponent(query)}`,
-    {
-      headers: { Accept: 'application/json' },
-      signal: signal ?? AbortSignal.timeout(20000)
-    }
-  )
+  const res = await fetch(`${ROOKMARK_PROXY_BASE}/fide/search?name=${encodeURIComponent(query)}`, {
+    headers: { Accept: 'application/json' },
+    signal: signal ?? AbortSignal.timeout(20000)
+  })
   if (!res.ok) throw new Error(`fide-search-http-${res.status}`)
   const data = (await res.json()) as { results?: FideSearchResult[] }
   return Array.isArray(data.results) ? data.results : []
@@ -96,7 +90,9 @@ function numOrNull(value: unknown): number | null {
 }
 
 function isUnratedLabel(value: unknown): boolean {
-  const text = String(value ?? '').trim().toLowerCase()
+  const text = String(value ?? '')
+    .trim()
+    .toLowerCase()
   return (
     text === '0' ||
     text === 'not rated' ||
@@ -274,10 +270,7 @@ export function isFideProfileStale(profile: PlayerFideProfile | null, maxAgeHour
  * Keeps the last known profile fields when a refresh comes back incomplete.
  * FIDE occasionally answers with ratings omitted when its page is throttled.
  */
-function mergeFideProfile(
-  existing: PlayerFideProfile | null,
-  fresh: PlayerFideProfile
-): PlayerFideProfile {
+function mergeFideProfile(existing: PlayerFideProfile | null, fresh: PlayerFideProfile): PlayerFideProfile {
   if (fresh.unrated) {
     // Official FIDE says this player is currently unrated. Do not resurrect a
     // stale rating from the cached profile or the Lichess mirror.

@@ -94,12 +94,7 @@ describe('tournament Swiss Monte Carlo prediction', () => {
     expect(defaultIterationsForField(60)).toBe(2500)
     expect(defaultIterationsForField(120)).toBe(2000)
 
-    const players = [
-      makePlayer('a', 1800),
-      makePlayer('b', 1700),
-      makePlayer('c', 1650),
-      makePlayer('d', 1600)
-    ]
+    const players = [makePlayer('a', 1800), makePlayer('b', 1700), makePlayer('c', 1650), makePlayer('d', 1600)]
     const updates: number[] = []
     const res = await runSwissMonteCarloAsync({
       tournamentId: 't3',

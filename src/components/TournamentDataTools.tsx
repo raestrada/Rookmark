@@ -7,10 +7,7 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import type { TournamentPlayer } from '../types'
 import { cleanFideId, fetchFideProfile, type PlayerFideProfile } from '../lib/fide'
-import {
-  detectTournamentTimeControl,
-  pickRatingForTimeControl
-} from '../engine/swissPairing'
+import { detectTournamentTimeControl, pickRatingForTimeControl } from '../engine/swissPairing'
 import { fetchChessResultsGamesByFideId, politeChessResultsPause } from '../lib/chessResultsPgns'
 import {
   chessResultsTournamentSourceKey,
@@ -75,8 +72,7 @@ function existingTournamentTnrs(db: ReturnType<typeof useDatabase>['db']): Set<s
   const ids = new Set<string>()
   for (const tournament of db.listTournaments()) {
     const match =
-      tournament.sourceKey?.match(/chess-results-tnr-(\d+)/i) ??
-      tournament.sourceUrl?.match(/tnr(\d+)\.aspx/i)
+      tournament.sourceKey?.match(/chess-results-tnr-(\d+)/i) ?? tournament.sourceUrl?.match(/tnr(\d+)\.aspx/i)
     if (match) ids.add(match[1])
   }
   return ids
@@ -160,7 +156,13 @@ export function TournamentDataTools({
   }, [players])
 
   const eligibleKey = useMemo(
-    () => hashString(eligible.map((entry) => entry.fideId).sort().join('|')),
+    () =>
+      hashString(
+        eligible
+          .map((entry) => entry.fideId)
+          .sort()
+          .join('|')
+      ),
     [eligible]
   )
 
@@ -185,9 +187,7 @@ export function TournamentDataTools({
 
   const busy = pgnBusy || tournamentBusy || fideBusy
   const pgnElapsed = pgnProgress ? Math.max(0, (Date.now() - pgnProgress.startedAt) / 1000) : 0
-  const tournamentElapsed = tournamentProgress
-    ? Math.max(0, (Date.now() - tournamentProgress.startedAt) / 1000)
-    : 0
+  const tournamentElapsed = tournamentProgress ? Math.max(0, (Date.now() - tournamentProgress.startedAt) / 1000) : 0
   const fideElapsed = fideProgress ? Math.max(0, (Date.now() - fideProgress.startedAt) / 1000) : 0
   const fidePercent = fideProgress
     ? Math.min(100, Math.round((fideProgress.index / Math.max(1, fideProgress.total)) * 100))
@@ -197,7 +197,8 @@ export function TournamentDataTools({
     ? Math.min(
         100,
         Math.round(
-          ((pgnProgress.index - 1 +
+          ((pgnProgress.index -
+            1 +
             (pgnProgress.gamesTotal > 0
               ? Math.min(1, pgnProgress.gamesDone / pgnProgress.gamesTotal)
               : pgnProgress.phase === 'pausing'
@@ -368,9 +369,7 @@ export function TournamentDataTools({
         )
       } else if (!eligible.length) {
         showToast(
-          isEs
-            ? 'Edad recalculada con los años de nacimiento guardados.'
-            : 'Age recalculated from stored birth years.',
+          isEs ? 'Edad recalculada con los años de nacimiento guardados.' : 'Age recalculated from stored birth years.',
           'success'
         )
       } else {
@@ -447,9 +446,7 @@ export function TournamentDataTools({
         try {
           const { games, errors } = await fetchChessResultsGamesByFideId(fideId, controller.signal)
           setPgnProgress((current) =>
-            current
-              ? { ...current, phase: 'saving', gamesTotal: games.length, gamesDone: 0 }
-              : current
+            current ? { ...current, phase: 'saving', gamesTotal: games.length, gamesDone: 0 } : current
           )
           let playerAdded = 0
           let playerDuplicates = 0
@@ -640,16 +637,9 @@ export function TournamentDataTools({
           const { player, fideId } = item
           reportSearch(player.name)
           try {
-            const found = await fetchChessResultsTournamentsByFideId(
-              fideId,
-              controller.signal
-            )
+            const found = await fetchChessResultsTournamentsByFideId(fideId, controller.signal)
             for (const tournament of found) {
-              if (
-                existing.has(tournament.tnr) ||
-                imported.has(tournament.tnr) ||
-                candidates.has(tournament.tnr)
-              ) {
+              if (existing.has(tournament.tnr) || imported.has(tournament.tnr) || candidates.has(tournament.tnr)) {
                 continue
               }
               candidates.set(tournament.tnr, tournament)
@@ -805,10 +795,7 @@ export function TournamentDataTools({
   const discardPendingSync = () => {
     clearPlayerTournamentSync()
     setPendingSync(null)
-    showToast(
-      isEs ? 'Búsqueda pendiente descartada.' : 'Pending search discarded.',
-      'info'
-    )
+    showToast(isEs ? 'Búsqueda pendiente descartada.' : 'Pending search discarded.', 'info')
   }
 
   if (!players.length || (hiddenWhenIdle && !busy)) return null
@@ -850,13 +837,13 @@ export function TournamentDataTools({
       <summary className="tournament-data-tools__summary">
         <span className="tournament-data-tools__summary-left">
           <Globe size={15} />
-          <strong>{isEs ? 'Completar datos de jugadores (FIDE, edad, PGNs y torneos)' : 'Complete player data (FIDE, age, PGNs & events)'}</strong>
+          <strong>
+            {isEs
+              ? 'Completar datos de jugadores (FIDE, edad, PGNs y torneos)'
+              : 'Complete player data (FIDE, age, PGNs & events)'}
+          </strong>
           <span className="soft-badge">{eligible.length} FIDE</span>
-          {pendingSync ? (
-            <span className="ai-badge ai-badge--warn">
-              {isEs ? 'Pendiente' : 'Pending'}
-            </span>
-          ) : null}
+          {pendingSync ? <span className="ai-badge ai-badge--warn">{isEs ? 'Pendiente' : 'Pending'}</span> : null}
         </span>
         <ChevronDown size={16} className="tournament-data-tools__chevron" />
       </summary>
@@ -965,10 +952,7 @@ export function TournamentDataTools({
               <span>{fidePercent}%</span>
             </div>
             <div className="async-progress-bar">
-              <div
-                className="async-progress-bar__fill"
-                style={{ width: `${Math.max(3, fidePercent)}%` }}
-              />
+              <div className="async-progress-bar__fill" style={{ width: `${Math.max(3, fidePercent)}%` }} />
             </div>
             <div className="fide-progress__meta">
               <span>
@@ -1029,10 +1013,7 @@ export function TournamentDataTools({
               <span>{tournamentPercent}%</span>
             </div>
             <div className="async-progress-bar">
-              <div
-                className="async-progress-bar__fill"
-                style={{ width: `${Math.max(3, tournamentPercent)}%` }}
-              />
+              <div className="async-progress-bar__fill" style={{ width: `${Math.max(3, tournamentPercent)}%` }} />
             </div>
             <div className="fide-progress__meta">
               <span>{tournamentStageLabel}</span>

@@ -182,11 +182,7 @@ export async function runSqlAssistantTurn(params: RunSqlAssistantParams): Promis
 }
 
 function escapeHtmlText(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 function renderSqlPreviewTable(preview: AssistantSqlPreview, maxRows = 15): string {
@@ -248,7 +244,13 @@ export function ensureNonEmptyAssistantHtml(params: {
 }
 
 export function exportSqlAssistantHtmlReport(params: {
-  turns: Array<{ role: 'user' | 'assistant'; text?: string; html?: string; model?: string; queries?: SqlQueryLogEntry[] }>
+  turns: Array<{
+    role: 'user' | 'assistant'
+    text?: string
+    html?: string
+    model?: string
+    queries?: SqlQueryLogEntry[]
+  }>
   isEs: boolean
 }): void {
   const esc = (s: string) =>

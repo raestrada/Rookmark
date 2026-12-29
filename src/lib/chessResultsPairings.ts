@@ -26,7 +26,9 @@ function normalizeResult(raw: string | null): string {
 }
 
 function titleOrNull(value: unknown): string | null {
-  const title = cleanText(value)?.toUpperCase().replace(/[^A-Z]/g, '')
+  const title = cleanText(value)
+    ?.toUpperCase()
+    .replace(/[^A-Z]/g, '')
   return title && title.length <= 4 ? title : null
 }
 
@@ -34,10 +36,7 @@ function titleOrNull(value: unknown): string | null {
  * Reads a Chess-Results "Pairings/Results" Excel export. It includes the board,
  * both players, ratings, points and the result, but not the moves.
  */
-export function parseChessResultsPairings(
-  buffer: ArrayBuffer,
-  fallbackRound: number
-): ChessResultsPairingsResult {
+export function parseChessResultsPairings(buffer: ArrayBuffer, fallbackRound: number): ChessResultsPairingsResult {
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: true })
   let round = fallbackRound
   let dateText: string | null = null
@@ -61,9 +60,7 @@ export function parseChessResultsPairings(
       const headers = rows[index].map(normalizeHeader)
       const white = headers.findIndex((cell) => ['white', 'blancas', 'blanc', 'weiss'].includes(cell))
       const black = headers.findIndex((cell) => ['black', 'negras', 'noir', 'schwarz'].includes(cell))
-      const result = headers.findIndex((cell) =>
-        ['result', 'resultado', 'resultat', 'ergebnis'].includes(cell)
-      )
+      const result = headers.findIndex((cell) => ['result', 'resultado', 'resultat', 'ergebnis'].includes(cell))
       if (white >= 0 && black >= 0 && result >= 0) {
         headerIndex = index
         whiteIndex = white

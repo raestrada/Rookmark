@@ -1,15 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import {
-  BarChart3,
-  Building2,
-  GitMerge,
-  LoaderCircle,
-  Medal,
-  Search,
-  Trophy,
-  Users
-} from 'lucide-react'
+import { BarChart3, Building2, GitMerge, LoaderCircle, Medal, Search, Trophy, Users } from 'lucide-react'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
@@ -96,16 +87,11 @@ export function ClubsPage() {
     const totalPlayers = clubs.reduce((sum, club) => sum + club.playerCount, 0)
     const rated = clubs.filter((club) => club.averageRating !== null)
     const averageRating = rated.length
-      ? Math.round(
-          rated.reduce((sum, club) => sum + (club.averageRating ?? 0), 0) / rated.length
-        )
+      ? Math.round(rated.reduce((sum, club) => sum + (club.averageRating ?? 0), 0) / rated.length)
       : null
     const ratedFide = clubs.filter((club) => club.averageFideRating !== null)
     const averageFideRating = ratedFide.length
-      ? Math.round(
-          ratedFide.reduce((sum, club) => sum + (club.averageFideRating ?? 0), 0) /
-            ratedFide.length
-        )
+      ? Math.round(ratedFide.reduce((sum, club) => sum + (club.averageFideRating ?? 0), 0) / ratedFide.length)
       : null
     return {
       clubs: clubs.length,
@@ -159,24 +145,18 @@ export function ClubsPage() {
     }
   }
 
-  const sortIndicator = (key: ClubSortKey) =>
-    sortKey === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''
+  const sortIndicator = (key: ClubSortKey) => (sortKey === key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '')
 
   const openDedupe = async () => {
     setDedupeOpen(true)
     setDedupePreview(null)
     setDedupePreviewProgress({ percent: 0, label: isEs ? 'Preparando…' : 'Preparing…' })
     try {
-      const preview = await db.previewClubDuplicates((progress) =>
-        setDedupePreviewProgress(progress)
-      )
+      const preview = await db.previewClubDuplicates((progress) => setDedupePreviewProgress(progress))
       setDedupePreview(preview)
     } catch (error) {
       console.error(error)
-      showToast(
-        isEs ? 'No se pudieron buscar clubes duplicados.' : 'Could not search duplicate clubs.',
-        'error'
-      )
+      showToast(isEs ? 'No se pudieron buscar clubes duplicados.' : 'Could not search duplicate clubs.', 'error')
       setDedupeOpen(false)
     } finally {
       setDedupePreviewProgress(null)
@@ -286,9 +266,7 @@ export function ClubsPage() {
             <small>{isEs ? 'Real' : 'Real'}</small>
             <strong>{stats.averageRating ?? '—'}</strong>
           </span>
-          <span className="stat-card__dual-caption">
-            {isEs ? 'Elo medio por club' : 'Average club Elo'}
-          </span>
+          <span className="stat-card__dual-caption">{isEs ? 'Elo medio por club' : 'Average club Elo'}</span>
         </div>
         <div className="stat-card">
           <Trophy size={18} />
@@ -310,9 +288,7 @@ export function ClubsPage() {
         <label className="follow-select-field">
           <span>{isEs ? 'País' : 'Country'}</span>
           <select value={country} onChange={(event) => setCountry(event.target.value)}>
-            <option value="all">
-              {isEs ? `Todos (${clubs.length})` : `All (${clubs.length})`}
-            </option>
+            <option value="all">{isEs ? `Todos (${clubs.length})` : `All (${clubs.length})`}</option>
             {countryOptions.map(([code, count]) => (
               <option key={code} value={code}>
                 {code} ({count})
@@ -322,17 +298,12 @@ export function ClubsPage() {
         </label>
         <label className="follow-select-field">
           <span>{isEs ? 'Ordenar' : 'Sort'}</span>
-          <select
-            value={sortKey}
-            onChange={(event) => handleSortSelect(event.target.value as ClubSortKey)}
-          >
+          <select value={sortKey} onChange={(event) => handleSortSelect(event.target.value as ClubSortKey)}>
             <option value="players">{isEs ? 'Más jugadores' : 'Most players'}</option>
             <option value="rating">{isEs ? 'Elo medio' : 'Average rating'}</option>
             <option value="age">{isEs ? 'Edad media' : 'Average age'}</option>
             <option value="titles">{isEs ? 'Títulos' : 'Titles'}</option>
-            <option value="performance">
-              {isEs ? 'Rendimiento medio' : 'Average performance'}
-            </option>
+            <option value="performance">{isEs ? 'Rendimiento medio' : 'Average performance'}</option>
             <option value="score">{isEs ? '% Puntos medio' : 'Average score'}</option>
             <option value="name">{isEs ? 'Nombre' : 'Name'}</option>
           </select>
@@ -385,66 +356,60 @@ export function ClubsPage() {
           <tbody>
             {pager.pagedItems.length ? (
               pager.pagedItems.map((club) => (
-              <tr key={club.key}>
-                <td className="align-left">
-                  <button
-                    type="button"
-                    className="club-link"
-                    onClick={() => setDetailKey(club.key)}
-                  >
-                    <span className="club-avatar">
-                      <Building2 size={15} />
+                <tr key={club.key}>
+                  <td className="align-left">
+                    <button type="button" className="club-link" onClick={() => setDetailKey(club.key)}>
+                      <span className="club-avatar">
+                        <Building2 size={15} />
+                      </span>
+                      <span className="club-link__text">
+                        <strong>{club.name}</strong>
+                        <small className="club-link__mobile-meta">
+                          {[
+                            club.country ?? null,
+                            club.averageAge !== null ? `${club.averageAge} ${isEs ? 'años' : 'y/o'}` : null,
+                            club.averageScorePercent !== null ? `${club.averageScorePercent}%` : null
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || '—'}
+                        </small>
+                      </span>
+                    </button>
+                  </td>
+                  <td className="clubs-col--hide-mobile">
+                    {club.country ? (
+                      <span className="fed-badge">
+                        <FederationFlag code={club.country} />
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td>
+                    <strong>{formatNumber(club.playerCount, locale)}</strong>
+                  </td>
+                  <td>{club.averageRating ?? '—'}</td>
+                  <td>{club.averageFideRating ?? '—'}</td>
+                  <td className="clubs-col--hide-tablet">{club.averageAge ?? '—'}</td>
+                  <td className="clubs-col--hide-tablet">
+                    {club.averagePerformance !== null ? Math.round(club.averagePerformance) : '—'}
+                  </td>
+                  <td className="clubs-col--hide-mobile">
+                    {club.averageScorePercent !== null ? `${club.averageScorePercent}%` : '—'}
+                  </td>
+                  <td>
+                    <span className={cx('club-title-count', club.titles > 0 && 'is-positive')}>
+                      {club.titles > 0 ? <Trophy size={13} /> : null}
+                      {club.titles}
                     </span>
-                    <span className="club-link__text">
-                      <strong>{club.name}</strong>
-                      <small className="club-link__mobile-meta">
-                        {[
-                          club.country ?? null,
-                          club.averageAge !== null ? `${club.averageAge} ${isEs ? 'años' : 'y/o'}` : null,
-                          club.averageScorePercent !== null ? `${club.averageScorePercent}%` : null
-                        ]
-                          .filter(Boolean)
-                          .join(' · ') || '—'}
-                      </small>
-                    </span>
-                  </button>
-                </td>
-                <td className="clubs-col--hide-mobile">
-                  {club.country ? (
-                    <span className="fed-badge">
-                      <FederationFlag code={club.country} />
-                    </span>
-                  ) : (
-                    '—'
-                  )}
-                </td>
-                <td>
-                  <strong>{formatNumber(club.playerCount, locale)}</strong>
-                </td>
-                <td>{club.averageRating ?? '—'}</td>
-                <td>{club.averageFideRating ?? '—'}</td>
-                <td className="clubs-col--hide-tablet">{club.averageAge ?? '—'}</td>
-                <td className="clubs-col--hide-tablet">
-                  {club.averagePerformance !== null ? Math.round(club.averagePerformance) : '—'}
-                </td>
-                <td className="clubs-col--hide-mobile">
-                  {club.averageScorePercent !== null ? `${club.averageScorePercent}%` : '—'}
-                </td>
-                <td>
-                  <span className={cx('club-title-count', club.titles > 0 && 'is-positive')}>
-                    {club.titles > 0 ? <Trophy size={13} /> : null}
-                    {club.titles}
-                  </span>
-                </td>
-                <td className="clubs-col--hide-tablet">{club.podiums}</td>
-              </tr>
+                  </td>
+                  <td className="clubs-col--hide-tablet">{club.podiums}</td>
+                </tr>
               ))
             ) : (
               <tr>
                 <td colSpan={9} className="clubs-empty">
-                  {isEs
-                    ? 'No hay clubes que coincidan con la búsqueda.'
-                    : 'No clubs match this search.'}
+                  {isEs ? 'No hay clubes que coincidan con la búsqueda.' : 'No clubs match this search.'}
                 </td>
               </tr>
             )}
@@ -492,16 +457,14 @@ export function ClubsPage() {
                   {detail.summary.averageFideRating ?? '—'} <small>FIDE</small>
                 </strong>
                 <small>
-                  {isEs ? 'Real' : 'Real'}: {detail.summary.averageRating ?? '—'} ·{' '}
-                  {isEs ? 'Edad media' : 'Avg age'}: {detail.summary.averageAge ?? '—'}
+                  {isEs ? 'Real' : 'Real'}: {detail.summary.averageRating ?? '—'} · {isEs ? 'Edad media' : 'Avg age'}:{' '}
+                  {detail.summary.averageAge ?? '—'}
                 </small>
               </div>
               <div>
                 <span className="filter-label">{isEs ? 'Rendimiento' : 'Performance'}</span>
                 <strong>
-                  {detail.summary.averagePerformance !== null
-                    ? Math.round(detail.summary.averagePerformance)
-                    : '—'}
+                  {detail.summary.averagePerformance !== null ? Math.round(detail.summary.averagePerformance) : '—'}
                 </strong>
                 <small>
                   {detail.summary.averageScorePercent !== null
@@ -512,7 +475,9 @@ export function ClubsPage() {
               <div>
                 <span className="filter-label">{isEs ? 'Títulos' : 'Titles'}</span>
                 <strong>{detail.summary.titles}</strong>
-                <small>{detail.summary.podiums} {isEs ? 'podios' : 'podiums'}</small>
+                <small>
+                  {detail.summary.podiums} {isEs ? 'podios' : 'podiums'}
+                </small>
               </div>
               <div>
                 <span className="filter-label">{isEs ? 'Torneos' : 'Events'}</span>
@@ -525,7 +490,8 @@ export function ClubsPage() {
             </div>
 
             <h3 className="club-detail__heading">
-              <Users size={16} /> {isEs ? 'Jugadores actuales' : 'Current players'} ({formatNumber(detail.players.length, locale)})
+              <Users size={16} /> {isEs ? 'Jugadores actuales' : 'Current players'} (
+              {formatNumber(detail.players.length, locale)})
             </h3>
             <div className="table-scroll">
               <table className="clubs-table clubs-table--detail">
@@ -554,9 +520,7 @@ export function ClubsPage() {
                           }}
                         >
                           <strong>{player.name}</strong>
-                          {player.title ? (
-                            <span className="title-badge">{player.title}</span>
-                          ) : null}
+                          {player.title ? <span className="title-badge">{player.title}</span> : null}
                         </button>
                       </td>
                       <td>
@@ -570,15 +534,9 @@ export function ClubsPage() {
                       <td>{player.fideRating ?? '—'}</td>
                       <td className="clubs-col--hide-mobile">{player.tournaments}</td>
                       <td className="clubs-col--hide-mobile">{player.titles}</td>
-                      <td>
-                        {player.averageScorePercent !== null
-                          ? `${player.averageScorePercent}%`
-                          : '—'}
-                      </td>
+                      <td>{player.averageScorePercent !== null ? `${player.averageScorePercent}%` : '—'}</td>
                       <td className="clubs-col--hide-mobile">
-                        {player.averagePerformance !== null
-                          ? Math.round(player.averagePerformance)
-                          : '—'}
+                        {player.averagePerformance !== null ? Math.round(player.averagePerformance) : '—'}
                       </td>
                     </tr>
                   ))}
@@ -671,10 +629,7 @@ export function ClubsPage() {
             <div className="progress-track progress-track--thick">
               <span
                 style={{
-                  width: `${Math.max(
-                    3,
-                    Math.round((dedupeProgress.done / Math.max(1, dedupeProgress.total)) * 100)
-                  )}%`
+                  width: `${Math.max(3, Math.round((dedupeProgress.done / Math.max(1, dedupeProgress.total)) * 100))}%`
                 }}
               />
             </div>

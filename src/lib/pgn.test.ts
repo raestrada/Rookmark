@@ -60,10 +60,15 @@ describe('PGN parsing', () => {
 
   it('deduplicates the same game imported with different PGN metadata and clock comments', () => {
     const plain = GAME_ONE
-    const enriched = GAME_ONE
-      .replace('[Site "Local"]', '[Site "https://lichess.org/broadcast/demo/round-1/UhqU6xUT/1jjw7sMm"]')
+    const enriched = GAME_ONE.replace(
+      '[Site "Local"]',
+      '[Site "https://lichess.org/broadcast/demo/round-1/UhqU6xUT/1jjw7sMm"]'
+    )
       .replace('1. e4 e5', '1. e4 { [%clk 1:00:00] } e5 { [%clk 1:00:00] }')
-      .replace('[Result "1-0"]', '[Result "1-0"]\n[GameURL "https://lichess.org/broadcast/demo/round-1/UhqU6xUT/1jjw7sMm"]')
+      .replace(
+        '[Result "1-0"]',
+        '[Result "1-0"]\n[GameURL "https://lichess.org/broadcast/demo/round-1/UhqU6xUT/1jjw7sMm"]'
+      )
     expect(gameIdentityKey(enriched)).toBe(gameIdentityKey(plain))
   })
 

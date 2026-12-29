@@ -11,25 +11,15 @@ export function PlayersHubNav() {
 
   return (
     <nav className="players-hub-nav" aria-label={intl.formatMessage({ id: 'nav.following' })}>
-      <NavLink
-        to="/following"
-        end
-        className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}
-      >
+      <NavLink to="/following" end className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}>
         <Users size={14} />
         <span>{intl.formatMessage({ id: 'nav.following' })}</span>
       </NavLink>
-      <NavLink
-        to="/exercises"
-        className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}
-      >
+      <NavLink to="/exercises" className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}>
         <Dumbbell size={14} />
         <span>{intl.formatMessage({ id: 'nav.exercises' })}</span>
       </NavLink>
-      <NavLink
-        to="/clubs"
-        className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}
-      >
+      <NavLink to="/clubs" className={({ isActive }) => cx('players-hub-nav__link', isActive && 'is-active')}>
         <Building2 size={14} />
         <span>{intl.formatMessage({ id: 'nav.clubs' })}</span>
       </NavLink>

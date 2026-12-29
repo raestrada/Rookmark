@@ -103,15 +103,9 @@ export function GameAiCommentator({
     setFocusPlayerId(defaultFocusId)
   }, [game.id, defaultFocusId])
 
-  const focusPlayer = useMemo(
-    () => following.find((p) => p.id === focusPlayerId) ?? null,
-    [following, focusPlayerId]
-  )
+  const focusPlayer = useMemo(() => following.find((p) => p.id === focusPlayerId) ?? null, [following, focusPlayerId])
 
-  const focusSide = useMemo(
-    () => (focusPlayer ? detectPlayerSideInGame(game, focusPlayer) : null),
-    [game, focusPlayer]
-  )
+  const focusSide = useMemo(() => (focusPlayer ? detectPlayerSideInGame(game, focusPlayer) : null), [game, focusPlayer])
 
   const storageKey = `ai_game_commentary:${game.id}:${focusPlayerId || 'general'}`
 
@@ -278,14 +272,8 @@ export function GameAiCommentator({
               <GraduationCap size={14} />
               {isEs ? 'Explicar para' : 'Tailor for'}
             </span>
-            <select
-              value={focusPlayerId}
-              onChange={(e) => setFocusPlayerId(e.target.value)}
-              disabled={busy}
-            >
-              <option value="">
-                {isEs ? 'General (ambos bandos)' : 'General (both sides)'}
-              </option>
+            <select value={focusPlayerId} onChange={(e) => setFocusPlayerId(e.target.value)} disabled={busy}>
+              <option value="">{isEs ? 'General (ambos bandos)' : 'General (both sides)'}</option>
               {following.map((p) => {
                 const side = detectPlayerSideInGame(game, p)
                 const tag =
@@ -332,10 +320,7 @@ export function GameAiCommentator({
               type="button"
               className="icon-button"
               onClick={() =>
-                exportStandaloneHtmlReport(
-                  `Rookmark GM - ${game.white} vs ${game.black}`,
-                  combinedReportHtml
-                )
+                exportStandaloneHtmlReport(`Rookmark GM - ${game.white} vs ${game.black}`, combinedReportHtml)
               }
               title={isEs ? 'Descargar comentario en HTML' : 'Download commentary HTML'}
               aria-label={isEs ? 'Descargar comentario en HTML' : 'Download commentary HTML'}
@@ -428,11 +413,7 @@ export function GameAiCommentator({
               <button
                 key={chip.ply}
                 type="button"
-                className={cx(
-                  'gm-moment-chip',
-                  `is-${chip.cat}`,
-                  currentPly === chip.ply && 'is-active'
-                )}
+                className={cx('gm-moment-chip', `is-${chip.cat}`, currentPly === chip.ply && 'is-active')}
                 onClick={() => onJumpToPly(chip.ply)}
               >
                 <span>{chip.label}</span>
@@ -453,9 +434,7 @@ export function GameAiCommentator({
         <div className="gm-commentator__empty">
           <GraduationCap size={24} />
           <strong>
-            {isEs
-              ? 'Comentarista Gran Maestro listo para tu clase'
-              : 'Grandmaster commentator ready for your lesson'}
+            {isEs ? 'Comentarista Gran Maestro listo para tu clase' : 'Grandmaster commentator ready for your lesson'}
           </strong>
           <p>
             {focusPlayer
@@ -484,10 +463,7 @@ export function GameAiCommentator({
                     </span>
                   </div>
                 ) : null}
-                <div
-                  className="ai-html-report"
-                  dangerouslySetInnerHTML={{ __html: turn.html ?? '' }}
-                />
+                <div className="ai-html-report" dangerouslySetInnerHTML={{ __html: turn.html ?? '' }} />
               </div>
             )
           )}
@@ -506,12 +482,7 @@ export function GameAiCommentator({
               </span>
               <div className="ai-suggestions__list">
                 {latestSuggestions.map((sug) => (
-                  <button
-                    key={sug}
-                    type="button"
-                    className="preset-chip"
-                    onClick={() => sendPrompt(sug, false)}
-                  >
+                  <button key={sug} type="button" className="preset-chip" onClick={() => sendPrompt(sug, false)}>
                     {sug}
                   </button>
                 ))}

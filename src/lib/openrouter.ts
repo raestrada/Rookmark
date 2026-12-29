@@ -65,9 +65,7 @@ export function sanitizeApiKey(key: string): string {
     .trim()
 }
 
-export async function testOpenRouterKey(
-  key: string
-): Promise<{ ok: boolean; balance?: number; error?: string }> {
+export async function testOpenRouterKey(key: string): Promise<{ ok: boolean; balance?: number; error?: string }> {
   try {
     const cleanKey = sanitizeApiKey(key)
     if (!cleanKey) return { ok: false, error: 'Ingresa un token de OpenRouter.' }
@@ -86,7 +84,9 @@ export async function testOpenRouterKey(
     })
     if (res.status === 401) return { ok: false, error: 'Token inválido o revocado en OpenRouter (401).' }
     if (!res.ok) return { ok: false, error: `OpenRouter HTTP ${res.status}` }
-    const json = (await res.json()) as { data?: { total_balance?: number; balance?: number; total_credits?: number; total_usage?: number } }
+    const json = (await res.json()) as {
+      data?: { total_balance?: number; balance?: number; total_credits?: number; total_usage?: number }
+    }
     const balance =
       json.data?.total_balance ??
       json.data?.balance ??
@@ -468,9 +468,7 @@ export async function runOpenRouterToolTurn(opts: {
   if (typeof message?.content === 'string') {
     contentText = message.content
   } else if (Array.isArray(message?.content)) {
-    contentText = message.content
-      .map((part) => (typeof part?.text === 'string' ? part.text : ''))
-      .join('')
+    contentText = message.content.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('')
   }
   if (!contentText.trim() && toolCalls.length === 0) {
     const reasoningFallback = message?.reasoning ?? message?.reasoning_content

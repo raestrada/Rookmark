@@ -74,7 +74,10 @@ mkdirSync(cacheDir, { recursive: true })
 mkdirSync(path.dirname(outPath), { recursive: true })
 
 const players = new Map(
-  ids.map((id) => [id, { id, name: null, federation: null, title: null, birthYear: null, standard: null, rapid: null, blitz: null }])
+  ids.map((id) => [
+    id,
+    { id, name: null, federation: null, title: null, birthYear: null, standard: null, rapid: null, blitz: null }
+  ])
 )
 
 for (const kind of KINDS) {
@@ -112,7 +115,17 @@ for (const p of players.values()) {
   if (p.standard || p.rapid || p.blitz) rated += 1
   lines.push(
     `INSERT OR REPLACE INTO fide_players (id,name,federation,title,birth_year,standard,rapid,blitz,updated_at) VALUES (` +
-      [esc(p.id), esc(p.name), esc(p.federation), esc(p.title), p.birthYear ?? 'NULL', p.standard ?? 'NULL', p.rapid ?? 'NULL', p.blitz ?? 'NULL', esc(updatedAt)].join(',') +
+      [
+        esc(p.id),
+        esc(p.name),
+        esc(p.federation),
+        esc(p.title),
+        p.birthYear ?? 'NULL',
+        p.standard ?? 'NULL',
+        p.rapid ?? 'NULL',
+        p.blitz ?? 'NULL',
+        esc(updatedAt)
+      ].join(',') +
       ');'
   )
 }

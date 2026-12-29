@@ -1,13 +1,7 @@
 import type { PlayerCoachingProfile } from './playerProfile'
 
 export type ChessSchoolId =
-  | 'preclassical'
-  | 'romantic'
-  | 'classical'
-  | 'hypermodern'
-  | 'universal'
-  | 'soviet'
-  | 'contemporary'
+  'preclassical' | 'romantic' | 'classical' | 'hypermodern' | 'universal' | 'soviet' | 'contemporary'
 
 export interface ChessSchoolScore {
   id: ChessSchoolId
@@ -156,45 +150,26 @@ export function classifyChessSchool(profile: PlayerCoachingProfile): ChessSchool
   const openScore = openRatio * 100
   const closedScore = closedRatio * 100
   const endgameScore = endgameRatio * 100
-  const balanceScore = clamp(100 - (Math.max(tactical, positional, aggressiveness, prophylaxis, endgame) - Math.min(tactical, positional, aggressiveness, prophylaxis, endgame)))
+  const balanceScore = clamp(
+    100 -
+      (Math.max(tactical, positional, aggressiveness, prophylaxis, endgame) -
+        Math.min(tactical, positional, aggressiveness, prophylaxis, endgame))
+  )
   const meanStyle = (tactical + positional + aggressiveness + prophylaxis + endgame) / 5
 
   const romanticScore =
-    0.28 * tactical +
-    0.18 * aggressiveness +
-    0.22 * sacrificeScore +
-    0.17 * brilliantScore +
-    0.15 * openScore
+    0.28 * tactical + 0.18 * aggressiveness + 0.22 * sacrificeScore + 0.17 * brilliantScore + 0.15 * openScore
 
   const raw: Record<ChessSchoolId, number> = {
     romantic: romanticScore,
-    preclassical:
-      0.55 * romanticScore + 0.25 * (100 - accuracyScore) + 0.2 * (100 - repertoireBreadth),
-    classical:
-      0.3 * positional +
-      0.25 * prophylaxis +
-      0.25 * endgame +
-      0.1 * accuracyScore +
-      0.1 * closedScore,
-    hypermodern:
-      0.3 * positional +
-      0.25 * prophylaxis +
-      0.25 * closedScore +
-      0.1 * endgame +
-      0.1 * accuracyScore,
+    preclassical: 0.55 * romanticScore + 0.25 * (100 - accuracyScore) + 0.2 * (100 - repertoireBreadth),
+    classical: 0.3 * positional + 0.25 * prophylaxis + 0.25 * endgame + 0.1 * accuracyScore + 0.1 * closedScore,
+    hypermodern: 0.3 * positional + 0.25 * prophylaxis + 0.25 * closedScore + 0.1 * endgame + 0.1 * accuracyScore,
     universal: 0.55 * meanStyle + 0.45 * balanceScore,
     soviet:
-      0.3 * prophylaxis +
-      0.25 * positional +
-      0.2 * aggressiveness +
-      0.15 * accuracyScore +
-      0.1 * repertoireBreadth,
+      0.3 * prophylaxis + 0.25 * positional + 0.2 * aggressiveness + 0.15 * accuracyScore + 0.1 * repertoireBreadth,
     contemporary:
-      0.3 * accuracyScore +
-      0.2 * blunderScore +
-      0.2 * positional +
-      0.15 * tactical +
-      0.15 * repertoireBreadth
+      0.3 * accuracyScore + 0.2 * blunderScore + 0.2 * positional + 0.15 * tactical + 0.15 * repertoireBreadth
   }
 
   const values = SCHOOL_IDS.map((id) => raw[id])
@@ -209,11 +184,7 @@ export function classifyChessSchool(profile: PlayerCoachingProfile): ChessSchool
   const baseConfidence: ChessSchoolProfile['confidence'] =
     profile.analyzedGames < 10 ? 'low' : profile.analyzedGames < 25 ? 'medium' : 'high'
   const confidence: ChessSchoolProfile['confidence'] =
-    gap < 5 && baseConfidence === 'high'
-      ? 'medium'
-      : gap < 5 && baseConfidence === 'medium'
-        ? 'low'
-        : baseConfidence
+    gap < 5 && baseConfidence === 'high' ? 'medium' : gap < 5 && baseConfidence === 'medium' ? 'low' : baseConfidence
 
   return {
     schools,

@@ -1,14 +1,10 @@
 import type { GameTimeControl, GameTimeControlFilter } from '../types'
+import { extractPgnTag } from './utils'
 
 export interface TimeControlInput {
   pgn: string
   event?: string | null
   site?: string | null
-}
-
-function extractTag(pgn: string, tag: string): string | null {
-  const match = pgn.match(new RegExp(`\\[${tag}\\s+"([^"]*)"\\]`, 'i'))
-  return match?.[1]?.trim() || null
 }
 
 function parseTimeControlValue(raw: string, site: string | null): number | null {
@@ -66,7 +62,7 @@ function fromKeywords(input: TimeControlInput): GameTimeControl | null {
  * standard as the safe default requested by the product.
  */
 export function classifyGameTimeControl(input: TimeControlInput): GameTimeControl {
-  const header = extractTag(input.pgn, 'TimeControl')
+  const header = extractPgnTag(input.pgn, 'TimeControl')
   if (header) {
     const totalMinutes = parseTimeControlValue(header, input.site ?? null)
     if (totalMinutes !== null) {

@@ -248,7 +248,10 @@ function tokenOverlapScore(a: string[], b: string[]): number {
   return matches / Math.min(a.length, b.length)
 }
 
-export function detectPlayerSide(player: Pick<FollowedPlayer, 'name' | 'normalizedName'>, game: Game): PlayerSide | null {
+export function detectPlayerSide(
+  player: Pick<FollowedPlayer, 'name' | 'normalizedName'>,
+  game: Game
+): PlayerSide | null {
   const playerTokens = nameTokens(player.name)
   const whiteScore = tokenOverlapScore(playerTokens, nameTokens(game.white))
   const blackScore = tokenOverlapScore(playerTokens, nameTokens(game.black))
@@ -417,8 +420,7 @@ export function buildPlayerCoachingProfile(
   const window: ProfileTimeWindow = options?.window ?? 'weighted'
   const refMs = options?.referenceDateMs ?? Date.now()
   const birthYear = options?.birthYear ?? player.birthYear
-  const windowCutoffMs =
-    window === '6m' ? refMs - 183 * DAY_MS : window === '1y' ? refMs - 365 * DAY_MS : null
+  const windowCutoffMs = window === '6m' ? refMs - 183 * DAY_MS : window === '1y' ? refMs - 365 * DAY_MS : null
 
   const summaries: Array<PlayerGameSummary & { weight: number }> = []
   const allDatedSamples: DatedAnalyzedSample[] = []
@@ -472,7 +474,7 @@ export function buildPlayerCoachingProfile(
     const side = detectPlayerSide(player, game)
     const outcome = gameOutcome(game.result, side)
     const cached = analyses.get(game.id)
-    const fallbackDateText = game.tournamentId ? options?.tournamentDates?.get(game.tournamentId) ?? null : null
+    const fallbackDateText = game.tournamentId ? (options?.tournamentDates?.get(game.tournamentId) ?? null) : null
     const dateMs = parseStrengthDateMs(game.date) ?? parseStrengthDateMs(fallbackDateText)
 
     let enriched: FullGameAnalysis | null = null
@@ -531,7 +533,10 @@ export function buildPlayerCoachingProfile(
         outcome,
         analyzed: false,
         depth: cached?.depth ?? null,
-        accuracy: enriched && side ? Math.round((side === 'w' ? enriched.whiteAccuracy : enriched.blackAccuracy) * 10) / 10 : null,
+        accuracy:
+          enriched && side
+            ? Math.round((side === 'w' ? enriched.whiteAccuracy : enriched.blackAccuracy) * 10) / 10
+            : null,
         acpl: enriched && side ? Math.round(side === 'w' ? enriched.whiteAcpl : enriched.blackAcpl) : null,
         blunders: 0,
         mistakes: 0,
@@ -789,22 +794,23 @@ export function buildPlayerCoachingProfile(
     opponentElo: opponentEloFromGame(rest.game, rest.side)
   }))
 
-  const process = computePlayerCompetitiveProcess(processInputs, (() => {
-    const ownPgnElos = summaries
-      .map((s) => playerEloFromGame(s.game, s.side))
-      .filter((v): v is number => v !== null)
-      .sort((a, b) => a - b)
-    if (ownPgnElos.length >= 3) {
-      const mid = Math.floor(ownPgnElos.length / 2)
-      return ownPgnElos.length % 2 === 0
-        ? (ownPgnElos[mid - 1] + ownPgnElos[mid]) / 2
-        : ownPgnElos[mid]
-    }
-    if (typeof options?.fideRating === 'number' && Number.isFinite(options.fideRating) && options.fideRating >= 400) {
-      return options.fideRating
-    }
-    return estimatedElo
-  })())
+  const process = computePlayerCompetitiveProcess(
+    processInputs,
+    (() => {
+      const ownPgnElos = summaries
+        .map((s) => playerEloFromGame(s.game, s.side))
+        .filter((v): v is number => v !== null)
+        .sort((a, b) => a - b)
+      if (ownPgnElos.length >= 3) {
+        const mid = Math.floor(ownPgnElos.length / 2)
+        return ownPgnElos.length % 2 === 0 ? (ownPgnElos[mid - 1] + ownPgnElos[mid]) / 2 : ownPgnElos[mid]
+      }
+      if (typeof options?.fideRating === 'number' && Number.isFinite(options.fideRating) && options.fideRating >= 400) {
+        return options.fideRating
+      }
+      return estimatedElo
+    })()
+  )
   let humanLens: PlayerHumanLensSummary | null = null
   if (hlAuditedGames > 0 && hlEvaluatedMoves > 0) {
     const allEst = estimateMaiaEloFromLogLikelihood(hlLlSum, hlEvaluatedMoves)

@@ -1,6 +1,6 @@
 import type { FollowedPlayer, ParsedGame } from '../types'
 import { isTimeForfeit, parsePgnGames, splitPgnText } from './pgn'
-import { normalizeName } from './utils'
+import { extractPgnTag, normalizeName } from './utils'
 import { fetchChessResultsGamesByFideId } from './chessResultsPgns'
 
 export interface OnlineHandles {
@@ -141,7 +141,10 @@ export function playerNameInfo(raw: string): {
   surnames: string[]
   givenNames: string[]
 } {
-  const cleaned = raw.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim()
+  const cleaned = raw
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
   const tokens = nameTokens(cleaned)
   if (!tokens.length) return { tokens: new Set(), surnames: [], givenNames: [] }
   const commaIdx = cleaned.indexOf(',')
@@ -156,11 +159,6 @@ export function playerNameInfo(raw: string): {
   const surnameSet = new Set(surnames)
   const givenNames = tokens.filter((t) => !surnameSet.has(t))
   return { tokens: new Set(tokens), surnames, givenNames }
-}
-
-function extractPgnTag(pgn: string, tag: string): string | null {
-  const match = pgn.match(new RegExp(`\\[${tag}\\s+"([^"]*)"\\]`, 'i'))
-  return match?.[1]?.trim() || null
 }
 
 /**
@@ -217,13 +215,64 @@ export function doesGameMatchFollowedPlayer(
 }
 
 const STOPWORDS = new Set([
-  'torneo', 'tournament', 'open', 'abierto', 'irt', 'copa', 'cup', 'memorial', 'campeonato',
-  'championship', 'nacional', 'national', 'regional', 'internacional', 'international',
-  'escolar', 'school', 'estudiantil', 'juvenil', 'youth', 'festival', 'club', 'ajedrez',
-  'chess', 'femenino', 'femenina', 'absoluto', 'absoluta', 'sub', 'blitz', 'rapido', 'rapida',
-  'rapid', 'clasico', 'clasica', 'standard', 'etapa', 'fecha', 'jornada', 'final', 'copa',
-  'categoria', 'categorias', 'u08', 'u09', 'u10', 'u11', 'u12', 'u13', 'u14', 'u15', 'u16',
-  'u17', 'u18', 'inf', 'wsp', 'informes', 'inscripciones'
+  'torneo',
+  'tournament',
+  'open',
+  'abierto',
+  'irt',
+  'copa',
+  'cup',
+  'memorial',
+  'campeonato',
+  'championship',
+  'nacional',
+  'national',
+  'regional',
+  'internacional',
+  'international',
+  'escolar',
+  'school',
+  'estudiantil',
+  'juvenil',
+  'youth',
+  'festival',
+  'club',
+  'ajedrez',
+  'chess',
+  'femenino',
+  'femenina',
+  'absoluto',
+  'absoluta',
+  'sub',
+  'blitz',
+  'rapido',
+  'rapida',
+  'rapid',
+  'clasico',
+  'clasica',
+  'standard',
+  'etapa',
+  'fecha',
+  'jornada',
+  'final',
+  'copa',
+  'categoria',
+  'categorias',
+  'u08',
+  'u09',
+  'u10',
+  'u11',
+  'u12',
+  'u13',
+  'u14',
+  'u15',
+  'u16',
+  'u17',
+  'u18',
+  'inf',
+  'wsp',
+  'informes',
+  'inscripciones'
 ])
 
 /** Condenses a tournament name into a short, distinctive search phrase. */
@@ -346,9 +395,7 @@ export async function fetchLichessBroadcastGamesForPlayer(
           pgn: chunk
         })
       )
-      const { games } = candidateChunks.length
-        ? parsePgnGames(candidateChunks.join('\n\n'), 'lichess')
-        : { games: [] }
+      const { games } = candidateChunks.length ? parsePgnGames(candidateChunks.join('\n\n'), 'lichess') : { games: [] }
       const mine = games.filter((game) => doesGameMatchFollowedPlayer(player, game))
       broadcastCache.set(cacheKey, { at: Date.now(), games: mine })
       matched.push(...mine)
@@ -462,17 +509,13 @@ export async function syncPlayerOnlineGames(
   const broadcastGames =
     chessResultsGames.length >= 10
       ? []
-      : await fetchLichessBroadcastGamesForPlayer(
-          player,
-          tournamentNames,
-          options?.signal,
-          (progress) =>
-            options?.onProgress?.({
-              phase: 'broadcasts',
-              detail: `${progress.tourName} (${progress.index}/${progress.total})`,
-              ...baseProgress,
-              fetched: chessResultsGames.length
-            })
+      : await fetchLichessBroadcastGamesForPlayer(player, tournamentNames, options?.signal, (progress) =>
+          options?.onProgress?.({
+            phase: 'broadcasts',
+            detail: `${progress.tourName} (${progress.index}/${progress.total})`,
+            ...baseProgress,
+            fetched: chessResultsGames.length
+          })
         )
   let lichessUserGames: ParsedGame[] = []
   if (handles.lichessUser) {
@@ -507,8 +550,7 @@ export async function syncPlayerOnlineGames(
   let duplicates = 0
   let discarded = 0
 
-  const runBatched = <T>(work: () => Promise<T>): Promise<T> =>
-    store.batch ? store.batch(work) : work()
+  const runBatched = <T>(work: () => Promise<T>): Promise<T> => (store.batch ? store.batch(work) : work())
 
   await runBatched(async () => {
     for (let index = 0; index < all.length; index += 1) {

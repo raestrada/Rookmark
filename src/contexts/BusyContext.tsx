@@ -35,9 +35,7 @@ function BusyOverlay({ tasks }: { tasks: BusyTask[] }) {
   if (!tasks.length) return null
   const task = tasks[tasks.length - 1]
   const percent =
-    typeof task.percent === 'number' && Number.isFinite(task.percent)
-      ? Math.min(100, Math.max(0, task.percent))
-      : null
+    typeof task.percent === 'number' && Number.isFinite(task.percent) ? Math.min(100, Math.max(0, task.percent)) : null
   return createPortal(
     <div className="busy-overlay" role="status" aria-live="polite" aria-busy="true">
       <div className="busy-overlay__card">
@@ -78,10 +76,7 @@ export function BusyProvider({ children }: { children: ReactNode }) {
     setTasks((current) => current.filter((item) => item.id !== id))
   }, [])
 
-  const value = useMemo(
-    () => ({ tasks, beginBusy, updateBusy, endBusy }),
-    [tasks, beginBusy, updateBusy, endBusy]
-  )
+  const value = useMemo(() => ({ tasks, beginBusy, updateBusy, endBusy }), [tasks, beginBusy, updateBusy, endBusy])
 
   return (
     <BusyContext.Provider value={value}>
@@ -101,12 +96,7 @@ export function useBusy(): BusyContextValue {
  * Shows a blocking progress mask when a page-level operation stays busy for
  * more than `delayMs`. Short operations finish before the mask appears.
  */
-export function useBusyTask(
-  active: boolean,
-  label: string,
-  detail?: string,
-  delayMs = 140
-) {
+export function useBusyTask(active: boolean, label: string, detail?: string, delayMs = 140) {
   const { beginBusy, endBusy } = useBusy()
   const id = useId()
   useEffect(() => {
@@ -151,10 +141,7 @@ export function BusyNavigationGuard() {
       if (anchor.target && anchor.target !== '_self') return
       if (anchor.hasAttribute('download')) return
       const href = anchor.getAttribute('href') || ''
-      const isInternal =
-        href.startsWith('#') ||
-        href.startsWith('/') ||
-        href.startsWith(window.location.origin)
+      const isInternal = href.startsWith('#') || href.startsWith('/') || href.startsWith(window.location.origin)
       if (!isInternal) return
 
       beginBusy('navigation', {

@@ -1,9 +1,6 @@
 import type { ParsedPairing, ParsedTournament, Tournament } from '../types'
 import { ROOKMARK_PROXY_BASE } from './fide'
-import {
-  chessResultsTournamentSourceKey,
-  chessResultsTournamentSourceUrl
-} from './chessResultsTournaments'
+import { chessResultsTournamentSourceKey, chessResultsTournamentSourceUrl } from './chessResultsTournaments'
 import { resolveChessResultsTnr } from './chessResultsTournamentSearch'
 
 export interface TournamentUpdateStore {
@@ -22,11 +19,7 @@ export interface TournamentUpdateStore {
       snapshotType?: string | null
     }
   ): Promise<string>
-  saveTournamentPairings(
-    tournamentId: string,
-    round: number,
-    pairings: ParsedPairing[]
-  ): Promise<number>
+  saveTournamentPairings(tournamentId: string, round: number, pairings: ParsedPairing[]): Promise<number>
   pruneTournamentSnapshots?(
     tournamentId: string,
     removeRounds: number[],
@@ -99,12 +92,9 @@ export async function fetchChessResultsWithRetry(
 }
 
 /** Extracts the Chess-Results tournament number from an imported tournament. */
-export function chessResultsTnrFromTournament(
-  tournament: Pick<Tournament, 'sourceKey' | 'sourceUrl'>
-): string | null {
+export function chessResultsTnrFromTournament(tournament: Pick<Tournament, 'sourceKey' | 'sourceUrl'>): string | null {
   const match =
-    tournament.sourceKey?.match(/chess-results-tnr-(\d+)/i) ??
-    tournament.sourceUrl?.match(/tnr(\d+)\.aspx/i)
+    tournament.sourceKey?.match(/chess-results-tnr-(\d+)/i) ?? tournament.sourceUrl?.match(/tnr(\d+)\.aspx/i)
   return match?.[1] ?? null
 }
 
@@ -129,8 +119,7 @@ async function fetchSnapshot(
     `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(path)}`,
     {
       headers: {
-        Accept:
-          'application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        Accept: 'application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       }
     },
     signal,
@@ -139,11 +128,7 @@ async function fetchSnapshot(
   return response.arrayBuffer()
 }
 
-async function fetchPairings(
-  tnr: string,
-  round: number,
-  signal?: AbortSignal
-): Promise<ArrayBuffer> {
+async function fetchPairings(tnr: string, round: number, signal?: AbortSignal): Promise<ArrayBuffer> {
   const params = new URLSearchParams({
     lan: '1',
     zeilen: '0',
@@ -159,8 +144,7 @@ async function fetchPairings(
     `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(path)}`,
     {
       headers: {
-        Accept:
-          'application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        Accept: 'application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       }
     },
     signal,
@@ -171,16 +155,14 @@ async function fetchPairings(
 
 async function fetchRoundCount(tnr: string, signal?: AbortSignal): Promise<number> {
   const path = `/tnr${tnr}.aspx?lan=1&turdet=YES&flag=30`
-  const response = await fetch(
-    `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(path)}`,
-    { signal: requestSignal(signal), headers: { Accept: 'text/html' } }
-  )
+  const response = await fetch(`${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(path)}`, {
+    signal: requestSignal(signal),
+    headers: { Accept: 'text/html' }
+  })
   if (!response.ok) return 0
   const html = await response.text()
   const text = html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ')
-  const match =
-    text.match(/Number of rounds\s*:?\s*(\d+)/i) ??
-    text.match(/N[uú]mero de rondas\s*:?\s*(\d+)/i)
+  const match = text.match(/Number of rounds\s*:?\s*(\d+)/i) ?? text.match(/N[uú]mero de rondas\s*:?\s*(\d+)/i)
   return match ? Number(match[1]) : 0
 }
 
@@ -197,12 +179,7 @@ export async function updateTournamentFromChessResults(
 ): Promise<TournamentUpdateResult> {
   const tnr =
     chessResultsTnrFromTournament(tournament) ??
-    (await resolveChessResultsTnr(
-      tournament.name,
-      tournament.dateText,
-      tournament.playersCount,
-      options.signal
-    ))
+    (await resolveChessResultsTnr(tournament.name, tournament.dateText, tournament.playersCount, options.signal))
   if (!tnr) throw new Error('missing-chess-results-tnr')
 
   const [{ parseSpreadsheetBuffer }, { parseChessResultsPairings }] = await Promise.all([
@@ -217,14 +194,11 @@ export async function updateTournamentFromChessResults(
   let skipped = 0
   const errors: string[] = []
 
-  const start = parseSpreadsheetBuffer(
-    await fetchSnapshot(tnr, 0, null, options.signal),
-    { name: tournament.name, dateText: tournament.dateText ?? undefined }
-  )
-  const totalRounds =
-    start.totalRounds ??
-    tournament.totalRounds ??
-    (await fetchRoundCount(tnr, options.signal))
+  const start = parseSpreadsheetBuffer(await fetchSnapshot(tnr, 0, null, options.signal), {
+    name: tournament.name,
+    dateText: tournament.dateText ?? undefined
+  })
+  const totalRounds = start.totalRounds ?? tournament.totalRounds ?? (await fetchRoundCount(tnr, options.signal))
   const baseOptions = {
     name: start.detectedName?.trim() || tournament.name,
     sourceUrl: start.sourceUrl ?? sourceUrl,
@@ -259,10 +233,10 @@ export async function updateTournamentFromChessResults(
     let parsed: ParsedTournament | null = null
     let snapshotFetchOk = false
     try {
-      parsed = parseSpreadsheetBuffer(
-        await fetchSnapshot(tnr, 1, round, options.signal),
-        { name: baseOptions.name, dateText: baseOptions.dateText }
-      )
+      parsed = parseSpreadsheetBuffer(await fetchSnapshot(tnr, 1, round, options.signal), {
+        name: baseOptions.name,
+        dateText: baseOptions.dateText
+      })
       snapshotFetchOk = true
     } catch (reason) {
       if (options.signal?.aborted) throw reason
@@ -273,18 +247,11 @@ export async function updateTournamentFromChessResults(
     let pairingsParsed: { pairings: ParsedPairing[] } | null = null
     let pairingsFetchOk = false
     try {
-      const parsedPairings = parseChessResultsPairings(
-        await fetchPairings(tnr, round, options.signal),
-        round
-      )
+      const parsedPairings = parseChessResultsPairings(await fetchPairings(tnr, round, options.signal), round)
       pairingsFetchOk = true
       pairingsParsed = parsedPairings
       if (parsedPairings.pairings.length) {
-        pairings += await store.saveTournamentPairings(
-          tournament.id,
-          round,
-          parsedPairings.pairings
-        )
+        pairings += await store.saveTournamentPairings(tournament.id, round, parsedPairings.pairings)
       } else {
         noPairingRounds.add(round)
       }
@@ -304,12 +271,9 @@ export async function updateTournamentFromChessResults(
         // before/carrying unplayed results while the pairings for that round
         // have no completed games. Do not turn those source placeholders into
         // current standings.
-        const hasCompletedPairings = (pairingsParsed?.pairings ?? []).some(
-          (pairing) => pairing.result !== '*'
-        )
+        const hasCompletedPairings = (pairingsParsed?.pairings ?? []).some((pairing) => pairing.result !== '*')
         const isFinalSnapshot = round === totalRounds && Boolean(parsed.isFinal)
-        const inconsistentSnapshot =
-          pairingsFetchOk && !hasCompletedPairings && !isFinalSnapshot
+        const inconsistentSnapshot = pairingsFetchOk && !hasCompletedPairings && !isFinalSnapshot
         if (inconsistentSnapshot) {
           skipped += 1
           invalidRounds.add(round)
@@ -343,11 +307,7 @@ export async function updateTournamentFromChessResults(
     }
   }
 
-  if (
-    startImported &&
-    (invalidRounds.size || noPairingRounds.size) &&
-    store.pruneTournamentSnapshots
-  ) {
+  if (startImported && (invalidRounds.size || noPairingRounds.size) && store.pruneTournamentSnapshots) {
     try {
       const clearedRoster = await store.pruneTournamentSnapshots(
         tournament.id,

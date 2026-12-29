@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known non-secret identifiers and test fixtures"
+regexes = [
+  '''maia3-simplified-v1''',
+  '''sk-or-v1-test-key-[0-9]+'''
+]

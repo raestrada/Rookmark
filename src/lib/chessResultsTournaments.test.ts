@@ -7,8 +7,6 @@ describe('chess-results tournament helpers', () => {
   })
 
   it('builds the public tournament URL', () => {
-    expect(chessResultsTournamentSourceUrl('1550764')).toBe(
-      'https://chess-results.com/tnr1550764.aspx?lan=1'
-    )
+    expect(chessResultsTournamentSourceUrl('1550764')).toBe('https://chess-results.com/tnr1550764.aspx?lan=1')
   })
 })

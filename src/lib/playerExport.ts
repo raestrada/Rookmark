@@ -100,10 +100,7 @@ export function buildPlayerProfileHtml(input: PlayerProfileExportInput): string 
     [isEs ? 'Rápido' : 'Rapid', fide?.rapid ?? null],
     [isEs ? 'Blitz' : 'Blitz', fide?.blitz ?? null]
   ]
-    .map(
-      ([label, value]) =>
-        `<tr><th>${esc(label)}</th><td><strong>${value ?? '—'}</strong></td></tr>`
-    )
+    .map(([label, value]) => `<tr><th>${esc(label)}</th><td><strong>${value ?? '—'}</strong></td></tr>`)
     .join('')
 
   const clubRows = clubs
@@ -122,7 +119,7 @@ export function buildPlayerProfileHtml(input: PlayerProfileExportInput): string 
         <td>${esc(tournament.name)}</td>
         <td>${esc(formatDate(tournament.dateText, locale))}</td>
         <td>${esc(tournamentStatus(tournament, isEs))}</td>
-        <td>${isTournamentUnstarted(tournament) ? '—' : tournament.rank ?? '—'}</td>
+        <td>${isTournamentUnstarted(tournament) ? '—' : (tournament.rank ?? '—')}</td>
         <td>${tournament.points !== null ? formatNumber(tournament.points, locale) : '—'}</td>
         <td>${tournament.performance !== null ? formatNumber(tournament.performance, locale) : '—'}</td>
         <td>${tournament.playersCount}</td>
@@ -138,7 +135,9 @@ export function buildPlayerProfileHtml(input: PlayerProfileExportInput): string 
         <td>${esc(summary.game.event ?? '—')}</td>
         <td>${esc(summary.game.white)}<br /><small>vs ${esc(summary.game.black)}</small></td>
         <td><strong>${esc(summary.game.result)}</strong>${
-          summary.side ? ` <small>(${summary.side === 'w' ? (isEs ? 'Blancas' : 'White') : isEs ? 'Negras' : 'Black'})</small>` : ''
+          summary.side
+            ? ` <small>(${summary.side === 'w' ? (isEs ? 'Blancas' : 'White') : isEs ? 'Negras' : 'Black'})</small>`
+            : ''
         }</td>
         <td>${summary.analyzed ? `${pct(summary.accuracy)}` : '—'}</td>
         <td>${summary.analyzed ? `${num(summary.acpl)}` : '—'}</td>
@@ -149,11 +148,7 @@ export function buildPlayerProfileHtml(input: PlayerProfileExportInput): string 
   const titleBadge = player.title ? `<span class="badge badge--accent">${esc(player.title)}</span>` : ''
   const federation = fide?.federation ?? player.federation ?? '—'
   const updatedDate = fide?.updatedAt ? formatDate(fide.updatedAt.slice(0, 10), locale) : '—'
-  const archetypeName = profile.archetype
-    ? isEs
-      ? profile.archetype.nameEs
-      : profile.archetype.nameEn
-    : null
+  const archetypeName = profile.archetype ? (isEs ? profile.archetype.nameEs : profile.archetype.nameEn) : null
 
   const body = `
   <header class="hero">
@@ -309,11 +304,7 @@ export function buildPlayerProfileHtml(input: PlayerProfileExportInput): string 
 
 export function downloadPlayerProfileHtml(input: PlayerProfileExportInput): void {
   const html = buildPlayerProfileHtml(input)
-  downloadBlob(
-    `rookmark-perfil-${slug(input.player.name)}-${fileDate()}.html`,
-    html,
-    'text/html;charset=utf-8'
-  )
+  downloadBlob(`rookmark-perfil-${slug(input.player.name)}-${fileDate()}.html`, html, 'text/html;charset=utf-8')
 }
 
 export function buildPgnBundle(games: Game[]): string {

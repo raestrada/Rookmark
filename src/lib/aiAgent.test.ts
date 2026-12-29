@@ -21,8 +21,7 @@ import { buildAssistantToolPolicy, runAiAgentTurn, toolStatusLabel } from './aiA
 const originalFetch = globalThis.fetch
 
 function sseResponse(events: Array<Record<string, unknown>>): Response {
-  const body =
-    events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n'
+  const body = events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n'
   return new Response(body, {
     status: 200,
     headers: { 'Content-Type': 'text/event-stream' }
@@ -39,9 +38,7 @@ function toolCallChunk(index: number, id: string, name: string, args: string) {
       {
         finish_reason: 'tool_calls',
         delta: {
-          tool_calls: [
-            { index, id, type: 'function', function: { name, arguments: args } }
-          ]
+          tool_calls: [{ index, id, type: 'function', function: { name, arguments: args } }]
         }
       }
     ]
@@ -117,10 +114,7 @@ describe('runAiAgentTurn', () => {
   })
 
   it('retries once when the model answers without calling any tool', async () => {
-    const responses = [
-      sseResponse([contentChunk('<p>Sin datos</p>')]),
-      sseResponse([contentChunk('<p>Con datos</p>')])
-    ]
+    const responses = [sseResponse([contentChunk('<p>Sin datos</p>')]), sseResponse([contentChunk('<p>Con datos</p>')])]
     globalThis.fetch = vi.fn(async () => responses.shift() as Response) as typeof fetch
 
     const result = await runAiAgentTurn({

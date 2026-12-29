@@ -64,15 +64,15 @@ export function PlayerDrawer({ player, followed, onClose, onToggleFollow }: Play
               </p>
             ) : null}
             <div className="player-actions">
-              <button className={followed ? 'button button--primary' : 'button button--outline'} onClick={follow} disabled={busy}>
+              <button
+                className={followed ? 'button button--primary' : 'button button--outline'}
+                onClick={follow}
+                disabled={busy}
+              >
                 <Heart size={16} fill={followed ? 'currentColor' : 'none'} />
                 {intl.formatMessage({ id: followed ? 'player.following' : 'player.follow' })}
               </button>
-              <Link
-                to={`/following/${player.id}`}
-                className="button button--outline"
-                onClick={onClose}
-              >
+              <Link to={`/following/${player.id}`} className="button button--outline" onClick={onClose}>
                 {locale.startsWith('es') ? 'Ver perfil completo' : 'Open full profile'} <ArrowRight size={14} />
               </Link>
               {safeFideId ? (

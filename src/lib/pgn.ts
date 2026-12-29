@@ -33,7 +33,10 @@ export function getHeader(headers: Record<string, string>, name: string): string
 }
 
 export function splitPgnText(pgn: string): string[] {
-  const normalized = pgn.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
+  const normalized = pgn
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .trim()
   if (!normalized) return []
   const chunks = normalized
     .split(/\n{2,}(?=\[[A-Za-z0-9_]+\s+")/)
@@ -118,7 +121,7 @@ function parseSinglePgnChunk(chunk: string, source: string, lichessId: string | 
   const site = header(headers, 'Site')
   const lichessUrl = gameUrl?.startsWith('https://lichess.org/')
     ? gameUrl
-    : site?.match(/https:\/\/lichess\.org\/(?:game\/export\/)?[A-Za-z0-9]{8,12}$/)?.[0] ?? null
+    : (site?.match(/https:\/\/lichess\.org\/(?:game\/export\/)?[A-Za-z0-9]{8,12}$/)?.[0] ?? null)
   const urlId = lichessUrl?.match(/\/([A-Za-z0-9]{8,12})\/?$/)?.[1] ?? null
   const plies = history.length
   const headerResult = header(headers, 'Result') ?? '*'
@@ -256,11 +259,7 @@ export function buildReplay(pgn: string): GameReplay {
 }
 
 function canonicalName(value: string): string {
-  return normalizeName(value)
-    .split(' ')
-    .filter(Boolean)
-    .sort()
-    .join(' ')
+  return normalizeName(value).split(' ').filter(Boolean).sort().join(' ')
 }
 
 export function gameIdentityKey(pgn: string): string {

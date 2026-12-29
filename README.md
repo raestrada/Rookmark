@@ -1,5 +1,7 @@
 # Rookmark
 
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/raestrada/Rookmark/badge)](https://securityscorecards.dev/viewer/?uri=github.com/raestrada/Rookmark)
+
 **Your chess. Bookmarked.**
 
 Rookmark is a modern local-first chess tournament workbench and PGN analyzer for competitive players, coaches, and academies. Import your own Chess-Results spreadsheets, follow players across events, sync official FIDE ratings, batch-analyze PGN libraries with Stockfish WASM, track performance evolution over time, and generate structured HTML coaching reports via OpenRouter — all inside your browser.
@@ -11,22 +13,26 @@ No account. Core analysis runs locally in your browser. Optional FIDE/Chess-Resu
 ## Key Features
 
 ### Chess-Results & Tournament Standings
+
 - **Multilingual XLSX / XLS / CSV import**: Parses English, Spanish, Portuguese, French, German, and additional Chess-Results exports locally.
 - **Multi-snapshot merging**: Combine starting lists, intermediate round rankings, and final rankings into a single tournament without duplicating players.
 - **Fast filtering & highlighting**: One-click category chips (`U12`, `U14`, `U16`, `U18`, `2000+`, `Following only`), sortable columns with direction indicators, and automatic row highlighting for followed players.
 
 ### Stockfish WASM Analysis & PGN Workbench
+
 - **Single-game & batch analysis**: Analyze individual games or entire player libraries in a local Web Worker without uploading a single move.
 - **Deep chess metrics**: Local ECO opening/defense classification (`A00–E99`), phase segmentation (Opening / Middlegame / Endgame), per-phase accuracy & ACPL, and playstyle profiling (tactical, positional, aggressiveness, prophylaxis, endgame, and brilliant `!!` moves).
 - **Modern notation & board**: Two-column algebraic move sheet (`# | White | Black`), live evaluation bar, 3 principal variations in SAN, and top/bottom player name + Elo bars.
 - **Duplicate detection & Lichess import**: Deduplicates games across imports and supports loading public Lichess games or broadcasts by URL.
 
 ### Player & Coach Dashboard
+
 - **FIDE Profile Integration**: Fetch or edit official FIDE ID, birth year, age, and Standard / Rapid / Blitz ratings directly into your local SQLite database.
 - **Evolution Charts**: Interactive chronological curves for tournament-by-tournament score percentage and game-by-game Stockfish accuracy.
 - **Browser-Only AI Coach (OpenRouter)**: Bring your own OpenRouter API key (stored privately in `localStorage`) to generate Rookmark-styled HTML diagnostic reports and interactive coaching follow-ups grounded in your full SQLite history, with one-click standalone HTML export.
 
 ### Privacy & Offline PWA
+
 - **SQLite in IndexedDB**: Powered by `sql.js` (WebAssembly) with portable `.sqlite` backup/restore in **Settings**.
 - **Installable PWA**: Core analysis works offline after the one-time Maia-3 ONNX download (cached locally); supports 11 locales including full RTL support for Arabic.
 
@@ -59,11 +65,16 @@ npm run dev
 Validation:
 
 ```bash
+npm run format:check
 npm run check:i18n
+npm run check:csp
+npm run security
 npm test
 npm run build
 npm run preview
 ```
+
+`npm run ci` runs the complete CI suite (formatting, i18n, CSP integrity, audit, secret scanning, Semgrep, Bandit, tests, build). Husky activates a pre-commit hook that runs the same suite on every commit; install the optional Python scanners once with `pipx install semgrep bandit` (or `uv tool install semgrep bandit`).
 
 ## GitHub Pages Deployment
 

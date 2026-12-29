@@ -19,11 +19,7 @@ import { useToast } from '../contexts/ToastContext'
 import { useConfirm } from '../contexts/ConfirmContext'
 import { AiStatusStrip, useOpenRouterConfig } from '../components/AiStatusStrip'
 import { sanitizeApiKey } from '../lib/openrouter'
-import {
-  exportSqlAssistantHtmlReport,
-  runSqlAssistantTurn,
-  type SqlQueryLogEntry
-} from '../lib/sqlAssistant'
+import { exportSqlAssistantHtmlReport, runSqlAssistantTurn, type SqlQueryLogEntry } from '../lib/sqlAssistant'
 
 const SESSIONS_KEY = 'ai_sql_assistant_sessions'
 const SESSIONS_LS_KEY = 'rookmark.sql_assistant.sessions'
@@ -57,11 +53,7 @@ interface SqlAssistantSession {
 }
 
 function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 function buildSessionTitle(question: string): string {
@@ -219,7 +211,10 @@ export function SqlAssistantPage() {
     await db.setSetting(SESSIONS_KEY, serialized)
   }
 
-  const updateSessionTurns = async (sessionId: string, updater: (session: SqlAssistantSession) => SqlAssistantSession) => {
+  const updateSessionTurns = async (
+    sessionId: string,
+    updater: (session: SqlAssistantSession) => SqlAssistantSession
+  ) => {
     const next = sessionsRef.current.map((s) => (s.id === sessionId ? updater(s) : s))
     await persistSessions(next)
   }
@@ -338,7 +333,7 @@ export function SqlAssistantPage() {
         .filter((t) => !t.isError)
         .map((t) => ({
           role: t.role,
-          content: t.role === 'user' ? t.userText ?? t.rawContent : t.rawContent
+          content: t.role === 'user' ? (t.userText ?? t.rawContent) : t.rawContent
         }))
 
       const result = await runSqlAssistantTurn({
@@ -406,7 +401,7 @@ export function SqlAssistantPage() {
         ? isEs
           ? 'Consulta detenida por el usuario.'
           : 'Query stopped by user.'
-        : (err as Error)?.message ?? 'Error OpenRouter'
+        : ((err as Error)?.message ?? 'Error OpenRouter')
 
       await updateSessionTurns(targetSessionId, (s) => ({
         ...s,
@@ -561,8 +556,7 @@ export function SqlAssistantPage() {
                     >
                       <span className="sql-history-item__title">{session.title}</span>
                       <span className="sql-history-item__meta">
-                        {formatShortDate(session.updatedAt, isEs)} · {session.turns.length}{' '}
-                        {isEs ? 'msgs' : 'msgs'}
+                        {formatShortDate(session.updatedAt, isEs)} · {session.turns.length} {isEs ? 'msgs' : 'msgs'}
                       </span>
                     </button>
                     <button
@@ -589,7 +583,9 @@ export function SqlAssistantPage() {
           {turns.length === 0 ? (
             <div className="sql-assistant__empty">
               <Sparkles size={24} />
-              <h2>{isEs ? 'Explora toda tu base SQLite conversando' : 'Explore your entire SQLite database via chat'}</h2>
+              <h2>
+                {isEs ? 'Explora toda tu base SQLite conversando' : 'Explore your entire SQLite database via chat'}
+              </h2>
               <p className="muted">
                 {isEs
                   ? 'Solo se ejecutan consultas SELECT locales en tu navegador. Los resultados agregados se transforman en tablas y gráficos SVG.'
@@ -708,17 +704,10 @@ export function SqlAssistantPage() {
 
               {!busy && latestSuggestions.length > 0 ? (
                 <div className="ai-suggestions">
-                  <span className="filter-label">
-                    {isEs ? 'Preguntas sugeridas' : 'Suggested follow-ups'}
-                  </span>
+                  <span className="filter-label">{isEs ? 'Preguntas sugeridas' : 'Suggested follow-ups'}</span>
                   <div className="ai-suggestions__list">
                     {latestSuggestions.map((sug) => (
-                      <button
-                        key={sug}
-                        type="button"
-                        className="preset-chip"
-                        onClick={() => void sendQuestion(sug)}
-                      >
+                      <button key={sug} type="button" className="preset-chip" onClick={() => void sendQuestion(sug)}>
                         {sug}
                       </button>
                     ))}

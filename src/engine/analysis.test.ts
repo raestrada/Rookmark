@@ -56,12 +56,7 @@ describe('engine analysis helpers', () => {
   })
 
   it('converts a complete principal variation to SAN', () => {
-    expect(uciVariationToSan(START_FEN, ['e2e4', 'e7e5', 'g1f3', 'b8c6'])).toEqual([
-      'e4',
-      'e5',
-      'Nf3',
-      'Nc6'
-    ])
+    expect(uciVariationToSan(START_FEN, ['e2e4', 'e7e5', 'g1f3', 'b8c6'])).toEqual(['e4', 'e5', 'Nf3', 'Nc6'])
   })
 
   it('uses standard annotation glyphs for every classification', () => {
@@ -104,7 +99,9 @@ describe('engine analysis helpers', () => {
 
   it('detects openings and defenses from SAN moves', () => {
     expect(detectOpening(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5'])?.eco).toBe('C50')
-    expect(detectOpening(['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6'])?.name).toContain('Najdorf')
+    expect(detectOpening(['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6'])?.name).toContain(
+      'Najdorf'
+    )
     expect(detectOpening(['d4', 'd5', 'Bf4'])?.name).toBe('London System')
     expect(detectOpening(['e4', 'e6', 'd4', 'd5', 'e5'])?.eco).toBe('C02')
   })

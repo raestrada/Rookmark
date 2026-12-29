@@ -223,15 +223,15 @@ export function FollowingPage() {
   useEffect(() => {
     const missing = result.entries.filter(
       (entry) =>
-        entry.fideId &&
-        cleanFideId(entry.fideId) &&
-        !fideMap.has(entry.id) &&
-        !autoFideRef.current.has(entry.id)
+        entry.fideId && cleanFideId(entry.fideId) && !fideMap.has(entry.id) && !autoFideRef.current.has(entry.id)
     )
     if (!missing.length) return
     for (const entry of missing) autoFideRef.current.add(entry.id)
     let active = true
-    db.syncFideProfilesForPlayers(missing.map((entry) => entry.id), { persist: false })
+    db.syncFideProfilesForPlayers(
+      missing.map((entry) => entry.id),
+      { persist: false }
+    )
       .then((saved) => {
         if (active && saved > 0) refresh()
       })
@@ -278,16 +278,11 @@ export function FollowingPage() {
     setDedupePreview(null)
     setDedupePreviewProgress({ percent: 0, label: isEs ? 'Preparando…' : 'Preparing…' })
     try {
-      const preview = await db.previewPlayerDuplicates((progress) =>
-        setDedupePreviewProgress(progress)
-      )
+      const preview = await db.previewPlayerDuplicates((progress) => setDedupePreviewProgress(progress))
       setDedupePreview(preview)
     } catch (error) {
       console.error(error)
-      showToast(
-        isEs ? 'No se pudieron buscar los duplicados.' : 'Could not find duplicates.',
-        'error'
-      )
+      showToast(isEs ? 'No se pudieron buscar los duplicados.' : 'Could not find duplicates.', 'error')
       setDedupeOpen(false)
     } finally {
       setDedupePreviewProgress(null)
@@ -333,9 +328,7 @@ export function FollowingPage() {
         setDedupeOpen(true)
         setDedupePreviewProgress({ percent: 0, label: isEs ? 'Preparando…' : 'Preparing…' })
         try {
-          const preview = await db.previewPlayerDuplicates((progress) =>
-            setDedupePreviewProgress(progress)
-          )
+          const preview = await db.previewPlayerDuplicates((progress) => setDedupePreviewProgress(progress))
           setDedupePreview(preview)
         } finally {
           setDedupePreviewProgress(null)
@@ -343,10 +336,7 @@ export function FollowingPage() {
       }
     } catch (error) {
       console.error(error)
-      showToast(
-        isEs ? 'No se pudo buscar los FIDE IDs por nombre.' : 'Could not search FIDE IDs by name.',
-        'error'
-      )
+      showToast(isEs ? 'No se pudo buscar los FIDE IDs por nombre.' : 'Could not search FIDE IDs by name.', 'error')
     } finally {
       endActivity(actId)
       fideNameSearchAbortRef.current = null
@@ -369,7 +359,8 @@ export function FollowingPage() {
         onPreviewProgress: (progress) => setDedupePreviewProgress(progress)
       })
       refresh()
-      const assignedText = assigned > 0 ? (isEs ? ` · ${assigned} FIDE IDs asignados` : ` · ${assigned} FIDE IDs assigned`) : ''
+      const assignedText =
+        assigned > 0 ? (isEs ? ` · ${assigned} FIDE IDs asignados` : ` · ${assigned} FIDE IDs assigned`) : ''
       showToast(
         result.playersRemoved > 0
           ? isEs
@@ -384,10 +375,7 @@ export function FollowingPage() {
       setDedupePreview(null)
     } catch (error) {
       console.error(error)
-      showToast(
-        isEs ? 'No se pudo completar la deduplicación.' : 'Could not complete player deduplication.',
-        'error'
-      )
+      showToast(isEs ? 'No se pudo completar la deduplicación.' : 'Could not complete player deduplication.', 'error')
     } finally {
       setDedupeBusy(false)
       setDedupeProgress(null)
@@ -426,10 +414,7 @@ export function FollowingPage() {
       )
     } catch (error) {
       console.error(error)
-      showToast(
-        isEs ? 'No se pudieron vincular las partidas.' : 'Could not link the games.',
-        'error'
-      )
+      showToast(isEs ? 'No se pudieron vincular las partidas.' : 'Could not link the games.', 'error')
     } finally {
       endActivity(actId)
       setAutoLinkBusy(false)
@@ -715,10 +700,7 @@ export function FollowingPage() {
 
   const linkedGamesWithSide = useMemo(() => {
     return linkedGamesByTime.map((g) => {
-      const side = detectPlayerSide(
-        { name: g.linkedPlayerName, normalizedName: g.linkedPlayerName.toLowerCase() },
-        g
-      )
+      const side = detectPlayerSide({ name: g.linkedPlayerName, normalizedName: g.linkedPlayerName.toLowerCase() }, g)
       return { game: g, side }
     })
   }, [linkedGamesByTime])
@@ -743,7 +725,17 @@ export function FollowingPage() {
     const metricsOf = (item: (typeof byColor)[number]) => {
       const cached = analyses.get(item.game.id)
       if (!cached || !item.side) {
-        return { analyzed: false, acc: null, acpl: null, blunders: 0, mistakes: 0, brilliant: 0, plies: null, anomaly: null, outcome: 'unknown' as const }
+        return {
+          analyzed: false,
+          acc: null,
+          acpl: null,
+          blunders: 0,
+          mistakes: 0,
+          brilliant: 0,
+          plies: null,
+          anomaly: null,
+          outcome: 'unknown' as const
+        }
       }
       const isWhite = item.side === 'w'
       const acc = isWhite ? cached.whiteAccuracy : cached.blackAccuracy
@@ -790,8 +782,8 @@ export function FollowingPage() {
         const ma = metricsOf(a)
         const mb = metricsOf(b)
         if (gamesSortOrder === 'accuracy') {
-          const aa = ma.analyzed && !ma.anomaly ? ma.acc ?? -1 : -1
-          const bb = mb.analyzed && !mb.anomaly ? mb.acc ?? -1 : -1
+          const aa = ma.analyzed && !ma.anomaly ? (ma.acc ?? -1) : -1
+          const bb = mb.analyzed && !mb.anomaly ? (mb.acc ?? -1) : -1
           return bb - aa
         }
         const diff = mb.brilliant - ma.brilliant
@@ -863,9 +855,7 @@ export function FollowingPage() {
               }
             >
               <Globe size={15} />
-              {isEs
-                ? `Buscar PGNs (${followedPlayers.length})`
-                : `Find PGNs (${followedPlayers.length})`}
+              {isEs ? `Buscar PGNs (${followedPlayers.length})` : `Find PGNs (${followedPlayers.length})`}
             </button>
           ) : null}
           {ageSyncProgress ? (
@@ -897,7 +887,9 @@ export function FollowingPage() {
           <details className="action-menu">
             <summary className="button button--outline button--sm">
               {isEs ? 'Herramientas FIDE' : 'FIDE & data'}
-              {maintenanceCount > 0 ? <span className="soft-badge">{formatNumber(maintenanceCount, locale)}</span> : null}
+              {maintenanceCount > 0 ? (
+                <span className="soft-badge">{formatNumber(maintenanceCount, locale)}</span>
+              ) : null}
               <ChevronDown size={14} />
             </summary>
             <div className="action-menu__list">
@@ -938,9 +930,7 @@ export function FollowingPage() {
                   }
                 >
                   <CalendarDays size={14} />
-                  {isEs
-                    ? `Completar edades FIDE (${missingBirthYears})`
-                    : `Complete FIDE ages (${missingBirthYears})`}
+                  {isEs ? `Completar edades FIDE (${missingBirthYears})` : `Complete FIDE ages (${missingBirthYears})`}
                 </button>
               ) : null}
               {noFideLinked > 0 ? (
@@ -954,9 +944,7 @@ export function FollowingPage() {
                   disabled={Boolean(fideNameSearchProgress)}
                 >
                   <Search size={14} />
-                  {isEs
-                    ? `Buscar FIDE IDs (${noFideLinked})`
-                    : `Find FIDE IDs (${noFideLinked})`}
+                  {isEs ? `Buscar FIDE IDs (${noFideLinked})` : `Find FIDE IDs (${noFideLinked})`}
                 </button>
               ) : null}
               <button
@@ -1019,10 +1007,7 @@ export function FollowingPage() {
             <div className="progress-track">
               <span
                 style={{
-                  width: `${Math.max(
-                    3,
-                    (fideSyncProgress.index / Math.max(1, fideSyncProgress.total)) * 100
-                  )}%`
+                  width: `${Math.max(3, (fideSyncProgress.index / Math.max(1, fideSyncProgress.total)) * 100)}%`
                 }}
               />
             </div>
@@ -1049,20 +1034,13 @@ export function FollowingPage() {
             <div className="progress-track">
               <span
                 style={{
-                  width: `${Math.max(
-                    3,
-                    (ageSyncProgress.done / Math.max(1, ageSyncProgress.total)) * 100
-                  )}%`
+                  width: `${Math.max(3, (ageSyncProgress.done / Math.max(1, ageSyncProgress.total)) * 100)}%`
                 }}
               />
             </div>
           </div>
           <div className="batch-bar__controls">
-            <button
-              type="button"
-              className="button button--outline"
-              onClick={() => ageAbortRef.current?.abort()}
-            >
+            <button type="button" className="button button--outline" onClick={() => ageAbortRef.current?.abort()}>
               <Square size={15} /> {isEs ? 'Detener' : 'Stop'}
             </button>
           </div>
@@ -1151,11 +1129,7 @@ export function FollowingPage() {
                   type="search"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder={
-                    isEs
-                      ? 'Nombre, FIDE ID, país o club…'
-                      : 'Name, FIDE ID, country or club…'
-                  }
+                  placeholder={isEs ? 'Nombre, FIDE ID, país o club…' : 'Name, FIDE ID, country or club…'}
                 />
               </label>
 
@@ -1181,10 +1155,7 @@ export function FollowingPage() {
                 <label className="follow-select-field">
                   <ArrowUpDown size={13} />
                   <span>{isEs ? 'Ordenar' : 'Sort'}</span>
-                  <select
-                    value={sortKey}
-                    onChange={(event) => changeSort(event.target.value as FollowSortKey)}
-                  >
+                  <select value={sortKey} onChange={(event) => changeSort(event.target.value as FollowSortKey)}>
                     <option value="rating">{isEs ? 'Elo FIDE / real' : 'FIDE / real Elo'}</option>
                     <option value="name">{isEs ? 'Nombre (A–Z)' : 'Name (A–Z)'}</option>
                     <option value="tournaments">{isEs ? 'Torneos' : 'Tournaments'}</option>
@@ -1214,7 +1185,10 @@ export function FollowingPage() {
 
                 <button
                   type="button"
-                  className={cx('button button--outline button--sm', (showMoreFilters || extraFilterCount > 0) && 'is-arrow-active')}
+                  className={cx(
+                    'button button--outline button--sm',
+                    (showMoreFilters || extraFilterCount > 0) && 'is-arrow-active'
+                  )}
                   onClick={() => setShowMoreFilters((v) => !v)}
                   aria-expanded={showMoreFilters || extraFilterCount > 0}
                 >
@@ -1224,7 +1198,9 @@ export function FollowingPage() {
                 </button>
 
                 <span className="result-count">
-                  {directoryLoading || query !== deferredQuery ? <LoaderCircle size={13} className="spin" aria-hidden="true" /> : null}
+                  {directoryLoading || query !== deferredQuery ? (
+                    <LoaderCircle size={13} className="spin" aria-hidden="true" />
+                  ) : null}
                   {isEs
                     ? `${formatNumber(result.total, locale)} ${result.total === 1 ? 'jugador' : 'jugadores'}`
                     : `${formatNumber(result.total, locale)} ${result.total === 1 ? 'player' : 'players'}`}
@@ -1266,10 +1242,7 @@ export function FollowingPage() {
                 <label className="follow-select-field">
                   <Users size={13} />
                   <span>{isEs ? 'Edad' : 'Age'}</span>
-                  <select
-                    value={ageFilter}
-                    onChange={(event) => setAgeFilter(event.target.value as PlayerAgeFilter)}
-                  >
+                  <select value={ageFilter} onChange={(event) => setAgeFilter(event.target.value as PlayerAgeFilter)}>
                     {ageGroupOptions(isEs).map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}
@@ -1286,9 +1259,7 @@ export function FollowingPage() {
                     onChange={(event) => setInfoFilter(event.target.value as PlayerInfoFilter)}
                   >
                     <option value="all">{isEs ? 'Todos' : 'All'}</option>
-                    <option value="with">
-                      {isEs ? 'Con información' : 'With info'}
-                    </option>
+                    <option value="with">{isEs ? 'Con información' : 'With info'}</option>
                     <option value="tournaments">{isEs ? 'Solo torneos' : 'Tournaments only'}</option>
                     <option value="pgns">{isEs ? 'Solo PGNs' : 'PGNs only'}</option>
                     <option value="both">{isEs ? 'Torneos y PGNs' : 'Tournaments & PGNs'}</option>
@@ -1338,7 +1309,11 @@ export function FollowingPage() {
                         >
                           {isEs ? 'Jugador' : 'Player'}
                           {sortKey === 'name' ? (
-                            sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
+                            sortDir === 'asc' ? (
+                              <ArrowUp size={12} />
+                            ) : (
+                              <ArrowDown size={12} />
+                            )
                           ) : null}
                         </button>
                       </th>
@@ -1355,7 +1330,11 @@ export function FollowingPage() {
                         >
                           {isEs ? 'Elo FIDE / real' : 'FIDE / real Elo'}
                           {sortKey === 'rating' ? (
-                            sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
+                            sortDir === 'asc' ? (
+                              <ArrowUp size={12} />
+                            ) : (
+                              <ArrowDown size={12} />
+                            )
                           ) : null}
                         </button>
                       </th>
@@ -1373,14 +1352,15 @@ export function FollowingPage() {
                         >
                           {isEs ? 'Puntaje' : 'Score'}
                           {sortKey === 'score' ? (
-                            sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
+                            sortDir === 'asc' ? (
+                              <ArrowUp size={12} />
+                            ) : (
+                              <ArrowDown size={12} />
+                            )
                           ) : null}
                         </button>
                       </th>
-                      <th
-                        className="follow-table__col-actions"
-                        aria-label={isEs ? 'Acciones' : 'Actions'}
-                      />
+                      <th className="follow-table__col-actions" aria-label={isEs ? 'Acciones' : 'Actions'} />
                     </tr>
                   </thead>
                   <tbody>
@@ -1401,26 +1381,16 @@ export function FollowingPage() {
                       const secondaryEloParts = fide
                         ? [
                             fide.standard && fide.rapid ? `R ${formatNumber(fide.rapid, locale)}` : null,
-                            (fide.standard || fide.rapid) && fide.blitz
-                              ? `B ${formatNumber(fide.blitz, locale)}`
-                              : null
+                            (fide.standard || fide.rapid) && fide.blitz ? `B ${formatNumber(fide.blitz, locale)}` : null
                           ].filter(Boolean)
                         : []
-                      const secondaryEloText = secondaryEloParts.length
-                        ? secondaryEloParts.join(' · ')
-                        : null
-                      const realElo = player.rating
-                        ? formatNumber(player.rating, locale)
-                        : '—'
+                      const secondaryEloText = secondaryEloParts.length ? secondaryEloParts.join(' · ') : null
+                      const realElo = player.rating ? formatNumber(player.rating, locale) : '—'
                       return (
                         <tr
                           key={player.id}
                           className={
-                            isPrimary
-                              ? 'is-primary-favorite-row'
-                              : player.isFollowed
-                                ? 'is-followed-row'
-                                : undefined
+                            isPrimary ? 'is-primary-favorite-row' : player.isFollowed ? 'is-followed-row' : undefined
                           }
                         >
                           <td className="align-left">
@@ -1429,18 +1399,12 @@ export function FollowingPage() {
                               <span className="follow-table__name">
                                 <strong className="follow-table__title-line">
                                   {isPrimary ? (
-                                    <span className="primary-fav-badge">
-                                      ★ {isEs ? 'Principal' : 'Primary'}
-                                    </span>
+                                    <span className="primary-fav-badge">★ {isEs ? 'Principal' : 'Primary'}</span>
                                   ) : null}
                                   <span>{player.name}</span>
                                 </strong>
                                 <small className="follow-table__submeta">
-                                  {player.title ? (
-                                    <span className="title-badge">
-                                      {player.title}
-                                    </span>
-                                  ) : null}
+                                  {player.title ? <span className="title-badge">{player.title}</span> : null}
                                   <span className="follow-table__fed">
                                     <FederationFlag code={player.federation} />
                                   </span>
@@ -1451,7 +1415,9 @@ export function FollowingPage() {
                                     </span>
                                   ) : null}
                                   <span className="follow-table__club">
-                                    {player.club ?? player.latestTournament ?? (hasPlayerInfo(player) ? '—' : isEs ? 'Sin información' : 'No info')}
+                                    {player.club ??
+                                      player.latestTournament ??
+                                      (hasPlayerInfo(player) ? '—' : isEs ? 'Sin información' : 'No info')}
                                   </span>
                                 </small>
                               </span>
@@ -1523,9 +1489,7 @@ export function FollowingPage() {
                                 className="icon-button"
                                 onClick={() => syncOnePlayerPgns(player)}
                                 disabled={
-                                  Boolean(syncingPlayerId) ||
-                                  Boolean(bulkSyncProgress) ||
-                                  Boolean(fideSyncProgress)
+                                  Boolean(syncingPlayerId) || Boolean(bulkSyncProgress) || Boolean(fideSyncProgress)
                                 }
                                 title={
                                   isEs
@@ -1713,25 +1677,17 @@ export function FollowingPage() {
                     savedGame
                   )
                   const playerAcc =
-                    cached && side
-                      ? Math.round(side === 'w' ? cached.whiteAccuracy : cached.blackAccuracy)
-                      : null
+                    cached && side ? Math.round(side === 'w' ? cached.whiteAccuracy : cached.blackAccuracy) : null
                   const eco = cached?.openingEco ?? null
                   const openingTitle = cached?.openingName ?? undefined
-                  const brilliant =
-                    cached && side
-                      ? side === 'w'
-                        ? cached.whiteBrilliant
-                        : cached.blackBrilliant
-                      : 0
+                  const brilliant = cached && side ? (side === 'w' ? cached.whiteBrilliant : cached.blackBrilliant) : 0
                   return (
                     <div className="linked-game-row" key={`${savedGame.id}-${savedGame.linkedPlayerId}`}>
-                      <Link
-                        to={`/analysis?game=${savedGame.id}`}
-                        className="linked-game-row__main"
-                      >
+                      <Link to={`/analysis?game=${savedGame.id}`} className="linked-game-row__main">
                         <div className="game-library__players">
-                          <span className={`game-side-dot ${side === 'b' ? 'game-side-dot--black' : 'game-side-dot--white'}`} />
+                          <span
+                            className={`game-side-dot ${side === 'b' ? 'game-side-dot--black' : 'game-side-dot--white'}`}
+                          />
                           <strong>{savedGame.white}</strong>
                           <span className="vs">vs</span>
                           <strong>{savedGame.black}</strong>
@@ -1831,10 +1787,7 @@ export function FollowingPage() {
             <div className="progress-track progress-track--thick">
               <span
                 style={{
-                  width: `${Math.max(
-                    3,
-                    Math.round((dedupeProgress.done / Math.max(1, dedupeProgress.total)) * 100)
-                  )}%`
+                  width: `${Math.max(3, Math.round((dedupeProgress.done / Math.max(1, dedupeProgress.total)) * 100))}%`
                 }}
               />
             </div>
@@ -1871,9 +1824,7 @@ export function FollowingPage() {
                 disabled={dedupeBusy}
               />
               <span>
-                {isEs
-                  ? 'Buscar FIDE IDs en las partidas antes de fusionar'
-                  : 'Find FIDE IDs in games before merging'}
+                {isEs ? 'Buscar FIDE IDs en las partidas antes de fusionar' : 'Find FIDE IDs in games before merging'}
               </span>
             </label>
             <div className="inline-alert inline-alert--info">

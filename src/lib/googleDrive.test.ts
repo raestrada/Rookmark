@@ -1,16 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import {
-  buildBackupFilename,
-  buildBackupQuery,
-  deleteRookmarkBackup,
-  listRookmarkBackups
-} from './googleDrive'
+import { buildBackupFilename, buildBackupQuery, deleteRookmarkBackup, listRookmarkBackups } from './googleDrive'
 
 describe('google drive backup helpers', () => {
   it('builds a sortable sqlite backup filename', () => {
-    expect(buildBackupFilename(new Date('2026-12-13T18:45:12.123Z'))).toBe(
-      'rookmark-backup-2026-12-13-18-45-12.sqlite'
-    )
+    expect(buildBackupFilename(new Date('2026-12-13T18:45:12.123Z'))).toBe('rookmark-backup-2026-12-13-18-45-12.sqlite')
   })
 
   it('only lists files tagged as Rookmark backups', () => {
@@ -50,10 +43,7 @@ describe('google drive backup helpers', () => {
         )
       })
     )
-    const files = await listRookmarkBackups(
-      { accessToken: 'token', expiresAt: Date.now() + 60_000 },
-      'folder-1'
-    )
+    const files = await listRookmarkBackups({ accessToken: 'token', expiresAt: Date.now() + 60_000 }, 'folder-1')
     expect(files.map((file) => file.id)).toEqual(['b1', 'b2'])
     expect(calls).toHaveLength(2)
     expect(calls[0]).toContain('pageSize=1000')
@@ -70,10 +60,7 @@ describe('google drive backup helpers', () => {
         return new Response(null, { status: 204 })
       })
     )
-    await deleteRookmarkBackup(
-      { accessToken: 'token-123', expiresAt: Date.now() + 60_000 },
-      'file-abc'
-    )
+    await deleteRookmarkBackup({ accessToken: 'token-123', expiresAt: Date.now() + 60_000 }, 'file-abc')
     expect(calls[0]?.url).toContain('/files/file-abc')
     expect(calls[0]?.init?.method).toBe('DELETE')
     expect(new Headers(calls[0]?.init?.headers).get('Authorization')).toBe('Bearer token-123')

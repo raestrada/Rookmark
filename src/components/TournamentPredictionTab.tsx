@@ -226,7 +226,9 @@ export function TournamentPredictionTab({
       setPrediction(next)
       await db.setSetting(predKey, JSON.stringify(next))
       showToast(
-        isEs ? 'Predicción recalculada con los datos locales más recientes.' : 'Prediction refreshed with latest local data.',
+        isEs
+          ? 'Predicción recalculada con los datos locales más recientes.'
+          : 'Prediction refreshed with latest local data.',
         'success'
       )
     } finally {
@@ -376,10 +378,7 @@ export function TournamentPredictionTab({
         }
       ])
       setStreamingText('')
-      showToast(
-        isEs ? 'Pronóstico GM IA guardado en SQLite.' : 'GM AI forecast saved to SQLite.',
-        'success'
-      )
+      showToast(isEs ? 'Pronóstico GM IA guardado en SQLite.' : 'GM AI forecast saved to SQLite.', 'success')
     } catch (err) {
       setTurns(previousTurns)
       if ((err as Error)?.name !== 'AbortError') {
@@ -432,10 +431,7 @@ export function TournamentPredictionTab({
       aiTurns: turns,
       isEs
     })
-    showToast(
-      isEs ? 'Informe HTML completo descargado.' : 'Complete HTML report downloaded.',
-      'success'
-    )
+    showToast(isEs ? 'Informe HTML completo descargado.' : 'Complete HTML report downloaded.', 'success')
   }
 
   const modeLabel = !prediction
@@ -456,7 +452,11 @@ export function TournamentPredictionTab({
     return (
       <div className="empty-state empty-state--compact">
         <TrendingUp size={26} />
-        <p>{isEs ? 'Se necesitan al menos 2 jugadores para simular el torneo.' : 'At least 2 players are needed to simulate the tournament.'}</p>
+        <p>
+          {isEs
+            ? 'Se necesitan al menos 2 jugadores para simular el torneo.'
+            : 'At least 2 players are needed to simulate the tournament.'}
+        </p>
       </div>
     )
   }
@@ -468,17 +468,18 @@ export function TournamentPredictionTab({
         <div className="coach-card__head">
           <div>
             <h3>
-              <TrendingUp size={17} /> {isEs ? 'Predicción del torneo (FIDE + Stockfish + Seguidas)' : 'Tournament Prediction (FIDE + Stockfish + Followed)'}
+              <TrendingUp size={17} />{' '}
+              {isEs
+                ? 'Predicción del torneo (FIDE + Stockfish + Seguidas)'
+                : 'Tournament Prediction (FIDE + Stockfish + Followed)'}
             </h3>
             {prediction ? (
               <p className="muted chart-sub">
-                <span className="soft-badge">{modeLabel}</span> ·{' '}
-                {isEs ? 'Ritmo' : 'Pace'}: <strong>{prediction.timeControl.toUpperCase()}</strong> ·{' '}
-                {prediction.iterations} {isEs ? 'simulaciones suizas' : 'Swiss sims'} ·{' '}
-                {isEs ? 'Actualizado' : 'Updated'}: {formatDate(prediction.generatedAt, locale)}
-                {prediction.fideRefreshedCount > 0
-                  ? ` · ${prediction.fideRefreshedCount} FIDE`
-                  : ''}
+                <span className="soft-badge">{modeLabel}</span> · {isEs ? 'Ritmo' : 'Pace'}:{' '}
+                <strong>{prediction.timeControl.toUpperCase()}</strong> · {prediction.iterations}{' '}
+                {isEs ? 'simulaciones suizas' : 'Swiss sims'} · {isEs ? 'Actualizado' : 'Updated'}:{' '}
+                {formatDate(prediction.generatedAt, locale)}
+                {prediction.fideRefreshedCount > 0 ? ` · ${prediction.fideRefreshedCount} FIDE` : ''}
               </p>
             ) : null}
           </div>
@@ -510,7 +511,11 @@ export function TournamentPredictionTab({
                 type="button"
                 className="button button--outline button--sm"
                 onClick={handleDownloadFullReport}
-                title={isEs ? 'Descargar informe HTML bonito con todas las sub-pestañas' : 'Download full structured HTML report with all sub-tabs'}
+                title={
+                  isEs
+                    ? 'Descargar informe HTML bonito con todas las sub-pestañas'
+                    : 'Download full structured HTML report with all sub-tabs'
+                }
               >
                 <Download size={14} /> {isEs ? 'Informe completo HTML' : 'Full HTML report'}
               </button>
@@ -578,7 +583,7 @@ export function TournamentPredictionTab({
           </button>
         </div>
 
-        {(simBusy || fideBusy || scenarioBusy) ? (
+        {simBusy || fideBusy || scenarioBusy ? (
           <div className="pred-sim-progress" role="status" aria-live="polite">
             {fideBusy && fideProgress && !simProgress ? (
               <>
@@ -605,11 +610,11 @@ export function TournamentPredictionTab({
                 <div className="pred-sim-progress__head">
                   <span className="pred-sim-progress__stage">
                     <LoaderCircle size={14} className="spin" />
-                    {isEs ? '🎲 Simulando un torneo suizo completo ronda por ronda…' : '🎲 Simulating a full Swiss tournament round by round…'}
+                    {isEs
+                      ? '🎲 Simulando un torneo suizo completo ronda por ronda…'
+                      : '🎲 Simulating a full Swiss tournament round by round…'}
                   </span>
-                  <span className="pred-sim-progress__count">
-                    {isEs ? 'En curso…' : 'Running…'}
-                  </span>
+                  <span className="pred-sim-progress__count">{isEs ? 'En curso…' : 'Running…'}</span>
                 </div>
                 <div className="pred-sim-progress__track">
                   <div className="pred-sim-progress__fill" style={{ width: '65%' }} />
@@ -663,11 +668,11 @@ export function TournamentPredictionTab({
                 <div className="pred-sim-progress__head">
                   <span className="pred-sim-progress__stage">
                     <LoaderCircle size={14} className="spin" />
-                    {isEs ? '♟️ Preparando perfiles FIDE, Stockfish, recencia y H2H…' : '♟️ Preparing FIDE, Stockfish, recency & H2H profiles…'}
+                    {isEs
+                      ? '♟️ Preparando perfiles FIDE, Stockfish, recencia y H2H…'
+                      : '♟️ Preparing FIDE, Stockfish, recency & H2H profiles…'}
                   </span>
-                  <span className="pred-sim-progress__count">
-                    {isEs ? 'Iniciando…' : 'Starting…'}
-                  </span>
+                  <span className="pred-sim-progress__count">{isEs ? 'Iniciando…' : 'Starting…'}</span>
                 </div>
                 <div className="pred-sim-progress__track">
                   <div className="pred-sim-progress__fill" style={{ width: '8%' }} />
@@ -731,7 +736,10 @@ export function TournamentPredictionTab({
           {prediction.followedSummary.length > 0 ? (
             <div className="pred-followed-block">
               <span className="filter-label">
-                <Heart size={12} /> {isEs ? `Pronóstico para tus seguidas (${prediction.followedSummary.length})` : `Outlook for your followed players (${prediction.followedSummary.length})`}
+                <Heart size={12} />{' '}
+                {isEs
+                  ? `Pronóstico para tus seguidas (${prediction.followedSummary.length})`
+                  : `Outlook for your followed players (${prediction.followedSummary.length})`}
               </span>
               <div className="pred-followed-grid">
                 {prediction.followedSummary.map((row) => {
@@ -806,7 +814,9 @@ export function TournamentPredictionTab({
             <div>
               <h3>
                 <Dices size={17} />{' '}
-                {isEs ? 'Simulación de torneo completo (puntos proyectados)' : 'Full-Tournament Simulation (projected points)'}
+                {isEs
+                  ? 'Simulación de torneo completo (puntos proyectados)'
+                  : 'Full-Tournament Simulation (projected points)'}
               </h3>
               <p className="muted chart-sub">
                 {isEs
@@ -870,20 +880,21 @@ export function TournamentPredictionTab({
                   return (
                     <tr
                       key={row.playerId}
-                      className={cx(
-                        row.isFollowed && 'is-followed-row',
-                        row.isPrimaryFavorite && 'is-primary-row'
-                      )}
+                      className={cx(row.isFollowed && 'is-followed-row', row.isPrimaryFavorite && 'is-primary-row')}
                       onClick={() => rawPlayer && onSelectPlayer(rawPlayer)}
                       style={{ cursor: rawPlayer ? 'pointer' : undefined }}
                     >
                       <td>
-                        <strong>{row.rank <= 3 ? (row.rank === 1 ? '🥇 1' : row.rank === 2 ? '🥈 2' : '🥉 3') : row.rank}</strong>
+                        <strong>
+                          {row.rank <= 3 ? (row.rank === 1 ? '🥇 1' : row.rank === 2 ? '🥈 2' : '🥉 3') : row.rank}
+                        </strong>
                       </td>
                       <td className="align-left">
                         <div className="pred-player-cell">
                           {row.isPrimaryFavorite ? <Star size={12} fill="currentColor" className="pred-star" /> : null}
-                          {!row.isPrimaryFavorite && row.isFollowed ? <Heart size={12} fill="currentColor" className="pred-heart" /> : null}
+                          {!row.isPrimaryFavorite && row.isFollowed ? (
+                            <Heart size={12} fill="currentColor" className="pred-heart" />
+                          ) : null}
                           {row.title ? <span className="title-badge">{row.title}</span> : null}
                           <strong>{row.name}</strong>
                           {row.federation ? (
@@ -921,153 +932,150 @@ export function TournamentPredictionTab({
 
       {/* SUB-TAB 2: GM AI Tournament Analyst Section */}
       {subTab === 'ai' ? (
-      <section className="coach-card pred-ai-card">
-        <div className="coach-card__head">
-          <div>
-            <h3>
-              <Sparkles size={17} /> {isEs ? 'Pronóstico Analítico GM IA' : 'GM AI Analytical Forecast'}
-            </h3>
-            <p className="muted chart-sub">
-              {isEs
-                ? 'Cruza la simulación Monte Carlo con perfiles FIDE, precisión Stockfish, arquetipos, historial y duelos H2H de tus seguidas.'
-                : 'Combines the Monte Carlo simulation with FIDE profiles, Stockfish accuracy, archetypes, history, and H2H records.'}
-            </p>
-          </div>
-          <div className="pred-header-card__actions">
-            {turns.length > 0 && !aiBusy ? (
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => persistTurns([])}
-                title={isEs ? 'Limpiar pronóstico IA' : 'Clear AI forecast'}
-              >
-                <Trash2 size={15} />
-              </button>
-            ) : null}
-            {aiBusy ? (
-              <button
-                type="button"
-                className="button button--outline button--sm"
-                onClick={() => abortRef.current?.abort()}
-              >
-                <Square size={13} /> {isEs ? 'Detener' : 'Stop'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="button button--primary button--sm"
-                onClick={() => sendAiForecast('', true)}
-                disabled={!prediction}
-              >
-                <Sparkles size={14} />
-                {turns.length > 0
-                  ? isEs
-                    ? 'Refrescar pronóstico IA'
-                    : 'Refresh AI forecast'
-                  : isEs
-                    ? 'Generar pronóstico GM IA'
-                    : 'Generate GM AI forecast'}
-              </button>
-            )}
-          </div>
-        </div>
-
-        <AiStatusStrip
-          apiKey={apiKey}
-          onApiKeyChange={setApiKey}
-          model={model}
-          onModelChange={setModel}
-          disabled={aiBusy}
-          forceOpen={showKeyConfig}
-          onForceOpenChange={setShowKeyConfig}
-        />
-
-        {toolStatus ? (
-          <p className="ai-tool-status" role="status">
-            <LoaderCircle size={14} className="spin" /> {toolStatus}
-          </p>
-        ) : null}
-
-        {turns.length > 0 || streamingText ? (
-          <div className="ai-thread">
-            {turns.map((turn) =>
-              turn.role === 'user' ? (
-                <div className="ai-user-bubble" key={turn.id}>
-                  <span>{turn.userText}</span>
-                </div>
-              ) : (
-                <div className="ai-assistant-block" key={turn.id}>
-                  {turn.model ? (
-                    <div className="ai-model-badge">
-                      <Sparkles size={12} />
-                      <span>
-                        {isEs ? 'Generado con' : 'Generated with'} <strong>{turn.model}</strong>
-                      </span>
-                    </div>
-                  ) : null}
-                  <div
-                    className="ai-html-report"
-                    dangerouslySetInnerHTML={{ __html: turn.html ?? '' }}
-                  />
-                </div>
-              )
-            )}
-
-            {streamingText ? (
-              <div
-                className="ai-html-report is-streaming"
-                dangerouslySetInnerHTML={{ __html: parseAiCoachOutput(streamingText).html }}
-              />
-            ) : null}
-
-            {!aiBusy && latestSuggestions.length > 0 ? (
-              <div className="ai-suggestions">
-                <span className="filter-label">
-                  {isEs ? 'Escenarios sugeridos para explorar' : 'Suggested scenarios to explore'}
-                </span>
-                <div className="ai-suggestions__list">
-                  {latestSuggestions.map((sug) => (
-                    <button
-                      key={sug}
-                      type="button"
-                      className="preset-chip"
-                      onClick={() => sendAiForecast(sug, false)}
-                    >
-                      {sug}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {!aiBusy && turns.length > 0 ? (
-              <form
-                className="ai-chat-form"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (!question.trim()) return
-                  const q = question.trim()
-                  setQuestion('')
-                  void sendAiForecast(q, false)
-                }}
-              >
-                <input
-                  value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  placeholder={
-                    isEs
-                      ? 'Pregunta un escenario al GM (ej. "¿Cuántos puntos necesita la jugadora para podio?")…'
-                      : 'Ask a scenario question (e.g. "How many points are needed for top 3?")…'
-                  }
-                />
-                <button type="submit" className="button button--primary button--sm" disabled={!question.trim()}>
-                  <Send size={14} /> {isEs ? 'Enviar' : 'Send'}
+        <section className="coach-card pred-ai-card">
+          <div className="coach-card__head">
+            <div>
+              <h3>
+                <Sparkles size={17} /> {isEs ? 'Pronóstico Analítico GM IA' : 'GM AI Analytical Forecast'}
+              </h3>
+              <p className="muted chart-sub">
+                {isEs
+                  ? 'Cruza la simulación Monte Carlo con perfiles FIDE, precisión Stockfish, arquetipos, historial y duelos H2H de tus seguidas.'
+                  : 'Combines the Monte Carlo simulation with FIDE profiles, Stockfish accuracy, archetypes, history, and H2H records.'}
+              </p>
+            </div>
+            <div className="pred-header-card__actions">
+              {turns.length > 0 && !aiBusy ? (
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => persistTurns([])}
+                  title={isEs ? 'Limpiar pronóstico IA' : 'Clear AI forecast'}
+                >
+                  <Trash2 size={15} />
                 </button>
-              </form>
-            ) : null}
+              ) : null}
+              {aiBusy ? (
+                <button
+                  type="button"
+                  className="button button--outline button--sm"
+                  onClick={() => abortRef.current?.abort()}
+                >
+                  <Square size={13} /> {isEs ? 'Detener' : 'Stop'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button button--primary button--sm"
+                  onClick={() => sendAiForecast('', true)}
+                  disabled={!prediction}
+                >
+                  <Sparkles size={14} />
+                  {turns.length > 0
+                    ? isEs
+                      ? 'Refrescar pronóstico IA'
+                      : 'Refresh AI forecast'
+                    : isEs
+                      ? 'Generar pronóstico GM IA'
+                      : 'Generate GM AI forecast'}
+                </button>
+              )}
+            </div>
           </div>
-        ) : null}
-      </section>
+
+          <AiStatusStrip
+            apiKey={apiKey}
+            onApiKeyChange={setApiKey}
+            model={model}
+            onModelChange={setModel}
+            disabled={aiBusy}
+            forceOpen={showKeyConfig}
+            onForceOpenChange={setShowKeyConfig}
+          />
+
+          {toolStatus ? (
+            <p className="ai-tool-status" role="status">
+              <LoaderCircle size={14} className="spin" /> {toolStatus}
+            </p>
+          ) : null}
+
+          {turns.length > 0 || streamingText ? (
+            <div className="ai-thread">
+              {turns.map((turn) =>
+                turn.role === 'user' ? (
+                  <div className="ai-user-bubble" key={turn.id}>
+                    <span>{turn.userText}</span>
+                  </div>
+                ) : (
+                  <div className="ai-assistant-block" key={turn.id}>
+                    {turn.model ? (
+                      <div className="ai-model-badge">
+                        <Sparkles size={12} />
+                        <span>
+                          {isEs ? 'Generado con' : 'Generated with'} <strong>{turn.model}</strong>
+                        </span>
+                      </div>
+                    ) : null}
+                    <div className="ai-html-report" dangerouslySetInnerHTML={{ __html: turn.html ?? '' }} />
+                  </div>
+                )
+              )}
+
+              {streamingText ? (
+                <div
+                  className="ai-html-report is-streaming"
+                  dangerouslySetInnerHTML={{ __html: parseAiCoachOutput(streamingText).html }}
+                />
+              ) : null}
+
+              {!aiBusy && latestSuggestions.length > 0 ? (
+                <div className="ai-suggestions">
+                  <span className="filter-label">
+                    {isEs ? 'Escenarios sugeridos para explorar' : 'Suggested scenarios to explore'}
+                  </span>
+                  <div className="ai-suggestions__list">
+                    {latestSuggestions.map((sug) => (
+                      <button
+                        key={sug}
+                        type="button"
+                        className="preset-chip"
+                        onClick={() => sendAiForecast(sug, false)}
+                      >
+                        {sug}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {!aiBusy && turns.length > 0 ? (
+                <form
+                  className="ai-chat-form"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (!question.trim()) return
+                    const q = question.trim()
+                    setQuestion('')
+                    void sendAiForecast(q, false)
+                  }}
+                >
+                  <input
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    placeholder={
+                      isEs
+                        ? 'Pregunta un escenario al GM (ej. "¿Cuántos puntos necesita la jugadora para podio?")…'
+                        : 'Ask a scenario question (e.g. "How many points are needed for top 3?")…'
+                    }
+                  />
+                  <button type="submit" className="button button--primary button--sm" disabled={!question.trim()}>
+                    <Send size={14} /> {isEs ? 'Enviar' : 'Send'}
+                  </button>
+                </form>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
       ) : null}
 
       {/* SUB-TAB 3: Full Probability Standings Table */}
@@ -1130,10 +1138,7 @@ export function TournamentPredictionTab({
                   return (
                     <tr
                       key={row.playerId}
-                      className={cx(
-                        row.isFollowed && 'is-followed-row',
-                        row.isPrimaryFavorite && 'is-primary-row'
-                      )}
+                      className={cx(row.isFollowed && 'is-followed-row', row.isPrimaryFavorite && 'is-primary-row')}
                       onClick={() => rawPlayer && onSelectPlayer(rawPlayer)}
                       style={{ cursor: rawPlayer ? 'pointer' : undefined }}
                     >
@@ -1143,7 +1148,9 @@ export function TournamentPredictionTab({
                       <td className="align-left">
                         <div className="pred-player-cell">
                           {row.isPrimaryFavorite ? <Star size={12} fill="currentColor" className="pred-star" /> : null}
-                          {!row.isPrimaryFavorite && row.isFollowed ? <Heart size={12} fill="currentColor" className="pred-heart" /> : null}
+                          {!row.isPrimaryFavorite && row.isFollowed ? (
+                            <Heart size={12} fill="currentColor" className="pred-heart" />
+                          ) : null}
                           {row.title ? <span className="title-badge">{row.title}</span> : null}
                           <strong>{row.name}</strong>
                           {row.federation ? (
@@ -1212,7 +1219,12 @@ export function TournamentPredictionTab({
       >
         <div className="pred-math-modal">
           <div className="pred-math-card">
-            <h4>1. {isEs ? 'Elo Real Bayesiano + Calibración OLS (Stockfish → FIDE)' : 'Bayesian True Elo + OLS Calibration (Stockfish → FIDE)'}</h4>
+            <h4>
+              1.{' '}
+              {isEs
+                ? 'Elo Real Bayesiano + Calibración OLS (Stockfish → FIDE)'
+                : 'Bayesian True Elo + OLS Calibration (Stockfish → FIDE)'}
+            </h4>
             <p>
               {isEs
                 ? 'Combina el Elo FIDE del ritmo del torneo (Clásico, Rápido o Blitz) con la performance reciente y el Elo estimado por Stockfish (ACPL). Como Stockfish suele puntuar +250 a +350 Elo por encima del FIDE infantil, una regresión lineal (OLS) sobre las jugadoras con ambos datos calibra Stockfish a la escala FIDE real. Además, los pesos escalan por tamaño de muestra (0% con ≤2 PGNs) y las jugadoras sin Elo quedan ancladas al nivel del cuadro para evitar sobreestimaciones.'
@@ -1232,7 +1244,12 @@ export function TournamentPredictionTab({
             </p>
           </div>
           <div className="pred-math-card">
-            <h4>3. {isEs ? 'Modelo Ternario de Davidson (1970) + Ventaja de Blancas (+35 Elo)' : 'Davidson (1970) Ternary Model + White Advantage (+35 Elo)'}</h4>
+            <h4>
+              3.{' '}
+              {isEs
+                ? 'Modelo Ternario de Davidson (1970) + Ventaja de Blancas (+35 Elo)'
+                : 'Davidson (1970) Ternary Model + White Advantage (+35 Elo)'}
+            </h4>
             <p>
               {isEs
                 ? 'Cada partida individual calcula P(Blancas), P(Tablas) y P(Negras) según el modelo de Bradley-Terry-Davidson con +35 Elo para Blancas. La tasa de tablas escala con el Elo medio (baja en juveniles, más alta en élite) y cae naturalmente cuando hay diferencia de nivel.'
@@ -1240,7 +1257,10 @@ export function TournamentPredictionTab({
             </p>
           </div>
           <div className="pred-math-card">
-            <h4>4. {isEs ? 'Micro-factores de Estilo y Duelos Directos (H2H)' : 'Zero-Sum Style Micro-Factors & Direct H2H'}</h4>
+            <h4>
+              4.{' '}
+              {isEs ? 'Micro-factores de Estilo y Duelos Directos (H2H)' : 'Zero-Sum Style Micro-Factors & Direct H2H'}
+            </h4>
             <p>
               {isEs
                 ? 'Sin regalar Elo medio, se ajustan: (a) asimetría Blancas vs. Negras (±20 Elo suma cero), (b) propensión individual a tablas según agresividad vs. profilaxis, (c) volatilidad extra por tasa de blunders y (d) ventaja psicológica H2H (±35 Elo) si ya se enfrentaron antes.'
@@ -1248,7 +1268,12 @@ export function TournamentPredictionTab({
             </p>
           </div>
           <div className="pred-math-card">
-            <h4>5. {isEs ? 'Suizo Holandés FIDE, Buchholz Cut-1 y Monte Carlo vs. Escenario Real' : 'Dutch Swiss, Buchholz Cut-1 & Monte Carlo vs. Single Scenario'}</h4>
+            <h4>
+              5.{' '}
+              {isEs
+                ? 'Suizo Holandés FIDE, Buchholz Cut-1 y Monte Carlo vs. Escenario Real'
+                : 'Dutch Swiss, Buchholz Cut-1 & Monte Carlo vs. Single Scenario'}
+            </h4>
             <p>
               {isEs
                 ? 'Simula entre 2,000 y 3,000 torneos completos emparejando por grupos de puntos (mitad superior vs. mitad inferior, con balanceo de colores y Ronda 1 real bloqueada si ya fue calculada) y desempata por Buchholz Cut-1 → Buchholz → Sonneborn-Berger. Las probabilidades resumen las 3,000 corridas; la sub-pestaña "Escenario simulado" muestra una corrida proyectada con puntajes y batacazos.'

@@ -37,12 +37,52 @@ function profile(overrides: Partial<PlayerCoachingProfile> = {}): PlayerCoaching
     style: { tactical: 73, positional: 82, aggressiveness: 49, prophylaxis: 76, endgame: 83 },
     archetype: null,
     repertoireWhite: [
-      { eco: 'C50', name: 'Italian Game', family: 'open', games: 4, wins: 2, draws: 0, losses: 2, scorePercent: 50, avgAccuracy: 85 },
-      { eco: 'C10', name: 'French Defense', family: 'semi-open', games: 3, wins: 1, draws: 0, losses: 2, scorePercent: 33, avgAccuracy: 78 }
+      {
+        eco: 'C50',
+        name: 'Italian Game',
+        family: 'open',
+        games: 4,
+        wins: 2,
+        draws: 0,
+        losses: 2,
+        scorePercent: 50,
+        avgAccuracy: 85
+      },
+      {
+        eco: 'C10',
+        name: 'French Defense',
+        family: 'semi-open',
+        games: 3,
+        wins: 1,
+        draws: 0,
+        losses: 2,
+        scorePercent: 33,
+        avgAccuracy: 78
+      }
     ],
     repertoireBlack: [
-      { eco: 'D04', name: "Queen's Pawn Game", family: 'closed', games: 3, wins: 1, draws: 1, losses: 1, scorePercent: 50, avgAccuracy: 80 },
-      { eco: 'C50', name: 'Italian Game', family: 'open', games: 2, wins: 1, draws: 0, losses: 1, scorePercent: 50, avgAccuracy: 81 }
+      {
+        eco: 'D04',
+        name: "Queen's Pawn Game",
+        family: 'closed',
+        games: 3,
+        wins: 1,
+        draws: 1,
+        losses: 1,
+        scorePercent: 50,
+        avgAccuracy: 80
+      },
+      {
+        eco: 'C50',
+        name: 'Italian Game',
+        family: 'open',
+        games: 2,
+        wins: 1,
+        draws: 0,
+        losses: 1,
+        scorePercent: 50,
+        avgAccuracy: 81
+      }
     ],
     games: [],
     ...overrides

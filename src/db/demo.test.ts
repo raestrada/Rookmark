@@ -41,11 +41,7 @@ describe('seedDemoData', () => {
     expect(tournaments.every((t) => t.isDemo)).toBe(true)
 
     const following = db.listFollowing()
-    expect(following.map((p) => p.name).sort()).toEqual([
-      'Anika Sharma',
-      'Lucía Valdés',
-      'Mateus Ferreira'
-    ])
+    expect(following.map((p) => p.name).sort()).toEqual(['Anika Sharma', 'Lucía Valdés', 'Mateus Ferreira'])
 
     for (const player of following) {
       const gameIds = Array.from(db.gameIdsForPlayer(player.id))

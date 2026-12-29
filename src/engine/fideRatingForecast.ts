@@ -32,13 +32,7 @@ export interface FideRatingGame {
   estimatedFromTournament: boolean
 }
 
-export type FideForecastStatus =
-  | 'rated'
-  | 'no-games'
-  | 'no-rating'
-  | 'needs-more-games'
-  | 'new-rating'
-  | 'below-floor'
+export type FideForecastStatus = 'rated' | 'no-games' | 'no-rating' | 'needs-more-games' | 'new-rating' | 'below-floor'
 
 export interface FideModalityForecast {
   modality: FideRatingModality
@@ -140,8 +134,7 @@ function prepareGames(
   const playerNormalized = normalizeName(player.name)
   const windowStart = new Date(now.getFullYear(), now.getMonth() - 26, 1)
   const windowEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999)
-  const inWindow = (date: Date | null): date is Date =>
-    Boolean(date && date >= windowStart && date <= windowEnd)
+  const inWindow = (date: Date | null): date is Date => Boolean(date && date >= windowStart && date <= windowEnd)
   const games: FideRatingGame[] = []
   const tournamentsWithPairings = new Set<string>()
 
@@ -159,9 +152,7 @@ function prepareGames(
     tournamentsWithPairings.add(tournament.id)
     const score = scoreFromResult(pairing.result, side)
     if (score === null) continue
-    const opponentRating = positiveRating(
-      side === 'white' ? pairing.blackRating : pairing.whiteRating
-    )
+    const opponentRating = positiveRating(side === 'white' ? pairing.blackRating : pairing.whiteRating)
     if (opponentRating === null) continue
     games.push({
       tournamentId: tournament.id,
@@ -183,8 +174,8 @@ function prepareGames(
     const points = tournament.points
     if (points === null || points < 0) continue
     const rounds = tournament.isFinal
-      ? tournament.totalRounds ?? tournament.currentRound ?? null
-      : tournament.currentRound ?? tournament.totalRounds ?? null
+      ? (tournament.totalRounds ?? tournament.currentRound ?? null)
+      : (tournament.currentRound ?? tournament.totalRounds ?? null)
     if (rounds === null || rounds <= 0) continue
     if (!tournament.performance || tournament.performance <= 0) continue
     const scoreRatio = Math.min(1, Math.max(0, points / rounds))
@@ -227,9 +218,7 @@ function computeRatedForecast(
   now: Date,
   birthYear: number | null | undefined
 ): FideModalityForecast {
-  const monthGames = games.filter(
-    (game) => game.modality === modality && sameMonth(game.date, now)
-  )
+  const monthGames = games.filter((game) => game.modality === modality && sameMonth(game.date, now))
   const summary = summarizeGames(monthGames)
   const base = {
     modality,
@@ -314,9 +303,7 @@ function computeUnratedForecast(
   games: FideRatingGame[],
   now: Date
 ): FideModalityForecast {
-  const monthGames = games.filter(
-    (game) => game.modality === modality && sameMonth(game.date, now)
-  )
+  const monthGames = games.filter((game) => game.modality === modality && sameMonth(game.date, now))
   const pooled = games.filter((game) => game.modality === modality)
   const monthSummary = summarizeGames(monthGames)
   const tournaments = new Map<string, { date: Date; games: FideRatingGame[] }>()
@@ -460,8 +447,7 @@ export function estimateNextMonthFideRating(input: {
     hasAnyGames: games.length > 0,
     usedTournamentEstimates: games.some(
       (game) =>
-        game.estimatedFromTournament &&
-        (sameMonth(game.date, now) || forecasts[game.modality].startRating === null)
+        game.estimatedFromTournament && (sameMonth(game.date, now) || forecasts[game.modality].startRating === null)
     )
   }
 }

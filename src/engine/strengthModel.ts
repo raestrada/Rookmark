@@ -291,8 +291,7 @@ export function estimateTemporalStrength(input: TemporalStrengthInput): Temporal
   const birthYear = input.birthYear ?? input.fideProfile?.birthYear ?? null
   const age = ageAtReference(birthYear, refMs)
   const isYouth = age !== null && age <= 18
-  const q =
-    age === null ? 135 : age <= 18 ? 185 : age <= 24 ? 135 : age >= 55 ? 120 : 110
+  const q = age === null ? 135 : age <= 18 ? 185 : age <= 24 ? 135 : age >= 55 ? 120 : 110
 
   const rawObs: RawObservation[] = []
   const sfSamples: StockfishGameSample[] = []
@@ -505,8 +504,7 @@ export function estimateTemporalStrength(input: TemporalStrengthInput): Temporal
         const snrShrink = (z * z) / (z * z + 0.6 * 0.6)
         const shrunk = rawSlope * spanShrink * snrShrink
         trendEloPerYear = clamp(round5(shrunk), -350, 350)
-        trendDirection =
-          trendEloPerYear >= 35 ? 'rising' : trendEloPerYear <= -35 ? 'falling' : 'stable'
+        trendDirection = trendEloPerYear >= 35 ? 'rising' : trendEloPerYear <= -35 ? 'falling' : 'stable'
       }
     }
   }

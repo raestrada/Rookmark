@@ -140,7 +140,12 @@ export function davidsonOutcomeProbs(
  * so recent growth in youth players weighs significantly more than 1-2 year old tournaments.
  */
 export function computeRecencyWeightedPerformance(
-  history: Array<{ performance: number | null; dateText: string | null; isFinal?: boolean; currentRound?: number | null }>,
+  history: Array<{
+    performance: number | null
+    dateText: string | null
+    isFinal?: boolean
+    currentRound?: number | null
+  }>,
   referenceDateMs = Date.now()
 ): { performance: number | null; count: number } {
   let wSum = 0
@@ -171,9 +176,7 @@ export function computeRecencyWeightedPerformance(
  * Fit an empirical linear calibration mapping Stockfish ACPL Elo onto the FIDE Elo scale
  * using players who have both ratings. Prevents systematic +250..+350 Elo bias on followed players.
  */
-export function buildStockfishCalibrator(
-  pairs: Array<{ fide: number; sf: number }>
-): (rawSf: number) => number {
+export function buildStockfishCalibrator(pairs: Array<{ fide: number; sf: number }>): (rawSf: number) => number {
   if (pairs.length >= 4) {
     const n = pairs.length
     let sumX = 0
@@ -247,7 +250,7 @@ export function estimateBayesianEffectiveElo(params: {
       perfWeight = 0.18
       perfMaxDelta = 200
     } else {
-      perfWeight = 0.10
+      perfWeight = 0.1
       perfMaxDelta = 140
     }
   }
@@ -274,7 +277,7 @@ export function estimateBayesianEffectiveElo(params: {
       ? sfWeight >= 0.14
         ? 90
         : 105
-      : sfWeight >= 0.14 && perfWeight >= 0.10
+      : sfWeight >= 0.14 && perfWeight >= 0.1
         ? 46
         : sfWeight > 0 || perfWeight > 0
           ? 58
@@ -410,7 +413,21 @@ function simulateSingleIteration(
 ): SimulatedTournamentScenario | null {
   const n = players.length
   const s = scratch ?? createSimScratch(n)
-  const { formElo, pts, colorDiff, wins, draws, losses, paired, buchholzCut1, buchholzFull, sb, oppIds, gameResults, order } = s
+  const {
+    formElo,
+    pts,
+    colorDiff,
+    wins,
+    draws,
+    losses,
+    paired,
+    buchholzCut1,
+    buchholzFull,
+    sb,
+    oppIds,
+    gameResults,
+    order
+  } = s
   if (scratch) {
     colorDiff.fill(0)
     wins.fill(0)
@@ -731,8 +748,7 @@ export function runSwissMonteCarlo(params: {
     seed = Date.now()
   } = params
 
-  const remainingRounds =
-    mode === 'live' ? Math.max(1, totalRounds - completedRounds) : Math.max(1, totalRounds)
+  const remainingRounds = mode === 'live' ? Math.max(1, totalRounds - completedRounds) : Math.max(1, totalRounds)
   const n = players.length
   const rand = mulberry32(seed)
   const acc = createAccumulators(n)
@@ -799,8 +815,7 @@ export async function runSwissMonteCarloAsync(params: {
     onProgress
   } = params
 
-  const remainingRounds =
-    mode === 'live' ? Math.max(1, totalRounds - completedRounds) : Math.max(1, totalRounds)
+  const remainingRounds = mode === 'live' ? Math.max(1, totalRounds - completedRounds) : Math.max(1, totalRounds)
   const n = players.length
   const rand = mulberry32(seed)
   const acc = createAccumulators(n)
@@ -811,7 +826,7 @@ export async function runSwissMonteCarloAsync(params: {
 
   if (n > 0) {
     let lastProgressAt = 0
-    for (let done = 0; done < iterations; ) {
+    for (let done = 0; done < iterations;) {
       const end = Math.min(iterations, done + subBatch)
       for (let iter = done; iter < end; iter += 1) {
         const captured = simulateSingleIteration(
@@ -902,10 +917,10 @@ function preparePredictionInputs(
     const fide = fideMap.get(p.id) ?? null
     const r =
       (timeControl === 'rapid'
-        ? fide?.rapid ?? fide?.standard
+        ? (fide?.rapid ?? fide?.standard)
         : timeControl === 'blitz'
-          ? fide?.blitz ?? fide?.standard
-          : fide?.standard ?? fide?.rapid) ??
+          ? (fide?.blitz ?? fide?.standard)
+          : (fide?.standard ?? fide?.rapid)) ??
       p.fideRating ??
       p.ratingUsed ??
       p.nationalRating
@@ -919,14 +934,14 @@ function preparePredictionInputs(
     const fide = fideMap.get(p.id) ?? null
     const fideElo = fide
       ? timeControl === 'rapid'
-        ? fide.rapid ?? fide.standard ?? fide.blitz ?? null
+        ? (fide.rapid ?? fide.standard ?? fide.blitz ?? null)
         : timeControl === 'blitz'
-          ? fide.blitz ?? fide.rapid ?? fide.standard ?? null
-          : fide.standard ?? fide.rapid ?? fide.blitz ?? null
+          ? (fide.blitz ?? fide.rapid ?? fide.standard ?? null)
+          : (fide.standard ?? fide.rapid ?? fide.blitz ?? null)
       : p.fideRating && p.fideRating > 0
         ? p.fideRating
         : null
-    const seedElo = p.ratingUsed && p.ratingUsed > 0 ? p.ratingUsed : p.fideRating ?? p.nationalRating ?? null
+    const seedElo = p.ratingUsed && p.ratingUsed > 0 ? p.ratingUsed : (p.fideRating ?? p.nationalRating ?? null)
     const primaryAnchor = fideElo ?? seedElo
 
     let rawStockfishElo: number | null = null
@@ -1189,10 +1204,10 @@ async function preparePredictionInputsAsync(
     const fide = fideMap.get(p.id) ?? null
     const r =
       (timeControl === 'rapid'
-        ? fide?.rapid ?? fide?.standard
+        ? (fide?.rapid ?? fide?.standard)
         : timeControl === 'blitz'
-          ? fide?.blitz ?? fide?.standard
-          : fide?.standard ?? fide?.rapid) ??
+          ? (fide?.blitz ?? fide?.standard)
+          : (fide?.standard ?? fide?.rapid)) ??
       p.fideRating ??
       p.ratingUsed ??
       p.nationalRating
@@ -1221,14 +1236,14 @@ async function preparePredictionInputsAsync(
     const fide = fideMap.get(p.id) ?? null
     const fideElo = fide
       ? timeControl === 'rapid'
-        ? fide.rapid ?? fide.standard ?? fide.blitz ?? null
+        ? (fide.rapid ?? fide.standard ?? fide.blitz ?? null)
         : timeControl === 'blitz'
-          ? fide.blitz ?? fide.rapid ?? fide.standard ?? null
-          : fide.standard ?? fide.rapid ?? fide.blitz ?? null
+          ? (fide.blitz ?? fide.rapid ?? fide.standard ?? null)
+          : (fide.standard ?? fide.rapid ?? fide.blitz ?? null)
       : p.fideRating && p.fideRating > 0
         ? p.fideRating
         : null
-    const seedElo = p.ratingUsed && p.ratingUsed > 0 ? p.ratingUsed : p.fideRating ?? p.nationalRating ?? null
+    const seedElo = p.ratingUsed && p.ratingUsed > 0 ? p.ratingUsed : (p.fideRating ?? p.nationalRating ?? null)
     const primaryAnchor = fideElo ?? seedElo
 
     let rawStockfishElo: number | null = null

@@ -1,12 +1,7 @@
 import type { FollowedPlayer, Game, GamePhase, MoveAnalysis } from '../types'
 import type { FullGameAnalysis } from './analysis'
 import { detectPlayerSide } from './playerProfile'
-import {
-  isPuzzleDue,
-  updateSrsEntry,
-  type SrsProgressEntry,
-  type SrsProgressMap
-} from './mistakeTrainer'
+import { isPuzzleDue, updateSrsEntry, type SrsProgressEntry, type SrsProgressMap } from './mistakeTrainer'
 
 export type ExerciseCategory = 'opening' | 'middlegame' | 'endgame'
 export type ExerciseKind = 'weakness' | 'strength'
@@ -249,10 +244,7 @@ export function extractExercises(
 
     weaknesses.sort((a, b) => b.winPercentDrop - a.winPercentDrop || b.difficulty - a.difficulty)
     strengths.sort(
-      (a, b) =>
-        strengthRank(b) - strengthRank(a) ||
-        b.difficulty - a.difficulty ||
-        a.moveNumber - b.moveNumber
+      (a, b) => strengthRank(b) - strengthRank(a) || b.difficulty - a.difficulty || a.moveNumber - b.moveNumber
     )
     exercises.push(...weaknesses.slice(0, maxWeaknessesPerGame))
     exercises.push(...strengths.slice(0, maxStrengthsPerGame))
@@ -404,11 +396,7 @@ export function summarizeExercises(
   }
 }
 
-function candidateScore(
-  exercise: Exercise,
-  progress: ExerciseProgress,
-  now: Date
-): number {
+function candidateScore(exercise: Exercise, progress: ExerciseProgress, now: Date): number {
   const entry = progress.entries[exercise.id]
   const due = isPuzzleDue(entry, now)
   const difficultyPenalty = Math.abs(exercise.difficulty - progress.difficulty)
@@ -553,10 +541,7 @@ export function buildExercisePlan(
     if (categorySelected.length < quota) {
       const leftovers = list
         .filter(
-          (exercise) =>
-            !selectedIds.has(exercise.id) &&
-            !excluded.has(exercise.id) &&
-            !usedInCategory.has(exercise.id)
+          (exercise) => !selectedIds.has(exercise.id) && !excluded.has(exercise.id) && !usedInCategory.has(exercise.id)
         )
         .sort((a, b) => candidateScore(b, progress, now) - candidateScore(a, progress, now))
       for (const exercise of leftovers) {
@@ -612,10 +597,7 @@ export function recordExerciseResult(
     solved: category.solved + (solved ? 1 : 0),
     streak: solved ? category.streak + 1 : 0
   }
-  const nextDifficulty = Math.max(
-    1,
-    Math.min(5, progress.difficulty + (solved ? 0.08 : -0.16))
-  )
+  const nextDifficulty = Math.max(1, Math.min(5, progress.difficulty + (solved ? 0.08 : -0.16)))
   return {
     ...progress,
     entries: {

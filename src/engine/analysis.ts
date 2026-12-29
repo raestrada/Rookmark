@@ -82,15 +82,7 @@ export const MOVE_NOTATION: Record<MoveClassification, string> = {
 }
 
 export type DisplayMoveCategory =
-  | 'brilliant'
-  | 'great'
-  | 'book'
-  | 'best'
-  | 'good'
-  | 'inaccuracy'
-  | 'mistake'
-  | 'blunder'
-  | 'unknown'
+  'brilliant' | 'great' | 'book' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder' | 'unknown'
 
 export const DISPLAY_MOVE_GLYPH: Record<DisplayMoveCategory, string> = {
   brilliant: '!!',
@@ -326,7 +318,9 @@ export function detectGamePhases(positions: string[]): {
 
     if (
       current !== 'endgame' &&
-      (totalNonPawn <= 24 || (mat.queens === 0 && totalNonPawn <= 30) || (mat.whiteNonPawn <= 12 && mat.blackNonPawn <= 12))
+      (totalNonPawn <= 24 ||
+        (mat.queens === 0 && totalNonPawn <= 30) ||
+        (mat.whiteNonPawn <= 12 && mat.blackNonPawn <= 12))
     ) {
       current = 'endgame'
       endgamePly = ply
@@ -415,20 +409,21 @@ function computeMoveTags(
   const isCastle = move.san === 'O-O' || move.san === 'O-O-O'
   const toSquare = move.uci.slice(2, 4)
   const moverScoreBefore = move.color === 'w' ? move.scoreBeforeWhite : -move.scoreBeforeWhite
-  const moverScoreAfter = move.scoreAfterWhite !== null ? (move.color === 'w' ? move.scoreAfterWhite : -move.scoreAfterWhite) : moverScoreBefore
+  const moverScoreAfter =
+    move.scoreAfterWhite !== null
+      ? move.color === 'w'
+        ? move.scoreAfterWhite
+        : -move.scoreAfterWhite
+      : moverScoreBefore
   const drop = move.winPercentDrop ?? 0
 
   // Material change on the move + whether the moved piece is left en prise / sacrificed
   const matBefore = materialSummary(fenBefore)
   const matAfter = materialSummary(fenAfter)
   const ownMatDiff =
-    move.color === 'w'
-      ? matAfter.whiteTotal - matBefore.whiteTotal
-      : matAfter.blackTotal - matBefore.blackTotal
+    move.color === 'w' ? matAfter.whiteTotal - matBefore.whiteTotal : matAfter.blackTotal - matBefore.blackTotal
   const oppMatDiff =
-    move.color === 'w'
-      ? matAfter.blackTotal - matBefore.blackTotal
-      : matAfter.whiteTotal - matBefore.whiteTotal
+    move.color === 'w' ? matAfter.blackTotal - matBefore.blackTotal : matAfter.whiteTotal - matBefore.whiteTotal
 
   // Check if moved piece is attacked by opponent after the move without equal capture
   let isSacrifice = false
@@ -436,7 +431,7 @@ function computeMoveTags(
     try {
       const afterBoard = new Chess(fenAfter)
       const movedPiece = afterBoard.get(toSquare as Parameters<Chess['get']>[0])
-      const movedVal = movedPiece ? PIECE_VALUES[movedPiece.type] ?? 0 : 0
+      const movedVal = movedPiece ? (PIECE_VALUES[movedPiece.type] ?? 0) : 0
       if (movedVal >= 3) {
         const oppMoves = afterBoard.moves({ verbose: true })
         const canCaptureMoved = oppMoves.some((m) => m.to === toSquare)
@@ -457,7 +452,11 @@ function computeMoveTags(
     drop <= 1.5 &&
     (move.classification === 'best' || (move.centipawnLoss ?? 999) <= 15) &&
     ((isSacrifice && moverScoreAfter >= -50) ||
-      (secondBestGap !== null && secondBestGap >= 180 && moverScoreBefore < 500 && moverScoreAfter >= 100 && (isCapture || isCheck || isSacrifice)))
+      (secondBestGap !== null &&
+        secondBestGap >= 180 &&
+        moverScoreBefore < 500 &&
+        moverScoreAfter >= 100 &&
+        (isCapture || isCheck || isSacrifice)))
   ) {
     tags.push('brilliant')
   }
@@ -468,12 +467,18 @@ function computeMoveTags(
   }
 
   // Aggressive: checks, sacrifices, captures or advances into opponent territory
-  if (isCheck || isSacrifice || (isCapture && isInEnemyHalf(toSquare, move.color)) || (!isCastle && isInEnemyHalf(toSquare, move.color) && !move.san.startsWith('K'))) {
+  if (
+    isCheck ||
+    isSacrifice ||
+    (isCapture && isInEnemyHalf(toSquare, move.color)) ||
+    (!isCastle && isInEnemyHalf(toSquare, move.color) && !move.san.startsWith('K'))
+  ) {
     tags.push('aggressive')
   }
 
   // Prophylactic / preventive quiet move executed accurately
-  const isQuietGood = !isCapture && !isCheck && drop <= 2.5 && (move.classification === 'best' || move.classification === 'good')
+  const isQuietGood =
+    !isCapture && !isCheck && drop <= 2.5 && (move.classification === 'best' || move.classification === 'good')
   if (isQuietGood && isProphylaxisOrDefenseOpportunity(move, secondBestGap)) {
     tags.push('prophylactic')
   }
@@ -530,7 +535,10 @@ function buildStyleMetrics(moves: MoveAnalysis[], color: 'w' | 'b', _phases: Pha
 
   const aggressiveRatio = aggressiveMoves.length / total
   const checksBonus = sideMoves.filter((m) => m.san.includes('+') || m.san.includes('#')).length / total
-  const aggressiveness = Math.max(0, Math.min(100, Math.round((aggressiveRatio * 1.45 + checksBonus * 0.9 + (sacrifices / total) * 1.5) * 100)))
+  const aggressiveness = Math.max(
+    0,
+    Math.min(100, Math.round((aggressiveRatio * 1.45 + checksBonus * 0.9 + (sacrifices / total) * 1.5) * 100))
+  )
 
   return {
     tacticalScore: accFor(tacticalMoves),
@@ -561,24 +569,16 @@ export function buildMoveAnalysis(
   const clampedBefore = clampCpForAcpl(scoreBeforeWhite)
   const clampedAfter = scoreAfterWhite === null ? null : clampCpForAcpl(scoreAfterWhite)
   const rawLoss =
-    best || clampedAfter === null
-      ? 0
-      : move.color === 'w'
-        ? clampedBefore - clampedAfter
-        : clampedAfter - clampedBefore
+    best || clampedAfter === null ? 0 : move.color === 'w' ? clampedBefore - clampedAfter : clampedAfter - clampedBefore
   const centipawnLoss = best ? 0 : Math.max(0, Math.min(2_000, Math.round(rawLoss)))
-  const winPercentDrop =
-    best
-      ? 0
-      : scoreAfterWhite === null
-        ? null
-        : Math.max(
-            0,
-            Math.min(
-              100,
-              moverWinPercent(scoreBeforeWhite, move.color) - moverWinPercent(scoreAfterWhite, move.color)
-            )
-          )
+  const winPercentDrop = best
+    ? 0
+    : scoreAfterWhite === null
+      ? null
+      : Math.max(
+          0,
+          Math.min(100, moverWinPercent(scoreBeforeWhite, move.color) - moverWinPercent(scoreAfterWhite, move.color))
+        )
   const secondBestGap = before?.secondBestGap ?? null
 
   const base: MoveAnalysis = {
@@ -610,10 +610,10 @@ export function buildMoveAnalysis(
 export function isAnalysisEnriched(analysis: FullGameAnalysis): boolean {
   return Boolean(
     analysis.styleVersion === STYLE_METRICS_VERSION &&
-      analysis.opening !== undefined &&
-      analysis.phaseStats &&
-      analysis.style &&
-      analysis.reachedPhase
+    analysis.opening !== undefined &&
+    analysis.phaseStats &&
+    analysis.style &&
+    analysis.reachedPhase
   )
 }
 
@@ -625,7 +625,8 @@ export function enrichGameAnalysis(replay: GameReplay, analysis: FullGameAnalysi
   const phaseInfo = detectGamePhases(replay.positions)
   const enrichedMoves = analysis.moves.map((m, idx) => {
     const phase = m.phase ?? phaseInfo.phases[idx] ?? 'opening'
-    const tags = needsStyleUpgrade || !m.tags ? computeMoveTags(m, m.fenBefore, m.fenAfter, m.secondBestGap ?? null) : m.tags
+    const tags =
+      needsStyleUpgrade || !m.tags ? computeMoveTags(m, m.fenBefore, m.fenAfter, m.secondBestGap ?? null) : m.tags
     return { ...m, phase, tags }
   })
   const whitePhases = buildPhaseBreakdown(enrichedMoves, 'w')
@@ -634,7 +635,13 @@ export function enrichGameAnalysis(replay: GameReplay, analysis: FullGameAnalysi
     ...analysis,
     styleVersion: STYLE_METRICS_VERSION,
     moves: enrichedMoves,
-    opening: analysis.opening !== undefined ? analysis.opening : detectOpening(replay.moves.map((m) => m.san), replay.headers),
+    opening:
+      analysis.opening !== undefined
+        ? analysis.opening
+        : detectOpening(
+            replay.moves.map((m) => m.san),
+            replay.headers
+          ),
     reachedPhase: phaseInfo.reachedPhase,
     phaseTransitions: {
       middlegamePly: phaseInfo.middlegamePly,
@@ -666,8 +673,7 @@ export async function analyzeFullGame(
     const evaluation = await engine.evaluate(fen, depth, 2)
     const line1 = evaluation.lines[0]
     const line2 = evaluation.lines[1]
-    const secondBestGap =
-      line1 && line2 ? Math.abs(lineToCentipawns(line1) - lineToCentipawns(line2)) : null
+    const secondBestGap = line1 && line2 ? Math.abs(lineToCentipawns(line1) - lineToCentipawns(line2)) : null
 
     evaluations.push({
       score: evaluationWhite(evaluation, fen),
@@ -704,10 +710,12 @@ export function summarizeEvaluatedGame(
     group(color).filter((move) => move.classification === type).length
   const whiteAcpl = ACPL('w')
   const blackAcpl = ACPL('b')
-  const keyMoment =
-    [...moves].sort((a, b) => (b.winPercentDrop ?? 0) - (a.winPercentDrop ?? 0))[0] ?? null
+  const keyMoment = [...moves].sort((a, b) => (b.winPercentDrop ?? 0) - (a.winPercentDrop ?? 0))[0] ?? null
 
-  const opening = detectOpening(replay.moves.map((m) => m.san), replay.headers)
+  const opening = detectOpening(
+    replay.moves.map((m) => m.san),
+    replay.headers
+  )
   const whitePhases = buildPhaseBreakdown(moves, 'w')
   const blackPhases = buildPhaseBreakdown(moves, 'b')
 

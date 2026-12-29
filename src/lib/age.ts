@@ -1,27 +1,6 @@
-export type AgeGroup =
-  | 'u8'
-  | 'u10'
-  | 'u12'
-  | 'u14'
-  | 'u16'
-  | 'u18'
-  | 'u20'
-  | 'absolute'
-  | 'senior50'
-  | 'senior65'
+export type AgeGroup = 'u8' | 'u10' | 'u12' | 'u14' | 'u16' | 'u18' | 'u20' | 'absolute' | 'senior50' | 'senior65'
 
-const GROUP_ORDER: AgeGroup[] = [
-  'u8',
-  'u10',
-  'u12',
-  'u14',
-  'u16',
-  'u18',
-  'u20',
-  'absolute',
-  'senior50',
-  'senior65'
-]
+const GROUP_ORDER: AgeGroup[] = ['u8', 'u10', 'u12', 'u14', 'u16', 'u18', 'u20', 'absolute', 'senior50', 'senior65']
 
 export function ageFromBirthYear(
   birthYear: number | null | undefined,

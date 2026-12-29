@@ -63,9 +63,7 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
   const tournamentNames = new Set(
     previews.flatMap((preview) => (preview.detectedName ? [normalizeName(preview.detectedName)] : []))
   )
-  const tournamentSources = new Set(
-    previews.flatMap((preview) => (preview.sourceUrl ? [preview.sourceUrl] : []))
-  )
+  const tournamentSources = new Set(previews.flatMap((preview) => (preview.sourceUrl ? [preview.sourceUrl] : [])))
   const mixedTournaments = tournamentNames.size > 1 || tournamentSources.size > 1
   const finalDetected = previews.some((preview) => preview.isFinal)
   const latestRound = previews.reduce((latest, preview) => Math.max(latest, preview.round ?? -1), -1)
@@ -133,7 +131,10 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
         snapshotType: null
       }))
     )
-    const stem = combined[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
+    const stem = combined[0].name
+      .replace(/\.[^.]+$/, '')
+      .replace(/[_-]+/g, ' ')
+      .trim()
     setName((current) => current || stem)
     void import('../lib/spreadsheet')
       .then(async ({ parseSpreadsheetFile }) => {
@@ -199,7 +200,10 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
     setError(null)
     const startedAt = Date.now()
     try {
-      const stem = files[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
+      const stem = files[0].name
+        .replace(/\.[^.]+$/, '')
+        .replace(/[_-]+/g, ' ')
+        .trim()
       const { parseSpreadsheetFile } = await import('../lib/spreadsheet')
       const parsedFiles = []
       for (let index = 0; index < files.length; index += 1) {
@@ -217,16 +221,13 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
       const detectedNames = new Set(
         parsedFiles.flatMap((parsed) => (parsed.detectedName ? [normalizeName(parsed.detectedName)] : []))
       )
-      const detectedSources = new Set(
-        parsedFiles.flatMap((parsed) => (parsed.sourceUrl ? [parsed.sourceUrl] : []))
-      )
+      const detectedSources = new Set(parsedFiles.flatMap((parsed) => (parsed.sourceUrl ? [parsed.sourceUrl] : [])))
       if (detectedNames.size > 1 || detectedSources.size > 1) throw new Error('mixed-tournaments')
 
       const nameMetadata = parsedFiles.find((parsed) => parsed.detectedName)
       const dateMetadata = parsedFiles.find((parsed) => parsed.dateText)
       const sourceMetadata = parsedFiles.find((parsed) => parsed.sourceUrl || parsed.sourceKey)
-      const federation =
-        parsedFiles.find((parsed) => parsed.federation)?.federation ?? null
+      const federation = parsedFiles.find((parsed) => parsed.federation)?.federation ?? null
       const sourceKey = parsedFiles.find((parsed) => parsed.sourceKey)?.sourceKey ?? null
       const maxTotalRounds = parsedFiles.reduce((max, parsed) => Math.max(max, parsed.totalRounds ?? 0), 0)
       const nameIsStillAutomatic = !name.trim() || name.trim() === stem
@@ -309,8 +310,7 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
   const progressPercent = progress
     ? Math.round(
         (progress.phase === 'parsing' ? 0 : 40) +
-          (progress.index / Math.max(1, progress.total)) *
-            (progress.phase === 'parsing' ? 40 : 60)
+          (progress.index / Math.max(1, progress.total)) * (progress.phase === 'parsing' ? 40 : 60)
       )
     : 0
   const progressElapsed = progress ? Math.max(0, (Date.now() - progress.startedAt) / 1000) : 0
@@ -391,7 +391,9 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
               : intl.formatMessage({ id: 'import.fileLabel' })
             : intl.formatMessage({ id: 'import.dropTitle' })}
         </strong>
-        <span>{files.length ? intl.formatMessage({ id: 'import.choose' }) : intl.formatMessage({ id: 'import.dropHint' })}</span>
+        <span>
+          {files.length ? intl.formatMessage({ id: 'import.choose' }) : intl.formatMessage({ id: 'import.dropHint' })}
+        </span>
         {!files.length ? <span className="text-button">{intl.formatMessage({ id: 'import.choose' })}</span> : null}
         <input
           ref={inputRef}

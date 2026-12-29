@@ -26,11 +26,7 @@ const ALLOWED_HOSTS = new Set([
 ])
 
 /** Browser origins that may call this worker. Localhost stays open for development. */
-const ALLOWED_ORIGINS = new Set([
-  'https://rookmark.app',
-  'https://www.rookmark.app',
-  'https://raestrada.github.io'
-])
+const ALLOWED_ORIGINS = new Set(['https://rookmark.app', 'https://www.rookmark.app', 'https://raestrada.github.io'])
 
 function isAllowedOrigin(origin: string): boolean {
   if (ALLOWED_ORIGINS.has(origin)) return true
@@ -137,13 +133,18 @@ export function parseFideProfile(html: string, fideId: string): FideProfile {
   const ogTitle = html.match(/property="og:title"\s+content="([^"]+)"/i)?.[1]
   const titleTag = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
   const rawName = ogTitle ?? titleTag ?? ''
-  const name = decodeEntities(rawName)
-    .replace(/\s*FIDE (Chess )?Profile\s*$/i, '')
-    .trim() || null
+  const name =
+    decodeEntities(rawName)
+      .replace(/\s*FIDE (Chess )?Profile\s*$/i, '')
+      .trim() || null
 
-  const blockValue = (cls: string): string | null => {
-    const re = new RegExp(`class="profile-${cls} profile-game[^"]*"[\\s\\S]{0,400}?<p>([^<]*)</p>`, 'i')
-    const match = html.match(re)
+  const blockValue = (cls: 'standart' | 'rapid' | 'blitz'): string | null => {
+    const patterns: Record<typeof cls, RegExp> = {
+      standart: /class="profile-standart profile-game[^"]*"[\s\S]{0,400}?<p>([^<]*)<\/p>/i,
+      rapid: /class="profile-rapid profile-game[^"]*"[\s\S]{0,400}?<p>([^<]*)<\/p>/i,
+      blitz: /class="profile-blitz profile-game[^"]*"[\s\S]{0,400}?<p>([^<]*)<\/p>/i
+    }
+    const match = html.match(patterns[cls])
     return match ? decodeEntities(match[1]) : null
   }
   const toRating = (label: string | null): number | null => {
@@ -276,13 +277,7 @@ async function handleFideProfile(id: string, debug = false, db?: D1Database): Pr
         .first<FideRow>()
       if (row) {
         const hasData =
-          row.name ||
-          row.federation ||
-          row.title ||
-          row.birth_year ||
-          row.standard ||
-          row.rapid ||
-          row.blitz
+          row.name || row.federation || row.title || row.birth_year || row.standard || row.rapid || row.blitz
         if (hasData) {
           const profile = profileFromFideRow(row)
           const response = new Response(JSON.stringify(profile), {
@@ -315,7 +310,14 @@ async function handleFideProfile(id: string, debug = false, db?: D1Database): Pr
   const attempts = [`https://ratings.fide.com/profile/${fideId}?v=2`]
 
   let parsed: FideProfile | null = null
-  const trace: Array<{ url: string; status: number; bytes: number; ct: string | null; headers?: Record<string, string>; preview?: string }> = []
+  const trace: Array<{
+    url: string
+    status: number
+    bytes: number
+    ct: string | null
+    headers?: Record<string, string>
+    preview?: string
+  }> = []
   for (const upstreamUrl of attempts) {
     // No retry here: if FIDE throttles the Cloudflare egress IP, the mirror below
     // answers immediately and retrying only makes bulk syncs slower.
@@ -333,11 +335,25 @@ async function handleFideProfile(id: string, debug = false, db?: D1Database): Pr
       continue
     }
     const html = await upstream.text()
-    trace.push({ url: upstreamUrl, status: upstream.status, bytes: html.length, ct, headers, preview: html.slice(0, 160) })
+    trace.push({
+      url: upstreamUrl,
+      status: upstream.status,
+      bytes: html.length,
+      ct,
+      headers,
+      preview: html.slice(0, 160)
+    })
     // A tiny body is the rate-limited/poisoned response, not a real profile.
     if (html.length < 1024) continue
     const candidate = parseFideProfile(html, fideId)
-    if (candidate.federationName || candidate.birthYear || candidate.title || candidate.standard || candidate.rapid || candidate.blitz) {
+    if (
+      candidate.federationName ||
+      candidate.birthYear ||
+      candidate.title ||
+      candidate.standard ||
+      candidate.rapid ||
+      candidate.blitz
+    ) {
       parsed = candidate
       break
     }
@@ -348,7 +364,10 @@ async function handleFideProfile(id: string, debug = false, db?: D1Database): Pr
   if (!parsed) {
     const mirror = await mirrorPromise
     if (!debug) return mirror
-    const body = await mirror.clone().json().catch(() => null)
+    const body = await mirror
+      .clone()
+      .json()
+      .catch(() => null)
     return json({ trace, mirrorStatus: mirror.status, mirror: body }, mirror.status === 404 ? 404 : 200)
   }
 
@@ -387,11 +406,21 @@ async function handleFideCalculations(url: URL): Promise<Response> {
 
   const pageUrl = `https://ratings.fide.com/calculations.phtml?id_number=${id}&period=${period}&rating=${rating}`
   const warm = await fetchWithTimeout(pageUrl, { headers: { Accept: 'text/html' } })
-  const cookie = warm.headers.get('set-cookie')?.split(',').map((c) => c.split(';')[0]).join('; ') ?? ''
+  const cookie =
+    warm.headers
+      .get('set-cookie')
+      ?.split(',')
+      .map((c) => c.split(';')[0])
+      .join('; ') ?? ''
 
   const ajaxUrl = `https://ratings.fide.com/a_indv_calculation.php?id_number=${id}&rating_period=${period}&t=${rating}`
   const res = await fetchWithTimeout(ajaxUrl, {
-    headers: { Accept: 'text/html', Referer: pageUrl, 'X-Requested-With': 'XMLHttpRequest', ...(cookie ? { Cookie: cookie } : {}) }
+    headers: {
+      Accept: 'text/html',
+      Referer: pageUrl,
+      'X-Requested-With': 'XMLHttpRequest',
+      ...(cookie ? { Cookie: cookie } : {})
+    }
   })
   const body = await res.text()
   return text(body, res.ok ? 200 : 502, 'text/html; charset=utf-8')
@@ -413,8 +442,14 @@ export interface PlayerTournament {
   players: number | null
 }
 
-function attrValue(tag: string, name: string): string | null {
-  const match = tag.match(new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, 'i'))
+const ATTR_PATTERNS = {
+  name: /\bname\s*=\s*"([^"]*)"/i,
+  type: /\btype\s*=\s*"([^"]*)"/i,
+  value: /\bvalue\s*=\s*"([^"]*)"/i
+} as const
+
+function attrValue(tag: string, name: keyof typeof ATTR_PATTERNS): string | null {
+  const match = tag.match(ATTR_PATTERNS[name])
   return match ? decodeEntities(match[1]) : null
 }
 
@@ -431,9 +466,7 @@ export function parsePlayerTournamentRows(html: string): PlayerTournament[] {
   const rowPattern = /<tr[^>]*class="\s*CRg[12]\s*"[^>]*>([\s\S]*?)<\/tr>/gi
   for (const rowMatch of html.matchAll(rowPattern)) {
     const row = rowMatch[1]
-    const hrefs = [...row.matchAll(/<a[^>]*href="([^"]*tnr\d+\.aspx[^"]*)"/gi)].map((match) =>
-      decodeEntities(match[1])
-    )
+    const hrefs = [...row.matchAll(/<a[^>]*href="([^"]*tnr\d+\.aspx[^"]*)"/gi)].map((match) => decodeEntities(match[1]))
     const tournamentHref = hrefs.find((href) => !/art=9/i.test(href)) ?? hrefs[0]
     const tnr = tournamentHref?.match(/tnr(\d+)\.aspx/i)?.[1]
     if (!tnr) continue
@@ -512,7 +545,9 @@ async function handleChessResults(request: Request, url: URL): Promise<Response>
     method: request.method === 'POST' ? 'POST' : 'GET',
     headers: {
       Accept: 'text/html,application/xhtml+xml,application/vnd.ms-excel,*/*',
-      ...(request.method === 'POST' ? { 'Content-Type': request.headers.get('content-type') ?? 'application/x-www-form-urlencoded' } : {})
+      ...(request.method === 'POST'
+        ? { 'Content-Type': request.headers.get('content-type') ?? 'application/x-www-form-urlencoded' }
+        : {})
     }
   }
   if (init.method === 'POST') init.body = await request.text()
@@ -721,9 +756,7 @@ async function handleFidePlayers(request: Request, db?: D1Database): Promise<Res
   const ids = Array.isArray(payload.ids)
     ? [
         ...new Set(
-          payload.ids
-            .map((value) => String(value ?? '').replace(/\D/g, ''))
-            .filter((value) => /^\d{4,12}$/.test(value))
+          payload.ids.map((value) => String(value ?? '').replace(/\D/g, '')).filter((value) => /^\d{4,12}$/.test(value))
         )
       ].slice(0, 500)
     : []

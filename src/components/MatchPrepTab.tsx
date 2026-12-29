@@ -70,7 +70,10 @@ interface MatchPrepTabProps {
 
 type LabPanel = 'tree' | 'targets' | 'weaknesses'
 
-function computePositionFromSans(sans: string[], plyCount: number): {
+function computePositionFromSans(
+  sans: string[],
+  plyCount: number
+): {
   fen: string
   lastMove: { from: string; to: string } | null
 } {
@@ -101,10 +104,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
   const isEs = locale.startsWith('es')
   const { focusMode, toggleFocusMode } = useFocusMode()
 
-  const following = useMemo(
-    () => db.listFollowing().filter((p) => p.id !== player.id),
-    [db, player.id, revision]
-  )
+  const following = useMemo(() => db.listFollowing().filter((p) => p.id !== player.id), [db, player.id, revision])
 
   const [opponentId, setOpponentId] = useState<string>(() => following[0]?.id ?? '')
   const [ourColor, setOurColor] = useState<PrepColor>('w')
@@ -137,10 +137,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
     }
   }, [following, opponentId])
 
-  const opponent = useMemo(
-    () => (opponentId ? db.getPlayerRecord(opponentId) : null),
-    [db, opponentId, revision]
-  )
+  const opponent = useMemo(() => (opponentId ? db.getPlayerRecord(opponentId) : null), [db, opponentId, revision])
 
   // Reset board & engine eval when opponent or color changes
   useEffect(() => {
@@ -222,10 +219,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
   )
 
   const ourFide = useMemo(() => db.getPlayerFideProfile(player.id), [db, player.id, revision])
-  const oppFide = useMemo(
-    () => (opponent ? db.getPlayerFideProfile(opponent.id) : null),
-    [db, opponent, revision]
-  )
+  const oppFide = useMemo(() => (opponent ? db.getPlayerFideProfile(opponent.id) : null), [db, opponent, revision])
 
   // Persist AI Prep thread per (player, opponent, color)
   const prepThreadKey = opponent ? `ai_prep_thread:${player.id}:${opponent.id}:${ourColor}` : null
@@ -490,8 +484,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
         <div className="prep-header-top">
           <div>
             <h3>
-              <Crosshair size={18} />{' '}
-              {isEs ? 'Sala de Preparación Pre-Partida' : 'Pre-Game Preparation Room'}
+              <Crosshair size={18} /> {isEs ? 'Sala de Preparación Pre-Partida' : 'Pre-Game Preparation Room'}
             </h3>
             <p className="muted chart-sub">
               {isEs
@@ -540,8 +533,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
             <span className="prep-pill">
               <Swords size={13} />
               <strong>{player.name}</strong> ({ourColorLabel}
-              {ourFide?.standard ? ` · FIDE ${ourFide.standard}` : ''})
-              {' vs '}
+              {ourFide?.standard ? ` · FIDE ${ourFide.standard}` : ''}){' vs '}
               <strong>{opponent.name}</strong> ({oppColorLabel}
               {oppFide?.standard ? ` · FIDE ${oppFide.standard}` : ''})
             </span>
@@ -550,9 +542,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                 H2H: +{h2h.winsA} ={h2h.draws} -{h2h.winsB}
               </span>
             ) : (
-              <span className="prep-pill">
-                {isEs ? 'Sin duelos previos registrados' : 'No prior H2H recorded'}
-              </span>
+              <span className="prep-pill">{isEs ? 'Sin duelos previos registrados' : 'No prior H2H recorded'}</span>
             )}
             <span className="prep-pill">
               {isEs
@@ -561,8 +551,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
             </span>
             <span className="prep-pill prep-pill--warn">
               <ShieldAlert size={13} />
-              {report.vulnerabilities.length}{' '}
-              {isEs ? 'errores explotables detectados' : 'exploitable mistakes found'}
+              {report.vulnerabilities.length} {isEs ? 'errores explotables detectados' : 'exploitable mistakes found'}
             </span>
           </div>
         ) : null}
@@ -580,7 +569,11 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
 
       {reportLoading ? (
         <LoadingState
-          title={isEs ? `Preparando informe contra ${opponent?.name ?? ''}...` : `Building prep report vs ${opponent?.name ?? ''}...`}
+          title={
+            isEs
+              ? `Preparando informe contra ${opponent?.name ?? ''}...`
+              : `Building prep report vs ${opponent?.name ?? ''}...`
+          }
           subtitle={
             isEs
               ? 'Analizando árbol de aperturas, perfiles Stockfish y errores explotables.'
@@ -591,7 +584,11 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
       ) : null}
 
       {!reportLoading && opponent && report ? (
-        <nav className="dash-tabs" role="tablist" aria-label={isEs ? 'Subsecciones de preparación' : 'Preparation sections'}>
+        <nav
+          className="dash-tabs"
+          role="tablist"
+          aria-label={isEs ? 'Subsecciones de preparación' : 'Preparation sections'}
+        >
           <button
             type="button"
             role="tab"
@@ -657,9 +654,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
               </div>
               <p>
                 <strong>{isEs ? 'Cómo incomodar este arquetipo:' : 'How to counter this archetype:'}</strong>{' '}
-                {isEs
-                  ? report.oppProfile.archetype.howToPlayAgainstEs
-                  : report.oppProfile.archetype.howToPlayAgainstEn}
+                {isEs ? report.oppProfile.archetype.howToPlayAgainstEs : report.oppProfile.archetype.howToPlayAgainstEn}
               </p>
             </div>
           ) : null}
@@ -730,7 +725,8 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                 className={cx('filter-pill', labPanel === 'weaknesses' && 'is-active')}
                 onClick={() => setLabPanel('weaknesses')}
               >
-                <AlertTriangle size={14} /> {isEs ? 'Talón de Aquiles' : 'Achilles heel'} ({report.vulnerabilities.length})
+                <AlertTriangle size={14} /> {isEs ? 'Talón de Aquiles' : 'Achilles heel'} (
+                {report.vulnerabilities.length})
               </button>
             </div>
           </div>
@@ -795,13 +791,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                   disabled={sfBusy}
                 >
                   <Cpu size={14} />{' '}
-                  {sfBusy
-                    ? isEs
-                      ? 'Calculando...'
-                      : 'Evaluating...'
-                    : isEs
-                      ? 'Stockfish aquí'
-                      : 'Stockfish here'}
+                  {sfBusy ? (isEs ? 'Calculando...' : 'Evaluating...') : isEs ? 'Stockfish aquí' : 'Stockfish here'}
                 </button>
               </div>
 
@@ -877,7 +867,9 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                         onClick={() => firstUci && playStockfishFirstMove(firstUci)}
                       >
                         <span className="prep-sf-score">{formatEvaluation(cpWhite)}</span>
-                        <span className="prep-sf-pv">{sanPv.length ? sanPv.join(' ') : line.pv.slice(0, 6).join(' ')}</span>
+                        <span className="prep-sf-pv">
+                          {sanPv.length ? sanPv.join(' ') : line.pv.slice(0, 6).join(' ')}
+                        </span>
                       </button>
                     )
                   })}
@@ -906,8 +898,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                         <div className="prep-tree-list">
                           {treeState.node.children.slice(0, 12).map((child) => {
                             const isOpponentMove =
-                              (ourColor === 'w' && child.ply % 2 === 0) ||
-                              (ourColor === 'b' && child.ply % 2 === 1)
+                              (ourColor === 'w' && child.ply % 2 === 0) || (ourColor === 'b' && child.ply % 2 === 1)
                             return (
                               <button
                                 key={child.san}
@@ -975,18 +966,14 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                               <span className="ai-badge">{target.eco}</span>
                               <strong>{target.name}</strong>
                               {target.verdict === 'target' ? (
-                                <span className="ai-badge ai-badge--ok">
-                                  {isEs ? 'Atacar' : 'Target'}
-                                </span>
+                                <span className="ai-badge ai-badge--ok">{isEs ? 'Atacar' : 'Target'}</span>
                               ) : target.verdict === 'danger' ? (
-                                <span className="ai-badge ai-badge--warn">
-                                  {isEs ? 'Arma fuerte' : 'Danger'}
-                                </span>
+                                <span className="ai-badge ai-badge--warn">{isEs ? 'Arma fuerte' : 'Danger'}</span>
                               ) : null}
                             </div>
                             <p className="muted prep-target-meta">
-                              {target.games} {isEs ? 'partidas' : 'games'} · +{target.wins} ={target.draws} -{target.losses} ·{' '}
-                              {isEs ? 'Score rival' : 'Opp score'} {target.scorePercent}%
+                              {target.games} {isEs ? 'partidas' : 'games'} · +{target.wins} ={target.draws} -
+                              {target.losses} · {isEs ? 'Score rival' : 'Opp score'} {target.scorePercent}%
                               {target.avgAccuracy !== null ? ` · Prec. ${target.avgAccuracy}%` : ''}
                             </p>
                           </div>
@@ -1019,10 +1006,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                       {report.vulnerabilities.map((v) => {
                         const isSelected = activeVulnerability?.id === v.id
                         return (
-                          <div
-                            key={v.id}
-                            className={cx('prep-target-row', isSelected && 'is-selected')}
-                          >
+                          <div key={v.id} className={cx('prep-target-row', isSelected && 'is-selected')}>
                             <div className="prep-target-row__main">
                               <div className="prep-target-row__title">
                                 {v.openingEco ? <span className="ai-badge">{v.openingEco}</span> : null}
@@ -1030,9 +1014,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                                   {v.moveNumber}
                                   {ourColor === 'w' ? '...' : '.'} {v.playedSan}
                                 </strong>
-                                <span className="ai-badge ai-badge--warn">
-                                  -{(v.centipawnLoss / 100).toFixed(2)}
-                                </span>
+                                <span className="ai-badge ai-badge--warn">-{(v.centipawnLoss / 100).toFixed(2)}</span>
                                 {v.bestMoveSan ? (
                                   <span className="muted">
                                     ({isEs ? 'mejor' : 'best'}: {v.bestMoveSan})
@@ -1070,8 +1052,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
           <div className="coach-card__head">
             <div>
               <h3>
-                <Sparkles size={17} />{' '}
-                {isEs ? 'Plan de Batalla GM (Segundo Virtual IA)' : 'GM Battle Plan (AI Second)'}
+                <Sparkles size={17} /> {isEs ? 'Plan de Batalla GM (Segundo Virtual IA)' : 'GM Battle Plan (AI Second)'}
               </h3>
               <p className="muted chart-sub">
                 {isEs
@@ -1082,11 +1063,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
             <div className="prep-ai-actions">
               {turns.length > 0 ? (
                 <>
-                  <button
-                    type="button"
-                    className="button button--outline button--sm"
-                    onClick={exportPrepHtml}
-                  >
+                  <button type="button" className="button button--outline button--sm" onClick={exportPrepHtml}>
                     <Download size={14} /> HTML
                   </button>
                   <button
@@ -1109,11 +1086,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                   <Square size={13} /> {isEs ? 'Detener' : 'Stop'}
                 </button>
               ) : (
-                <button
-                  type="button"
-                  className="button button--primary button--sm"
-                  onClick={() => runAiPrep()}
-                >
+                <button type="button" className="button button--primary button--sm" onClick={() => runAiPrep()}>
                   <Sparkles size={14} />{' '}
                   {turns.length > 0
                     ? isEs
@@ -1166,19 +1139,11 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                         </span>
                       </div>
                     ) : null}
-                    <div
-                      className="ai-report-body"
-                      dangerouslySetInnerHTML={{ __html: turn.html ?? '' }}
-                    />
+                    <div className="ai-report-body" dangerouslySetInnerHTML={{ __html: turn.html ?? '' }} />
                     {turn.suggestions && turn.suggestions.length > 0 && !aiBusy ? (
                       <div className="ai-suggestions">
                         {turn.suggestions.map((s) => (
-                          <button
-                            key={s}
-                            type="button"
-                            className="ai-suggestion-chip"
-                            onClick={() => runAiPrep(s)}
-                          >
+                          <button key={s} type="button" className="ai-suggestion-chip" onClick={() => runAiPrep(s)}>
                             {s}
                           </button>
                         ))}
@@ -1218,11 +1183,7 @@ export function MatchPrepTab({ player }: MatchPrepTabProps) {
                 }
                 disabled={aiBusy}
               />
-              <button
-                type="submit"
-                className="button button--primary"
-                disabled={aiBusy || !question.trim()}
-              >
+              <button type="submit" className="button button--primary" disabled={aiBusy || !question.trim()}>
                 <Send size={15} />
               </button>
             </form>

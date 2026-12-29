@@ -130,13 +130,7 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
         <img src="./icons/rookmark-mark.png" alt="" />
         <div className="spinner" aria-label={label} />
         <p>{label}</p>
-        <div
-          className="app-load-bar"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-        >
+        <div className="app-load-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
           <span style={{ width: `${percent}%` }} />
         </div>
         <small>

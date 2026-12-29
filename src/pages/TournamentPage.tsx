@@ -29,13 +29,7 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import { useConfirm } from '../contexts/ConfirmContext'
 import { useActivity } from '../contexts/ActivityContext'
-import type {
-  ParsedPlayer,
-  Tournament,
-  TournamentPairing,
-  TournamentPlayer,
-  TournamentSnapshot
-} from '../types'
+import type { ParsedPlayer, Tournament, TournamentPairing, TournamentPlayer, TournamentSnapshot } from '../types'
 import {
   cx,
   formatDate,
@@ -46,18 +40,9 @@ import {
   playerId,
   safeExternalUrl
 } from '../lib/utils'
-import {
-  computeCumulativeEloChanges,
-  eloChangeForPlayer,
-  pairingEloInfo,
-  roundRatingDelta
-} from '../lib/eloChange'
+import { computeCumulativeEloChanges, eloChangeForPlayer, pairingEloInfo, roundRatingDelta } from '../lib/eloChange'
 import { TournamentStatsPanel } from '../components/TournamentStatsPanel'
-import {
-  EMPTY_FILTERS,
-  PlayerFiltersPanel,
-  filterPlayers
-} from '../components/PlayerFiltersPanel'
+import { EMPTY_FILTERS, PlayerFiltersPanel, filterPlayers } from '../components/PlayerFiltersPanel'
 import { PlayerDrawer } from '../components/PlayerDrawer'
 import { Pagination, usePagination } from '../components/Pagination'
 import { isTournamentUnstarted } from '../engine/tournamentProfile'
@@ -163,11 +148,7 @@ export function TournamentPage() {
   // for tournaments that have not started yet.
   const hasRound1Simulator = players.length >= 2 || Boolean(r1Pairing)
   const effectivePairingsMode =
-    hasPublishedPairings && hasRound1Simulator
-      ? pairingsSubMode
-      : hasPublishedPairings
-        ? 'published'
-        : 'r1'
+    hasPublishedPairings && hasRound1Simulator ? pairingsSubMode : hasPublishedPairings ? 'published' : 'r1'
   const activeFilterCount =
     (filters.minAge ? 1 : 0) +
     (filters.maxAge ? 1 : 0) +
@@ -181,7 +162,11 @@ export function TournamentPage() {
     (filters.title ? 1 : 0) +
     (filters.followedOnly ? 1 : 0) +
     (filters.unratedOnly ? 1 : 0)
-  const r1BoardsPager = usePagination(r1Pairing?.boards ?? [], 15, `${tournament?.id ?? ''}:${r1Pairing?.calculatedAt ?? ''}`)
+  const r1BoardsPager = usePagination(
+    r1Pairing?.boards ?? [],
+    15,
+    `${tournament?.id ?? ''}:${r1Pairing?.calculatedAt ?? ''}`
+  )
 
   useEffect(() => {
     return () => {
@@ -486,10 +471,7 @@ export function TournamentPage() {
       })),
     [players]
   )
-  const rosterByName = useMemo(
-    () => new Map(players.map((player) => [normalizeName(player.name), player])),
-    [players]
-  )
+  const rosterByName = useMemo(() => new Map(players.map((player) => [normalizeName(player.name), player])), [players])
   const standingsEloChanges = useMemo(
     () =>
       computeCumulativeEloChanges(
@@ -504,11 +486,7 @@ export function TournamentPage() {
       computeCumulativeEloChanges(
         pairings,
         eloRoster,
-        snapshotOpen
-          ? snapshotOpen.isFinal
-            ? null
-            : snapshotOpen.round ?? null
-          : 0
+        snapshotOpen ? (snapshotOpen.isFinal ? null : (snapshotOpen.round ?? null)) : 0
       ),
     [pairings, eloRoster, snapshotOpen]
   )
@@ -526,11 +504,7 @@ export function TournamentPage() {
       computeRoundPerformance(
         pairings,
         players,
-        snapshotOpen
-          ? snapshotOpen.isFinal
-            ? null
-            : snapshotOpen.round ?? null
-          : 0
+        snapshotOpen ? (snapshotOpen.isFinal ? null : (snapshotOpen.round ?? null)) : 0
       ),
     [pairings, players, snapshotOpen]
   )
@@ -553,19 +527,13 @@ export function TournamentPage() {
     })
   }
   const eloDeltaClass = (value: number | null) =>
-    value === null || value === 0
-      ? 'elo-delta'
-      : value > 0
-        ? 'elo-delta is-positive'
-        : 'elo-delta is-negative'
+    value === null || value === 0 ? 'elo-delta' : value > 0 ? 'elo-delta is-positive' : 'elo-delta is-negative'
   const pairingRounds = useMemo(
     () => [...new Set(pairings.map((pairing) => pairing.round))].sort((a, b) => b - a),
     [pairings]
   )
   const currentPairingRound =
-    pairingRound !== null && pairingRounds.includes(pairingRound)
-      ? pairingRound
-      : pairingRounds[0] ?? null
+    pairingRound !== null && pairingRounds.includes(pairingRound) ? pairingRound : (pairingRounds[0] ?? null)
   const currentPairings = useMemo(
     () =>
       currentPairingRound === null
@@ -659,7 +627,9 @@ export function TournamentPage() {
               {tournament.isFinal ? <CheckCircle2 size={12} /> : <Clock3 size={12} />}
               {intl.formatMessage({ id: tournament.isFinal ? 'tournament.final' : 'tournament.notFinal' })}
             </span>
-            {tournament.isDemo ? <span className="soft-badge">{intl.formatMessage({ id: 'tournament.demoBadge' })}</span> : null}
+            {tournament.isDemo ? (
+              <span className="soft-badge">{intl.formatMessage({ id: 'tournament.demoBadge' })}</span>
+            ) : null}
           </div>
           <h1>{tournament.name}</h1>
           <div className="meta-row">
@@ -678,8 +648,7 @@ export function TournamentPage() {
               </a>
             ) : null}
           </div>
-          {tournament.lastSourceUpdate &&
-          tournament.lastSourceUpdate.trim() !== tournament.dateText?.trim() ? (
+          {tournament.lastSourceUpdate && tournament.lastSourceUpdate.trim() !== tournament.dateText?.trim() ? (
             <p className="source-update">
               <Clock3 size={12} /> {tournament.lastSourceUpdate}
             </p>
@@ -700,24 +669,11 @@ export function TournamentPage() {
                   : 'Download the latest starting list and every published round from Chess-Results'
             }
           >
-            {sourceUpdating ? (
-              <LoaderCircle size={15} className="spin" />
-            ) : (
-              <RefreshCw size={15} />
-            )}
-            {sourceUpdating
-              ? isEs
-                ? 'Actualizando…'
-                : 'Updating…'
-              : isEs
-                ? 'Actualizar torneo'
-                : 'Update tournament'}
+            {sourceUpdating ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />}
+            {sourceUpdating ? (isEs ? 'Actualizando…' : 'Updating…') : isEs ? 'Actualizar torneo' : 'Update tournament'}
           </button>
           {sourceUpdating ? (
-            <button
-              className="button button--outline button--sm"
-              onClick={() => sourceAbortRef.current?.abort()}
-            >
+            <button className="button button--outline button--sm" onClick={() => sourceAbortRef.current?.abort()}>
               <Square size={13} />
               {isEs ? 'Detener' : 'Stop'}
             </button>
@@ -738,21 +694,13 @@ export function TournamentPage() {
             }
           >
             {autoBusy ? <LoaderCircle size={14} className="spin" /> : <Clock3 size={14} />}
-            {tournament.autoUpdate
-              ? isEs
-                ? 'Auto: activa'
-                : 'Auto: on'
-              : isEs
-                ? 'Auto-actualizar'
-                : 'Auto-update'}
+            {tournament.autoUpdate ? (isEs ? 'Auto: activa' : 'Auto: on') : isEs ? 'Auto-actualizar' : 'Auto-update'}
           </button>
           <button
             className="icon-button"
             onClick={() => setUpdateOpen(true)}
             title={
-              isEs
-                ? 'Importar una nueva clasificación desde archivo Excel'
-                : 'Import a new ranking from an Excel file'
+              isEs ? 'Importar una nueva clasificación desde archivo Excel' : 'Import a new ranking from an Excel file'
             }
             aria-label={isEs ? 'Importar archivo' : 'Import file'}
           >
@@ -791,9 +739,8 @@ export function TournamentPage() {
           <div className="fide-progress__meta">
             <strong>{sourceStageLabel}</strong>
             <span>
-              {sourceProgress.snapshots} {isEs ? 'cortes' : 'snapshots'} ·{' '}
-              {sourceProgress.pairings} {isEs ? 'partidas' : 'games'} ·{' '}
-              {formatDuration(sourceElapsed)}
+              {sourceProgress.snapshots} {isEs ? 'cortes' : 'snapshots'} · {sourceProgress.pairings}{' '}
+              {isEs ? 'partidas' : 'games'} · {formatDuration(sourceElapsed)}
             </span>
           </div>
         </div>
@@ -871,8 +818,8 @@ export function TournamentPage() {
               className={cx('dash-tab', activeTab === 'rounds' && 'is-active')}
               onClick={() => setActiveTab('rounds')}
             >
-              <Swords size={15} /> {isEs ? 'Emparejamientos' : 'Pairings'}{' '}
-              ({hasPublishedPairings ? pairings.length : r1Pairing ? r1Pairing.boards.length : 'R1'})
+              <Swords size={15} /> {isEs ? 'Emparejamientos' : 'Pairings'} (
+              {hasPublishedPairings ? pairings.length : r1Pairing ? r1Pairing.boards.length : 'R1'})
             </button>
           ) : null}
           {players.length >= 2 ? (
@@ -920,7 +867,8 @@ export function TournamentPage() {
           <div className="coach-card__head">
             <div>
               <h3>
-                <Swords size={17} /> {isEs ? 'Emparejamiento estimado Ronda 1 (Suizo FIDE)' : 'Estimated Round 1 Pairing (FIDE Swiss)'}
+                <Swords size={17} />{' '}
+                {isEs ? 'Emparejamiento estimado Ronda 1 (Suizo FIDE)' : 'Estimated Round 1 Pairing (FIDE Swiss)'}
               </h3>
               <p className="muted chart-sub">
                 {r1Pairing
@@ -981,18 +929,13 @@ export function TournamentPage() {
                   </thead>
                   <tbody>
                     {r1BoardsPager.pagedItems.map((b) => {
-                      const hasPrimary =
-                        primaryFavoriteId === b.white.id || primaryFavoriteId === b.black.id
+                      const hasPrimary = primaryFavoriteId === b.white.id || primaryFavoriteId === b.black.id
                       const hasFollowed = followed.has(b.white.id) || followed.has(b.black.id)
                       return (
                         <tr
                           key={b.board}
                           className={
-                            hasPrimary
-                              ? 'is-primary-favorite-row'
-                              : hasFollowed
-                                ? 'is-followed-row'
-                                : undefined
+                            hasPrimary ? 'is-primary-favorite-row' : hasFollowed ? 'is-followed-row' : undefined
                           }
                         >
                           <td>
@@ -1004,10 +947,13 @@ export function TournamentPage() {
                                 ★
                               </span>
                             ) : followed.has(b.white.id) ? (
-                              <Heart size={12} fill="currentColor" style={{ marginRight: 5, color: 'var(--accent-strong)' }} />
+                              <Heart
+                                size={12}
+                                fill="currentColor"
+                                style={{ marginRight: 5, color: 'var(--accent-strong)' }}
+                              />
                             ) : null}
-                            <strong>{b.white.name}</strong>{' '}
-                            <small className="muted">(#{b.white.seed})</small>
+                            <strong>{b.white.name}</strong> <small className="muted">(#{b.white.seed})</small>
                           </td>
                           <td>{b.white.rating ?? '—'}</td>
                           <td className="align-left">
@@ -1016,10 +962,13 @@ export function TournamentPage() {
                                 ★
                               </span>
                             ) : followed.has(b.black.id) ? (
-                              <Heart size={12} fill="currentColor" style={{ marginRight: 5, color: 'var(--accent-strong)' }} />
+                              <Heart
+                                size={12}
+                                fill="currentColor"
+                                style={{ marginRight: 5, color: 'var(--accent-strong)' }}
+                              />
                             ) : null}
-                            <strong>{b.black.name}</strong>{' '}
-                            <small className="muted">(#{b.black.seed})</small>
+                            <strong>{b.black.name}</strong> <small className="muted">(#{b.black.seed})</small>
                           </td>
                           <td>{b.black.rating ?? '—'}</td>
                         </tr>
@@ -1097,96 +1046,92 @@ export function TournamentPage() {
                   const whiteProjection = eloInfo.white.projection
                   const blackProjection = eloInfo.black.projection
                   return (
-                  <tr key={pairing.id}>
-                    <td>{pairing.board ?? '—'}</td>
-                    <td className="align-left">
-                      <span className="title-row" style={{ justifyContent: 'flex-start' }}>
-                        {pairing.whiteTitle ? (
-                          <span className="title-badge">{pairing.whiteTitle}</span>
-                        ) : null}
-                        {pairing.whitePlayerId ? (
-                          <Link to={`/following/${pairing.whitePlayerId}`}>
+                    <tr key={pairing.id}>
+                      <td>{pairing.board ?? '—'}</td>
+                      <td className="align-left">
+                        <span className="title-row" style={{ justifyContent: 'flex-start' }}>
+                          {pairing.whiteTitle ? <span className="title-badge">{pairing.whiteTitle}</span> : null}
+                          {pairing.whitePlayerId ? (
+                            <Link to={`/following/${pairing.whitePlayerId}`}>
+                              <strong>{pairing.whiteName}</strong>
+                            </Link>
+                          ) : (
                             <strong>{pairing.whiteName}</strong>
-                          </Link>
-                        ) : (
-                          <strong>{pairing.whiteName}</strong>
-                        )}
-                      </span>
-                      <small className="muted">
-                        {isEs ? 'Elo torneo' : 'Event Elo'}{' '}
-                        {formatNumber(pairing.whiteRating, locale)} ·{' '}
-                        {formatScore(pairing.whitePoints)} pts
-                        {eloInfo.white.actual !== null ? (
-                          <>
-                            {' '}·{' '}
-                            <span
-                              className={eloDeltaClass(eloInfo.white.actual)}
-                              title={
-                                isEs
-                                  ? `Cambio de Elo estimado (K=${eloInfo.white.projection?.k ?? 20}) para este resultado; no es el cambio oficial FIDE.`
-                                  : `Estimated Elo change (K=${eloInfo.white.projection?.k ?? 20}) for this result; not the official FIDE change.`
-                              }
-                            >
-                              {isEs ? 'ΔElo est.' : 'Est. ΔElo'} {formatSignedElo(eloInfo.white.actual)}
-                            </span>
-                          </>
-                        ) : null}
-                      </small>
-                      {pending && whiteProjection ? (
-                        <small className="pairing-elo-projection">
-                          {isEs ? 'Elo si gana' : 'Elo if win'} {formatSignedElo(whiteProjection.win)} ·{' '}
-                          {isEs ? 'tablas' : 'draw'} {formatSignedElo(whiteProjection.draw)} ·{' '}
-                          {isEs ? 'pierde' : 'loss'} {formatSignedElo(whiteProjection.loss)}
+                          )}
+                        </span>
+                        <small className="muted">
+                          {isEs ? 'Elo torneo' : 'Event Elo'} {formatNumber(pairing.whiteRating, locale)} ·{' '}
+                          {formatScore(pairing.whitePoints)} pts
+                          {eloInfo.white.actual !== null ? (
+                            <>
+                              {' '}
+                              ·{' '}
+                              <span
+                                className={eloDeltaClass(eloInfo.white.actual)}
+                                title={
+                                  isEs
+                                    ? `Cambio de Elo estimado (K=${eloInfo.white.projection?.k ?? 20}) para este resultado; no es el cambio oficial FIDE.`
+                                    : `Estimated Elo change (K=${eloInfo.white.projection?.k ?? 20}) for this result; not the official FIDE change.`
+                                }
+                              >
+                                {isEs ? 'ΔElo est.' : 'Est. ΔElo'} {formatSignedElo(eloInfo.white.actual)}
+                              </span>
+                            </>
+                          ) : null}
                         </small>
-                      ) : null}
-                    </td>
-                    <td>
-                      <strong className={pending ? 'muted' : undefined}>
-                        {pending ? (isEs ? 'Pendiente' : 'Pending') : pairing.result}
-                      </strong>
-                    </td>
-                    <td className="align-left">
-                      <span className="title-row" style={{ justifyContent: 'flex-start' }}>
-                        {pairing.blackTitle ? (
-                          <span className="title-badge">{pairing.blackTitle}</span>
+                        {pending && whiteProjection ? (
+                          <small className="pairing-elo-projection">
+                            {isEs ? 'Elo si gana' : 'Elo if win'} {formatSignedElo(whiteProjection.win)} ·{' '}
+                            {isEs ? 'tablas' : 'draw'} {formatSignedElo(whiteProjection.draw)} ·{' '}
+                            {isEs ? 'pierde' : 'loss'} {formatSignedElo(whiteProjection.loss)}
+                          </small>
                         ) : null}
-                        {pairing.blackPlayerId ? (
-                          <Link to={`/following/${pairing.blackPlayerId}`}>
+                      </td>
+                      <td>
+                        <strong className={pending ? 'muted' : undefined}>
+                          {pending ? (isEs ? 'Pendiente' : 'Pending') : pairing.result}
+                        </strong>
+                      </td>
+                      <td className="align-left">
+                        <span className="title-row" style={{ justifyContent: 'flex-start' }}>
+                          {pairing.blackTitle ? <span className="title-badge">{pairing.blackTitle}</span> : null}
+                          {pairing.blackPlayerId ? (
+                            <Link to={`/following/${pairing.blackPlayerId}`}>
+                              <strong>{pairing.blackName}</strong>
+                            </Link>
+                          ) : (
                             <strong>{pairing.blackName}</strong>
-                          </Link>
-                        ) : (
-                          <strong>{pairing.blackName}</strong>
-                        )}
-                      </span>
-                      <small className="muted">
-                        {isEs ? 'Elo torneo' : 'Event Elo'}{' '}
-                        {formatNumber(pairing.blackRating, locale)} ·{' '}
-                        {formatScore(pairing.blackPoints)} pts
-                        {eloInfo.black.actual !== null ? (
-                          <>
-                            {' '}·{' '}
-                            <span
-                              className={eloDeltaClass(eloInfo.black.actual)}
-                              title={
-                                isEs
-                                  ? `Cambio de Elo estimado (K=${eloInfo.black.projection?.k ?? 20}) para este resultado; no es el cambio oficial FIDE.`
-                                  : `Estimated Elo change (K=${eloInfo.black.projection?.k ?? 20}) for this result; not the official FIDE change.`
-                              }
-                            >
-                              {isEs ? 'ΔElo est.' : 'Est. ΔElo'} {formatSignedElo(eloInfo.black.actual)}
-                            </span>
-                          </>
-                        ) : null}
-                      </small>
-                      {pending && blackProjection ? (
-                        <small className="pairing-elo-projection">
-                          {isEs ? 'Elo si gana' : 'Elo if win'} {formatSignedElo(blackProjection.win)} ·{' '}
-                          {isEs ? 'tablas' : 'draw'} {formatSignedElo(blackProjection.draw)} ·{' '}
-                          {isEs ? 'pierde' : 'loss'} {formatSignedElo(blackProjection.loss)}
+                          )}
+                        </span>
+                        <small className="muted">
+                          {isEs ? 'Elo torneo' : 'Event Elo'} {formatNumber(pairing.blackRating, locale)} ·{' '}
+                          {formatScore(pairing.blackPoints)} pts
+                          {eloInfo.black.actual !== null ? (
+                            <>
+                              {' '}
+                              ·{' '}
+                              <span
+                                className={eloDeltaClass(eloInfo.black.actual)}
+                                title={
+                                  isEs
+                                    ? `Cambio de Elo estimado (K=${eloInfo.black.projection?.k ?? 20}) para este resultado; no es el cambio oficial FIDE.`
+                                    : `Estimated Elo change (K=${eloInfo.black.projection?.k ?? 20}) for this result; not the official FIDE change.`
+                                }
+                              >
+                                {isEs ? 'ΔElo est.' : 'Est. ΔElo'} {formatSignedElo(eloInfo.black.actual)}
+                              </span>
+                            </>
+                          ) : null}
                         </small>
-                      ) : null}
-                    </td>
-                  </tr>
+                        {pending && blackProjection ? (
+                          <small className="pairing-elo-projection">
+                            {isEs ? 'Elo si gana' : 'Elo if win'} {formatSignedElo(blackProjection.win)} ·{' '}
+                            {isEs ? 'tablas' : 'draw'} {formatSignedElo(blackProjection.draw)} ·{' '}
+                            {isEs ? 'pierde' : 'loss'} {formatSignedElo(blackProjection.loss)}
+                          </small>
+                        ) : null}
+                      </td>
+                    </tr>
                   )
                 })}
               </tbody>
@@ -1204,264 +1149,304 @@ export function TournamentPage() {
       ) : null}
 
       {activeTab === 'details' ? (
-      <>
-      <TournamentStatsPanel players={players} isEs={isEs} locale={locale} />
-      <div className={cx('tournament-layout', !showDesktopFilters && 'tournament-layout--no-filters')}>
-        <PlayerFiltersPanel
-          players={players}
-          filters={filters}
-          onChange={setFilters}
-          mobileOpen={mobileFilters}
-          onCloseMobile={() => setMobileFilters(false)}
-        />
+        <>
+          <TournamentStatsPanel players={players} isEs={isEs} locale={locale} />
+          <div className={cx('tournament-layout', !showDesktopFilters && 'tournament-layout--no-filters')}>
+            <PlayerFiltersPanel
+              players={players}
+              filters={filters}
+              onChange={setFilters}
+              mobileOpen={mobileFilters}
+              onCloseMobile={() => setMobileFilters(false)}
+            />
 
-        <section className="standings-panel">
-          <div className="standings-toolbar">
-            <label className="search-field search-field--compact">
-              <Search size={17} />
-              <input
-                value={filters.query}
-                onChange={(event) => setFilters({ ...filters, query: event.target.value })}
-                placeholder={intl.formatMessage({ id: 'common.search' })}
-              />
-            </label>
-            <button
-              type="button"
-              className="button button--outline button--sm desktop-filter-toggle"
-              aria-expanded={showDesktopFilters}
-              onClick={() => setShowDesktopFilters((v) => !v)}
-            >
-              <SlidersHorizontal size={15} />
-              {intl.formatMessage({ id: 'common.filters' })}
-              {activeFilterCount > 0 ? <span className="soft-badge">{activeFilterCount}</span> : null}
-              <ChevronDown size={14} />
-            </button>
-            <span className="result-count">
-              {intl.formatMessage({ id: 'common.playersCount' }, { count: filtered.length })}
-            </span>
-            <button className="button button--outline filter-trigger" onClick={() => setMobileFilters(true)}>
-              <SlidersHorizontal size={16} />
-              {intl.formatMessage({ id: 'common.filters' })}
-              {activeFilterCount > 0 ? <span className="soft-badge">{activeFilterCount}</span> : null}
-            </button>
-          </div>
+            <section className="standings-panel">
+              <div className="standings-toolbar">
+                <label className="search-field search-field--compact">
+                  <Search size={17} />
+                  <input
+                    value={filters.query}
+                    onChange={(event) => setFilters({ ...filters, query: event.target.value })}
+                    placeholder={intl.formatMessage({ id: 'common.search' })}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="button button--outline button--sm desktop-filter-toggle"
+                  aria-expanded={showDesktopFilters}
+                  onClick={() => setShowDesktopFilters((v) => !v)}
+                >
+                  <SlidersHorizontal size={15} />
+                  {intl.formatMessage({ id: 'common.filters' })}
+                  {activeFilterCount > 0 ? <span className="soft-badge">{activeFilterCount}</span> : null}
+                  <ChevronDown size={14} />
+                </button>
+                <span className="result-count">
+                  {intl.formatMessage({ id: 'common.playersCount' }, { count: filtered.length })}
+                </span>
+                <button className="button button--outline filter-trigger" onClick={() => setMobileFilters(true)}>
+                  <SlidersHorizontal size={16} />
+                  {intl.formatMessage({ id: 'common.filters' })}
+                  {activeFilterCount > 0 ? <span className="soft-badge">{activeFilterCount}</span> : null}
+                </button>
+              </div>
 
-          {sorted.length ? (
-            <>
-              <p className="rating-legend">
-                {isEs ? (
-                  <>
-                    <strong>Elo real</strong> es el que usó en el torneo (FIDE, nacional o estimado
-                    por la organización) · <strong>Elo FIDE</strong> es el oficial de la FIDE.
-                  </>
-                ) : (
-                  <>
-                    <strong>Real Elo</strong> is the one used in the tournament (FIDE, national, or
-                    organizer estimate) · <strong>FIDE Elo</strong> is the official FIDE rating.
-                  </>
-                )}
-              </p>
-              <div className="table-scroll standings-table-wrap">
-                <table className="standings-table">
-                  <thead>
-                    <tr>
-                      <th>
-                        <button className={sortKey === 'rank' ? 'is-sorted' : undefined} onClick={() => toggleSort('rank')}>
-                          {intl.formatMessage({ id: 'tournament.rank' })} {renderSortIcon('rank')}
-                        </button>
-                      </th>
-                      <th className="align-left">
-                        <button className={sortKey === 'name' ? 'is-sorted' : undefined} onClick={() => toggleSort('name')}>
-                          {intl.formatMessage({ id: 'common.player' })} {renderSortIcon('name')}
-                        </button>
-                      </th>
-                      <th>{intl.formatMessage({ id: 'common.federation' })}</th>
-                      <th>
-                        <button className={sortKey === 'age' ? 'is-sorted' : undefined} onClick={() => toggleSort('age')}>
-                          {intl.formatMessage({ id: 'tournament.age' })} {renderSortIcon('age')}
-                        </button>
-                      </th>
-                      <th>
-                        <button
-                          className={sortKey === 'rating' ? 'is-sorted' : undefined}
-                          onClick={() => toggleSort('rating')}
-                          title={
-                            isEs
-                              ? 'Elo real con el que compitió en el torneo. El Elo FIDE oficial aparece en la columna siguiente.'
-                              : 'Real Elo used in the tournament. Official FIDE Elo is shown in the next column.'
-                          }
-                        >
-                          {intl.formatMessage({ id: 'tournament.rating' })} {renderSortIcon('rating')}
-                        </button>
-                      </th>
-                      <th className="standings-col--secondary">
-                        <button className={sortKey === 'fide' ? 'is-sorted' : undefined} onClick={() => toggleSort('fide')}>
-                          {intl.formatMessage({ id: 'tournament.eloFide' })} {renderSortIcon('fide')}
-                        </button>
-                      </th>
-                      <th className="standings-col--secondary">
-                        <button className={sortKey === 'national' ? 'is-sorted' : undefined} onClick={() => toggleSort('national')}>
-                          {intl.formatMessage({ id: 'tournament.eloNational' })} {renderSortIcon('national')}
-                        </button>
-                      </th>
-                      <th title={isEs ? 'Puntos reales importados del torneo' : 'Actual imported tournament points'}>
-                        <button className={sortKey === 'points' ? 'is-sorted' : undefined} onClick={() => toggleSort('points')}>
-                          {intl.formatMessage({ id: 'tournament.points' })} {renderSortIcon('points')}
-                        </button>
-                      </th>
-                      <th
-                        title={
-                          isEs
-                            ? 'Cambio de Elo estimado a partir de los resultados de los emparejamientos importados (K según Elo/edad). No es el cambio oficial FIDE.'
-                            : 'Estimated Elo change from imported pairing results (K based on rating/age). Not the official FIDE change.'
-                        }
-                      >
-                        {isEs ? 'ΔElo est.' : 'Est. ΔElo'}
-                      </th>
-                      <th>{intl.formatMessage({ id: 'tournament.performance' })}</th>
-                      <th><span className="sr-only">{intl.formatMessage({ id: 'player.follow' })}</span></th>
-                    </tr>
-                  </thead>
-                  <tbody>
+              {sorted.length ? (
+                <>
+                  <p className="rating-legend">
+                    {isEs ? (
+                      <>
+                        <strong>Elo real</strong> es el que usó en el torneo (FIDE, nacional o estimado por la
+                        organización) · <strong>Elo FIDE</strong> es el oficial de la FIDE.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Real Elo</strong> is the one used in the tournament (FIDE, national, or organizer
+                        estimate) · <strong>FIDE Elo</strong> is the official FIDE rating.
+                      </>
+                    )}
+                  </p>
+                  <div className="table-scroll standings-table-wrap">
+                    <table className="standings-table">
+                      <thead>
+                        <tr>
+                          <th>
+                            <button
+                              className={sortKey === 'rank' ? 'is-sorted' : undefined}
+                              onClick={() => toggleSort('rank')}
+                            >
+                              {intl.formatMessage({ id: 'tournament.rank' })} {renderSortIcon('rank')}
+                            </button>
+                          </th>
+                          <th className="align-left">
+                            <button
+                              className={sortKey === 'name' ? 'is-sorted' : undefined}
+                              onClick={() => toggleSort('name')}
+                            >
+                              {intl.formatMessage({ id: 'common.player' })} {renderSortIcon('name')}
+                            </button>
+                          </th>
+                          <th>{intl.formatMessage({ id: 'common.federation' })}</th>
+                          <th>
+                            <button
+                              className={sortKey === 'age' ? 'is-sorted' : undefined}
+                              onClick={() => toggleSort('age')}
+                            >
+                              {intl.formatMessage({ id: 'tournament.age' })} {renderSortIcon('age')}
+                            </button>
+                          </th>
+                          <th>
+                            <button
+                              className={sortKey === 'rating' ? 'is-sorted' : undefined}
+                              onClick={() => toggleSort('rating')}
+                              title={
+                                isEs
+                                  ? 'Elo real con el que compitió en el torneo. El Elo FIDE oficial aparece en la columna siguiente.'
+                                  : 'Real Elo used in the tournament. Official FIDE Elo is shown in the next column.'
+                              }
+                            >
+                              {intl.formatMessage({ id: 'tournament.rating' })} {renderSortIcon('rating')}
+                            </button>
+                          </th>
+                          <th className="standings-col--secondary">
+                            <button
+                              className={sortKey === 'fide' ? 'is-sorted' : undefined}
+                              onClick={() => toggleSort('fide')}
+                            >
+                              {intl.formatMessage({ id: 'tournament.eloFide' })} {renderSortIcon('fide')}
+                            </button>
+                          </th>
+                          <th className="standings-col--secondary">
+                            <button
+                              className={sortKey === 'national' ? 'is-sorted' : undefined}
+                              onClick={() => toggleSort('national')}
+                            >
+                              {intl.formatMessage({ id: 'tournament.eloNational' })} {renderSortIcon('national')}
+                            </button>
+                          </th>
+                          <th
+                            title={isEs ? 'Puntos reales importados del torneo' : 'Actual imported tournament points'}
+                          >
+                            <button
+                              className={sortKey === 'points' ? 'is-sorted' : undefined}
+                              onClick={() => toggleSort('points')}
+                            >
+                              {intl.formatMessage({ id: 'tournament.points' })} {renderSortIcon('points')}
+                            </button>
+                          </th>
+                          <th
+                            title={
+                              isEs
+                                ? 'Cambio de Elo estimado a partir de los resultados de los emparejamientos importados (K según Elo/edad). No es el cambio oficial FIDE.'
+                                : 'Estimated Elo change from imported pairing results (K based on rating/age). Not the official FIDE change.'
+                            }
+                          >
+                            {isEs ? 'ΔElo est.' : 'Est. ΔElo'}
+                          </th>
+                          <th>{intl.formatMessage({ id: 'tournament.performance' })}</th>
+                          <th>
+                            <span className="sr-only">{intl.formatMessage({ id: 'player.follow' })}</span>
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {standingsPager.pagedItems.map((player) => {
+                          const isFollowing = followed.has(player.id)
+                          const isPrimary = primaryFavoriteId === player.id
+                          const eloDelta = eloChangeForPlayer(standingsEloChanges, player)
+                          const performance = player.performance ?? performanceForPlayer(standingsPerformance, player)
+                          return (
+                            <tr
+                              key={player.id}
+                              className={
+                                isPrimary ? 'is-primary-favorite-row' : isFollowing ? 'is-followed-row' : undefined
+                              }
+                            >
+                              <td>
+                                <span className={player.rank && player.rank <= 3 ? 'rank-medal' : 'rank-number'}>
+                                  {player.rank ?? '—'}
+                                </span>
+                              </td>
+                              <td className="align-left">
+                                <button className="player-cell" onClick={() => setSelected(player)}>
+                                  {isPrimary ? <span className="primary-fav-badge">★</span> : null}
+                                  {player.title ? <span className="title-badge">{player.title}</span> : null}
+                                  <span>
+                                    <strong>{player.name}</strong>
+                                    {player.club ? (
+                                      <small>
+                                        <MapPin size={11} /> {player.club}
+                                      </small>
+                                    ) : null}
+                                  </span>
+                                </button>
+                              </td>
+                              <td>
+                                <span className="fed-badge">
+                                  <FederationFlag code={player.federation} />
+                                </span>
+                              </td>
+                              <td>
+                                {player.age !== null ? (
+                                  <span className="age-pill">
+                                    {player.age} · {ageGroupLabel(ageGroupFromAge(player.age), isEs)}
+                                  </span>
+                                ) : (
+                                  '—'
+                                )}
+                              </td>
+                              <td>{formatNumber(player.ratingUsed, locale)}</td>
+                              <td className="standings-col--secondary">{formatNumber(player.fideRating, locale)}</td>
+                              <td className="standings-col--secondary">
+                                {formatNumber(player.nationalRating, locale)}
+                              </td>
+                              <td>
+                                <strong>{formatScore(player.points)}</strong>
+                              </td>
+                              <td>
+                                <span className={eloDeltaClass(eloDelta)}>{formatSignedElo(eloDelta)}</span>
+                              </td>
+                              <td>{formatNumber(performance, locale)}</td>
+                              <td>
+                                <button
+                                  className={`follow-button ${isFollowing ? 'is-following' : ''}`}
+                                  onClick={() => toggleFollow(player.id)}
+                                  aria-label={intl.formatMessage({
+                                    id: isFollowing ? 'player.following' : 'player.follow'
+                                  })}
+                                >
+                                  <Heart size={16} fill={isFollowing ? 'currentColor' : 'none'} />
+                                </button>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="mobile-player-list">
                     {standingsPager.pagedItems.map((player) => {
                       const isFollowing = followed.has(player.id)
                       const isPrimary = primaryFavoriteId === player.id
                       const eloDelta = eloChangeForPlayer(standingsEloChanges, player)
-                      const performance =
-                        player.performance ?? performanceForPlayer(standingsPerformance, player)
                       return (
-                      <tr key={player.id} className={isPrimary ? 'is-primary-favorite-row' : isFollowing ? 'is-followed-row' : undefined}>
-                        <td>
-                          <span className={player.rank && player.rank <= 3 ? 'rank-medal' : 'rank-number'}>{player.rank ?? '—'}</span>
-                        </td>
-                        <td className="align-left">
+                        <article
+                          className={`mobile-player-card ${isPrimary ? 'is-primary-favorite-row' : isFollowing ? 'is-followed-row' : ''}`}
+                          key={player.id}
+                        >
                           <button className="player-cell" onClick={() => setSelected(player)}>
-                            {isPrimary ? <span className="primary-fav-badge">★</span> : null}
-                            {player.title ? <span className="title-badge">{player.title}</span> : null}
+                            <span className={player.rank && player.rank <= 3 ? 'rank-medal' : 'rank-number'}>
+                              {player.rank ?? '—'}
+                            </span>
                             <span>
-                              <strong>{player.name}</strong>
-                              {player.club ? (
-                                <small>
-                                  <MapPin size={11} /> {player.club}
-                                </small>
-                              ) : null}
+                              <span className="title-row">
+                                {isPrimary ? <span className="primary-fav-badge">★</span> : null}
+                                {player.title ? <span className="title-badge">{player.title}</span> : null}
+                                <strong>{player.name}</strong>
+                              </span>
+                              <small>
+                                {player.federation ?? '—'} · {intl.formatMessage({ id: 'tournament.points' })}{' '}
+                                {formatScore(player.points)}
+                              </small>
                             </span>
                           </button>
-                        </td>
-                        <td>
-                          <span className="fed-badge">
-                            <FederationFlag code={player.federation} />
-                          </span>
-                        </td>
-                        <td>
-                          {player.age !== null ? (
-                            <span className="age-pill">
-                              {player.age} · {ageGroupLabel(ageGroupFromAge(player.age), isEs)}
+                          <div className="mobile-player-card__stats">
+                            <span>
+                              {intl.formatMessage({ id: 'tournament.rating' })}{' '}
+                              <strong>{formatNumber(player.ratingUsed, locale)}</strong>
                             </span>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                        <td>{formatNumber(player.ratingUsed, locale)}</td>
-                        <td className="standings-col--secondary">{formatNumber(player.fideRating, locale)}</td>
-                        <td className="standings-col--secondary">{formatNumber(player.nationalRating, locale)}</td>
-                        <td><strong>{formatScore(player.points)}</strong></td>
-                        <td>
-                          <span className={eloDeltaClass(eloDelta)}>{formatSignedElo(eloDelta)}</span>
-                        </td>
-                        <td>{formatNumber(performance, locale)}</td>
-                        <td>
+                            <span>
+                              {intl.formatMessage({ id: 'tournament.eloFide' })}{' '}
+                              <strong>{formatNumber(player.fideRating, locale)}</strong>
+                            </span>
+                            <span>
+                              {intl.formatMessage({ id: 'tournament.age' })}{' '}
+                              <strong>
+                                {player.age !== null
+                                  ? `${player.age} · ${ageGroupLabel(ageGroupFromAge(player.age), isEs)}`
+                                  : '—'}
+                              </strong>
+                            </span>
+                            {eloDelta !== null ? (
+                              <span>
+                                {isEs ? 'ΔElo est.' : 'Est. ΔElo'}{' '}
+                                <strong className={eloDeltaClass(eloDelta)}>{formatSignedElo(eloDelta)}</strong>
+                              </span>
+                            ) : null}
+                          </div>
                           <button
                             className={`follow-button ${isFollowing ? 'is-following' : ''}`}
                             onClick={() => toggleFollow(player.id)}
                             aria-label={intl.formatMessage({ id: isFollowing ? 'player.following' : 'player.follow' })}
                           >
-                            <Heart size={16} fill={isFollowing ? 'currentColor' : 'none'} />
+                            <Heart size={17} fill={isFollowing ? 'currentColor' : 'none'} />
                           </button>
-                        </td>
-                      </tr>
+                        </article>
                       )
                     })}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="mobile-player-list">
-                {standingsPager.pagedItems.map((player) => {
-                  const isFollowing = followed.has(player.id)
-                  const isPrimary = primaryFavoriteId === player.id
-                  const eloDelta = eloChangeForPlayer(standingsEloChanges, player)
-                  return (
-                  <article className={`mobile-player-card ${isPrimary ? 'is-primary-favorite-row' : isFollowing ? 'is-followed-row' : ''}`} key={player.id}>
-                    <button className="player-cell" onClick={() => setSelected(player)}>
-                      <span className={player.rank && player.rank <= 3 ? 'rank-medal' : 'rank-number'}>{player.rank ?? '—'}</span>
-                      <span>
-                        <span className="title-row">
-                          {isPrimary ? <span className="primary-fav-badge">★</span> : null}
-                          {player.title ? <span className="title-badge">{player.title}</span> : null}
-                          <strong>{player.name}</strong>
-                        </span>
-                        <small>
-                          {player.federation ?? '—'} · {intl.formatMessage({ id: 'tournament.points' })} {formatScore(player.points)}
-                        </small>
-                      </span>
-                    </button>
-                    <div className="mobile-player-card__stats">
-                      <span>
-                        {intl.formatMessage({ id: 'tournament.rating' })}{' '}
-                        <strong>{formatNumber(player.ratingUsed, locale)}</strong>
-                      </span>
-                      <span>
-                        {intl.formatMessage({ id: 'tournament.eloFide' })}{' '}
-                        <strong>{formatNumber(player.fideRating, locale)}</strong>
-                      </span>
-                      <span>
-                        {intl.formatMessage({ id: 'tournament.age' })}{' '}
-                        <strong>
-                          {player.age !== null
-                            ? `${player.age} · ${ageGroupLabel(ageGroupFromAge(player.age), isEs)}`
-                            : '—'}
-                        </strong>
-                      </span>
-                      {eloDelta !== null ? (
-                        <span>
-                          {isEs ? 'ΔElo est.' : 'Est. ΔElo'}{' '}
-                          <strong className={eloDeltaClass(eloDelta)}>{formatSignedElo(eloDelta)}</strong>
-                        </span>
-                      ) : null}
-                    </div>
-                    <button
-                      className={`follow-button ${isFollowing ? 'is-following' : ''}`}
-                      onClick={() => toggleFollow(player.id)}
-                      aria-label={intl.formatMessage({ id: isFollowing ? 'player.following' : 'player.follow' })}
-                    >
-                      <Heart size={17} fill={isFollowing ? 'currentColor' : 'none'} />
-                    </button>
-                  </article>
-                  )
-                })}
-              </div>
-              <Pagination
-                page={standingsPager.page}
-                totalPages={standingsPager.totalPages}
-                totalItems={standingsPager.totalItems}
-                pageSize={standingsPager.pageSize}
-                onPageChange={standingsPager.setPage}
-                onPageSizeChange={standingsPager.setPageSize}
-              />
-            </>
-          ) : (
-            <div className="empty-state empty-state--compact">
-              <Trophy size={26} />
-              <p>{intl.formatMessage({ id: 'tournament.noResults' })}</p>
-              <button className="text-button" onClick={() => setFilters(EMPTY_FILTERS)}>
-                {intl.formatMessage({ id: 'common.clear' })}
-              </button>
-            </div>
-          )}
-        </section>
-      </div>
-      </>
+                  </div>
+                  <Pagination
+                    page={standingsPager.page}
+                    totalPages={standingsPager.totalPages}
+                    totalItems={standingsPager.totalItems}
+                    pageSize={standingsPager.pageSize}
+                    onPageChange={standingsPager.setPage}
+                    onPageSizeChange={standingsPager.setPageSize}
+                  />
+                </>
+              ) : (
+                <div className="empty-state empty-state--compact">
+                  <Trophy size={26} />
+                  <p>{intl.formatMessage({ id: 'tournament.noResults' })}</p>
+                  <button className="text-button" onClick={() => setFilters(EMPTY_FILTERS)}>
+                    {intl.formatMessage({ id: 'common.clear' })}
+                  </button>
+                </div>
+              )}
+            </section>
+          </div>
+        </>
       ) : null}
 
       <Modal
@@ -1472,78 +1457,78 @@ export function TournamentPage() {
         wide
       >
         {snapshotPlayers.length ? (
-        <>
-          <div className="table-scroll standings-table-wrap">
-            <table className="standings-table">
-              <thead>
-                <tr>
-                  <th>{isEs ? 'Puesto' : 'Rank'}</th>
-                  <th className="align-left">{isEs ? 'Jugador' : 'Player'}</th>
-                  <th>{isEs ? 'ID FIDE' : 'FIDE ID'}</th>
-                  <th>{isEs ? 'Fed' : 'Fed'}</th>
-                  <th>{intl.formatMessage({ id: 'tournament.rating' })}</th>
-                  <th>{isEs ? 'Elo FIDE' : 'FIDE Elo'}</th>
-                  <th>{isEs ? 'Pts' : 'Pts'}</th>
-                  <th
-                    title={
-                      isEs
-                        ? 'Cambio de Elo estimado acumulado hasta este corte (solo partidas con resultado).'
-                        : 'Estimated cumulative Elo change through this snapshot (completed games only).'
-                    }
-                  >
-                    {isEs ? 'ΔElo est.' : 'Est. ΔElo'}
-                  </th>
-                  <th>{isEs ? 'Perf.' : 'Perf.'}</th>
-                  <th>{isEs ? 'Tab.' : 'Board'}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {snapshotPager.pagedItems.map((player, index) => {
-                  const eloDelta = eloChangeForPlayer(snapshotEloChanges, { name: player.name })
-                  const performance =
-                    player.performance ??
-                    performanceForPlayer(snapshotPerformance, {
-                      id: playerId(player.fideId, player.name, player.federation, player.birthYear),
-                      name: player.name
-                    })
-                  return (
-                    <tr key={`${player.name}-${player.fideId ?? index}`}>
-                      <td>{player.rank ?? '—'}</td>
-                      <td className="align-left">
-                        <span className="title-row" style={{ justifyContent: 'flex-start' }}>
-                          {player.title ? <span className="title-badge">{player.title}</span> : null}
-                          <strong>{player.name}</strong>
-                        </span>
-                      </td>
-                      <td>{player.fideId ?? '—'}</td>
-                      <td>
-                        <span className="fed-badge">
-                          <FederationFlag code={player.federation} />
-                        </span>
-                      </td>
-                      <td>{formatNumber(player.ratingUsed, locale)}</td>
-                      <td>{formatNumber(player.fideRating, locale)}</td>
-                      <td>{formatScore(player.points)}</td>
-                      <td>
-                        <span className={eloDeltaClass(eloDelta)}>{formatSignedElo(eloDelta)}</span>
-                      </td>
-                      <td>{formatNumber(performance, locale)}</td>
-                      <td>{player.board ?? '—'}</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-          <Pagination
-            page={snapshotPager.page}
-            totalPages={snapshotPager.totalPages}
-            totalItems={snapshotPager.totalItems}
-            pageSize={snapshotPager.pageSize}
-            onPageChange={snapshotPager.setPage}
-            onPageSizeChange={snapshotPager.setPageSize}
-          />
-        </>
+          <>
+            <div className="table-scroll standings-table-wrap">
+              <table className="standings-table">
+                <thead>
+                  <tr>
+                    <th>{isEs ? 'Puesto' : 'Rank'}</th>
+                    <th className="align-left">{isEs ? 'Jugador' : 'Player'}</th>
+                    <th>{isEs ? 'ID FIDE' : 'FIDE ID'}</th>
+                    <th>{isEs ? 'Fed' : 'Fed'}</th>
+                    <th>{intl.formatMessage({ id: 'tournament.rating' })}</th>
+                    <th>{isEs ? 'Elo FIDE' : 'FIDE Elo'}</th>
+                    <th>{isEs ? 'Pts' : 'Pts'}</th>
+                    <th
+                      title={
+                        isEs
+                          ? 'Cambio de Elo estimado acumulado hasta este corte (solo partidas con resultado).'
+                          : 'Estimated cumulative Elo change through this snapshot (completed games only).'
+                      }
+                    >
+                      {isEs ? 'ΔElo est.' : 'Est. ΔElo'}
+                    </th>
+                    <th>{isEs ? 'Perf.' : 'Perf.'}</th>
+                    <th>{isEs ? 'Tab.' : 'Board'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {snapshotPager.pagedItems.map((player, index) => {
+                    const eloDelta = eloChangeForPlayer(snapshotEloChanges, { name: player.name })
+                    const performance =
+                      player.performance ??
+                      performanceForPlayer(snapshotPerformance, {
+                        id: playerId(player.fideId, player.name, player.federation, player.birthYear),
+                        name: player.name
+                      })
+                    return (
+                      <tr key={`${player.name}-${player.fideId ?? index}`}>
+                        <td>{player.rank ?? '—'}</td>
+                        <td className="align-left">
+                          <span className="title-row" style={{ justifyContent: 'flex-start' }}>
+                            {player.title ? <span className="title-badge">{player.title}</span> : null}
+                            <strong>{player.name}</strong>
+                          </span>
+                        </td>
+                        <td>{player.fideId ?? '—'}</td>
+                        <td>
+                          <span className="fed-badge">
+                            <FederationFlag code={player.federation} />
+                          </span>
+                        </td>
+                        <td>{formatNumber(player.ratingUsed, locale)}</td>
+                        <td>{formatNumber(player.fideRating, locale)}</td>
+                        <td>{formatScore(player.points)}</td>
+                        <td>
+                          <span className={eloDeltaClass(eloDelta)}>{formatSignedElo(eloDelta)}</span>
+                        </td>
+                        <td>{formatNumber(performance, locale)}</td>
+                        <td>{player.board ?? '—'}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              page={snapshotPager.page}
+              totalPages={snapshotPager.totalPages}
+              totalItems={snapshotPager.totalItems}
+              pageSize={snapshotPager.pageSize}
+              onPageChange={snapshotPager.setPage}
+              onPageSizeChange={snapshotPager.setPageSize}
+            />
+          </>
         ) : (
           <div className="empty-state empty-state--compact">
             <Clock3 size={26} />

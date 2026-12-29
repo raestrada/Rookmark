@@ -20,13 +20,7 @@ interface AnalysisProgressProps {
   onCancel: () => void
 }
 
-const NOTATION_ORDER: MoveAnalysis['classification'][] = [
-  'best',
-  'good',
-  'inaccuracy',
-  'mistake',
-  'blunder'
-]
+const NOTATION_ORDER: MoveAnalysis['classification'][] = ['best', 'good', 'inaccuracy', 'mistake', 'blunder']
 
 export function AnalysisProgress({
   open,
@@ -94,11 +88,7 @@ export function AnalysisProgress({
 
         <div className="analysis-progress__body">
           <div className="analysis-progress__board">
-            <Chessboard
-              fen={fen}
-              lastMove={move ? { from: move.from, to: move.to } : null}
-              annotation={annotation}
-            />
+            <Chessboard fen={fen} lastMove={move ? { from: move.from, to: move.to } : null} annotation={annotation} />
             <span className="analysis-progress__scan" aria-hidden="true" />
           </div>
 
@@ -146,10 +136,7 @@ export function AnalysisProgress({
                 {NOTATION_ORDER.map((classification) => {
                   const count = liveMoves.filter((reviewed) => reviewed.classification === classification).length
                   return (
-                    <span
-                      className={`live-review__count live-review__count--${classification}`}
-                      key={classification}
-                    >
+                    <span className={`live-review__count live-review__count--${classification}`} key={classification}>
                       <b>{MOVE_NOTATION[classification]}</b> {count}
                     </span>
                   )
@@ -173,10 +160,7 @@ export function AnalysisProgress({
                   {lastReviewed.centipawnLoss &&
                   lastReviewed.classification !== 'best' &&
                   lastReviewed.classification !== 'good' ? (
-                    <span
-                      className="live-review__loss"
-                      title={intl.formatMessage({ id: 'analysis.liveLoss' })}
-                    >
+                    <span className="live-review__loss" title={intl.formatMessage({ id: 'analysis.liveLoss' })}>
                       −{(lastReviewed.centipawnLoss / 100).toFixed(2)}
                     </span>
                   ) : null}
@@ -198,9 +182,7 @@ export function AnalysisProgress({
                 </div>
               </div>
             ) : (
-              <p className="live-review__waiting">
-                {intl.formatMessage({ id: 'analysis.liveReviewEmpty' })}
-              </p>
+              <p className="live-review__waiting">{intl.formatMessage({ id: 'analysis.liveReviewEmpty' })}</p>
             )}
           </div>
         </div>

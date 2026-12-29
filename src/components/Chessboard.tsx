@@ -242,11 +242,7 @@ export function Chessboard({
                 onMouseUp={(e) => handleSquareMouseUp(e, square)}
               >
                 {userMarkColor ? (
-                  <span
-                    className="square__user-mark"
-                    style={{ backgroundColor: userMarkColor }}
-                    aria-hidden="true"
-                  />
+                  <span className="square__user-mark" style={{ backgroundColor: userMarkColor }} aria-hidden="true" />
                 ) : null}
                 {displayRankIndex === 7 ? <span className="coord coord--file">{file}</span> : null}
                 {displayFileIndex === 0 ? <span className="coord coord--rank">{rank}</span> : null}
@@ -259,16 +255,10 @@ export function Chessboard({
                   />
                 ) : null}
                 {legal ? (
-                  <span
-                    className={legal.capture ? 'square__legal-capture' : 'square__legal-dot'}
-                    aria-hidden="true"
-                  />
+                  <span className={legal.capture ? 'square__legal-capture' : 'square__legal-dot'} aria-hidden="true" />
                 ) : null}
                 {annotation?.square === square && annotation.glyph ? (
-                  <span
-                    className={cx('square__notation', `square__notation--${annotation.tone}`)}
-                    aria-hidden="true"
-                  >
+                  <span className={cx('square__notation', `square__notation--${annotation.tone}`)} aria-hidden="true">
                     {annotation.glyph}
                   </span>
                 ) : null}
@@ -337,7 +327,12 @@ export function Chessboard({
           </svg>
         ) : null}
         {pendingPromotion ? (
-          <div className="promo-picker" role="dialog" aria-modal="true" aria-label={intl.formatMessage({ id: 'analysis.title' })}>
+          <div
+            className="promo-picker"
+            role="dialog"
+            aria-modal="true"
+            aria-label={intl.formatMessage({ id: 'analysis.title' })}
+          >
             <button
               type="button"
               className="promo-picker__backdrop"
@@ -391,8 +386,7 @@ export function EvaluationBar({
   orientation?: 'white' | 'black'
 }) {
   const whitePercent = evaluationBarPercent(scoreWhite)
-  const sideMark =
-    Math.abs(scoreWhite) < 15 ? '=' : scoreWhite > 0 ? '♔' : '♚'
+  const sideMark = Math.abs(scoreWhite) < 15 ? '=' : scoreWhite > 0 ? '♔' : '♚'
   const numericLabel = label.startsWith('+') || label.startsWith('−')
   const displayLabel = numericLabel
     ? Math.abs(scoreWhite) < 15

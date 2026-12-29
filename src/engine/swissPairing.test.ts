@@ -42,7 +42,12 @@ describe('swissPairing Round 1', () => {
   })
 
   it('supports both board-1 color conventions used by Swiss-Manager', () => {
-    const players = [p('p1', 'Player A', 1600), p('p2', 'Player B', 1500), p('p3', 'Player C', 1400), p('p4', 'Player D', 1300)]
+    const players = [
+      p('p1', 'Player A', 1600),
+      p('p2', 'Player B', 1500),
+      p('p3', 'Player C', 1400),
+      p('p4', 'Player D', 1300)
+    ]
     const top = calculateRound1Pairing('t1', players, 'standard', 0, 'top')
     const bottom = calculateRound1Pairing('t1', players, 'standard', 0, 'bottom')
     expect(top.boards[0].white.name).toBe('Player A')

@@ -87,8 +87,12 @@ describe('maiaEngine', () => {
     logitsMoveBatch[MAIA_MOVE_SPACE_SIZE + uciToMaiaIndex(mirrorMoveUci('c7c5'))!] = 4.5
 
     const logitsValueBatch = new Float32Array([
-      -1, 0, 3, // White winning
-      -1, 0, 3  // Black (STM, mirrored) winning
+      -1,
+      0,
+      3, // White winning
+      -1,
+      0,
+      3 // Black (STM, mirrored) winning
     ])
 
     const decoded = decodeMaiaBatchOutputs(logitsMoveBatch, logitsValueBatch, [

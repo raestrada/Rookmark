@@ -5,18 +5,16 @@ import { RookmarkDatabase, validateReadOnlySql } from '../db/database'
 import type { StockfishEngine } from '../engine/stockfish'
 import { sanitizeRichHtmlWithSvg } from './aiCoach'
 import { executeAssistantToolCall } from './assistantTools'
-import {
-  compactHistoryContent,
-  ensureNonEmptyAssistantHtml,
-  runSqlAssistantTurn
-} from './sqlAssistant'
+import { compactHistoryContent, ensureNonEmptyAssistantHtml, runSqlAssistantTurn } from './sqlAssistant'
 
 describe('validateReadOnlySql', () => {
   it('allows single SELECT and WITH CTE queries (even with leading comments or trailing semicolon)', () => {
-    expect(validateReadOnlySql('  -- comment\nSELECT * FROM players LIMIT 10;  ')).toBe('SELECT * FROM players LIMIT 10')
-    expect(validateReadOnlySql("WITH cte AS (SELECT id FROM games WHERE white LIKE '%Delete%') SELECT * FROM cte")).toContain(
-      'WITH cte AS'
+    expect(validateReadOnlySql('  -- comment\nSELECT * FROM players LIMIT 10;  ')).toBe(
+      'SELECT * FROM players LIMIT 10'
     )
+    expect(
+      validateReadOnlySql("WITH cte AS (SELECT id FROM games WHERE white LIKE '%Delete%') SELECT * FROM cte")
+    ).toContain('WITH cte AS')
   })
 
   it('blocks writes, DDL, PRAGMA, and multi-statement queries', () => {
@@ -49,12 +47,20 @@ describe('RookmarkDatabase.executeReadOnlySql + analytics views', () => {
       CREATE TABLE saved_filters (id TEXT PRIMARY KEY, name TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
     `)
 
-    raw.run(`INSERT INTO players VALUES ('p1', '12345678', 'Rivera, Alex', 'rivera alex', 'CHI', NULL, 'F', 2016, 'Club')`)
+    raw.run(
+      `INSERT INTO players VALUES ('p1', '12345678', 'Rivera, Alex', 'rivera alex', 'CHI', NULL, 'F', 2016, 'Club')`
+    )
     raw.run(`INSERT INTO follows VALUES ('p1', NULL, '2026-01-01')`)
-    raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"12345678","standard":1450,"rapid":1430,"blitz":1310}')`)
-    raw.run(`INSERT INTO tournaments VALUES ('t1', 'Torneo Demo', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`)
+    raw.run(
+      `INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"12345678","standard":1450,"rapid":1430,"blitz":1310}')`
+    )
+    raw.run(
+      `INSERT INTO tournaments VALUES ('t1', 'Torneo Demo', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`
+    )
     raw.run(`INSERT INTO tournament_players VALUES ('t1', 'p1', 4, 1450, 1450, NULL, 6.5, 1520, NULL, 10, NULL, NULL)`)
-    raw.run(`INSERT INTO games VALUES ('g1', 't1', 'Rivera, Alex', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 1-0', 'pgn', NULL, NULL, 'k1', 'standard', '2026-11-01')`)
+    raw.run(
+      `INSERT INTO games VALUES ('g1', 't1', 'Rivera, Alex', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 1-0', 'pgn', NULL, NULL, 'k1', 'standard', '2026-11-01')`
+    )
     raw.run(
       `INSERT INTO game_analyses VALUES ('g1', 12, '{"whiteAccuracy":82.4,"blackAccuracy":71.2,"whiteAcpl":65,"blackAcpl":140,"whiteBlunders":1,"blackBlunders":3,"opening":{"eco":"C50","name":"Italian Game"},"reachedPhase":"endgame","style":{"white":{"brilliantMoves":1},"black":{"brilliantMoves":0}},"moves":[1,2,3,4,5,6,7,8,9,10]}', '2026-11-01')`
     )
@@ -68,14 +74,10 @@ describe('RookmarkDatabase.executeReadOnlySql + analytics views', () => {
     const gRes = db.executeReadOnlySql(
       'SELECT white_acc, white_acpl, white_brilliant, opening_eco, plies FROM v_game_metrics WHERE game_id = "g1"'
     )
-    expect(gRes.rows).toEqual([
-      { white_acc: 82.4, white_acpl: 65, white_brilliant: 1, opening_eco: 'C50', plies: 10 }
-    ])
+    expect(gRes.rows).toEqual([{ white_acc: 82.4, white_acpl: 65, white_brilliant: 1, opening_eco: 'C50', plies: 10 }])
 
     const tRes = db.executeReadOnlySql('SELECT tournament_name, rank, points, is_followed FROM v_tournament_results')
-    expect(tRes.rows).toEqual([
-      { tournament_name: 'Torneo Demo', rank: 4, points: 6.5, is_followed: 1 }
-    ])
+    expect(tRes.rows).toEqual([{ tournament_name: 'Torneo Demo', rank: 4, points: 6.5, is_followed: 1 }])
   })
 })
 
@@ -179,10 +181,16 @@ async function buildSampleDb(): Promise<RookmarkDatabase> {
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE saved_filters (id TEXT PRIMARY KEY, name TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
   `)
-  raw.run(`INSERT INTO players VALUES ('p1', '12345678', 'Rivera, Alex', 'rivera alex', 'CHI', NULL, 'F', 2016, 'Club')`)
+  raw.run(
+    `INSERT INTO players VALUES ('p1', '12345678', 'Rivera, Alex', 'rivera alex', 'CHI', NULL, 'F', 2016, 'Club')`
+  )
   raw.run(`INSERT INTO follows VALUES ('p1', NULL, '2026-01-01')`)
-  raw.run(`INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"12345678","standard":1450,"rapid":1430,"blitz":1310}')`)
-  raw.run(`INSERT INTO tournaments VALUES ('t1', 'Torneo Demo', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`)
+  raw.run(
+    `INSERT INTO settings VALUES ('player_fide:p1', '{"fideId":"12345678","standard":1450,"rapid":1430,"blitz":1310}')`
+  )
+  raw.run(
+    `INSERT INTO tournaments VALUES ('t1', 'Torneo Demo', NULL, 'CHI', '2026-11-01', 2026, '2026-11-01', NULL, 30, 0, 9, 9, 1, NULL, NULL)`
+  )
   raw.run(`INSERT INTO tournament_players VALUES ('t1', 'p1', 4, 1450, 1450, NULL, 6.5, 1520, NULL, 10, NULL, NULL)`)
   raw.run(
     `INSERT INTO games VALUES ('g1', 't1', 'Rivera, Alex', 'Rival', 'Sudamericano', 'Montevideo', '2026.11.01', '1-0', '1', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O 1-0', 'pgn', NULL, NULL, 'k1', 'standard', '2026-11-01')`
@@ -227,11 +235,11 @@ describe('compactHistoryContent & assistant tools', () => {
     expect((evalRes.payload as { bestMoveSan: string; evaluation: string }).bestMoveSan).toBe('Bb5')
     expect((evalRes.payload as { topLines: Array<{ sanLine: string[] }> }).topLines[0].sanLine).toEqual(['Bb5', 'a6'])
 
-    const inspectRes = await executeAssistantToolCall(
-      'inspect_game',
-      JSON.stringify({ game_id: 'g1' }),
-      { db, isEs: true, getEngine: () => fakeEngine }
-    )
+    const inspectRes = await executeAssistantToolCall('inspect_game', JSON.stringify({ game_id: 'g1' }), {
+      db,
+      isEs: true,
+      getEngine: () => fakeEngine
+    })
     expect((inspectRes.payload as { movetext: string; plies: number }).plies).toBe(9)
     expect((inspectRes.payload as { movetext: string }).movetext).toContain('3. Bb5 a6')
 
@@ -243,11 +251,11 @@ describe('compactHistoryContent & assistant tools', () => {
     expect((searchRes.payload as { totalMatches: number; nextMoves: Array<{ san: string }> }).totalMatches).toBe(1)
     expect((searchRes.payload as { nextMoves: Array<{ san: string }> }).nextMoves[0].san).toBe('Bb5')
 
-    const profileRes = await executeAssistantToolCall(
-      'get_player_profile',
-      JSON.stringify({ player: 'Alex' }),
-      { db, isEs: true, getEngine: () => fakeEngine }
-    )
+    const profileRes = await executeAssistantToolCall('get_player_profile', JSON.stringify({ player: 'Alex' }), {
+      db,
+      isEs: true,
+      getEngine: () => fakeEngine
+    })
     const profilePayload = profileRes.payload as {
       player: { fideStandard: number }
       strength: { estimatedElo: number | null; sigma: number | null; source: string | null }
@@ -336,7 +344,8 @@ describe('compactHistoryContent & assistant tools', () => {
             {
               finish_reason: 'stop',
               message: {
-                content: '<h3>Alex Rivera</h3><p>Confirmado tras seguimiento.</p><suggestions>["¿Algo más?"]</suggestions>'
+                content:
+                  '<h3>Alex Rivera</h3><p>Confirmado tras seguimiento.</p><suggestions>["¿Algo más?"]</suggestions>'
               }
             }
           ]

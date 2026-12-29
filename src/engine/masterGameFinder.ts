@@ -5,11 +5,7 @@ import { detectOpening, type OpeningFamily } from './openings'
 import { detectPlayerSide, type PlayerCoachingProfile } from './playerProfile'
 import { ARCHETYPE_LABELS, type ArchetypeId, type PlayerArchetype } from './playerArchetype'
 import { classifyChessSchool, type ChessSchoolProfile } from './chessSchool'
-import {
-  CURATED_MASTER_GAMES,
-  type CuratedMasterGame,
-  type ImprovementFocusId
-} from './curatedMasterGames'
+import { CURATED_MASTER_GAMES, type CuratedMasterGame, type ImprovementFocusId } from './curatedMasterGames'
 
 export type StudyAngle = 'balanced' | 'style' | 'improve'
 
@@ -78,71 +74,337 @@ const FOCUS_LABELS: Record<ImprovementFocusId, { es: string; en: string }> = {
 
 const ARCHETYPE_SEEDS: Record<ArchetypeId, OpeningSeed[]> = {
   attacker: [
-    { eco: 'B90', name: 'Sicilian Najdorf', uci: 'e2e4,c7c5,g1f3,d7d6,d2d4,c5d4,f3d4,g8f6,b1c3,a7a6', perspective: 'w', reason: 'style_match', family: 'semi-open' },
-    { eco: 'C50', name: 'Italian Game', uci: 'e2e4,e7e5,g1f3,b8c6,f1c4,f8c5', perspective: 'w', reason: 'style_match', family: 'open' },
-    { eco: 'E61', name: "King's Indian Defense", uci: 'd2d4,g8f6,c2c4,g7g6,b1c3,f8g7,e2e4,d7d6', perspective: 'b', reason: 'style_match', family: 'semi-closed' },
-    { eco: 'C15', name: 'French Winawer', uci: 'e2e4,e7e6,d2d4,d7d5,b1c3,f8b4', perspective: 'b', reason: 'style_match', family: 'semi-open' }
+    {
+      eco: 'B90',
+      name: 'Sicilian Najdorf',
+      uci: 'e2e4,c7c5,g1f3,d7d6,d2d4,c5d4,f3d4,g8f6,b1c3,a7a6',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'semi-open'
+    },
+    {
+      eco: 'C50',
+      name: 'Italian Game',
+      uci: 'e2e4,e7e5,g1f3,b8c6,f1c4,f8c5',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'open'
+    },
+    {
+      eco: 'E61',
+      name: "King's Indian Defense",
+      uci: 'd2d4,g8f6,c2c4,g7g6,b1c3,f8g7,e2e4,d7d6',
+      perspective: 'b',
+      reason: 'style_match',
+      family: 'semi-closed'
+    },
+    {
+      eco: 'C15',
+      name: 'French Winawer',
+      uci: 'e2e4,e7e6,d2d4,d7d5,b1c3,f8b4',
+      perspective: 'b',
+      reason: 'style_match',
+      family: 'semi-open'
+    }
   ],
   tactician: [
-    { eco: 'B70', name: 'Sicilian Dragon', uci: 'e2e4,c7c5,g1f3,d7d6,d2d4,c5d4,f3d4,g8f6,b1c3,g7g6', perspective: 'w', reason: 'style_match', family: 'semi-open' },
-    { eco: 'C45', name: 'Scotch Game', uci: 'e2e4,e7e5,g1f3,b8c6,d2d4,e5d4,f3d4', perspective: 'w', reason: 'style_match', family: 'open' },
-    { eco: 'D85', name: 'Grünfeld Defense', uci: 'd2d4,g8f6,c2c4,g7g6,b1c3,d7d5,c4d5,f6d5', perspective: 'b', reason: 'style_match', family: 'semi-closed' },
-    { eco: 'C55', name: 'Two Knights Defense', uci: 'e2e4,e7e5,g1f3,b8c6,f1c4,g8f6', perspective: 'b', reason: 'style_match', family: 'open' }
+    {
+      eco: 'B70',
+      name: 'Sicilian Dragon',
+      uci: 'e2e4,c7c5,g1f3,d7d6,d2d4,c5d4,f3d4,g8f6,b1c3,g7g6',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'semi-open'
+    },
+    {
+      eco: 'C45',
+      name: 'Scotch Game',
+      uci: 'e2e4,e7e5,g1f3,b8c6,d2d4,e5d4,f3d4',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'open'
+    },
+    {
+      eco: 'D85',
+      name: 'Grünfeld Defense',
+      uci: 'd2d4,g8f6,c2c4,g7g6,b1c3,d7d5,c4d5,f6d5',
+      perspective: 'b',
+      reason: 'style_match',
+      family: 'semi-closed'
+    },
+    {
+      eco: 'C55',
+      name: 'Two Knights Defense',
+      uci: 'e2e4,e7e5,g1f3,b8c6,f1c4,g8f6',
+      perspective: 'b',
+      reason: 'style_match',
+      family: 'open'
+    }
   ],
   endgame_technician: [
-    { eco: 'C65', name: 'Ruy Lopez: Berlin', uci: 'e2e4,e7e5,g1f3,b8c6,f1b5,g8f6', perspective: 'w', reason: 'style_match', family: 'open' },
-    { eco: 'E00', name: 'Catalan Opening', uci: 'd2d4,g8f6,c2c4,e7e6,g2g3,d7d5', perspective: 'w', reason: 'style_match', family: 'semi-closed' },
-    { eco: 'D30', name: "Queen's Gambit Declined", uci: 'd2d4,d7d5,c2c4,e7e6,b1c3,g8f6', perspective: 'w', reason: 'style_match', family: 'closed' },
-    { eco: 'B15', name: 'Caro-Kann Defense', uci: 'e2e4,c7c6,d2d4,d7d5,b1c3,d5e4', perspective: 'b', reason: 'style_match', family: 'semi-open' }
+    {
+      eco: 'C65',
+      name: 'Ruy Lopez: Berlin',
+      uci: 'e2e4,e7e5,g1f3,b8c6,f1b5,g8f6',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'open'
+    },
+    {
+      eco: 'E00',
+      name: 'Catalan Opening',
+      uci: 'd2d4,g8f6,c2c4,e7e6,g2g3,d7d5',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'semi-closed'
+    },
+    {
+      eco: 'D30',
+      name: "Queen's Gambit Declined",
+      uci: 'd2d4,d7d5,c2c4,e7e6,b1c3,g8f6',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'closed'
+    },
+    {
+      eco: 'B15',
+      name: 'Caro-Kann Defense',
+      uci: 'e2e4,c7c6,d2d4,d7d5,b1c3,d5e4',
+      perspective: 'b',
+      reason: 'style_match',
+      family: 'semi-open'
+    }
   ],
   prophylactic: [
-    { eco: 'C84', name: 'Ruy Lopez: Closed', uci: 'e2e4,e7e5,g1f3,b8c6,f1b5,a7a6,b5a4,g8f6,e1g1,f8e7', perspective: 'w', reason: 'style_match', family: 'open' },
-    { eco: 'E12', name: "Queen's Indian Defense", uci: 'd2d4,g8f6,c2c4,e7e6,g1f3,b7b6', perspective: 'b', reason: 'style_match', family: 'semi-closed' },
-    { eco: 'E20', name: 'Nimzo-Indian Defense', uci: 'd2d4,g8f6,c2c4,e7e6,b1c3,f8b4', perspective: 'b', reason: 'style_match', family: 'semi-closed' },
-    { eco: 'A15', name: 'English Opening', uci: 'c2c4,g8f6,b1c3,e7e6', perspective: 'w', reason: 'style_match', family: 'flank' }
+    {
+      eco: 'C84',
+      name: 'Ruy Lopez: Closed',
+      uci: 'e2e4,e7e5,g1f3,b8c6,f1b5,a7a6,b5a4,g8f6,e1g1,f8e7',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'open'
+    },
+    {
+      eco: 'E12',
+      name: "Queen's Indian Defense",
+      uci: 'd2d4,g8f6,c2c4,e7e6,g1f3,b7b6',
+      perspective: 'b',
+      reason: 'style_match',
+      family: 'semi-closed'
+    },
+    {
+      eco: 'E20',
+      name: 'Nimzo-Indian Defense',
+      uci: 'd2d4,g8f6,c2c4,e7e6,b1c3,f8b4',
+      perspective: 'b',
+      reason: 'style_match',
+      family: 'semi-closed'
+    },
+    {
+      eco: 'A15',
+      name: 'English Opening',
+      uci: 'c2c4,g8f6,b1c3,e7e6',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'flank'
+    }
   ],
   universal: [
-    { eco: 'C70', name: 'Ruy Lopez: Morphy', uci: 'e2e4,e7e5,g1f3,b8c6,f1b5,a7a6,b5a4,g8f6', perspective: 'w', reason: 'style_match', family: 'open' },
-    { eco: 'D35', name: 'QGD Exchange', uci: 'd2d4,d7d5,c2c4,e7e6,b1c3,g8f6,c4d5,e6d5', perspective: 'w', reason: 'style_match', family: 'closed' },
-    { eco: 'B31', name: 'Sicilian Rossolimo', uci: 'e2e4,c7c5,g1f3,b8c6,f1b5', perspective: 'w', reason: 'style_match', family: 'semi-open' },
-    { eco: 'E20', name: 'Nimzo-Indian Defense', uci: 'd2d4,g8f6,c2c4,e7e6,b1c3,f8b4', perspective: 'b', reason: 'style_match', family: 'semi-closed' }
+    {
+      eco: 'C70',
+      name: 'Ruy Lopez: Morphy',
+      uci: 'e2e4,e7e5,g1f3,b8c6,f1b5,a7a6,b5a4,g8f6',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'open'
+    },
+    {
+      eco: 'D35',
+      name: 'QGD Exchange',
+      uci: 'd2d4,d7d5,c2c4,e7e6,b1c3,g8f6,c4d5,e6d5',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'closed'
+    },
+    {
+      eco: 'B31',
+      name: 'Sicilian Rossolimo',
+      uci: 'e2e4,c7c5,g1f3,b8c6,f1b5',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'semi-open'
+    },
+    {
+      eco: 'E20',
+      name: 'Nimzo-Indian Defense',
+      uci: 'd2d4,g8f6,c2c4,e7e6,b1c3,f8b4',
+      perspective: 'b',
+      reason: 'style_match',
+      family: 'semi-closed'
+    }
   ],
   practical_fighter: [
-    { eco: 'B33', name: 'Sicilian Sveshnikov', uci: 'e2e4,c7c5,g1f3,b8c6,d2d4,c5d4,f3d4,g8f6,b1c3,e7e5', perspective: 'b', reason: 'style_match', family: 'semi-open' },
-    { eco: 'D43', name: 'Semi-Slav Defense', uci: 'd2d4,d7d5,c2c4,c7c6,g1f3,g8f6,b1c3,e7e6', perspective: 'b', reason: 'style_match', family: 'closed' },
-    { eco: 'C03', name: 'French Tarrasch', uci: 'e2e4,e7e6,d2d4,d7d5,b1d2', perspective: 'w', reason: 'style_match', family: 'semi-open' },
-    { eco: 'D02', name: 'London System', uci: 'd2d4,d7d5,g1f3,g8f6,c1f4', perspective: 'w', reason: 'style_match', family: 'closed' }
+    {
+      eco: 'B33',
+      name: 'Sicilian Sveshnikov',
+      uci: 'e2e4,c7c5,g1f3,b8c6,d2d4,c5d4,f3d4,g8f6,b1c3,e7e5',
+      perspective: 'b',
+      reason: 'style_match',
+      family: 'semi-open'
+    },
+    {
+      eco: 'D43',
+      name: 'Semi-Slav Defense',
+      uci: 'd2d4,d7d5,c2c4,c7c6,g1f3,g8f6,b1c3,e7e6',
+      perspective: 'b',
+      reason: 'style_match',
+      family: 'closed'
+    },
+    {
+      eco: 'C03',
+      name: 'French Tarrasch',
+      uci: 'e2e4,e7e6,d2d4,d7d5,b1d2',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'semi-open'
+    },
+    {
+      eco: 'D02',
+      name: 'London System',
+      uci: 'd2d4,d7d5,g1f3,g8f6,c1f4',
+      perspective: 'w',
+      reason: 'style_match',
+      family: 'closed'
+    }
   ]
 }
 
 const FOCUS_SEEDS: Record<ImprovementFocusId, OpeningSeed[]> = {
   tactics: [
-    { eco: 'B90', name: 'Sicilian Najdorf', uci: 'e2e4,c7c5,g1f3,d7d6,d2d4,c5d4,f3d4,g8f6,b1c3,a7a6', perspective: 'w', reason: 'improve_focus', family: 'semi-open' },
-    { eco: 'C45', name: 'Scotch Game', uci: 'e2e4,e7e5,g1f3,b8c6,d2d4,e5d4,f3d4', perspective: 'w', reason: 'improve_focus', family: 'open' }
+    {
+      eco: 'B90',
+      name: 'Sicilian Najdorf',
+      uci: 'e2e4,c7c5,g1f3,d7d6,d2d4,c5d4,f3d4,g8f6,b1c3,a7a6',
+      perspective: 'w',
+      reason: 'improve_focus',
+      family: 'semi-open'
+    },
+    {
+      eco: 'C45',
+      name: 'Scotch Game',
+      uci: 'e2e4,e7e5,g1f3,b8c6,d2d4,e5d4,f3d4',
+      perspective: 'w',
+      reason: 'improve_focus',
+      family: 'open'
+    }
   ],
   attack: [
-    { eco: 'C53', name: 'Italian Giuoco Piano', uci: 'e2e4,e7e5,g1f3,b8c6,f1c4,f8c5,c2c3', perspective: 'w', reason: 'improve_focus', family: 'open' },
-    { eco: 'E61', name: "King's Indian Defense", uci: 'd2d4,g8f6,c2c4,g7g6,b1c3,f8g7', perspective: 'b', reason: 'improve_focus', family: 'semi-closed' }
+    {
+      eco: 'C53',
+      name: 'Italian Giuoco Piano',
+      uci: 'e2e4,e7e5,g1f3,b8c6,f1c4,f8c5,c2c3',
+      perspective: 'w',
+      reason: 'improve_focus',
+      family: 'open'
+    },
+    {
+      eco: 'E61',
+      name: "King's Indian Defense",
+      uci: 'd2d4,g8f6,c2c4,g7g6,b1c3,f8g7',
+      perspective: 'b',
+      reason: 'improve_focus',
+      family: 'semi-closed'
+    }
   ],
   prophylaxis: [
-    { eco: 'C84', name: 'Ruy Lopez: Closed', uci: 'e2e4,e7e5,g1f3,b8c6,f1b5,a7a6,b5a4,g8f6,e1g1,f8e7', perspective: 'w', reason: 'improve_focus', family: 'open' },
-    { eco: 'B12', name: 'Caro-Kann Advance', uci: 'e2e4,c7c6,d2d4,d7d5,e4e5', perspective: 'b', reason: 'improve_focus', family: 'semi-open' }
+    {
+      eco: 'C84',
+      name: 'Ruy Lopez: Closed',
+      uci: 'e2e4,e7e5,g1f3,b8c6,f1b5,a7a6,b5a4,g8f6,e1g1,f8e7',
+      perspective: 'w',
+      reason: 'improve_focus',
+      family: 'open'
+    },
+    {
+      eco: 'B12',
+      name: 'Caro-Kann Advance',
+      uci: 'e2e4,c7c6,d2d4,d7d5,e4e5',
+      perspective: 'b',
+      reason: 'improve_focus',
+      family: 'semi-open'
+    }
   ],
   endgame: [
-    { eco: 'E00', name: 'Catalan Opening', uci: 'd2d4,g8f6,c2c4,e7e6,g2g3,d7d5', perspective: 'w', reason: 'improve_focus', family: 'semi-closed' },
-    { eco: 'D30', name: "Queen's Gambit Declined", uci: 'd2d4,d7d5,c2c4,e7e6,b1c3,g8f6', perspective: 'w', reason: 'improve_focus', family: 'closed' }
+    {
+      eco: 'E00',
+      name: 'Catalan Opening',
+      uci: 'd2d4,g8f6,c2c4,e7e6,g2g3,d7d5',
+      perspective: 'w',
+      reason: 'improve_focus',
+      family: 'semi-closed'
+    },
+    {
+      eco: 'D30',
+      name: "Queen's Gambit Declined",
+      uci: 'd2d4,d7d5,c2c4,e7e6,b1c3,g8f6',
+      perspective: 'w',
+      reason: 'improve_focus',
+      family: 'closed'
+    }
   ],
   positional: [
-    { eco: 'E20', name: 'Nimzo-Indian Defense', uci: 'd2d4,g8f6,c2c4,e7e6,b1c3,f8b4', perspective: 'b', reason: 'improve_focus', family: 'semi-closed' },
-    { eco: 'D10', name: 'Slav Defense', uci: 'd2d4,d7d5,c2c4,c7c6,g1f3,g8f6', perspective: 'b', reason: 'improve_focus', family: 'closed' }
+    {
+      eco: 'E20',
+      name: 'Nimzo-Indian Defense',
+      uci: 'd2d4,g8f6,c2c4,e7e6,b1c3,f8b4',
+      perspective: 'b',
+      reason: 'improve_focus',
+      family: 'semi-closed'
+    },
+    {
+      eco: 'D10',
+      name: 'Slav Defense',
+      uci: 'd2d4,d7d5,c2c4,c7c6,g1f3,g8f6',
+      perspective: 'b',
+      reason: 'improve_focus',
+      family: 'closed'
+    }
   ],
   opening: [
-    { eco: 'C54', name: 'Giuoco Pianissimo', uci: 'e2e4,e7e5,g1f3,b8c6,f1c4,f8c5,d2d3', perspective: 'w', reason: 'improve_focus', family: 'open' },
-    { eco: 'D06', name: "Queen's Gambit", uci: 'd2d4,d7d5,c2c4,e7e6', perspective: 'w', reason: 'improve_focus', family: 'closed' }
+    {
+      eco: 'C54',
+      name: 'Giuoco Pianissimo',
+      uci: 'e2e4,e7e5,g1f3,b8c6,f1c4,f8c5,d2d3',
+      perspective: 'w',
+      reason: 'improve_focus',
+      family: 'open'
+    },
+    {
+      eco: 'D06',
+      name: "Queen's Gambit",
+      uci: 'd2d4,d7d5,c2c4,e7e6',
+      perspective: 'w',
+      reason: 'improve_focus',
+      family: 'closed'
+    }
   ],
   conversion: [
-    { eco: 'D35', name: 'QGD Exchange', uci: 'd2d4,d7d5,c2c4,e7e6,b1c3,g8f6,c4d5,e6d5', perspective: 'w', reason: 'improve_focus', family: 'closed' },
-    { eco: 'B31', name: 'Sicilian Rossolimo', uci: 'e2e4,c7c5,g1f3,b8c6,f1b5', perspective: 'w', reason: 'improve_focus', family: 'semi-open' }
+    {
+      eco: 'D35',
+      name: 'QGD Exchange',
+      uci: 'd2d4,d7d5,c2c4,e7e6,b1c3,g8f6,c4d5,e6d5',
+      perspective: 'w',
+      reason: 'improve_focus',
+      family: 'closed'
+    },
+    {
+      eco: 'B31',
+      name: 'Sicilian Rossolimo',
+      uci: 'e2e4,c7c5,g1f3,b8c6,f1b5',
+      perspective: 'w',
+      reason: 'improve_focus',
+      family: 'semi-open'
+    }
   ]
 }
 
@@ -201,18 +463,24 @@ export function clearSeenMasterGameKeys(playerId: string): void {
   }
 }
 
-function extractOpeningUciFromGame(pgn: string, maxPlies = 8): { uci: string; eco: string; name: string; family: OpeningFamily } | null {
+function extractOpeningUciFromGame(
+  pgn: string,
+  maxPlies = 8
+): { uci: string; eco: string; name: string; family: OpeningFamily } | null {
   try {
     const replay = buildReplay(pgn)
     if (replay.moves.length < 4) return null
     const sans = replay.moves.slice(0, 14).map((m) => m.san)
     const detected = detectOpening(sans)
     const plyCount = Math.max(4, Math.min(maxPlies, detected?.matchedPlies ?? 6, replay.moves.length))
-    const uci = replay.moves.slice(0, plyCount).map((m) => m.uci).join(',')
+    const uci = replay.moves
+      .slice(0, plyCount)
+      .map((m) => m.uci)
+      .join(',')
     return {
       uci,
       eco: detected?.eco ?? 'A00',
-      name: detected?.name ?? (detected?.eco ?? 'Opening'),
+      name: detected?.name ?? detected?.eco ?? 'Opening',
       family: detected?.family ?? 'open'
     }
   } catch {
@@ -277,7 +545,14 @@ export function buildPlayerStudyBrief(
   const { strengthFocus, improvementFocus } = inferStrengthAndImprovement(profile)
 
   // Find most played & weakest opening from repertoire
-  const allRep: Array<{ eco: string; name: string; color: 'w' | 'b'; games: number; scorePercent: number; family: OpeningFamily }> = [
+  const allRep: Array<{
+    eco: string
+    name: string
+    color: 'w' | 'b'
+    games: number
+    scorePercent: number
+    family: OpeningFamily
+  }> = [
     ...profile.repertoireWhite.map((r) => ({ ...r, color: 'w' as const })),
     ...profile.repertoireBlack.map((r) => ({ ...r, color: 'b' as const }))
   ]
@@ -341,12 +616,11 @@ export function buildPlayerStudyBrief(
   for (const s of ARCHETYPE_SEEDS[archetypeId]) addSeed(s)
   for (const s of FOCUS_SEEDS[improvementFocus]) addSeed(s)
 
-  const inferredTopOpening =
-    topRep
-      ? { eco: topRep.eco, name: topRep.name, color: topRep.color }
-      : topGameSeeds[0]
-        ? { eco: topGameSeeds[0].eco, name: topGameSeeds[0].name, color: topGameSeeds[0].perspective }
-        : null
+  const inferredTopOpening = topRep
+    ? { eco: topRep.eco, name: topRep.name, color: topRep.color }
+    : topGameSeeds[0]
+      ? { eco: topGameSeeds[0].eco, name: topGameSeeds[0].name, color: topGameSeeds[0].perspective }
+      : null
 
   return {
     playerId: player.id,
@@ -492,8 +766,16 @@ function buildWatchForTips(
   const base = byFocus[focus]
   if (archetypeId === 'attacker' && focus === 'prophylaxis') {
     return {
-      es: [base.es[0], base.es[1], 'Combina tu instinto atacante con una jugada profiláctica previa antes de lanzar el golpe.'],
-      en: [base.en[0], base.en[1], 'Blend your attacking instinct with one prophylactic move before launching the strike.']
+      es: [
+        base.es[0],
+        base.es[1],
+        'Combina tu instinto atacante con una jugada profiláctica previa antes de lanzar el golpe.'
+      ],
+      en: [
+        base.en[0],
+        base.en[1],
+        'Blend your attacking instinct with one prophylactic move before launching the strike.'
+      ]
     }
   }
   return base
@@ -760,8 +1042,7 @@ async function tryDiscoverFromLichessMasters(params: {
 
       // Walk 1–2 plies deeper along top master continuations either when base games are exhausted
       // OR with 55% probability so every click explores fresh master sub-variations!
-      const shouldBranch =
-        (unseen.length < 3 || rand() < 0.55) && (data.moves?.length ?? 0) > 0
+      const shouldBranch = (unseen.length < 3 || rand() < 0.55) && (data.moves?.length ?? 0) > 0
       if (shouldBranch && data.moves) {
         const topMoves = data.moves.slice(0, Math.min(5, data.moves.length))
         const pick1 = topMoves[Math.floor(rand() * topMoves.length)]
@@ -810,11 +1091,7 @@ async function tryDiscoverFromLichessMasters(params: {
         const openingEco = data.opening?.eco || seed.eco
         const openingName = data.opening?.name || seed.name
         const effectivePerspective: 'w' | 'b' =
-          candidate.winner === 'white'
-            ? 'w'
-            : candidate.winner === 'black'
-              ? 'b'
-              : seed.perspective
+          candidate.winner === 'white' ? 'w' : candidate.winner === 'black' ? 'b' : seed.perspective
 
         const whiteName = parsed.white || candidate.white?.name || 'White'
         const blackName = parsed.black || candidate.black?.name || 'Black'

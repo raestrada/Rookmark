@@ -82,10 +82,7 @@ export function MistakeTrainerTab({ player, games, analyses }: MistakeTrainerTab
     setSessionStreak(0)
   }, [db, srsKey])
 
-  const allPuzzles = useMemo(
-    () => extractMistakePuzzles(player, games, analyses),
-    [player, games, analyses]
-  )
+  const allPuzzles = useMemo(() => extractMistakePuzzles(player, games, analyses), [player, games, analyses])
 
   const stats = useMemo(() => {
     const now = new Date()
@@ -287,7 +284,10 @@ export function MistakeTrainerTab({ player, games, analyses }: MistakeTrainerTab
             <Target size={12} /> {isEs ? 'Pendientes' : 'Due'}: <strong>{stats.dueCount}</strong>
           </span>
           <span className="snapshot-chip">
-            <Trophy size={12} /> {isEs ? 'Dominados' : 'Mastered'}: <strong>{stats.masteredCount}/{stats.total}</strong>
+            <Trophy size={12} /> {isEs ? 'Dominados' : 'Mastered'}:{' '}
+            <strong>
+              {stats.masteredCount}/{stats.total}
+            </strong>
           </span>
           <span className="snapshot-chip">
             <Flame size={12} /> {isEs ? 'Racha' : 'Streak'}: <strong>{sessionStreak}</strong>
@@ -311,11 +311,24 @@ export function MistakeTrainerTab({ player, games, analyses }: MistakeTrainerTab
 
           <div className="trainer-panel">
             <div className="trainer-puzzle-meta">
-              <span className={activePuzzle.classification === 'blunder' ? 'move-glyph move-glyph--blunder' : 'move-glyph move-glyph--mistake'}>
-                {activePuzzle.classification === 'blunder' ? '?? Blunder' : '? Mistake'} · −{activePuzzle.winPercentDrop}% Win
+              <span
+                className={
+                  activePuzzle.classification === 'blunder'
+                    ? 'move-glyph move-glyph--blunder'
+                    : 'move-glyph move-glyph--mistake'
+                }
+              >
+                {activePuzzle.classification === 'blunder' ? '?? Blunder' : '? Mistake'} · −
+                {activePuzzle.winPercentDrop}% Win
               </span>
               <span className="soft-badge">
-                {activePuzzle.side === 'w' ? (isEs ? 'Juegan Blancas' : 'White to move') : isEs ? 'Juegan Negras' : 'Black to move'}
+                {activePuzzle.side === 'w'
+                  ? isEs
+                    ? 'Juegan Blancas'
+                    : 'White to move'
+                  : isEs
+                    ? 'Juegan Negras'
+                    : 'Black to move'}
               </span>
               {currentSrs ? (
                 <span className="soft-badge">
@@ -332,7 +345,8 @@ export function MistakeTrainerTab({ player, games, analyses }: MistakeTrainerTab
             </h3>
             <p className="muted trainer-game-info">
               vs <strong>{activePuzzle.opponent}</strong>
-              {activePuzzle.event ? ` · ${activePuzzle.event}` : ''} · Eval: {formatEvaluation(activePuzzle.scoreBeforeWhite)}
+              {activePuzzle.event ? ` · ${activePuzzle.event}` : ''} · Eval:{' '}
+              {formatEvaluation(activePuzzle.scoreBeforeWhite)}
             </p>
 
             {status === 'solving' ? (
@@ -388,7 +402,7 @@ export function MistakeTrainerTab({ player, games, analyses }: MistakeTrainerTab
             ) : null}
 
             <div className="trainer-actions">
-              {(status === 'solving' || status === 'wrong') ? (
+              {status === 'solving' || status === 'wrong' ? (
                 <>
                   <button
                     type="button"
@@ -397,11 +411,7 @@ export function MistakeTrainerTab({ player, games, analyses }: MistakeTrainerTab
                   >
                     <HelpCircle size={14} /> {isEs ? 'Pista' : 'Hint'}
                   </button>
-                  <button
-                    type="button"
-                    className="button button--outline button--sm"
-                    onClick={handleReveal}
-                  >
+                  <button type="button" className="button button--outline button--sm" onClick={handleReveal}>
                     <Eye size={14} /> {isEs ? 'Ver solución' : 'Show solution'}
                   </button>
                   {status === 'wrong' ? (
@@ -415,11 +425,7 @@ export function MistakeTrainerTab({ player, games, analyses }: MistakeTrainerTab
                   ) : null}
                 </>
               ) : (
-                <button
-                  type="button"
-                  className="button button--primary button--sm"
-                  onClick={goToNext}
-                >
+                <button type="button" className="button button--primary button--sm" onClick={goToNext}>
                   {isEs ? 'Siguiente ejercicio' : 'Next puzzle'} <ArrowRight size={14} />
                 </button>
               )}
@@ -455,7 +461,13 @@ export function MistakeTrainerTab({ player, games, analyses }: MistakeTrainerTab
                       >
                         <span className="trainer-queue__num">#{idx + 1}</span>
                         <span className="trainer-queue__opp">vs {p.opponent}</span>
-                        <span className={p.classification === 'blunder' ? 'move-glyph move-glyph--blunder' : 'move-glyph move-glyph--mistake'}>
+                        <span
+                          className={
+                            p.classification === 'blunder'
+                              ? 'move-glyph move-glyph--blunder'
+                              : 'move-glyph move-glyph--mistake'
+                          }
+                        >
                           {p.classification === 'blunder' ? '??' : '?'} {p.playedSan}
                         </span>
                         {entry ? <span className="soft-badge">B{entry.box}</span> : null}

@@ -3,11 +3,7 @@ import { Chess } from 'chess.js'
 import type { FollowedPlayer, Game } from '../types'
 import { buildPlayerCoachingProfile } from './playerProfile'
 import { CURATED_MASTER_GAMES } from './curatedMasterGames'
-import {
-  buildPlayerStudyBrief,
-  discoverMasterGame,
-  shortDisplayName
-} from './masterGameFinder'
+import { buildPlayerStudyBrief, discoverMasterGame, shortDisplayName } from './masterGameFinder'
 
 const MOCK_PLAYER: FollowedPlayer = {
   id: 'p-fav',

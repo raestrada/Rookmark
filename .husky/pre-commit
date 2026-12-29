@@ -1,0 +1,2 @@
+# Run the same validation and security suite as GitHub Actions CI.
+npm run ci

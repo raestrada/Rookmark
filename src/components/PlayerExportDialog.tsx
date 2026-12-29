@@ -64,9 +64,7 @@ export function PlayerExportDialog({
     for (const entry of profile.games) {
       const key = gameGroupKey(entry.game)
       if (!key) continue
-      const known = entry.game.tournamentId
-        ? tournaments.find((t) => `id:${t.id}` === key)
-        : undefined
+      const known = entry.game.tournamentId ? tournaments.find((t) => `id:${t.id}` === key) : undefined
       const current = options.get(key) ?? {
         id: key,
         name: known?.name ?? entry.game.event ?? (isEs ? 'Torneo' : 'Tournament'),
@@ -84,9 +82,7 @@ export function PlayerExportDialog({
     setScope('all')
     setColor('all')
     setTournamentId((current) =>
-      current && tournamentOptions.some((option) => option.id === current)
-        ? current
-        : (tournamentOptions[0]?.id ?? '')
+      current && tournamentOptions.some((option) => option.id === current) ? current : (tournamentOptions[0]?.id ?? '')
     )
   }, [open, tournamentOptions])
 
@@ -102,8 +98,7 @@ export function PlayerExportDialog({
   }, [scopedGames, color])
 
   const selectedTournament = tournamentOptions.find((option) => option.id === tournamentId)
-  const scopeLabel =
-    scope === 'tournament' && selectedTournament ? selectedTournament.name : undefined
+  const scopeLabel = scope === 'tournament' && selectedTournament ? selectedTournament.name : undefined
 
   const handleProfile = () => {
     downloadPlayerProfileHtml({
@@ -207,11 +202,7 @@ export function PlayerExportDialog({
 
             <label className="export-field" htmlFor={`${ids}-color`}>
               <span>{isEs ? 'Color' : 'Color'}</span>
-              <select
-                id={`${ids}-color`}
-                value={color}
-                onChange={(event) => setColor(event.target.value as PgnColor)}
-              >
+              <select id={`${ids}-color`} value={color} onChange={(event) => setColor(event.target.value as PgnColor)}>
                 <option value="all">{isEs ? 'Todos' : 'All'}</option>
                 <option value="w">{isEs ? 'Con Blancas' : 'As White'}</option>
                 <option value="b">{isEs ? 'Con Negras' : 'As Black'}</option>
@@ -222,13 +213,7 @@ export function PlayerExportDialog({
           <div className="export-summary">
             <strong>
               {selectedGames.length}{' '}
-              {selectedGames.length === 1
-                ? isEs
-                  ? 'partida'
-                  : 'game'
-                : isEs
-                  ? 'partidas'
-                  : 'games'}
+              {selectedGames.length === 1 ? (isEs ? 'partida' : 'game') : isEs ? 'partidas' : 'games'}
             </strong>
             {scope === 'tournament' && selectedTournament ? <span> · {selectedTournament.name}</span> : null}
             {color !== 'all' ? (
@@ -243,7 +228,9 @@ export function PlayerExportDialog({
             disabled={selectedGames.length === 0}
           >
             <Download size={15} />
-            {isEs ? `Descargar ${selectedGames.length} PGN${selectedGames.length === 1 ? '' : 's'}` : `Download ${selectedGames.length} PGN${selectedGames.length === 1 ? '' : 's'}`}
+            {isEs
+              ? `Descargar ${selectedGames.length} PGN${selectedGames.length === 1 ? '' : 's'}`
+              : `Download ${selectedGames.length} PGN${selectedGames.length === 1 ? '' : 's'}`}
           </button>
         </section>
       </div>

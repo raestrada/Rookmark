@@ -56,9 +56,7 @@ export function calculateTournamentStats(players: TournamentStatPlayer[]): Tourn
   const fideRatings = players
     .map((player) => player.fideRating ?? null)
     .filter((rating): rating is number => rating !== null && rating > 0)
-  const ages = players
-    .map((player) => player.age ?? null)
-    .filter((age): age is number => age !== null && age > 0)
+  const ages = players.map((player) => player.age ?? null).filter((age): age is number => age !== null && age > 0)
   const average = (values: number[]): number | null =>
     values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
   const median =
@@ -69,9 +67,7 @@ export function calculateTournamentStats(players: TournamentStatPlayer[]): Tourn
         : (ratings[ratings.length / 2 - 1] + ratings[ratings.length / 2]) / 2
   const total = players.length
   const bands: RatingBandStat[] = RATING_BANDS.map((band) => {
-    const count = ratings.filter(
-      (rating) => rating >= band.min && (band.max === null || rating < band.max)
-    ).length
+    const count = ratings.filter((rating) => rating >= band.min && (band.max === null || rating < band.max)).length
     return {
       id: band.id,
       labelEs: band.labelEs,
@@ -80,9 +76,7 @@ export function calculateTournamentStats(players: TournamentStatPlayer[]): Tourn
       percent: total ? roundOne((count / total) * 100) : 0
     }
   })
-  const unratedCount = players.filter(
-    (player) => player.ratingUsed === null || player.ratingUsed <= 0
-  ).length
+  const unratedCount = players.filter((player) => player.ratingUsed === null || player.ratingUsed <= 0).length
   bands.push({
     id: 'unrated',
     labelEs: 'Sin Elo',

@@ -39,7 +39,9 @@ async function createDb(): Promise<RookmarkDatabase> {
   raw.run(`INSERT INTO tournament_players VALUES ('t1','fide-100',1,1800,1800,NULL,5,1800,1,16,NULL,NULL)`)
   raw.run(`INSERT INTO tournament_players VALUES ('t1','local-x',NULL,NULL,NULL,NULL,7,NULL,NULL,NULL,NULL,NULL)`)
   raw.run(`INSERT INTO tournament_players VALUES ('t1','local-y',NULL,NULL,NULL,NULL,4,NULL,NULL,NULL,NULL,NULL)`)
-  raw.run(`INSERT INTO player_clubs VALUES ('fide-100','Club A','club a','2025-01-01','2025-06-01','t1','2025-06-01',3)`)
+  raw.run(
+    `INSERT INTO player_clubs VALUES ('fide-100','Club A','club a','2025-01-01','2025-06-01','t1','2025-06-01',3)`
+  )
   raw.run(`INSERT INTO player_clubs VALUES ('local-x','Club A','club a','2024-01-01','2025-07-01','t1','2025-07-01',2)`)
   return RookmarkDatabase.fromSqlJsDatabase(raw)
 }
@@ -59,7 +61,9 @@ describe('player deduplication', () => {
     expect(result.playersRemoved).toBe(2)
     expect(result.playersAfter).toBe(3)
 
-    const remaining = (db as any).db.exec(`SELECT id FROM players ORDER BY id`)[0].values.map((row: unknown[]) => String(row[0]))
+    const remaining = (db as any).db
+      .exec(`SELECT id FROM players ORDER BY id`)[0]
+      .values.map((row: unknown[]) => String(row[0]))
     expect(remaining).toEqual(['fide-100', 'local-y', 'local-z'])
     expect(db.gameIdsForPlayer('fide-100').size).toBe(4)
     expect(db.getSetting('player_handles:fide-100')).toContain('jane')
@@ -96,8 +100,8 @@ describe('player deduplication', () => {
 
     const preview = await db.previewPlayerDuplicates()
     const group = preview.groups.find((entry) =>
-      [entry.keeperName, ...entry.duplicates.map((duplicate) => duplicate.name)].some((name) =>
-        name.includes('PEREZ GORMAZ') || name.includes('Perez Gormaz')
+      [entry.keeperName, ...entry.duplicates.map((duplicate) => duplicate.name)].some(
+        (name) => name.includes('PEREZ GORMAZ') || name.includes('Perez Gormaz')
       )
     )
     expect(group).toBeDefined()
@@ -214,9 +218,7 @@ describe('FIDE aliases after dedupe', () => {
     expect(salinas?.duplicates.map((duplicate) => duplicate.id)).toContain('fide-short')
 
     await db.dedupePlayers()
-    const alias = raw.exec(
-      `SELECT fide_id, player_id FROM player_fide_aliases WHERE fide_id = '2447'`
-    )[0]?.values?.[0]
+    const alias = raw.exec(`SELECT fide_id, player_id FROM player_fide_aliases WHERE fide_id = '2447'`)[0]?.values?.[0]
     expect(alias).toEqual(['2447', 'fide-real'])
 
     const ensured = await db.ensureFidePlayer({
@@ -266,7 +268,8 @@ describe('FIDE aliases after dedupe', () => {
   })
 })
 
-describe('game auto-linking', () => {  it('links by FIDE tag, exact name and avoids ambiguous names', async () => {
+describe('game auto-linking', () => {
+  it('links by FIDE tag, exact name and avoids ambiguous names', async () => {
     const db = await createDb()
     const raw = (db as any).db as import('sql.js').Database
     raw.run(`
@@ -326,7 +329,8 @@ describe('game auto-linking', () => {  it('links by FIDE tag, exact name and avo
     expect(row).toBe('7654321')
   })
 
-  it('can create missing FIDE players from PGN tags when explicitly asked', async () => {    const db = await createDb()
+  it('can create missing FIDE players from PGN tags when explicitly asked', async () => {
+    const db = await createDb()
     const raw = (db as any).db as import('sql.js').Database
     raw.run(`
       INSERT INTO games(id, tournament_id, white, black, result, pgn, source, identity_key, time_control, imported_at) VALUES
@@ -340,15 +344,14 @@ describe('game auto-linking', () => {  it('links by FIDE tag, exact name and avo
     const created = raw.exec(`SELECT id, fide_id, name FROM players WHERE fide_id = '9999999'`)[0]?.values?.[0]
     expect(created).toBeDefined()
     expect([...db.linkedPlayerIds('g-new-player')]).toEqual([String(created?.[0])])
-    const nameCreated = raw.exec(
-      `SELECT id FROM players WHERE normalized_name = 'brand new player'`
-    )[0]?.values?.[0]
+    const nameCreated = raw.exec(`SELECT id FROM players WHERE normalized_name = 'brand new player'`)[0]?.values?.[0]
     expect(nameCreated).toBeDefined()
     expect([...db.linkedPlayerIds('g-new-name')]).toEqual([String(nameCreated?.[0])])
   })
 })
 
-describe('FIDE birth year sync', () => {  it('fills birth years, merges cached profiles and backfills tournament ages', async () => {
+describe('FIDE birth year sync', () => {
+  it('fills birth years, merges cached profiles and backfills tournament ages', async () => {
     const db = await createDb()
     const raw = (db as any).db as import('sql.js').Database
     raw.run(`
@@ -365,25 +368,26 @@ describe('FIDE birth year sync', () => {  it('fills birth years, merges cached p
     `)
 
     const originalFetch = global.fetch
-    global.fetch = vi.fn(async () =>
-      new Response(
-        JSON.stringify({
-          players: [
-            {
-              fideId: '3406342',
-              name: 'Perez Gormaz, Matias',
-              federation: 'CHI',
-              title: 'IM',
-              birthYear: 1993,
-              standard: 2354,
-              rapid: 2346,
-              blitz: 2325,
-              updatedAt: '2026-12-01T00:00:00.000Z'
-            }
-          ]
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
+    global.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            players: [
+              {
+                fideId: '3406342',
+                name: 'Perez Gormaz, Matias',
+                federation: 'CHI',
+                title: 'IM',
+                birthYear: 1993,
+                standard: 2354,
+                rapid: 2346,
+                blitz: 2325,
+                updatedAt: '2026-12-01T00:00:00.000Z'
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
     ) as unknown as typeof fetch
 
     try {
@@ -391,14 +395,10 @@ describe('FIDE birth year sync', () => {  it('fills birth years, merges cached p
       expect(result.updated).toBe(1)
       expect(result.remaining).toBe(0)
 
-      const player = raw.exec(
-        `SELECT birth_year, title, federation FROM players WHERE id='fide-bulk'`
-      )[0]?.values?.[0]
+      const player = raw.exec(`SELECT birth_year, title, federation FROM players WHERE id='fide-bulk'`)[0]?.values?.[0]
       expect(player).toEqual([1993, 'IM', 'CHI'])
 
-      const age = raw.exec(
-        `SELECT age FROM tournament_players WHERE player_id='fide-bulk'`
-      )[0]?.values?.[0]?.[0]
+      const age = raw.exec(`SELECT age FROM tournament_players WHERE player_id='fide-bulk'`)[0]?.values?.[0]?.[0]
       expect(age).toBe(new Date().getFullYear() - 1993)
 
       const setting = JSON.parse(

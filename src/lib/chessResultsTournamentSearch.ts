@@ -44,27 +44,21 @@ function numberOrNull(value: string | undefined): number | null {
 
 function parseDates(value: string | null | undefined): string[] {
   return [...(value ?? '').matchAll(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/g)].map(
-    (match) =>
-      `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`
+    (match) => `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`
   )
 }
 
 function normalizeDate(value: string | null | undefined): string | null {
   const match = value?.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/)
-  return match
-    ? `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`
-    : null
+  return match ? `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}` : null
 }
 
-async function fetchTournamentTitle(
-  tnr: string,
-  signal?: AbortSignal
-): Promise<string | null> {
+async function fetchTournamentTitle(tnr: string, signal?: AbortSignal): Promise<string | null> {
   const path = `/tnr${tnr}.aspx?lan=1`
-  const response = await fetch(
-    `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(path)}`,
-    { signal: requestSignal(signal), headers: { Accept: 'text/html' } }
-  )
+  const response = await fetch(`${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(path)}`, {
+    signal: requestSignal(signal),
+    headers: { Accept: 'text/html' }
+  })
   if (!response.ok) return null
   const html = await response.text()
   const titleHtml = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
@@ -86,10 +80,10 @@ export async function resolveChessResultsTnr(
   playersCount: number | null | undefined,
   signal?: AbortSignal
 ): Promise<string | null> {
-  const formResponse = await fetch(
-    `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(SEARCH_PATH)}`,
-    { signal: requestSignal(signal), headers: { Accept: 'text/html' } }
-  )
+  const formResponse = await fetch(`${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(SEARCH_PATH)}`, {
+    signal: requestSignal(signal),
+    headers: { Accept: 'text/html' }
+  })
   if (!formResponse.ok) return null
   const body = formBody(await formResponse.text())
   if (!body.has('__VIEWSTATE')) return null
@@ -100,18 +94,15 @@ export async function resolveChessResultsTnr(
   body.set('ctl00$P1$combo_anzahl_zeilen', '1')
   body.set('ctl00$P1$cb_suchen', 'Search')
 
-  const response = await fetch(
-    `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(SEARCH_PATH)}`,
-    {
-      method: 'POST',
-      signal: requestSignal(signal),
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        Accept: 'text/html'
-      },
-      body: body.toString()
-    }
-  )
+  const response = await fetch(`${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(SEARCH_PATH)}`, {
+    method: 'POST',
+    signal: requestSignal(signal),
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'text/html'
+    },
+    body: body.toString()
+  })
   if (!response.ok) return null
 
   const doc = new DOMParser().parseFromString(await response.text(), 'text/html')
@@ -124,9 +115,7 @@ export async function resolveChessResultsTnr(
     const row = anchor.closest('tr')
     const cells = [...(row?.querySelectorAll('td') ?? [])].map((cell) => cell.textContent?.trim() ?? '')
     const tnrIndex = cells.findIndex((cell) => cell === tnr)
-    const dates = cells
-      .map((cell) => normalizeDate(cell))
-      .filter((date): date is string => Boolean(date))
+    const dates = cells.map((cell) => normalizeDate(cell)).filter((date): date is string => Boolean(date))
     candidates.set(tnr, {
       tnr,
       normalizedName: normalizeName(text),
@@ -156,16 +145,12 @@ export async function resolveChessResultsTnr(
   if (exactNames.length > 1) pool = exactNames
 
   if (targetStart && targetEnd) {
-    const byDate = pool.filter(
-      (candidate) => candidate.startDate === targetStart && candidate.endDate === targetEnd
-    )
+    const byDate = pool.filter((candidate) => candidate.startDate === targetStart && candidate.endDate === targetEnd)
     if (byDate.length) pool = byDate
   } else if (targetYear) {
     const byYear = pool.filter(
       (candidate) =>
-        !candidate.startDate ||
-        candidate.startDate.startsWith(targetYear) ||
-        candidate.endDate?.startsWith(targetYear)
+        !candidate.startDate || candidate.startDate.startsWith(targetYear) || candidate.endDate?.startsWith(targetYear)
     )
     if (byYear.length) pool = byYear
   }
@@ -176,8 +161,7 @@ export async function resolveChessResultsTnr(
     if (exactPlayers.length > 1) pool = exactPlayers
     else {
       const closePlayers = pool.filter(
-        (candidate) =>
-          candidate.players !== null && Math.abs(candidate.players - playersCount) <= 2
+        (candidate) => candidate.players !== null && Math.abs(candidate.players - playersCount) <= 2
       )
       if (closePlayers.length === 1) return closePlayers[0].tnr
       if (closePlayers.length > 1) pool = closePlayers

@@ -199,14 +199,7 @@ export interface FollowedPlayer extends Player {
   latestTournament: string | null
 }
 
-export type PlayerDirectorySort =
-  | 'relevance'
-  | 'name'
-  | 'rating'
-  | 'tournaments'
-  | 'games'
-  | 'score'
-  | 'recent'
+export type PlayerDirectorySort = 'relevance' | 'name' | 'rating' | 'tournaments' | 'games' | 'score' | 'recent'
 
 /**
  * "Info" means the player has material attached in the local workspace:
@@ -215,18 +208,7 @@ export type PlayerDirectorySort =
 export type PlayerInfoFilter = 'all' | 'with' | 'without' | 'tournaments' | 'pgns' | 'both'
 
 export type PlayerAgeFilter =
-  | 'all'
-  | 'u8'
-  | 'u10'
-  | 'u12'
-  | 'u14'
-  | 'u16'
-  | 'u18'
-  | 'u20'
-  | 'absolute'
-  | 'senior50'
-  | 'senior65'
-  | 'unknown'
+  'all' | 'u8' | 'u10' | 'u12' | 'u14' | 'u16' | 'u18' | 'u20' | 'absolute' | 'senior50' | 'senior65' | 'unknown'
 
 export interface PlayerDirectoryEntry extends Player {
   /** Estimated rating derived from tournament data. */

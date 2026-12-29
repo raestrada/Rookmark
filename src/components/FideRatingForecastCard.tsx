@@ -1,10 +1,6 @@
 import { useState } from 'react'
 import { ChevronDown, Info, TrendingUp } from 'lucide-react'
-import type {
-  FideModalityForecast,
-  FideNextMonthForecast,
-  FideRatingModality
-} from '../engine/fideRatingForecast'
+import type { FideModalityForecast, FideNextMonthForecast, FideRatingModality } from '../engine/fideRatingForecast'
 
 const MODALITIES: Array<{ key: FideRatingModality; es: string; en: string }> = [
   { key: 'standard', es: 'Clásico', en: 'Standard' },
@@ -15,9 +11,7 @@ const MODALITIES: Array<{ key: FideRatingModality; es: string; en: string }> = [
 function monthLabel(key: string, locale: string): string {
   const [year, month] = key.split('-').map(Number)
   if (!year || !month) return key
-  const label = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(
-    new Date(year, month - 1, 1)
-  )
+  const label = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(new Date(year, month - 1, 1))
   return label.charAt(0).toUpperCase() + label.slice(1)
 }
 
@@ -50,13 +44,7 @@ function describeForecast(
         ? 'Sin rating FIDE'
         : 'No FIDE rating'
   const tournamentsLabel = `${forecast.tournaments} ${
-    forecast.tournaments === 1
-      ? isEs
-        ? 'torneo'
-        : 'event'
-      : isEs
-        ? 'torneos'
-        : 'events'
+    forecast.tournaments === 1 ? (isEs ? 'torneo' : 'event') : isEs ? 'torneos' : 'events'
   }`
 
   if (forecast.status === 'rated' || forecast.status === 'no-games') {
@@ -165,15 +153,11 @@ export function FideRatingForecastCard({
             <TrendingUp size={13} /> {isEs ? 'Próxima lista FIDE' : 'Next FIDE list'} · {nextMonth}
           </span>
           <strong className="fide-forecast-card__title">
-            {isEs
-              ? 'Elo estimado para el próximo mes'
-              : 'Estimated rating for next month'}
+            {isEs ? 'Elo estimado para el próximo mes' : 'Estimated rating for next month'}
           </strong>
         </span>
         <span className="fide-forecast-card__head-actions">
-          <span className="soft-badge">
-            {isEs ? 'Estimación con reglas FIDE' : 'FIDE-rules estimate'}
-          </span>
+          <span className="soft-badge">{isEs ? 'Estimación con reglas FIDE' : 'FIDE-rules estimate'}</span>
           <ChevronDown
             size={16}
             className={open ? 'fide-forecast-card__chevron is-open' : 'fide-forecast-card__chevron'}
@@ -183,45 +167,45 @@ export function FideRatingForecastCard({
 
       {open ? (
         <>
-      <div className="fide-forecast-grid">
-        {MODALITIES.map(({ key, es, en }) => {
-          const modalityForecast = forecast[key]
-          const info = describeForecast(modalityForecast, isEs, currentMonth)
-          return (
-            <article className="fide-forecast-tile" key={key}>
-              <div className="fide-forecast-tile__top">
-                <span className="fide-forecast-tile__label">{isEs ? es : en}</span>
-                <small>{info.currentLabel}</small>
-              </div>
-              <div className="fide-forecast-tile__value-row">
-                <strong>{info.value}</strong>
-                {info.badge ? (
-                  <span className={`fide-forecast-badge is-${info.badgeTone}`}>{info.badge}</span>
-                ) : null}
-              </div>
-              <p>{info.detail}</p>
-              {info.extra ? <small className="fide-forecast-tile__extra">{info.extra}</small> : null}
-            </article>
-          )
-        })}
-      </div>
+          <div className="fide-forecast-grid">
+            {MODALITIES.map(({ key, es, en }) => {
+              const modalityForecast = forecast[key]
+              const info = describeForecast(modalityForecast, isEs, currentMonth)
+              return (
+                <article className="fide-forecast-tile" key={key}>
+                  <div className="fide-forecast-tile__top">
+                    <span className="fide-forecast-tile__label">{isEs ? es : en}</span>
+                    <small>{info.currentLabel}</small>
+                  </div>
+                  <div className="fide-forecast-tile__value-row">
+                    <strong>{info.value}</strong>
+                    {info.badge ? (
+                      <span className={`fide-forecast-badge is-${info.badgeTone}`}>{info.badge}</span>
+                    ) : null}
+                  </div>
+                  <p>{info.detail}</p>
+                  {info.extra ? <small className="fide-forecast-tile__extra">{info.extra}</small> : null}
+                </article>
+              )
+            })}
+          </div>
 
-      <div className="fide-forecast-card__note">
-        <Info size={13} />
-        <span>
-          {isEs
-            ? `Basado en los torneos conocidos de ${currentMonth} y, para primeras calificaciones, la ventana FIDE de 26 meses. Fórmula Elo con K 40/20/10, tope de 400 puntos, mínimo 5 partidas contra rivales con Elo y piso 1400 (máximo inicial 2200).`
-            : `Based on known ${currentMonth} events and, for first ratings, FIDE's 26-month window. Elo formula with K 40/20/10, 400-point cap, at least 5 games vs rated opponents and a 1400 floor (2200 initial cap).`}
-          {forecast.usedTournamentEstimates
-            ? isEs
-              ? ' Algunos torneos sin emparejamientos se aproximaron con sus puntos y performance.'
-              : ' Events without pairings were approximated from points and performance.'
-            : ''}{' '}
-          {isEs
-            ? 'No es el valor oficial: puede variar por redondeos, reportes y elegibilidad FIDE.'
-            : 'Not the official value: rounding, reporting and FIDE eligibility can change it.'}
-        </span>
-      </div>
+          <div className="fide-forecast-card__note">
+            <Info size={13} />
+            <span>
+              {isEs
+                ? `Basado en los torneos conocidos de ${currentMonth} y, para primeras calificaciones, la ventana FIDE de 26 meses. Fórmula Elo con K 40/20/10, tope de 400 puntos, mínimo 5 partidas contra rivales con Elo y piso 1400 (máximo inicial 2200).`
+                : `Based on known ${currentMonth} events and, for first ratings, FIDE's 26-month window. Elo formula with K 40/20/10, 400-point cap, at least 5 games vs rated opponents and a 1400 floor (2200 initial cap).`}
+              {forecast.usedTournamentEstimates
+                ? isEs
+                  ? ' Algunos torneos sin emparejamientos se aproximaron con sus puntos y performance.'
+                  : ' Events without pairings were approximated from points and performance.'
+                : ''}{' '}
+              {isEs
+                ? 'No es el valor oficial: puede variar por redondeos, reportes y elegibilidad FIDE.'
+                : 'Not the official value: rounding, reporting and FIDE eligibility can change it.'}
+            </span>
+          </div>
         </>
       ) : null}
     </section>

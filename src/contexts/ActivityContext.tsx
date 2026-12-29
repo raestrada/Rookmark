@@ -28,9 +28,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const updateActivity = useCallback((id: string, patch: Partial<Omit<ActivityEntry, 'id'>>) => {
-    setActivities((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
-    )
+    setActivities((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)))
   }, [])
 
   const endActivity = useCallback((id: string) => {
