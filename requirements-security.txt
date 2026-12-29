@@ -1,5 +1,4 @@
 # Python static security scanners used by CI and documented for local pre-commit.
 # Kept pinned for reproducibility; Dependabot updates this file weekly.
 bandit==1.9.4
-semgrep==1.120.0
-click<8.2
+semgrep==1.190.0
