@@ -220,7 +220,7 @@ export function sanitizeReportHtml(rawHtml: string, allowSvg = false): string {
     return doc.body.innerHTML.trim()
   }
 
-  let cleaned = input.replace(/<!--[\s\S]*?-->/g, '')
+  let cleaned = input
   let prev = ''
   const stripTag = allowSvg
     ? 'script|style|iframe|object|embed|form|input|button|math|meta|base|link|foreignobject|use|image'
@@ -228,6 +228,8 @@ export function sanitizeReportHtml(rawHtml: string, allowSvg = false): string {
   while (prev !== cleaned) {
     prev = cleaned
     cleaned = cleaned
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<!--|-->/g, '')
       .replace(new RegExp(`<(${stripTag})\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>`, 'gi'), '')
       .replace(new RegExp(`<(${stripTag})\\b[^>]*\\/?>`, 'gi'), '')
       .replace(/[\s/]+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')

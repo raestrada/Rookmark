@@ -82,6 +82,7 @@ jobs:
         uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         with:
           scan-args: |-
+            --config=./osv-scanner.toml
             --lockfile=./package-lock.json
 
   trivy:

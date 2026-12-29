@@ -29,7 +29,7 @@ if (!csp.includes("object-src 'none'") || !csp.includes("base-uri 'self'")) {
   process.exit(1)
 }
 
-const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)]
 let inlineCount = 0
 for (const [, attrs, body] of scriptTags) {
   if (/\bsrc\s*=/i.test(attrs)) continue
