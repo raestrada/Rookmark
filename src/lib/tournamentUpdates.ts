@@ -98,6 +98,10 @@ export function chessResultsTnrFromTournament(tournament: Pick<Tournament, 'sour
   return match?.[1] ?? null
 }
 
+// `zeilen=0` is Chess-Results' default 150-row page and truncates large
+// tournaments; 99999 matches its "Show complete list" link.
+const CHESS_RESULTS_ALL_ROWS = '99999'
+
 async function fetchSnapshot(
   tnr: string,
   art: number,
@@ -106,7 +110,7 @@ async function fetchSnapshot(
 ): Promise<ArrayBuffer> {
   const params = new URLSearchParams({
     lan: '1',
-    zeilen: '0',
+    zeilen: CHESS_RESULTS_ALL_ROWS,
     turdet: 'YES',
     flag: '30',
     prt: '4',
@@ -131,7 +135,7 @@ async function fetchSnapshot(
 async function fetchPairings(tnr: string, round: number, signal?: AbortSignal): Promise<ArrayBuffer> {
   const params = new URLSearchParams({
     lan: '1',
-    zeilen: '0',
+    zeilen: CHESS_RESULTS_ALL_ROWS,
     art: '2',
     rd: String(round),
     turdet: 'YES',

@@ -137,6 +137,25 @@ describe('updateTournamentFromChessResults', () => {
     vi.unstubAllGlobals()
   })
 
+  it('downloads every snapshot and pairing row without the 150-row truncation', async () => {
+    const paths: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const path = new URL(String(input)).searchParams.get('path') ?? ''
+        paths.push(path)
+        if (path.includes('art=2')) return new Response(pairingsBuffer('1-0'))
+        if (path.includes('art=1')) return new Response(rankingBuffer(1, 1))
+        return new Response(startBuffer())
+      })
+    )
+    const { store } = createStore()
+    await updateTournamentFromChessResults(store, tournament())
+    expect(paths.length).toBeGreaterThan(0)
+    expect(paths.every((path) => path.includes('zeilen=99999'))).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
   it('retries transient proxy 502/503 responses', async () => {
     let calls = 0
     vi.stubGlobal(
