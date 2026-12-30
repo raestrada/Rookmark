@@ -116,6 +116,51 @@ function normalizeQuery(text: string): string {
     .trim()
 }
 
+export function weaknessMatchesQuery(weakness: DetectedWeakness, query: string): boolean {
+  const q = normalizeQuery(query)
+  if (!q) return true
+  const hay = normalizeQuery(
+    [
+      weakness.titleEs,
+      weakness.titleEn,
+      weakness.subtitleEs,
+      weakness.subtitleEn,
+      weakness.openingName ?? '',
+      weakness.eco ?? '',
+      weakness.phase ?? '',
+      weakness.kind
+    ].join(' ')
+  )
+  if (hay.includes(q)) return true
+
+  if (q.includes('final') || q.includes('endgame')) {
+    if (weakness.phase === 'endgame' || hay.includes('endgame') || hay.includes('finales')) return true
+  }
+  if (q.includes('medio') || q.includes('middle')) {
+    if (weakness.phase === 'middlegame' || hay.includes('middlegame') || hay.includes('medio juego')) return true
+  }
+  if (q.includes('conver') && weakness.kind === 'conversion') return true
+  if ((q.includes('defens') || q.includes('presion') || q.includes('pressure')) && weakness.kind === 'defense') {
+    return true
+  }
+  if (
+    (q.includes('apertura') || q.includes('opening')) &&
+    (weakness.kind === 'opening' || weakness.phase === 'opening')
+  ) {
+    return true
+  }
+
+  const tokens = q.split(/\s+/).filter((token) => token.length >= 2)
+  if (tokens.length > 1 && tokens.every((token) => hay.includes(token))) return true
+
+  for (const alias of KEYWORD_ALIASES) {
+    if (alias.terms.some((term) => q.includes(normalizeQuery(term)))) {
+      if (alias.match.some((match) => hay.includes(normalizeQuery(match)))) return true
+    }
+  }
+  return false
+}
+
 export function detectPlayerWeaknesses(profile: PlayerCoachingProfile): DetectedWeakness[] {
   const out: DetectedWeakness[] = []
   const overallAcpl = profile.overall.avgAcpl ?? 55
@@ -557,7 +602,7 @@ export function findBestTrainingGames(params: {
       }
     }
 
-    if (usingCustom && customSide !== 'all' && source === 'player' && playerSide !== customSide) {
+    if (customSide !== 'all' && playerSide !== customSide) {
       continue
     }
 

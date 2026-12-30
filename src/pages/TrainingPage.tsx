@@ -5,6 +5,7 @@ import {
   BookOpen,
   CheckCircle2,
   ExternalLink,
+  Filter,
   Minus,
   Play,
   Plus,
@@ -25,6 +26,7 @@ import { buildPlayerCoachingProfile } from '../engine/playerProfile'
 import {
   detectPlayerWeaknesses,
   findBestTrainingGames,
+  weaknessMatchesQuery,
   type CloneEloPreset,
   type DetectedWeakness,
   type TrainingGameRecommendation,
@@ -154,11 +156,30 @@ export function TrainingPage() {
     return { playerGames, libraryGames, analyses, profile, playerElo, weaknesses }
   }, [db, player, revision])
 
+  const trimmedQuery = customQuery.trim()
+  const isSearchActive = trimmedQuery.length > 0
+  const isSideFiltered = customSide !== 'all'
+  const isFiltering = isSearchActive || isSideFiltered
+  const sideLabel =
+    customSide === 'w' ? (isEs ? 'Blancas' : 'White') : customSide === 'b' ? (isEs ? 'Negras' : 'Black') : ''
+
   const activeWeakness: DetectedWeakness | null = useMemo(() => {
     if (!contextData || !contextData.weaknesses.length) return null
     if (customQuery.trim()) return null
-    return contextData.weaknesses.find((w) => w.id === selectedWeaknessId) ?? contextData.weaknesses[0]
-  }, [contextData, selectedWeaknessId, customQuery])
+    const sideCompatible =
+      customSide === 'all'
+        ? contextData.weaknesses
+        : contextData.weaknesses.filter((w) => !w.side || w.side === customSide)
+    return sideCompatible.find((w) => w.id === selectedWeaknessId) ?? sideCompatible[0] ?? null
+  }, [contextData, selectedWeaknessId, customQuery, customSide])
+
+  const visibleWeaknesses: DetectedWeakness[] = useMemo(() => {
+    if (!contextData) return []
+    return contextData.weaknesses
+      .filter((weakness) => !trimmedQuery || weaknessMatchesQuery(weakness, trimmedQuery))
+      .filter((weakness) => customSide === 'all' || !weakness.side || weakness.side === customSide)
+      .slice(0, 5)
+  }, [contextData, trimmedQuery, customSide])
 
   const recommendations: TrainingGameRecommendation[] = useMemo(() => {
     if (!player || !contextData) return []
@@ -252,6 +273,11 @@ export function TrainingPage() {
     setRematchNonce((n) => n + 1)
   }
 
+  const clearFilters = () => {
+    setCustomQuery('')
+    setCustomSide('all')
+  }
+
   if (!followed.length) {
     return (
       <div className="page">
@@ -335,6 +361,51 @@ export function TrainingPage() {
 
       <PlayersHubNav />
 
+      {view === 'plan' && isFiltering ? (
+        <div className="training-filter-banner">
+          <div className="training-filter-banner__chips">
+            <span className="training-filter-banner__title">
+              <Filter size={14} aria-hidden="true" /> {isEs ? 'Filtro activo' : 'Active filter'}
+            </span>
+            {isSearchActive ? (
+              <span className="training-filter-chip">
+                <Search size={12} aria-hidden="true" />
+                {isEs ? 'Tema' : 'Topic'}: <strong>{trimmedQuery}</strong>
+                <button
+                  type="button"
+                  onClick={() => setCustomQuery('')}
+                  aria-label={isEs ? 'Quitar filtro de búsqueda' : 'Clear search filter'}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            ) : null}
+            {isSideFiltered ? (
+              <span className="training-filter-chip">
+                {isEs ? 'Color' : 'Side'}: <strong>{sideLabel}</strong>
+                <button
+                  type="button"
+                  onClick={() => setCustomSide('all')}
+                  aria-label={isEs ? 'Quitar filtro de color' : 'Clear side filter'}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            ) : null}
+          </div>
+          <div className="training-filter-banner__meta">
+            <span aria-live="polite">
+              {isEs
+                ? `${recommendations.length} partida${recommendations.length === 1 ? '' : 's'} recomendada${recommendations.length === 1 ? '' : 's'}`
+                : `${recommendations.length} recommended game${recommendations.length === 1 ? '' : 's'}`}
+            </span>
+            <button type="button" className="button button--outline button--xs" onClick={clearFilters}>
+              <RotateCcw size={12} /> {isEs ? 'Limpiar filtros' : 'Clear filters'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {view === 'plan' ? (
         <div className="training-layout">
           {/* Column 1: Pick weakness or search topic */}
@@ -347,7 +418,7 @@ export function TrainingPage() {
             </div>
 
             <div className="training-search-row">
-              <label className="training-search-field">
+              <label className={cx('training-search-field', isSearchActive && 'is-active')}>
                 <Search size={15} className="muted" aria-hidden="true" />
                 <input
                   type="search"
@@ -392,34 +463,83 @@ export function TrainingPage() {
               </div>
             </div>
 
-            <div
-              className="training-weakness-list"
-              role="listbox"
-              aria-label={isEs ? 'Debilidades detectadas' : 'Detected weaknesses'}
-            >
-              {contextData.weaknesses.slice(0, 5).map((w) => {
-                const isSelected = !customQuery.trim() && activeWeakness?.id === w.id
-                return (
-                  <button
-                    key={w.id}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    className={cx('training-weakness-item', isSelected && 'is-active')}
-                    onClick={() => {
-                      setCustomQuery('')
-                      setSelectedWeaknessId(w.id)
-                    }}
-                  >
-                    <div className="training-weakness-item__text">
-                      <strong>{isEs ? w.titleEs : w.titleEn}</strong>
-                      <span>{isEs ? w.subtitleEs : w.subtitleEn}</span>
-                    </div>
-                    <ArrowRight size={15} className="training-weakness-item__arrow" aria-hidden="true" />
-                  </button>
-                )
-              })}
+            <div className="training-weakness-head">
+              <span>
+                {isSearchActive
+                  ? isEs
+                    ? `Debilidades que coinciden con «${trimmedQuery}»`
+                    : `Weaknesses matching “${trimmedQuery}”`
+                  : isSideFiltered
+                    ? isEs
+                      ? `Debilidades · ${sideLabel}`
+                      : `Weaknesses · ${sideLabel}`
+                    : isEs
+                      ? 'Debilidades detectadas'
+                      : 'Detected weaknesses'}
+              </span>
+              {isFiltering ? (
+                <span className="training-weakness-head__hint">
+                  {isEs ? 'La búsqueda y el color filtran ambas columnas' : 'Search and side filter both columns'}
+                </span>
+              ) : null}
             </div>
+
+            {visibleWeaknesses.length ? (
+              <div
+                className="training-weakness-list"
+                role="listbox"
+                aria-label={isEs ? 'Debilidades detectadas' : 'Detected weaknesses'}
+              >
+                {visibleWeaknesses.map((w) => {
+                  const isSelected = !isSearchActive && activeWeakness?.id === w.id
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      className={cx('training-weakness-item', isSelected && 'is-active')}
+                      onClick={() => {
+                        setCustomQuery('')
+                        setSelectedWeaknessId(w.id)
+                      }}
+                    >
+                      <div className="training-weakness-item__text">
+                        <strong>{isEs ? w.titleEs : w.titleEn}</strong>
+                        <span>{isEs ? w.subtitleEs : w.subtitleEn}</span>
+                      </div>
+                      <ArrowRight size={15} className="training-weakness-item__arrow" aria-hidden="true" />
+                    </button>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className="training-weakness-empty">
+                <strong>
+                  {isSearchActive
+                    ? isEs
+                      ? 'Ninguna debilidad coincide con la búsqueda'
+                      : 'No weakness matches your search'
+                    : isEs
+                      ? 'No hay debilidades para ese color'
+                      : 'No weaknesses for that side'}
+                </strong>
+                <span>
+                  {isSearchActive
+                    ? isEs
+                      ? `Las partidas recomendadas sí se están filtrando por «${trimmedQuery}».`
+                      : `Recommended games are still being filtered by “${trimmedQuery}”.`
+                    : isEs
+                      ? 'Cambia el color o vuelve a Todos para ver todas las debilidades.'
+                      : 'Change the side or switch back to All to see every weakness.'}
+                </span>
+                {isFiltering ? (
+                  <button type="button" className="button button--outline button--xs" onClick={clearFilters}>
+                    {isEs ? 'Limpiar filtros' : 'Clear filters'}
+                  </button>
+                ) : null}
+              </div>
+            )}
           </section>
 
           {/* Column 2: Study game + compact sparring settings + CTA */}
@@ -428,6 +548,11 @@ export function TrainingPage() {
               <h2 id="training-step-2">
                 <span className="training-step-num">2</span>
                 {isEs ? 'Partida recomendada' : 'Recommended game'}
+                {isFiltering ? (
+                  <span className="soft-badge training-filter-inline-badge">
+                    <Search size={11} aria-hidden="true" /> {isEs ? 'Filtrada' : 'Filtered'}
+                  </span>
+                ) : null}
               </h2>
               {recommendations.length > 1 ? (
                 <button
@@ -448,9 +573,13 @@ export function TrainingPage() {
 
             {!activeRec ? (
               <div className="training-empty-inline muted">
-                {isEs
-                  ? 'No hay partidas para ese filtro. Prueba con Francesa, Caro-Kann, Siciliana, Finales o cambia el color.'
-                  : 'No games match that filter. Try French, Caro-Kann, Sicilian, Endgames, or change color.'}
+                {isFiltering
+                  ? isEs
+                    ? `No hay partidas recomendadas que coincidan con ${isSearchActive ? `«${trimmedQuery}»` : 'el filtro'}${isSideFiltered ? ` (${sideLabel})` : ''}. Prueba con Francesa, Caro-Kann, Siciliana, Finales o limpia el filtro.`
+                    : `No recommended games match ${isSearchActive ? `“${trimmedQuery}”` : 'the active filter'}${isSideFiltered ? ` (${sideLabel})` : ''}. Try French, Caro-Kann, Sicilian, Endgames, or clear the filter.`
+                  : isEs
+                    ? 'No hay partidas para ese filtro. Prueba con Francesa, Caro-Kann, Siciliana, Finales o cambia el color.'
+                    : 'No games match that filter. Try French, Caro-Kann, Sicilian, Endgames, or change color.'}
               </div>
             ) : (
               <>
