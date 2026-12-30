@@ -316,7 +316,7 @@ export function ExercisesPage() {
         </div>
       </header>
 
-      <PlayersHubNav />
+      <PlayersHubNav section="training" />
 
       <section className="exercise-origin-card">
         <div className="exercise-origin-card__icon" aria-hidden="true">

@@ -1,6 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeft,
   ChevronDown,
   ClipboardPaste,
   Clock3,
@@ -50,6 +49,7 @@ import { DeleteGameButton } from '../components/DeleteGameButton'
 import { Pagination, usePagination } from '../components/Pagination'
 import { TimeControlBadge } from '../components/TimeControlBadge'
 import { MasterGameSpotlight } from '../components/MasterGameSpotlight'
+import { SmartBackLink } from '../components/SmartBackLink'
 
 type ModalKind = 'paste' | 'upload' | 'lichess' | 'fide' | null
 
@@ -1355,10 +1355,13 @@ export function AnalysisPage() {
         </>
       ) : (
         <>
-          <button className="back-link" onClick={() => setParams({})}>
-            <ArrowLeft size={16} />
-            {intl.formatMessage({ id: 'analysis.library' })}
-          </button>
+          <SmartBackLink
+            fallbackLabel={intl.formatMessage({ id: 'analysis.library' })}
+            onFallback={() => setParams({})}
+            preferHistoryWhen={(prev) => prev.pathname !== '/analysis' || new URLSearchParams(prev.search).has('game')}
+            secondaryLabel={intl.formatMessage({ id: 'analysis.library' })}
+            onSecondary={() => setParams({})}
+          />
           <AnalysisWorkspace game={game} onDelete={deleteGame} />
         </>
       )}

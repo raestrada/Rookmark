@@ -3,9 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BarChart3,
   BookOpen,
-  Building2,
   ChevronDown,
-  Dumbbell,
   Home,
   Languages,
   LoaderCircle,
@@ -14,6 +12,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  Target,
   Upload,
   Users,
   X
@@ -25,28 +24,23 @@ import { useLocale, LOCALES } from '../contexts/LocaleContext'
 import { useTheme } from '../contexts/ThemeContext'
 import { useToast } from '../contexts/ToastContext'
 import { asset } from '../lib/assets'
+import { getNavSection, type NavSection } from '../lib/navigationHistory'
 import { cx } from '../lib/utils'
 import { ErrorBoundary } from './ErrorBoundary'
 
-const navItems = [
-  { to: '/', label: 'nav.home', icon: Home, end: true },
-  { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
-  { to: '/following', label: 'nav.following', icon: Users },
-  { to: '/exercises', label: 'nav.exercises', icon: Dumbbell },
-  { to: '/clubs', label: 'nav.clubs', icon: Building2 },
-  { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
-  { to: '/assistant', label: 'nav.assistant', icon: Sparkles },
-  { to: '/settings', label: 'nav.settings', icon: Settings }
-]
-
-const mobileBottomNavItems = [
-  { to: '/', label: 'nav.home', icon: Home, end: true },
-  { to: '/tournaments', label: 'nav.tournaments', icon: BookOpen },
-  { to: '/following', label: 'nav.following', icon: Users },
-  { to: '/exercises', label: 'nav.exercises', icon: Dumbbell },
-  { to: '/clubs', label: 'nav.clubs', icon: Building2 },
-  { to: '/analysis', label: 'nav.analysis', icon: BarChart3 },
-  { to: '/assistant', label: 'nav.assistant', icon: Sparkles }
+const PRIMARY_NAV: Array<{
+  section: NavSection
+  to: string
+  labelId?: string
+  labelEs?: string
+  labelEn?: string
+  icon: typeof Home
+}> = [
+  { section: 'home', to: '/', labelId: 'nav.home', icon: Home },
+  { section: 'tournaments', to: '/tournaments', labelId: 'nav.tournaments', icon: BookOpen },
+  { section: 'players', to: '/following', labelId: 'nav.following', icon: Users },
+  { section: 'training', to: '/training', labelEs: 'Entrenar', labelEn: 'Train', icon: Target },
+  { section: 'analysis', to: '/analysis', labelId: 'nav.analysis', icon: BarChart3 }
 ]
 
 export function Layout() {
@@ -61,7 +55,13 @@ export function Layout() {
   const [resettingDemo, setResettingDemo] = useState(false)
 
   const isEs = locale.startsWith('es')
+  const activeSection = getNavSection(location.pathname)
   const isDemoMode = useMemo(() => db.isDemoWorkspace(), [db, revision])
+
+  const getItemLabel = (item: (typeof PRIMARY_NAV)[number]) => {
+    if (item.labelId) return intl.formatMessage({ id: item.labelId })
+    return isEs ? (item.labelEs ?? '') : (item.labelEn ?? '')
+  }
 
   const resetDemoWorkspace = async () => {
     setResettingDemo(true)
@@ -93,91 +93,82 @@ export function Layout() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <NavLink to="/" className="brand" aria-label="Rookmark">
-          <img className="brand__mark" src={asset('icons/rookmark-mark.png')} alt="" />
-          <span>
+      <header className="app-topbar">
+        <NavLink to="/" className="topbar-brand" aria-label="Rookmark">
+          <img className="topbar-brand__mark" src={asset('icons/rookmark-mark.png')} alt="" />
+          <span className="topbar-brand__text">
             <strong>Rookmark</strong>
-            <small>{intl.formatMessage({ id: 'brand.tagline' })}</small>
+            <small className="topbar-version">v{__APP_VERSION__}</small>
           </span>
         </NavLink>
 
-        <nav className="side-nav" aria-label={intl.formatMessage({ id: 'nav.home' })}>
-          {navItems.map(({ to, label, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) => cx('side-nav__link', isActive && 'is-active')}
-            >
-              <Icon size={19} strokeWidth={1.9} />
-              <span>{intl.formatMessage({ id: label })}</span>
-            </NavLink>
-          ))}
+        <nav className="topbar-nav" aria-label="Rookmark">
+          {PRIMARY_NAV.map((item) => {
+            const Icon = item.icon
+            const active = activeSection === item.section
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={cx('topbar-nav__link', active && 'is-active')}
+                aria-current={active ? 'page' : undefined}
+              >
+                <Icon size={17} strokeWidth={1.9} />
+                <span>{getItemLabel(item)}</span>
+              </NavLink>
+            )
+          })}
         </nav>
 
-        <div className="sidebar__footer">
-          <div className="sidebar__privacy">
-            <span className="privacy-dot" />
-            <span>
-              <strong>{intl.formatMessage({ id: 'common.localOnly' })}</strong>
-              <small>
-                {intl.formatMessage({ id: 'footer.local' })} · v{__APP_VERSION__} ({__APP_COMMIT__})
-              </small>
-            </span>
-          </div>
-          <div className="sidebar__controls">
-            <label className="language-select">
-              <Languages size={17} aria-hidden="true" />
-              <select
-                aria-label={intl.formatMessage({ id: 'settings.language' })}
-                value={locale}
-                onChange={(event) => setLocale(event.target.value)}
-              >
-                {LOCALES.map((item) => (
-                  <option key={item.code} value={item.code}>
-                    {item.native}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={14} className="select-chevron" />
-            </label>
-            <button className="icon-button" onClick={toggleTheme} title={intl.formatMessage({ id: 'settings.theme' })}>
-              {resolvedTheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
-          </div>
+        <div className="topbar-actions">
+          <NavLink
+            to="/assistant"
+            className={cx('topbar-util-link', activeSection === 'assistant' && 'is-active')}
+            aria-label={intl.formatMessage({ id: 'nav.assistant' })}
+            title={intl.formatMessage({ id: 'nav.assistant' })}
+          >
+            <Sparkles size={16} />
+            <span>{intl.formatMessage({ id: 'nav.assistant' })}</span>
+          </NavLink>
+
+          <label className="topbar-lang">
+            <Languages size={15} aria-hidden="true" />
+            <select
+              aria-label={intl.formatMessage({ id: 'settings.language' })}
+              value={locale}
+              onChange={(event) => setLocale(event.target.value)}
+            >
+              {LOCALES.map((item) => (
+                <option key={item.code} value={item.code}>
+                  {item.native}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={13} className="select-chevron" />
+          </label>
+
+          <button
+            type="button"
+            className="icon-button topbar-icon-btn"
+            onClick={toggleTheme}
+            title={intl.formatMessage({ id: 'settings.theme' })}
+            aria-label={intl.formatMessage({ id: 'settings.theme' })}
+          >
+            {resolvedTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+
+          <NavLink
+            to="/settings"
+            className={cx('icon-button topbar-icon-btn', activeSection === 'settings' && 'is-active')}
+            title={intl.formatMessage({ id: 'nav.settings' })}
+            aria-label={intl.formatMessage({ id: 'nav.settings' })}
+          >
+            <Settings size={17} />
+          </NavLink>
         </div>
-      </aside>
+      </header>
 
       <div className="app-body">
-        <header className="mobile-header">
-          <NavLink to="/" className="mobile-brand">
-            <img src={asset('icons/rookmark-mark.png')} alt="" />
-            <strong>
-              Rookmark <small style={{ fontWeight: 500, opacity: 0.72 }}>v{__APP_VERSION__}</small>
-            </strong>
-          </NavLink>
-          <div className="mobile-header__actions">
-            <NavLink
-              to="/tournaments?import=1"
-              className="icon-button"
-              aria-label={intl.formatMessage({ id: 'common.import' })}
-            >
-              <Upload size={19} />
-            </NavLink>
-            <button
-              className="icon-button"
-              onClick={toggleTheme}
-              aria-label={intl.formatMessage({ id: 'settings.theme' })}
-            >
-              {resolvedTheme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
-            </button>
-            <NavLink to="/settings" className="icon-button" aria-label={intl.formatMessage({ id: 'nav.settings' })}>
-              <Settings size={19} />
-            </NavLink>
-          </div>
-        </header>
-
         <main className="main">
           {activities.length > 0 ? (
             <div className="global-activity-bar" role="status" aria-live="polite">
@@ -251,20 +242,31 @@ export function Layout() {
             </Suspense>
           </ErrorBoundary>
         </main>
+        <footer className="app-privacy-footer">
+          <span className="privacy-dot" aria-hidden="true" />
+          <span>
+            {intl.formatMessage({ id: 'common.localOnly' })} · {intl.formatMessage({ id: 'footer.local' })} · v
+            {__APP_VERSION__} ({__APP_COMMIT__})
+          </span>
+        </footer>
       </div>
 
       <nav className="bottom-nav" aria-label="Rookmark">
-        {mobileBottomNavItems.map(({ to, label, icon: Icon, end }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={end}
-            className={({ isActive }) => cx('bottom-nav__link', isActive && 'is-active')}
-          >
-            <Icon size={18} strokeWidth={1.9} />
-            <span>{intl.formatMessage({ id: label })}</span>
-          </NavLink>
-        ))}
+        {PRIMARY_NAV.map((item) => {
+          const Icon = item.icon
+          const active = activeSection === item.section
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={cx('bottom-nav__link', active && 'is-active')}
+              aria-current={active ? 'page' : undefined}
+            >
+              <Icon size={19} strokeWidth={1.9} />
+              <span>{getItemLabel(item)}</span>
+            </NavLink>
+          )
+        })}
       </nav>
     </div>
   )
