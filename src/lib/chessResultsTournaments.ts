@@ -80,10 +80,17 @@ export async function fetchChessResultsTournamentsByFideId(
   return Array.isArray(data.tournaments) ? data.tournaments : []
 }
 
+/**
+ * Chess-Results treats `zeilen=0` as its default 150-row page, so large
+ * tournaments get truncated. 99999 is the value used by its "Show complete
+ * list" link and returns every registered player.
+ */
+const CHESS_RESULTS_ALL_ROWS = '99999'
+
 /** Final-ranking Excel export for one tournament, ready for the spreadsheet parser. */
 export async function fetchChessResultsTournamentExport(tnr: string, signal?: AbortSignal): Promise<ArrayBuffer> {
   if (!/^\d+$/.test(tnr)) throw new Error('invalid-tnr')
-  const path = `/tnr${tnr}.aspx?lan=1&zeilen=0&turdet=YES&flag=30&prt=4&excel=2010`
+  const path = `/tnr${tnr}.aspx?lan=1&zeilen=${CHESS_RESULTS_ALL_ROWS}&turdet=YES&flag=30&prt=4&excel=2010`
   const response = await fetchWithRetry(
     `${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(path)}`,
     {

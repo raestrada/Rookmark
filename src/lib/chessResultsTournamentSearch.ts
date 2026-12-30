@@ -91,7 +91,8 @@ export async function resolveChessResultsTnr(
   body.set('ctl00$P1$txt_bez', name)
   body.set('ctl00$P1$combo_art', '5')
   body.set('ctl00$P1$combo_sort', '2')
-  body.set('ctl00$P1$combo_anzahl_zeilen', '1')
+  // 5 = 2000 rows, the largest option in the Chess-Results search form.
+  body.set('ctl00$P1$combo_anzahl_zeilen', '5')
   body.set('ctl00$P1$cb_suchen', 'Search')
 
   const response = await fetch(`${ROOKMARK_PROXY_BASE}/chess-results?path=${encodeURIComponent(SEARCH_PATH)}`, {
