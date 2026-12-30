@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildInitialLiveState,
   buildStockfishCalibrator,
   computeRecencyWeightedPerformance,
   davidsonOutcomeProbs,
@@ -224,5 +225,48 @@ describe('tournament Swiss Monte Carlo prediction', () => {
       expect(row.points * 2).toBe(Math.round(row.points * 2)) // Half-point increments
       expect(row.wins + row.draws + row.losses).toBe(7)
     }
+  })
+
+  it('reconstructs exact played opponents and Buchholz history in live mode', () => {
+    const players = [
+      makePlayer('a', 1700, { currentPoints: 2.0 }),
+      makePlayer('b', 1700, { currentPoints: 2.0 }),
+      makePlayer('c', 1650, { currentPoints: 1.0 }),
+      makePlayer('d', 1650, { currentPoints: 1.0 }),
+      makePlayer('e', 1600, { currentPoints: 0.0 }),
+      makePlayer('f', 1600, { currentPoints: 0.0 })
+    ]
+
+    const initialLiveState = buildInitialLiveState(
+      [
+        { round: 1, whitePlayerId: 'a', blackPlayerId: 'c', result: '1-0' },
+        { round: 1, whitePlayerId: 'd', blackPlayerId: 'b', result: '0-1' },
+        { round: 1, whitePlayerId: 'e', blackPlayerId: 'f', result: '*' }, // Unfinished ignored
+        { round: 2, whitePlayerId: 'a', blackPlayerId: 'b', result: '1/2-1/2' },
+        { round: 3, whitePlayerId: 'c', blackPlayerId: 'd', result: '1-0' } // Future round ignored
+      ],
+      players,
+      2
+    )
+    expect(initialLiveState).toHaveLength(3)
+    expect(initialLiveState.map((r) => r.wScore)).toEqual([1, 0, 0.5])
+
+    const res = runSwissMonteCarlo({
+      tournamentId: 't-live-state',
+      timeControl: 'standard',
+      mode: 'live',
+      totalRounds: 4,
+      completedRounds: 2,
+      players,
+      initialLiveState,
+      iterations: 150,
+      seed: 314
+    })
+    expect(res.remainingRounds).toBe(2)
+    expect(res.sampleScenario).toBeTruthy()
+    const rowA = res.sampleScenario!.standings.find((r) => r.playerId === 'a')!
+    // Player A had 1 win + 1 draw already + 2 simulated rounds = 4 total games
+    expect(rowA.wins + rowA.draws + rowA.losses).toBe(4)
+    expect(rowA.buchholzCut1).toBeGreaterThan(0)
   })
 })
