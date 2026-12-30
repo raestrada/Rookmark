@@ -6,6 +6,7 @@ import {
   computeRecommendedCloneElo,
   detectPlayerWeaknesses,
   findBestTrainingGames,
+  searchTrainingTopics,
   weaknessMatchesQuery
 } from './weaknessTrainer'
 
@@ -321,5 +322,117 @@ describe('weaknessTrainer', () => {
     expect(weaknessMatchesQuery(endgames, 'finales')).toBe(true)
     expect(weaknessMatchesQuery(endgames, 'endgame')).toBe(true)
     expect(weaknessMatchesQuery(endgames, 'french')).toBe(false)
+  })
+
+  it('populates selectable matching topics from repertoire and games when searching beyond detected weaknesses', () => {
+    const player = makePlayer('p1', 'Alice')
+    const g1 = makeGame({
+      id: 'gf1',
+      white: 'Alice',
+      black: 'Bob',
+      whiteElo: 1450,
+      blackElo: 1500,
+      eco: 'C18',
+      opening: 'French Defense: Winawer',
+      result: '0-1',
+      movesPgn: FRENCH_MOVES
+    })
+    const g2 = makeGame({
+      id: 'gf2',
+      white: 'Alice',
+      black: 'Carol',
+      whiteElo: 1450,
+      blackElo: 1520,
+      eco: 'C18',
+      opening: 'French Defense: Winawer',
+      result: '0-1',
+      movesPgn: FRENCH_MOVES
+    })
+    const gCaro = makeGame({
+      id: 'gc1',
+      white: 'Dave',
+      black: 'Alice',
+      whiteElo: 1480,
+      blackElo: 1450,
+      eco: 'B18',
+      opening: 'Caro-Kann Defense: Classical',
+      result: '0-1',
+      movesPgn: CARO_MOVES
+    })
+    const libCaro = makeGame({
+      id: 'lc1',
+      white: 'Eve',
+      black: 'Frank',
+      whiteElo: 1500,
+      blackElo: 1490,
+      eco: 'B12',
+      opening: 'Caro-Kann Defense: Advance',
+      result: '1-0',
+      movesPgn: CARO_MOVES
+    })
+
+    const analyses = new Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>()
+    const profile = buildPlayerCoachingProfile(player, [g1, g2, gCaro], analyses, { fideRating: 1450 })
+    const weaknesses = detectPlayerWeaknesses(profile)
+
+    // Searching "caro kann" returns a selectable Caro-Kann topic even if only French is flagged as a weakness
+    const caroTopics = searchTrainingTopics({
+      query: 'caro kann',
+      side: 'all',
+      weaknesses,
+      profile,
+      player,
+      playerGames: [g1, g2, gCaro],
+      libraryGames: [libCaro],
+      analyses,
+      limit: 5
+    })
+    expect(caroTopics.length).toBeGreaterThanOrEqual(1)
+    expect(caroTopics[0].kind).toBe('opening')
+    expect(caroTopics[0].openingName?.toLowerCase()).toContain('caro-kann')
+    expect(caroTopics[0].side).toBe('b')
+
+    // Selecting that topic drives findBestTrainingGames directly
+    const recs = findBestTrainingGames({
+      player,
+      profile,
+      weakness: caroTopics[0],
+      customQuery: '',
+      customSide: 'all',
+      playerGames: [g1, g2, gCaro],
+      libraryGames: [libCaro],
+      analyses,
+      playerElo: 1450
+    })
+    expect(recs.some((r) => r.game.id === 'gc1')).toBe(true)
+
+    // Side filter 'b' excludes White-only topics and keeps Black-compatible items
+    const blackTopics = searchTrainingTopics({
+      query: '',
+      side: 'b',
+      weaknesses,
+      profile,
+      player,
+      playerGames: [g1, g2, gCaro],
+      libraryGames: [libCaro],
+      analyses,
+      limit: 5
+    })
+    expect(blackTopics.every((t) => !t.side || t.side === 'b')).toBe(true)
+
+    const whiteCaroTopics = searchTrainingTopics({
+      query: 'caro kann',
+      side: 'w',
+      weaknesses,
+      profile,
+      player,
+      playerGames: [g1, g2, gCaro],
+      libraryGames: [libCaro],
+      analyses,
+      limit: 5
+    })
+    expect(whiteCaroTopics.every((t) => !t.side || t.side === 'w')).toBe(true)
+    // Library Caro-Kann game is eligible with side 'w'
+    expect(whiteCaroTopics.some((t) => t.openingName?.toLowerCase().includes('caro-kann'))).toBe(true)
   })
 })
