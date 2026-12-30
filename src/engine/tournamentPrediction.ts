@@ -4,9 +4,10 @@ import { createFrameBudget, paintFrame } from '../lib/asyncYield'
 import { detectTournamentTimeControl } from './swissPairing'
 
 export type TimeControl = ReturnType<typeof detectTournamentTimeControl>
-import { buildPlayerCoachingProfile } from './playerProfile'
+import { buildPlayerCoachingProfile, toTemporalGames } from './playerProfile'
 import { buildTournamentProfile, isTournamentUnstarted } from './tournamentProfile'
 import { findHeadToHeadMatchups } from './headToHead'
+import { estimateTemporalStrength, parseStrengthDateMs } from './strengthModel'
 
 export type PredictionMode = 'pre-tournament' | 'live' | 'retrospective'
 
@@ -327,6 +328,48 @@ export interface Round1LockedPairing {
   byeIdx: number | null
 }
 
+export interface LivePairingRecord {
+  wIdx: number
+  bIdx: number
+  wScore: 0 | 0.5 | 1
+}
+
+const LIVE_WHITE_WIN_RE = /^1\s*-\s*0$/
+const LIVE_BLACK_WIN_RE = /^0\s*-\s*1$/
+const LIVE_DRAW_RE = /^(?:1\/2\s*-\s*1\/2|½\s*-\s*½|0\.5\s*-\s*0\.5|1\/2)$/
+
+/**
+ * Reconstructs already-played pairings (opponents, color history, Buchholz base)
+ * from `tournament_pairings` up to `completedRounds` for accurate live Monte Carlo simulation.
+ */
+export function buildInitialLiveState(
+  pairings: Array<{ round: number; whitePlayerId: string | null; blackPlayerId: string | null; result: string }>,
+  players: Array<{ playerId: string }>,
+  completedRounds: number
+): LivePairingRecord[] {
+  if (completedRounds <= 0 || pairings.length === 0 || players.length === 0) return []
+  const idxById = new Map(players.map((p, idx) => [p.playerId, idx]))
+  const out: LivePairingRecord[] = []
+  for (const g of pairings) {
+    if (g.round > completedRounds) continue
+    if (!g.whitePlayerId || !g.blackPlayerId) continue
+    const wIdx = idxById.get(g.whitePlayerId)
+    const bIdx = idxById.get(g.blackPlayerId)
+    if (wIdx === undefined || bIdx === undefined || wIdx === bIdx) continue
+    const res = g.result.trim()
+    let wScore: 0 | 0.5 | 1 | null = null
+    if (LIVE_WHITE_WIN_RE.test(res)) wScore = 1
+    else if (LIVE_BLACK_WIN_RE.test(res)) wScore = 0
+    else if (LIVE_DRAW_RE.test(res)) wScore = 0.5
+    if (wScore === null) continue
+    out.push({ wIdx, bIdx, wScore })
+  }
+  return out
+}
+
+const TOUR_NOISE_SCALE = 0.65
+const GAME_NOISE_SCALE = 0.75
+
 export function defaultIterationsForField(playerCount: number): number {
   if (playerCount <= 40) return 3000
   if (playerCount <= 90) return 2500
@@ -409,7 +452,8 @@ function simulateSingleIteration(
   rand: () => number,
   round1Locked?: Round1LockedPairing | null,
   captureScenarioSeed?: number,
-  scratch?: SimScratch
+  scratch?: SimScratch,
+  initialLiveState?: LivePairingRecord[] | null
 ): SimulatedTournamentScenario | null {
   const n = players.length
   const s = scratch ?? createSimScratch(n)
@@ -441,9 +485,36 @@ function simulateSingleIteration(
   }
   const upsets: SimulatedScenarioUpset[] = []
 
+  // Split variance into tournament-level form (0.65 sigma) and per-game volatility (0.75 sigma)
   for (let i = 0; i < n; i += 1) {
-    formElo[i] = Math.max(800, Math.min(2950, players[i].effectiveElo + gaussianRandom(rand) * players[i].sigma))
+    formElo[i] = Math.max(
+      800,
+      Math.min(2950, players[i].effectiveElo + gaussianRandom(rand) * players[i].sigma * TOUR_NOISE_SCALE)
+    )
     pts[i] = mode === 'live' ? (players[i].currentPoints ?? 0) : 0
+  }
+
+  // Restore exact played opponents, color balance, and game history for accurate live Swiss & Buchholz
+  if (mode === 'live' && initialLiveState && initialLiveState.length > 0) {
+    for (let k = 0; k < initialLiveState.length; k += 1) {
+      const rec = initialLiveState[k]
+      oppIds[rec.wIdx].add(rec.bIdx)
+      oppIds[rec.bIdx].add(rec.wIdx)
+      colorDiff[rec.wIdx] += 1
+      colorDiff[rec.bIdx] -= 1
+      gameResults[rec.wIdx].push({ opp: rec.bIdx, score: rec.wScore })
+      gameResults[rec.bIdx].push({ opp: rec.wIdx, score: 1 - rec.wScore })
+      if (rec.wScore === 1) {
+        wins[rec.wIdx] += 1
+        losses[rec.bIdx] += 1
+      } else if (rec.wScore === 0.5) {
+        draws[rec.wIdx] += 1
+        draws[rec.bIdx] += 1
+      } else {
+        losses[rec.wIdx] += 1
+        wins[rec.bIdx] += 1
+      }
+    }
   }
 
   for (let r = 0; r < remainingRounds; r += 1) {
@@ -551,8 +622,10 @@ function simulateSingleIteration(
       const pB = players[blackIdx]
       const edgeKey = `${pW.playerId}|${pB.playerId}`
       const h2hBonus = h2hEdges.get(edgeKey) ?? 0
-      const eloW = formElo[whiteIdx] + (pW.colorBiasElo ?? 0) + h2hBonus
-      const eloB = formElo[blackIdx] - (pB.colorBiasElo ?? 0)
+      const gameNoiseW = gaussianRandom(rand) * pW.sigma * GAME_NOISE_SCALE
+      const gameNoiseB = gaussianRandom(rand) * pB.sigma * GAME_NOISE_SCALE
+      const eloW = formElo[whiteIdx] + gameNoiseW + (pW.colorBiasElo ?? 0) + h2hBonus
+      const eloB = formElo[blackIdx] + gameNoiseB - (pB.colorBiasElo ?? 0)
       const drawMult = Math.sqrt((pW.drawFactor ?? 1) * (pB.drawFactor ?? 1))
       const { winWhite, draw } = davidsonOutcomeProbs(eloW, eloB, drawMult)
       const roll = rand()
@@ -730,6 +803,7 @@ export function runSwissMonteCarlo(params: {
   players: SimulationInputPlayer[]
   h2hEdges?: Map<string, number>
   round1Locked?: Round1LockedPairing | null
+  initialLiveState?: LivePairingRecord[] | null
   iterations?: number
   fideRefreshedCount?: number
   seed?: number
@@ -743,6 +817,7 @@ export function runSwissMonteCarlo(params: {
     players,
     h2hEdges = new Map<string, number>(),
     round1Locked = null,
+    initialLiveState = null,
     iterations = defaultIterationsForField(players.length),
     fideRefreshedCount = 0,
     seed = Date.now()
@@ -764,7 +839,9 @@ export function runSwissMonteCarlo(params: {
         h2hEdges,
         rand,
         round1Locked,
-        iter === iterations - 1 ? seed : undefined
+        iter === iterations - 1 ? seed : undefined,
+        undefined,
+        initialLiveState
       )
       if (captured) sampleScenario = captured
     }
@@ -795,6 +872,7 @@ export async function runSwissMonteCarloAsync(params: {
   players: SimulationInputPlayer[]
   h2hEdges?: Map<string, number>
   round1Locked?: Round1LockedPairing | null
+  initialLiveState?: LivePairingRecord[] | null
   iterations?: number
   fideRefreshedCount?: number
   seed?: number
@@ -809,6 +887,7 @@ export async function runSwissMonteCarloAsync(params: {
     players,
     h2hEdges = new Map<string, number>(),
     round1Locked = null,
+    initialLiveState = null,
     iterations = defaultIterationsForField(players.length),
     fideRefreshedCount = 0,
     seed = Date.now(),
@@ -838,7 +917,8 @@ export async function runSwissMonteCarloAsync(params: {
           rand,
           round1Locked,
           iter === iterations - 1 ? seed : undefined,
-          scratch
+          scratch,
+          initialLiveState
         )
         if (captured) sampleScenario = captured
       }
@@ -877,6 +957,38 @@ export async function runSwissMonteCarloAsync(params: {
     players,
     acc
   })
+}
+
+function computeTemporalOverride(params: {
+  tournamentDateText: string | null
+  coachProfile: ReturnType<typeof buildPlayerCoachingProfile>
+  history: ReturnType<RookmarkDatabase['getPlayerTournamentHistory']>
+  fide: ReturnType<RookmarkDatabase['getPlayerFideProfile']>
+}): { elo: number; sigma: number } | null {
+  const referenceDateMs = parseStrengthDateMs(params.tournamentDateText) ?? Date.now()
+  const temporal = estimateTemporalStrength({
+    games: toTemporalGames(params.coachProfile.games),
+    tournaments: params.history.map((h) => ({
+      performance: h.performance,
+      fideRating: h.fideRating ?? null,
+      dateText: h.dateText,
+      totalRounds: h.totalRounds ?? null,
+      currentRound: h.currentRound ?? null,
+      isFinal: h.isFinal
+    })),
+    fideProfile: params.fide
+      ? {
+          standard: params.fide.standard,
+          rapid: params.fide.rapid,
+          blitz: params.fide.blitz,
+          birthYear: params.fide.birthYear,
+          updatedAt: params.fide.updatedAt
+        }
+      : null,
+    referenceDateMs
+  })
+  if (temporal.elo === null || temporal.sigma === null || temporal.effectiveSamples < 2) return null
+  return { elo: temporal.elo, sigma: temporal.sigma }
 }
 
 function preparePredictionInputs(
@@ -951,6 +1063,7 @@ function preparePredictionInputs(
     let colorBiasElo = 0
     let drawFactor = 1
     let blunderSigmaBonus = 0
+    let temporalOverride: { elo: number; sigma: number } | null = null
 
     if (followed) {
       const games = db.gamesForPlayer(followed.id)
@@ -998,6 +1111,12 @@ function preparePredictionInputs(
       } else if (tProfile.averagePerformance) {
         avgPerformance = Math.round(tProfile.averagePerformance)
       }
+      temporalOverride = computeTemporalOverride({
+        tournamentDateText: tournament.dateText,
+        coachProfile,
+        history,
+        fide
+      })
     }
 
     return {
@@ -1013,7 +1132,8 @@ function preparePredictionInputs(
       playedTournaments,
       colorBiasElo,
       drawFactor,
-      blunderSigmaBonus
+      blunderSigmaBonus,
+      temporalOverride
     }
   })
 
@@ -1036,7 +1156,8 @@ function preparePredictionInputs(
       playedTournaments,
       colorBiasElo,
       drawFactor,
-      blunderSigmaBonus
+      blunderSigmaBonus,
+      temporalOverride
     } = item
     const stockfishElo = rawStockfishElo !== null ? calibrateSf(rawStockfishElo) : null
     const signals: string[] = []
@@ -1056,8 +1177,10 @@ function preparePredictionInputs(
     if (bayesian.usedStockfish) signals.push(`Stockfish (${analyzedGames})`)
     if (bayesian.usedPerformance) signals.push('Historial')
 
-    const effectiveElo = bayesian.effectiveElo
-    const sigma = bayesian.sigma + blunderSigmaBonus
+    const effectiveElo = temporalOverride ? temporalOverride.elo : bayesian.effectiveElo
+    const sigma =
+      (temporalOverride ? Math.max(40, Math.min(140, temporalOverride.sigma)) : bayesian.sigma) + blunderSigmaBonus
+    if (temporalOverride) signals.push('Kalman')
 
     return {
       playerId: p.id,
@@ -1127,6 +1250,11 @@ function preparePredictionInputs(
     }
   }
 
+  const initialLiveState =
+    mode === 'live'
+      ? buildInitialLiveState(db.listTournamentPairings(tournament.id), simPlayers, completedRounds)
+      : null
+
   return {
     tournamentId: tournament.id,
     timeControl,
@@ -1136,6 +1264,7 @@ function preparePredictionInputs(
     players: simPlayers,
     h2hEdges,
     round1Locked,
+    initialLiveState,
     iterations: options?.iterations ?? defaultIterationsForField(players.length),
     fideRefreshedCount: options?.fideRefreshedCount ?? 0
   }
@@ -1162,7 +1291,9 @@ export function simulateOneRealisticScenario(
     prepared.h2hEdges,
     rand,
     prepared.round1Locked,
-    seed
+    seed,
+    undefined,
+    prepared.initialLiveState
   )
 }
 
@@ -1229,6 +1360,7 @@ async function preparePredictionInputsAsync(
     colorBiasElo: number
     drawFactor: number
     blunderSigmaBonus: number
+    temporalOverride: { elo: number; sigma: number } | null
   }> = []
 
   for (const p of players) {
@@ -1253,6 +1385,7 @@ async function preparePredictionInputsAsync(
     let colorBiasElo = 0
     let drawFactor = 1
     let blunderSigmaBonus = 0
+    let temporalOverride: { elo: number; sigma: number } | null = null
 
     if (followed) {
       const games = db.gamesForPlayer(followed.id)
@@ -1288,6 +1421,12 @@ async function preparePredictionInputsAsync(
       playedTournaments = Math.max(recencyPerf.count, tProfile.totalTournaments)
       if (recencyPerf.performance) avgPerformance = recencyPerf.performance
       else if (tProfile.averagePerformance) avgPerformance = Math.round(tProfile.averagePerformance)
+      temporalOverride = computeTemporalOverride({
+        tournamentDateText: tournament.dateText,
+        coachProfile,
+        history,
+        fide
+      })
       await budget.maybeYield()
     }
 
@@ -1304,7 +1443,8 @@ async function preparePredictionInputsAsync(
       playedTournaments,
       colorBiasElo,
       drawFactor,
-      blunderSigmaBonus
+      blunderSigmaBonus,
+      temporalOverride
     })
   }
 
@@ -1331,6 +1471,12 @@ async function preparePredictionInputsAsync(
     if (bayesian.usedStockfish) signals.push(`Stockfish (${item.analyzedGames})`)
     if (bayesian.usedPerformance) signals.push('Historial')
 
+    const effectiveElo = item.temporalOverride ? item.temporalOverride.elo : bayesian.effectiveElo
+    const sigma =
+      (item.temporalOverride ? Math.max(40, Math.min(140, item.temporalOverride.sigma)) : bayesian.sigma) +
+      item.blunderSigmaBonus
+    if (item.temporalOverride) signals.push('Kalman')
+
     return {
       playerId: item.p.id,
       name: item.p.name,
@@ -1344,8 +1490,8 @@ async function preparePredictionInputsAsync(
       fideElo: item.fideElo,
       stockfishElo,
       avgPerformance: item.avgPerformance,
-      effectiveElo: bayesian.effectiveElo,
-      sigma: bayesian.sigma + item.blunderSigmaBonus,
+      effectiveElo,
+      sigma,
       colorBiasElo: item.colorBiasElo,
       drawFactor: item.drawFactor,
       isFollowed: Boolean(item.followed),
@@ -1398,6 +1544,11 @@ async function preparePredictionInputsAsync(
     }
   }
 
+  const initialLiveState =
+    mode === 'live'
+      ? buildInitialLiveState(db.listTournamentPairings(tournament.id), simPlayers, completedRounds)
+      : null
+
   return {
     tournamentId: tournament.id,
     timeControl,
@@ -1407,6 +1558,7 @@ async function preparePredictionInputsAsync(
     players: simPlayers,
     h2hEdges,
     round1Locked,
+    initialLiveState,
     iterations: options?.iterations ?? defaultIterationsForField(players.length),
     fideRefreshedCount: options?.fideRefreshedCount ?? 0
   }
@@ -1434,7 +1586,9 @@ export async function simulateOneRealisticScenarioAsync(
     prepared.h2hEdges,
     rand,
     prepared.round1Locked,
-    seed
+    seed,
+    undefined,
+    prepared.initialLiveState
   )
 }
 
