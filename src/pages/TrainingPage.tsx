@@ -26,7 +26,7 @@ import { buildPlayerCoachingProfile } from '../engine/playerProfile'
 import {
   detectPlayerWeaknesses,
   findBestTrainingGames,
-  weaknessMatchesQuery,
+  searchTrainingTopics,
   type CloneEloPreset,
   type DetectedWeakness,
   type TrainingGameRecommendation,
@@ -163,31 +163,33 @@ export function TrainingPage() {
   const sideLabel =
     customSide === 'w' ? (isEs ? 'Blancas' : 'White') : customSide === 'b' ? (isEs ? 'Negras' : 'Black') : ''
 
-  const activeWeakness: DetectedWeakness | null = useMemo(() => {
-    if (!contextData || !contextData.weaknesses.length) return null
-    if (customQuery.trim()) return null
-    const sideCompatible =
-      customSide === 'all'
-        ? contextData.weaknesses
-        : contextData.weaknesses.filter((w) => !w.side || w.side === customSide)
-    return sideCompatible.find((w) => w.id === selectedWeaknessId) ?? sideCompatible[0] ?? null
-  }, [contextData, selectedWeaknessId, customQuery, customSide])
+  const visibleTopics: DetectedWeakness[] = useMemo(() => {
+    if (!player || !contextData) return []
+    return searchTrainingTopics({
+      query: trimmedQuery,
+      side: customSide,
+      weaknesses: contextData.weaknesses,
+      profile: contextData.profile,
+      player,
+      playerGames: contextData.playerGames,
+      libraryGames: contextData.libraryGames,
+      analyses: contextData.analyses,
+      limit: 5
+    })
+  }, [player, contextData, trimmedQuery, customSide])
 
-  const visibleWeaknesses: DetectedWeakness[] = useMemo(() => {
-    if (!contextData) return []
-    return contextData.weaknesses
-      .filter((weakness) => !trimmedQuery || weaknessMatchesQuery(weakness, trimmedQuery))
-      .filter((weakness) => customSide === 'all' || !weakness.side || weakness.side === customSide)
-      .slice(0, 5)
-  }, [contextData, trimmedQuery, customSide])
+  const activeTopic: DetectedWeakness | null = useMemo(
+    () => visibleTopics.find((w) => w.id === selectedWeaknessId) ?? visibleTopics[0] ?? null,
+    [visibleTopics, selectedWeaknessId]
+  )
 
   const recommendations: TrainingGameRecommendation[] = useMemo(() => {
     if (!player || !contextData) return []
     return findBestTrainingGames({
       player,
       profile: contextData.profile,
-      weakness: activeWeakness,
-      customQuery,
+      weakness: activeTopic,
+      customQuery: activeTopic ? '' : customQuery,
       customSide,
       playerGames: contextData.playerGames,
       libraryGames: contextData.libraryGames,
@@ -195,7 +197,7 @@ export function TrainingPage() {
       playerElo: contextData.playerElo,
       limit: 3
     })
-  }, [player, contextData, activeWeakness, customQuery, customSide])
+  }, [player, contextData, activeTopic, customQuery, customSide])
 
   useEffect(() => {
     setSelectedRecIndex(0)
@@ -320,12 +322,12 @@ export function TrainingPage() {
     lastCompletion &&
     ((lastCompletion.humanSide === 'w' && lastCompletion.result === '1-0') ||
       (lastCompletion.humanSide === 'b' && lastCompletion.result === '0-1'))
-  const topicLabel = customQuery.trim()
-    ? customQuery.trim()
-    : activeWeakness
-      ? isEs
-        ? activeWeakness.titleEs
-        : activeWeakness.titleEn
+  const topicLabel = activeTopic
+    ? isEs
+      ? activeTopic.titleEs
+      : activeTopic.titleEn
+    : customQuery.trim()
+      ? customQuery.trim()
       : (activeRec?.openingName ?? (isEs ? 'Sparring' : 'Sparring'))
 
   return (
@@ -467,8 +469,8 @@ export function TrainingPage() {
               <span>
                 {isSearchActive
                   ? isEs
-                    ? `Debilidades que coinciden con «${trimmedQuery}»`
-                    : `Weaknesses matching “${trimmedQuery}”`
+                    ? `Temas para «${trimmedQuery}»`
+                    : `Topics for “${trimmedQuery}”`
                   : isSideFiltered
                     ? isEs
                       ? `Debilidades · ${sideLabel}`
@@ -477,21 +479,16 @@ export function TrainingPage() {
                       ? 'Debilidades detectadas'
                       : 'Detected weaknesses'}
               </span>
-              {isFiltering ? (
-                <span className="training-weakness-head__hint">
-                  {isEs ? 'La búsqueda y el color filtran ambas columnas' : 'Search and side filter both columns'}
-                </span>
-              ) : null}
             </div>
 
-            {visibleWeaknesses.length ? (
+            {visibleTopics.length ? (
               <div
                 className="training-weakness-list"
                 role="listbox"
-                aria-label={isEs ? 'Debilidades detectadas' : 'Detected weaknesses'}
+                aria-label={isEs ? 'Temas y debilidades' : 'Topics and weaknesses'}
               >
-                {visibleWeaknesses.map((w) => {
-                  const isSelected = !isSearchActive && activeWeakness?.id === w.id
+                {visibleTopics.map((w) => {
+                  const isSelected = activeTopic?.id === w.id
                   return (
                     <button
                       key={w.id}
@@ -499,10 +496,7 @@ export function TrainingPage() {
                       role="option"
                       aria-selected={isSelected}
                       className={cx('training-weakness-item', isSelected && 'is-active')}
-                      onClick={() => {
-                        setCustomQuery('')
-                        setSelectedWeaknessId(w.id)
-                      }}
+                      onClick={() => setSelectedWeaknessId(w.id)}
                     >
                       <div className="training-weakness-item__text">
                         <strong>{isEs ? w.titleEs : w.titleEn}</strong>
@@ -518,8 +512,8 @@ export function TrainingPage() {
                 <strong>
                   {isSearchActive
                     ? isEs
-                      ? 'Ninguna debilidad coincide con la búsqueda'
-                      : 'No weakness matches your search'
+                      ? 'Ningún tema coincide con la búsqueda'
+                      : 'No topic matches your search'
                     : isEs
                       ? 'No hay debilidades para ese color'
                       : 'No weaknesses for that side'}
@@ -527,8 +521,8 @@ export function TrainingPage() {
                 <span>
                   {isSearchActive
                     ? isEs
-                      ? `Las partidas recomendadas sí se están filtrando por «${trimmedQuery}».`
-                      : `Recommended games are still being filtered by “${trimmedQuery}”.`
+                      ? `No encontramos aperturas ni temas para «${trimmedQuery}».`
+                      : `No openings or topics found for “${trimmedQuery}”.`
                     : isEs
                       ? 'Cambia el color o vuelve a Todos para ver todas las debilidades.'
                       : 'Change the side or switch back to All to see every weakness.'}

@@ -546,6 +546,241 @@ function getGameOpeningAndElos(
   return { eco, openingName, whiteElo, blackElo, plies }
 }
 
+function openingBaseName(name: string): string {
+  return name.split(':')[0].trim()
+}
+
+export function searchTrainingTopics(params: {
+  query: string
+  side: 'all' | 'w' | 'b'
+  weaknesses: DetectedWeakness[]
+  profile: PlayerCoachingProfile
+  player: Pick<FollowedPlayer, 'name' | 'normalizedName'>
+  playerGames: Game[]
+  libraryGames?: Game[]
+  analyses: Map<string, { depth: number; analyzedAt: string; analysis: FullGameAnalysis }>
+  limit?: number
+}): DetectedWeakness[] {
+  const { side, weaknesses, profile, player, playerGames, analyses } = params
+  const limit = Math.max(1, params.limit ?? 5)
+  const trimmed = params.query.trim()
+
+  const sideOk = (wSide?: 'w' | 'b') => side === 'all' || !wSide || wSide === side
+
+  if (!trimmed) {
+    return weaknesses.filter((w) => sideOk(w.side)).slice(0, limit)
+  }
+
+  const out: DetectedWeakness[] = []
+  const seenKeys = new Set<string>()
+  const seenBaseNames = new Set<string>()
+
+  const addOpening = (item: DetectedWeakness) => {
+    const base = normalizeQuery(openingBaseName(item.openingName ?? item.titleEn))
+    const key = `opening:${item.side ?? 'any'}:${base}`
+    if (seenKeys.has(key)) return
+    if (!item.side && seenBaseNames.has(base)) return
+    seenKeys.add(key)
+    if (base) seenBaseNames.add(base)
+    out.push(item)
+  }
+
+  // 1) Matching already-detected weaknesses
+  for (const w of weaknesses) {
+    if (!sideOk(w.side)) continue
+    if (!weaknessMatchesQuery(w, trimmed)) continue
+    if (w.kind === 'opening') {
+      addOpening(w)
+    } else if (!seenKeys.has(w.id)) {
+      seenKeys.add(w.id)
+      out.push(w)
+    }
+  }
+
+  // 2) Matching openings from the player's full repertoire (even if not flagged as weaknesses)
+  const scanRepertoire = (rows: PlayerCoachingProfile['repertoireWhite'], repSide: 'w' | 'b') => {
+    if (side !== 'all' && side !== repSide) return
+    const sideLabelEs = repSide === 'w' ? 'Blancas' : 'Negras'
+    const sideLabelEn = repSide === 'w' ? 'White' : 'Black'
+    for (const row of rows) {
+      const baseName = openingBaseName(row.name)
+      const candidate: DetectedWeakness = {
+        id: `search:rep:${repSide}:${row.eco}:${normalizeQuery(baseName)}`,
+        kind: 'opening',
+        titleEs: `${row.name} (${sideLabelEs})`,
+        titleEn: `${row.name} (${sideLabelEn})`,
+        subtitleEs: `${row.eco} · ${row.games} part. · ${row.scorePercent}% pts${row.avgAccuracy !== null ? ` · ${row.avgAccuracy}% prec.` : ''}`,
+        subtitleEn: `${row.eco} · ${row.games} games · ${row.scorePercent}% score${row.avgAccuracy !== null ? ` · ${row.avgAccuracy}% acc.` : ''}`,
+        severity: Math.max(1, 50 - row.scorePercent * 0.4 + Math.min(row.games, 10)),
+        games: row.games,
+        scorePercent: row.scorePercent,
+        avgAcpl: null,
+        side: repSide,
+        eco: row.eco,
+        openingName: baseName
+      }
+      if (!weaknessMatchesQuery(candidate, trimmed)) continue
+      addOpening(candidate)
+    }
+  }
+
+  scanRepertoire(profile.repertoireWhite, 'w')
+  scanRepertoire(profile.repertoireBlack, 'b')
+
+  // 3) Matching openings discovered directly in playerGames and libraryGames
+  const grouped = new Map<
+    string,
+    {
+      eco: string | null
+      openingName: string
+      side?: 'w' | 'b'
+      count: number
+      fromPlayer: boolean
+    }
+  >()
+
+  const inspectGames = (games: Game[], isPlayerSource: boolean) => {
+    for (const game of games) {
+      const analysis = analyses.get(game.id)?.analysis ?? null
+      const meta = getGameOpeningAndElos(game, analysis)
+      if (!meta.openingName || meta.plies < 16 || detectGameAnomaly(meta.plies) !== null) continue
+      const detectedSide = isPlayerSource ? detectPlayerSide(player, game) : null
+      if (isPlayerSource && !detectedSide) continue
+      if (side !== 'all' && isPlayerSource && detectedSide !== side) continue
+
+      const qRes = queryMatchesGame(trimmed, meta.eco, meta.openingName, {
+        hasEndgame: false,
+        hasMiddlegame: false,
+        hadAdvantage: false,
+        hadDefenseError: false
+      })
+      if (!qRes.matched) continue
+
+      const baseName = openingBaseName(meta.openingName)
+      const normBase = normalizeQuery(baseName)
+      if (!normBase) continue
+
+      const topicSide: 'w' | 'b' | undefined = isPlayerSource
+        ? (detectedSide ?? undefined)
+        : side !== 'all'
+          ? side
+          : undefined
+      const key = `${topicSide ?? 'any'}:${normBase}`
+      const existing = grouped.get(key)
+      if (existing) {
+        existing.count += 1
+        existing.eco = existing.eco ?? meta.eco
+        existing.fromPlayer = existing.fromPlayer || isPlayerSource
+      } else {
+        grouped.set(key, {
+          eco: meta.eco,
+          openingName: baseName,
+          side: topicSide,
+          count: 1,
+          fromPlayer: isPlayerSource
+        })
+      }
+    }
+  }
+
+  inspectGames(playerGames, true)
+  inspectGames(params.libraryGames ?? [], false)
+
+  const sortedGroups = [...grouped.values()].sort(
+    (a, b) => (b.fromPlayer ? 1 : 0) - (a.fromPlayer ? 1 : 0) || b.count - a.count
+  )
+
+  for (const g of sortedGroups) {
+    const sideLabelEs = g.side === 'w' ? ' (Blancas)' : g.side === 'b' ? ' (Negras)' : ''
+    const sideLabelEn = g.side === 'w' ? ' (White)' : g.side === 'b' ? ' (Black)' : ''
+    const sourceEs = g.fromPlayer ? 'disponibles' : 'en biblioteca'
+    const sourceEn = g.fromPlayer ? 'available' : 'in library'
+    const candidate: DetectedWeakness = {
+      id: `search:game:${g.side ?? 'any'}:${normalizeQuery(g.openingName)}`,
+      kind: 'opening',
+      titleEs: `${g.openingName}${sideLabelEs}`,
+      titleEn: `${g.openingName}${sideLabelEn}`,
+      subtitleEs: `${g.eco ? `${g.eco} · ` : ''}${g.count} part. ${sourceEs}`,
+      subtitleEn: `${g.eco ? `${g.eco} · ` : ''}${g.count} ${g.count === 1 ? 'game' : 'games'} ${sourceEn}`,
+      severity: g.count + (g.fromPlayer ? 5 : 0),
+      games: g.count,
+      scorePercent: null,
+      avgAcpl: null,
+      ...(g.side ? { side: g.side } : {}),
+      ...(g.eco ? { eco: g.eco } : {}),
+      openingName: g.openingName
+    }
+    addOpening(candidate)
+  }
+
+  // 4) Phase / theme keyword fallback topics
+  const nq = normalizeQuery(trimmed)
+  const addPhaseFallback = (phase: GamePhase) => {
+    const id = `phase:${phase}`
+    if (seenKeys.has(id) || out.some((item) => item.kind === 'phase' && item.phase === phase)) return
+    const stats = profile.phases[phase]
+    seenKeys.add(id)
+    out.push({
+      id,
+      kind: 'phase',
+      titleEs: PHASE_LABEL_ES[phase],
+      titleEn: PHASE_LABEL_EN[phase],
+      subtitleEs: stats.gamesWithPhase > 0 ? `${stats.gamesWithPhase} part. · Práctica por tema` : 'Práctica por tema',
+      subtitleEn: stats.gamesWithPhase > 0 ? `${stats.gamesWithPhase} games · Topic practice` : 'Topic practice',
+      severity: 5,
+      games: stats.gamesWithPhase,
+      scorePercent: null,
+      avgAcpl: stats.avgAcpl,
+      phase
+    })
+  }
+
+  if (nq.includes('final') || nq.includes('endgame')) {
+    addPhaseFallback('endgame')
+  }
+  if (nq.includes('medio') || nq.includes('middle')) {
+    addPhaseFallback('middlegame')
+  }
+  if (nq.includes('apertura') || nq.includes('opening')) {
+    if (!out.some((item) => item.kind === 'opening' || item.phase === 'opening')) {
+      addPhaseFallback('opening')
+    }
+  }
+  if (nq.includes('conver') && !out.some((item) => item.kind === 'conversion')) {
+    out.push({
+      id: 'conversion:main',
+      kind: 'conversion',
+      titleEs: 'Conversión de ventajas',
+      titleEn: 'Advantage conversion',
+      subtitleEs: 'Práctica por tema',
+      subtitleEn: 'Topic practice',
+      severity: 5,
+      games: profile.process.advantagedGames,
+      scorePercent: profile.process.conversionRate,
+      avgAcpl: null
+    })
+  }
+  if (
+    (nq.includes('defens') || nq.includes('presion') || nq.includes('pressure')) &&
+    !out.some((item) => item.kind === 'defense')
+  ) {
+    out.push({
+      id: 'defense:main',
+      kind: 'defense',
+      titleEs: 'Defensa bajo presión',
+      titleEn: 'Defense under pressure',
+      subtitleEs: 'Práctica por tema',
+      subtitleEn: 'Topic practice',
+      severity: 5,
+      games: profile.analyzedGames,
+      scorePercent: null,
+      avgAcpl: null
+    })
+  }
+
+  return out.slice(0, limit)
+}
+
 export function findBestTrainingGames(params: {
   player: Pick<FollowedPlayer, 'name' | 'normalizedName'>
   profile: PlayerCoachingProfile
