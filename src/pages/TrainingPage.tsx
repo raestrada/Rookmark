@@ -291,7 +291,7 @@ export function TrainingPage() {
             <h1>{isEs ? 'Entrenar Debilidades' : 'Weakness Sparring'}</h1>
           </div>
         </header>
-        <PlayersHubNav />
+        <PlayersHubNav section="training" />
         <section className="coach-card training-empty">
           <Target size={28} />
           <h2>{isEs ? 'Sigue a un jugador para entrenar' : 'Follow a player to start training'}</h2>
@@ -311,7 +311,7 @@ export function TrainingPage() {
   if (!player || !contextData) {
     return (
       <div className="page">
-        <PlayersHubNav />
+        <PlayersHubNav section="training" />
         <LoadingState title={isEs ? 'Detectando debilidades…' : 'Detecting weaknesses…'} />
       </div>
     )
@@ -361,7 +361,7 @@ export function TrainingPage() {
         ) : null}
       </header>
 
-      <PlayersHubNav />
+      <PlayersHubNav section="training" />
 
       {view === 'plan' && isFiltering ? (
         <div className="training-filter-banner">

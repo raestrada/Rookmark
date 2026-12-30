@@ -2,7 +2,6 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
-  ArrowLeft,
   ArrowRight,
   BarChart3,
   BookOpen,
@@ -37,6 +36,7 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import { useActivity } from '../contexts/ActivityContext'
 import { useBusyTask } from '../contexts/BusyContext'
+import { SmartBackLink } from '../components/SmartBackLink'
 import type { FollowedPlayer, Game, GamePhase, GameTimeControlFilter, PlayerClub, PlayerPairingHistory } from '../types'
 import { createFrameBudget, paintFrame } from '../lib/asyncYield'
 import { buildReplay } from '../lib/pgn'
@@ -1067,10 +1067,7 @@ export function PlayerDashboardPage() {
   if (!player || !profile || !engineProfile) {
     return (
       <div className="page">
-        <Link to="/following" className="back-link">
-          <ArrowLeft size={16} />
-          {intl.formatMessage({ id: 'nav.following' })}
-        </Link>
+        <SmartBackLink fallbackTo="/following" fallbackLabel={intl.formatMessage({ id: 'nav.following' })} />
         <div className="empty-state">
           <h2>{isEs ? 'Jugador no encontrado' : 'Player not found'}</h2>
           <Link to="/following" className="button button--primary">
@@ -1180,10 +1177,7 @@ export function PlayerDashboardPage() {
 
   return (
     <div className="page player-dashboard">
-      <Link to="/following" className="back-link">
-        <ArrowLeft size={16} />
-        {intl.formatMessage({ id: 'nav.following' })}
-      </Link>
+      <SmartBackLink fallbackTo="/following" fallbackLabel={intl.formatMessage({ id: 'nav.following' })} />
 
       <header className="player-hero">
         <div className="player-hero__top">

@@ -1,7 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   ArrowUpDown,
   CheckCircle2,
@@ -58,6 +57,7 @@ import { updateTournamentFromChessResults } from '../lib/tournamentUpdates'
 import { computeRoundPerformance, performanceForPlayer } from '../engine/roundPerformance'
 import { ImportDialog } from '../components/ImportDialog'
 import { Modal } from '../components/Modal'
+import { SmartBackLink } from '../components/SmartBackLink'
 import { LoadingState } from '../components/LoadingState'
 import { FederationFlag } from '../components/FederationFlag'
 import { TournamentDataTools } from '../components/TournamentDataTools'
@@ -613,10 +613,7 @@ export function TournamentPage() {
 
   return (
     <div className="page">
-      <Link to="/tournaments" className="back-link">
-        <ArrowLeft size={16} />
-        {intl.formatMessage({ id: 'nav.tournaments' })}
-      </Link>
+      <SmartBackLink fallbackTo="/tournaments" fallbackLabel={intl.formatMessage({ id: 'nav.tournaments' })} />
 
       <header className="tournament-hero">
         <div className="tournament-hero__monogram">{tournament.federation ?? '♜'}</div>
