@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest'
 import type { FollowedPlayer, Game } from '../types'
 import type { FullGameAnalysis } from './analysis'
 import { buildPlayerCoachingProfile } from './playerProfile'
-import { computeRecommendedCloneElo, detectPlayerWeaknesses, findBestTrainingGames } from './weaknessTrainer'
+import {
+  computeRecommendedCloneElo,
+  detectPlayerWeaknesses,
+  findBestTrainingGames,
+  weaknessMatchesQuery
+} from './weaknessTrainer'
 
 function makePlayer(id: string, name: string): FollowedPlayer {
   return {
@@ -267,5 +272,54 @@ describe('weaknessTrainer', () => {
     })
     expect(caroRecs.length).toBe(1)
     expect(caroRecs[0].game.id).toBe('gc')
+
+    const blackOnly = findBestTrainingGames({
+      player,
+      profile,
+      weakness: null,
+      customSide: 'b',
+      playerGames: [frenchGame, caroGame],
+      analyses,
+      playerElo: 1450
+    })
+    expect(blackOnly.length).toBe(1)
+    expect(blackOnly[0].game.id).toBe('gc')
+  })
+
+  it('matches weaknesses by alias and phase topics for the training filter', () => {
+    const french = {
+      id: 'opening:w:C18:french',
+      kind: 'opening' as const,
+      titleEs: 'French Defense: Winawer (Blancas)',
+      titleEn: 'French Defense: Winawer (White)',
+      subtitleEs: 'C18 · 2 part.',
+      subtitleEn: 'C18 · 2 games',
+      severity: 10,
+      games: 2,
+      scorePercent: 0,
+      avgAcpl: null,
+      side: 'w' as const,
+      eco: 'C18',
+      openingName: 'French Defense: Winawer'
+    }
+    const endgames = {
+      id: 'phase:endgame',
+      kind: 'phase' as const,
+      titleEs: 'Finales',
+      titleEn: 'Endgames',
+      subtitleEs: '3 part.',
+      subtitleEn: '3 games',
+      severity: 8,
+      games: 3,
+      scorePercent: null,
+      avgAcpl: 70,
+      phase: 'endgame' as const
+    }
+    expect(weaknessMatchesQuery(french, 'francesa')).toBe(true)
+    expect(weaknessMatchesQuery(french, 'winawer')).toBe(true)
+    expect(weaknessMatchesQuery(french, 'caro kann')).toBe(false)
+    expect(weaknessMatchesQuery(endgames, 'finales')).toBe(true)
+    expect(weaknessMatchesQuery(endgames, 'endgame')).toBe(true)
+    expect(weaknessMatchesQuery(endgames, 'french')).toBe(false)
   })
 })
