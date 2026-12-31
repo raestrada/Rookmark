@@ -962,8 +962,21 @@ export function AnalysisPage() {
           : 'Finishing player…'
     : ''
 
+  const defaultAnalysisTab: 'library' | 'import' | 'spotlight' = games.length > 0 ? 'library' : 'import'
+  const rawTabParam = params.get('tab')
+  const activeAnalysisTab: 'library' | 'import' | 'spotlight' =
+    rawTabParam === 'library' || rawTabParam === 'import' || rawTabParam === 'spotlight'
+      ? rawTabParam
+      : defaultAnalysisTab
+  const setAnalysisTab = (nextTab: 'library' | 'import' | 'spotlight') => {
+    const next = new URLSearchParams(params)
+    if (nextTab === defaultAnalysisTab) next.delete('tab')
+    else next.set('tab', nextTab)
+    setParams(next, { replace: true })
+  }
+
   return (
-    <div className="page">
+    <div className={cx('page', !game && 'page--analysis-library')}>
       {!game ? (
         <>
           <header className="page-header">
@@ -974,124 +987,181 @@ export function AnalysisPage() {
               <h1>{intl.formatMessage({ id: 'analysis.title' })}</h1>
               <p>{intl.formatMessage({ id: 'analysis.subtitle' })}</p>
             </div>
+            <div className="row-actions">
+              {allPendingGames.length > 0 && !batchRunning ? (
+                <button type="button" className="button button--outline button--sm" onClick={runBatchAll}>
+                  <Zap size={14} />
+                  {isEs
+                    ? `Analizar pendientes (${allPendingGames.length})`
+                    : `Analyze pending (${allPendingGames.length})`}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="button button--primary button--sm"
+                onClick={() => setAnalysisTab('import')}
+              >
+                <Plus size={14} /> {isEs ? 'Importar PGN' : 'Import PGN'}
+              </button>
+            </div>
           </header>
 
-          <section className={cx('analysis-launch-grid', games.length > 0 && 'is-compact')}>
-            <button className="launch-card launch-card--accent" onClick={() => setModal('upload')}>
-              <span className="launch-card__icon">
-                <FileUp size={23} />
-              </span>
-              <strong>{intl.formatMessage({ id: 'analysis.upload' })}</strong>
-              <span>.pgn · {intl.formatMessage({ id: 'common.localOnly' })}</span>
+          <nav className="dash-tabs" role="tablist" aria-label={intl.formatMessage({ id: 'analysis.title' })}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeAnalysisTab === 'library'}
+              className={cx('dash-tab', activeAnalysisTab === 'library' && 'is-active')}
+              onClick={() => setAnalysisTab('library')}
+            >
+              <Library size={15} />
+              <span>{intl.formatMessage({ id: 'analysis.savedGames' })}</span>
+              <span className="live-tab-count">{games.length}</span>
             </button>
-            <button className="launch-card" onClick={() => setModal('paste')}>
-              <span className="launch-card__icon">
-                <ClipboardPaste size={23} />
-              </span>
-              <strong>{intl.formatMessage({ id: 'analysis.paste' })}</strong>
-              <span>PGN · {intl.formatMessage({ id: 'common.localOnly' })}</span>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeAnalysisTab === 'import'}
+              className={cx('dash-tab', activeAnalysisTab === 'import' && 'is-active')}
+              onClick={() => setAnalysisTab('import')}
+            >
+              <Upload size={15} />
+              <span>{isEs ? 'Importar y lote' : 'Import & batch'}</span>
+              {allPendingGames.length > 0 ? <span className="live-tab-count">{allPendingGames.length}</span> : null}
             </button>
-            <button className="launch-card" onClick={() => setModal('lichess')}>
-              <span className="launch-card__icon">
-                <Link2 size={23} />
-              </span>
-              <strong>{intl.formatMessage({ id: 'analysis.fromLichess' })}</strong>
-              <span>lichess.org</span>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeAnalysisTab === 'spotlight'}
+              className={cx('dash-tab', activeAnalysisTab === 'spotlight' && 'is-active')}
+              onClick={() => setAnalysisTab('spotlight')}
+            >
+              <Sparkles size={15} />
+              <span>{isEs ? 'Partida magistral' : 'Master game'}</span>
             </button>
-            <button className="launch-card" onClick={() => setModal('fide')}>
-              <span className="launch-card__icon">
-                <Globe size={23} />
-              </span>
-              <strong>{isEs ? 'Buscar por FIDE ID' : 'Search by FIDE ID'}</strong>
-              <span>chess-results.com</span>
-            </button>
-          </section>
+          </nav>
 
-          <MasterGameSpotlight following={following} onOpenGame={openGame} />
-
-          <section className="library-section">
-            <div className="section-heading">
-              <div>
-                <span className="kicker">{intl.formatMessage({ id: 'analysis.library' })}</span>
-                <h2>{intl.formatMessage({ id: 'analysis.savedGames' })}</h2>
-              </div>
-              <span className="result-count">{games.length}</span>
-            </div>
-
-            {games.length > 0 || batchRunning ? (
-              <section className="batch-bar">
-                <div className="batch-bar__info">
-                  <span className="kicker">
-                    <Zap size={13} /> Stockfish WASM · {isEs ? 'Atajo de análisis en lote' : 'Batch analysis shortcut'}
+          {activeAnalysisTab === 'import' ? (
+            <div className="analysis-import-tab">
+              <section className={cx('analysis-launch-grid', games.length > 0 && 'is-compact')}>
+                <button className="launch-card launch-card--accent" onClick={() => setModal('upload')}>
+                  <span className="launch-card__icon">
+                    <FileUp size={23} />
                   </span>
-                  <strong>
-                    {batchRunning && batchProgress
-                      ? batchProgress.starting
-                        ? isEs
-                          ? `Iniciando Stockfish WASM (${batchProgress.totalGames} pendientes)...`
-                          : `Starting Stockfish WASM (${batchProgress.totalGames} pending)...`
-                        : (batchProgress.activeCount ?? 1) > 1
-                          ? isEs
-                            ? `Analizando ${batchProgress.activeCount} partidas en paralelo · ${batchProgress.completedGames ?? 0}/${batchProgress.totalGames} terminadas`
-                            : `Analyzing ${batchProgress.activeCount} games in parallel · ${batchProgress.completedGames ?? 0}/${batchProgress.totalGames} done`
-                          : isEs
-                            ? `Analizando partida ${batchProgress.gameIndex} de ${batchProgress.totalGames} · Jugada ${batchProgress.ply}/${batchProgress.totalPlies}`
-                            : `Analyzing game ${batchProgress.gameIndex} of ${batchProgress.totalGames} · Move ${batchProgress.ply}/${batchProgress.totalPlies}`
-                      : isEs
-                        ? isFiltered
-                          ? `${pendingInScope.length} pendientes en el filtro · ${allPendingGames.length} en toda la biblioteca`
-                          : `${allPendingGames.length} ${allPendingGames.length === 1 ? 'partida pendiente' : 'partidas pendientes'} en toda la biblioteca`
-                        : isFiltered
-                          ? `${pendingInScope.length} pending in filter · ${allPendingGames.length} across the library`
-                          : `${allPendingGames.length} pending ${allPendingGames.length === 1 ? 'game' : 'games'} across the library`}
-                  </strong>
-                  {batchRunning && batchProgress ? (
-                    <>
-                      <small>{batchProgress.gameTitle}</small>
-                      <div className="progress-track">
-                        <span
-                          style={{
-                            width: `${batchProgress.starting ? 4 : Math.max(2, batchProgress.percent ?? 0)}%`
-                          }}
-                        />
-                      </div>
-                    </>
-                  ) : (
-                    <small>
-                      {isEs
-                        ? 'Analiza automáticamente las partidas sin evaluación Stockfish y las guarda una por una en SQLite.'
-                        : 'Automatically analyzes unanalyzed games with Stockfish and saves each one to SQLite.'}
-                    </small>
-                  )}
-                </div>
+                  <strong>{intl.formatMessage({ id: 'analysis.upload' })}</strong>
+                  <span>.pgn · {intl.formatMessage({ id: 'common.localOnly' })}</span>
+                </button>
+                <button className="launch-card" onClick={() => setModal('paste')}>
+                  <span className="launch-card__icon">
+                    <ClipboardPaste size={23} />
+                  </span>
+                  <strong>{intl.formatMessage({ id: 'analysis.paste' })}</strong>
+                  <span>PGN · {intl.formatMessage({ id: 'common.localOnly' })}</span>
+                </button>
+                <button className="launch-card" onClick={() => setModal('lichess')}>
+                  <span className="launch-card__icon">
+                    <Link2 size={23} />
+                  </span>
+                  <strong>{intl.formatMessage({ id: 'analysis.fromLichess' })}</strong>
+                  <span>lichess.org</span>
+                </button>
+                <button className="launch-card" onClick={() => setModal('fide')}>
+                  <span className="launch-card__icon">
+                    <Globe size={23} />
+                  </span>
+                  <strong>{isEs ? 'Buscar por FIDE ID' : 'Search by FIDE ID'}</strong>
+                  <span>chess-results.com</span>
+                </button>
+              </section>
 
-                <div className="batch-bar__controls">
-                  {!batchRunning ? (
-                    <>
-                      <label className="depth-select">
-                        <span>{intl.formatMessage({ id: 'analysis.depth' })}</span>
-                        <select
-                          value={batchDepthKey}
-                          onChange={(e) => setBatchDepthKey(e.target.value as keyof typeof BATCH_DEPTHS)}
-                        >
-                          <option value="quick">{intl.formatMessage({ id: 'analysis.quick' })} · 8</option>
-                          <option value="standard">{intl.formatMessage({ id: 'analysis.standard' })} · 12</option>
-                          <option value="deep">{intl.formatMessage({ id: 'analysis.deep' })} · 16</option>
-                        </select>
-                      </label>
-                      {isFiltered ? (
-                        <>
-                          <button
-                            type="button"
-                            className="button button--outline"
-                            onClick={runBatchPending}
-                            disabled={pendingInScope.length === 0}
+              {games.length > 0 || batchRunning ? (
+                <section className="batch-bar">
+                  <div className="batch-bar__info">
+                    <span className="kicker">
+                      <Zap size={13} /> Stockfish WASM ·{' '}
+                      {isEs ? 'Atajo de análisis en lote' : 'Batch analysis shortcut'}
+                    </span>
+                    <strong>
+                      {batchRunning && batchProgress
+                        ? batchProgress.starting
+                          ? isEs
+                            ? `Iniciando Stockfish WASM (${batchProgress.totalGames} pendientes)...`
+                            : `Starting Stockfish WASM (${batchProgress.totalGames} pending)...`
+                          : (batchProgress.activeCount ?? 1) > 1
+                            ? isEs
+                              ? `Analizando ${batchProgress.activeCount} partidas en paralelo · ${batchProgress.completedGames ?? 0}/${batchProgress.totalGames} terminadas`
+                              : `Analyzing ${batchProgress.activeCount} games in parallel · ${batchProgress.completedGames ?? 0}/${batchProgress.totalGames} done`
+                            : isEs
+                              ? `Analizando partida ${batchProgress.gameIndex} de ${batchProgress.totalGames} · Jugada ${batchProgress.ply}/${batchProgress.totalPlies}`
+                              : `Analyzing game ${batchProgress.gameIndex} of ${batchProgress.totalGames} · Move ${batchProgress.ply}/${batchProgress.totalPlies}`
+                        : isEs
+                          ? isFiltered
+                            ? `${pendingInScope.length} pendientes en el filtro · ${allPendingGames.length} en toda la biblioteca`
+                            : `${allPendingGames.length} ${allPendingGames.length === 1 ? 'partida pendiente' : 'partidas pendientes'} en toda la biblioteca`
+                          : isFiltered
+                            ? `${pendingInScope.length} pending in filter · ${allPendingGames.length} across the library`
+                            : `${allPendingGames.length} pending ${allPendingGames.length === 1 ? 'game' : 'games'} across the library`}
+                    </strong>
+                    {batchRunning && batchProgress ? (
+                      <>
+                        <small>{batchProgress.gameTitle}</small>
+                        <div className="progress-track">
+                          <span
+                            style={{
+                              width: `${batchProgress.starting ? 4 : Math.max(2, batchProgress.percent ?? 0)}%`
+                            }}
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <small>
+                        {isEs
+                          ? 'Analiza automáticamente las partidas sin evaluación Stockfish y las guarda una por una en SQLite.'
+                          : 'Automatically analyzes unanalyzed games with Stockfish and saves each one to SQLite.'}
+                      </small>
+                    )}
+                  </div>
+
+                  <div className="batch-bar__controls">
+                    {!batchRunning ? (
+                      <>
+                        <label className="depth-select">
+                          <span>{intl.formatMessage({ id: 'analysis.depth' })}</span>
+                          <select
+                            value={batchDepthKey}
+                            onChange={(e) => setBatchDepthKey(e.target.value as keyof typeof BATCH_DEPTHS)}
                           >
-                            <Zap size={16} />
-                            {isEs
-                              ? `Analizar filtro (${pendingInScope.length})`
-                              : `Analyze filter (${pendingInScope.length})`}
-                          </button>
+                            <option value="quick">{intl.formatMessage({ id: 'analysis.quick' })} · 8</option>
+                            <option value="standard">{intl.formatMessage({ id: 'analysis.standard' })} · 12</option>
+                            <option value="deep">{intl.formatMessage({ id: 'analysis.deep' })} · 16</option>
+                          </select>
+                        </label>
+                        {isFiltered ? (
+                          <>
+                            <button
+                              type="button"
+                              className="button button--outline"
+                              onClick={runBatchPending}
+                              disabled={pendingInScope.length === 0}
+                            >
+                              <Zap size={16} />
+                              {isEs
+                                ? `Analizar filtro (${pendingInScope.length})`
+                                : `Analyze filter (${pendingInScope.length})`}
+                            </button>
+                            <button
+                              type="button"
+                              className="button button--primary"
+                              onClick={runBatchAll}
+                              disabled={allPendingGames.length === 0}
+                            >
+                              <Zap size={16} />
+                              {isEs
+                                ? `Analizar todas (${allPendingGames.length})`
+                                : `Analyze all (${allPendingGames.length})`}
+                            </button>
+                          </>
+                        ) : (
                           <button
                             type="button"
                             className="button button--primary"
@@ -1103,255 +1173,286 @@ export function AnalysisPage() {
                               ? `Analizar todas (${allPendingGames.length})`
                               : `Analyze all (${allPendingGames.length})`}
                           </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="button button--primary"
-                          onClick={runBatchAll}
-                          disabled={allPendingGames.length === 0}
-                        >
-                          <Zap size={16} />
-                          {isEs
-                            ? `Analizar todas (${allPendingGames.length})`
-                            : `Analyze all (${allPendingGames.length})`}
-                        </button>
-                      )}
-                    </>
-                  ) : (
+                        )}
+                      </>
+                    ) : (
+                      <button type="button" className="button button--outline" onClick={stopBatch}>
+                        <Square size={15} /> {intl.formatMessage({ id: 'analysis.stop' })}
+                      </button>
+                    )}
+                  </div>
+                </section>
+              ) : null}
+            </div>
+          ) : null}
+
+          {activeAnalysisTab === 'spotlight' ? (
+            <MasterGameSpotlight following={following} onOpenGame={openGame} />
+          ) : null}
+
+          {activeAnalysisTab === 'library' ? (
+            <section className="library-section">
+              {batchRunning && batchProgress ? (
+                <section className="batch-bar">
+                  <div className="batch-bar__info">
+                    <span className="kicker">
+                      <Zap size={13} /> Stockfish WASM · {isEs ? 'En progreso' : 'Running'}
+                    </span>
+                    <strong>
+                      {batchProgress.starting
+                        ? isEs
+                          ? `Iniciando Stockfish WASM (${batchProgress.totalGames} pendientes)...`
+                          : `Starting Stockfish WASM (${batchProgress.totalGames} pending)...`
+                        : (batchProgress.activeCount ?? 1) > 1
+                          ? isEs
+                            ? `Analizando ${batchProgress.activeCount} partidas en paralelo · ${batchProgress.completedGames ?? 0}/${batchProgress.totalGames} terminadas`
+                            : `Analyzing ${batchProgress.activeCount} games in parallel · ${batchProgress.completedGames ?? 0}/${batchProgress.totalGames} done`
+                          : isEs
+                            ? `Analizando partida ${batchProgress.gameIndex} de ${batchProgress.totalGames} · Jugada ${batchProgress.ply}/${batchProgress.totalPlies}`
+                            : `Analyzing game ${batchProgress.gameIndex} of ${batchProgress.totalGames} · Move ${batchProgress.ply}/${batchProgress.totalPlies}`}
+                    </strong>
+                    <div className="progress-track">
+                      <span
+                        style={{
+                          width: `${batchProgress.starting ? 4 : Math.max(2, batchProgress.percent ?? 0)}%`
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div className="batch-bar__controls">
                     <button type="button" className="button button--outline" onClick={stopBatch}>
                       <Square size={15} /> {intl.formatMessage({ id: 'analysis.stop' })}
                     </button>
-                  )}
-                </div>
-              </section>
-            ) : null}
-
-            <div className="toolbar">
-              <label className="search-field">
-                <Search size={18} />
-                <input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder={intl.formatMessage({ id: 'analysis.searchLocal' })}
-                />
-              </label>
-              <label className="batch-toggle">
-                <input
-                  type="checkbox"
-                  checked={onlyPendingFilter}
-                  onChange={(event) => setOnlyPendingFilter(event.target.checked)}
-                />
-                <span>
-                  {isEs ? 'Solo pendientes' : 'Pending only'} ({pendingInScope.length})
-                </span>
-              </label>
-              <label className="follow-select-field">
-                <Link2 size={13} />
-                <span>{isEs ? 'Vínculo' : 'Link'}</span>
-                <select
-                  value={linkFilter}
-                  onChange={(event) => setLinkFilter(event.target.value as 'all' | 'linked' | 'unlinked' | 'partial')}
-                >
-                  <option value="all">{isEs ? 'Todas' : 'All'}</option>
-                  <option value="linked">{isEs ? 'Vinculadas' : 'Linked'}</option>
-                  <option value="unlinked">
-                    {isEs ? 'Sin vincular' : 'Unlinked'} ({formatNumber(unlinkedGames, locale)})
-                  </option>
-                  <option value="partial">
-                    {isEs ? 'Incompletas' : 'Incomplete'} ({formatNumber(partialGames, locale)})
-                  </option>
-                </select>
-              </label>
-              {(linkFilter === 'unlinked' || linkFilter === 'partial') && (unlinkedGames > 0 || partialGames > 0) ? (
-                <button
-                  type="button"
-                  className="button button--outline button--sm"
-                  onClick={() => void runAutoLink()}
-                  disabled={autoLinkBusy}
-                >
-                  {autoLinkBusy ? <LoaderCircle size={14} className="spin" /> : <Link2 size={14} />}
-                  {autoLinkBusy ? (isEs ? 'Vinculando…' : 'Linking…') : isEs ? 'Vincular' : 'Auto-link'}
-                </button>
+                  </div>
+                </section>
               ) : null}
-              <details className="action-menu">
-                <summary className="button button--outline button--sm">
-                  {autoLinkBusy ? <LoaderCircle size={14} className="spin" /> : <Link2 size={14} />}
-                  <span>{isEs ? 'Gestionar vínculos' : 'Link tools'}</span>
-                  {unlinkedGames + partialGames > 0 ? (
-                    <span className="soft-badge">{formatNumber(unlinkedGames + partialGames, locale)}</span>
-                  ) : null}
-                  <ChevronDown size={14} />
-                </summary>
-                <div className="action-menu__list">
+
+              <div className="toolbar">
+                <label className="search-field">
+                  <Search size={18} />
+                  <input
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder={intl.formatMessage({ id: 'analysis.searchLocal' })}
+                  />
+                </label>
+                <label className="batch-toggle">
+                  <input
+                    type="checkbox"
+                    checked={onlyPendingFilter}
+                    onChange={(event) => setOnlyPendingFilter(event.target.checked)}
+                  />
+                  <span>
+                    {isEs ? 'Solo pendientes' : 'Pending only'} ({pendingInScope.length})
+                  </span>
+                </label>
+                <label className="follow-select-field">
+                  <Link2 size={13} />
+                  <span>{isEs ? 'Vínculo' : 'Link'}</span>
+                  <select
+                    value={linkFilter}
+                    onChange={(event) => setLinkFilter(event.target.value as 'all' | 'linked' | 'unlinked' | 'partial')}
+                  >
+                    <option value="all">{isEs ? 'Todas' : 'All'}</option>
+                    <option value="linked">{isEs ? 'Vinculadas' : 'Linked'}</option>
+                    <option value="unlinked">
+                      {isEs ? 'Sin vincular' : 'Unlinked'} ({formatNumber(unlinkedGames, locale)})
+                    </option>
+                    <option value="partial">
+                      {isEs ? 'Incompletas' : 'Incomplete'} ({formatNumber(partialGames, locale)})
+                    </option>
+                  </select>
+                </label>
+                {(linkFilter === 'unlinked' || linkFilter === 'partial') && (unlinkedGames > 0 || partialGames > 0) ? (
                   <button
                     type="button"
-                    className="action-menu__item"
-                    onClick={(e) => {
-                      e.currentTarget.closest('details')?.removeAttribute('open')
-                      void runAutoLink()
-                    }}
+                    className="button button--outline button--sm"
+                    onClick={() => void runAutoLink()}
                     disabled={autoLinkBusy}
-                    title={
-                      isEs
-                        ? 'Intentar vincular todas las partidas por FIDE ID, nombre y torneo'
-                        : 'Try to link all games by FIDE ID, name and tournament'
-                    }
                   >
-                    <Link2 size={14} />
-                    {autoLinkBusy
-                      ? isEs
-                        ? 'Vinculando…'
-                        : 'Linking…'
-                      : isEs
-                        ? 'Vincular automáticamente'
-                        : 'Auto-link games'}
+                    {autoLinkBusy ? <LoaderCircle size={14} className="spin" /> : <Link2 size={14} />}
+                    {autoLinkBusy ? (isEs ? 'Vinculando…' : 'Linking…') : isEs ? 'Vincular' : 'Auto-link'}
                   </button>
-                  {unlinkedGames > 0 || partialGames > 0 ? (
+                ) : null}
+                <details className="action-menu">
+                  <summary className="button button--outline button--sm">
+                    {autoLinkBusy ? <LoaderCircle size={14} className="spin" /> : <Link2 size={14} />}
+                    <span>{isEs ? 'Gestionar vínculos' : 'Link tools'}</span>
+                    {unlinkedGames + partialGames > 0 ? (
+                      <span className="soft-badge">{formatNumber(unlinkedGames + partialGames, locale)}</span>
+                    ) : null}
+                    <ChevronDown size={14} />
+                  </summary>
+                  <div className="action-menu__list">
                     <button
                       type="button"
                       className="action-menu__item"
                       onClick={(e) => {
                         e.currentTarget.closest('details')?.removeAttribute('open')
-                        void runAutoLink(true)
+                        void runAutoLink()
                       }}
                       disabled={autoLinkBusy}
                       title={
                         isEs
-                          ? 'Crear jugadores nuevos desde las partidas sin vínculo y vincularlas'
-                          : 'Create new players from unlinked games and link them'
+                          ? 'Intentar vincular todas las partidas por FIDE ID, nombre y torneo'
+                          : 'Try to link all games by FIDE ID, name and tournament'
                       }
                     >
-                      <Plus size={14} />
-                      {isEs ? 'Crear jugadores faltantes y vincular' : 'Create missing players & link'}
+                      <Link2 size={14} />
+                      {autoLinkBusy
+                        ? isEs
+                          ? 'Vinculando…'
+                          : 'Linking…'
+                        : isEs
+                          ? 'Vincular automáticamente'
+                          : 'Auto-link games'}
+                    </button>
+                    {unlinkedGames > 0 || partialGames > 0 ? (
+                      <button
+                        type="button"
+                        className="action-menu__item"
+                        onClick={(e) => {
+                          e.currentTarget.closest('details')?.removeAttribute('open')
+                          void runAutoLink(true)
+                        }}
+                        disabled={autoLinkBusy}
+                        title={
+                          isEs
+                            ? 'Crear jugadores nuevos desde las partidas sin vínculo y vincularlas'
+                            : 'Create new players from unlinked games and link them'
+                        }
+                      >
+                        <Plus size={14} />
+                        {isEs ? 'Crear jugadores faltantes y vincular' : 'Create missing players & link'}
+                      </button>
+                    ) : null}
+                  </div>
+                </details>
+                <span className="result-count">
+                  {formatNumber(filteredGames.length, locale)}{' '}
+                  {isEs
+                    ? filteredGames.length === 1
+                      ? 'partida'
+                      : 'partidas'
+                    : filteredGames.length === 1
+                      ? 'game'
+                      : 'games'}
+                </span>
+              </div>
+
+              <PlayerFilterBar following={following} value={favFilter} onChange={setFavFilter} />
+
+              {games.length > 0 ? (
+                <GameListControls
+                  colorFilter={colorFilter}
+                  onColorChange={setColorFilter}
+                  sortOrder={sortOrder}
+                  onSortChange={setSortOrder}
+                  showColorFilter={Boolean(selectedFollowedPlayer)}
+                  counts={colorCounts}
+                  timeControlFilter={timeControlFilter}
+                  onTimeControlChange={setTimeControlFilter}
+                  timeControlCounts={timeControlCounts}
+                />
+              ) : null}
+
+              {filteredGames.length ? (
+                <>
+                  <div className="game-library">
+                    {gamesPager.pagedItems.map((savedGame) => {
+                      const cached = analyses.get(savedGame.id)
+                      const whiteAcc = cached ? Math.round(cached.whiteAccuracy) : null
+                      const blackAcc = cached ? Math.round(cached.blackAccuracy) : null
+                      const eco = cached?.openingEco ?? null
+                      const openingTitle = cached?.openingName ?? undefined
+                      const totalBrilliant = (cached?.whiteBrilliant ?? 0) + (cached?.blackBrilliant ?? 0)
+                      return (
+                        <div className="game-library__row" key={savedGame.id}>
+                          <button className="game-library__main" onClick={() => openGame(savedGame.id)}>
+                            <div className="game-library__players">
+                              <span className="game-side-dot game-side-dot--white" />
+                              <strong>{savedGame.white}</strong>
+                              <span className="vs">vs</span>
+                              <strong>{savedGame.black}</strong>
+                            </div>
+                            <div className="game-library__meta">
+                              <span>{savedGame.event ?? 'PGN'}</span>
+                              <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
+                              {eco ? (
+                                <span className="soft-badge" title={openingTitle}>
+                                  {eco}
+                                </span>
+                              ) : null}
+                              {cached && whiteAcc !== null && blackAcc !== null ? (
+                                <span className="snapshot-status is-final" title={`Stockfish D${cached.depth}`}>
+                                  {whiteAcc}% / {blackAcc}%
+                                </span>
+                              ) : (
+                                <span className="snapshot-status is-partial">
+                                  <Clock3 size={11} /> {isEs ? 'Pendiente' : 'Pending'}
+                                </span>
+                              )}
+                              {totalBrilliant > 0 ? (
+                                <span className="move-glyph move-glyph--best">!! {totalBrilliant}</span>
+                              ) : null}
+                              <TimeControlBadge value={savedGame.timeControl} isEs={isEs} />
+                              <span className="soft-badge">{savedGame.result}</span>
+                              {savedGame.lichessId ? <span className="soft-badge">Lichess</span> : null}
+                              {partialGameIds.has(savedGame.id) ? (
+                                <span className="soft-badge unlinked-badge">
+                                  {isEs ? 'Falta 1 jugador' : '1 player missing'}
+                                </span>
+                              ) : linkedGameIds.has(savedGame.id) ? (
+                                <span className="soft-badge">{isEs ? 'Vinculada' : 'Linked'}</span>
+                              ) : (
+                                <span className="soft-badge unlinked-badge">{isEs ? 'Sin vincular' : 'Unlinked'}</span>
+                              )}
+                            </div>
+                          </button>
+                          <DeleteGameButton
+                            gameId={savedGame.id}
+                            gameLabel={`${savedGame.white} vs ${savedGame.black}`}
+                            className="game-library__delete"
+                            disabled={batchRunning}
+                          />
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <Pagination
+                    page={gamesPager.page}
+                    totalPages={gamesPager.totalPages}
+                    totalItems={gamesPager.totalItems}
+                    pageSize={gamesPager.pageSize}
+                    onPageChange={gamesPager.setPage}
+                    onPageSizeChange={gamesPager.setPageSize}
+                  />
+                </>
+              ) : (
+                <div className="empty-state empty-state--compact">
+                  <Library size={28} />
+                  <p>
+                    {linkFilter === 'unlinked'
+                      ? isEs
+                        ? 'No hay partidas sin vincular con los filtros actuales.'
+                        : 'No unlinked games match the current filters.'
+                      : linkFilter === 'partial'
+                        ? isEs
+                          ? 'No hay partidas incompletas con los filtros actuales.'
+                          : 'No incomplete games match the current filters.'
+                        : games.length
+                          ? intl.formatMessage({ id: 'analysis.noGames' })
+                          : intl.formatMessage({ id: 'analysis.noSaved' })}
+                  </p>
+                  {linkFilter !== 'unlinked' && linkFilter !== 'partial' ? (
+                    <button className="button button--primary" onClick={() => setModal('paste')}>
+                      <Plus size={16} /> {intl.formatMessage({ id: 'analysis.paste' })}
                     </button>
                   ) : null}
                 </div>
-              </details>
-              <span className="result-count">
-                {formatNumber(filteredGames.length, locale)}{' '}
-                {isEs
-                  ? filteredGames.length === 1
-                    ? 'partida'
-                    : 'partidas'
-                  : filteredGames.length === 1
-                    ? 'game'
-                    : 'games'}
-              </span>
-            </div>
-
-            <PlayerFilterBar following={following} value={favFilter} onChange={setFavFilter} />
-
-            {games.length > 0 ? (
-              <GameListControls
-                colorFilter={colorFilter}
-                onColorChange={setColorFilter}
-                sortOrder={sortOrder}
-                onSortChange={setSortOrder}
-                showColorFilter={Boolean(selectedFollowedPlayer)}
-                counts={colorCounts}
-                timeControlFilter={timeControlFilter}
-                onTimeControlChange={setTimeControlFilter}
-                timeControlCounts={timeControlCounts}
-              />
-            ) : null}
-
-            {filteredGames.length ? (
-              <>
-                <div className="game-library">
-                  {gamesPager.pagedItems.map((savedGame) => {
-                    const cached = analyses.get(savedGame.id)
-                    const whiteAcc = cached ? Math.round(cached.whiteAccuracy) : null
-                    const blackAcc = cached ? Math.round(cached.blackAccuracy) : null
-                    const eco = cached?.openingEco ?? null
-                    const openingTitle = cached?.openingName ?? undefined
-                    const totalBrilliant = (cached?.whiteBrilliant ?? 0) + (cached?.blackBrilliant ?? 0)
-                    return (
-                      <div className="game-library__row" key={savedGame.id}>
-                        <button className="game-library__main" onClick={() => openGame(savedGame.id)}>
-                          <div className="game-library__players">
-                            <span className="game-side-dot game-side-dot--white" />
-                            <strong>{savedGame.white}</strong>
-                            <span className="vs">vs</span>
-                            <strong>{savedGame.black}</strong>
-                          </div>
-                          <div className="game-library__meta">
-                            <span>{savedGame.event ?? 'PGN'}</span>
-                            <span>{savedGame.date ? formatDate(savedGame.date, locale) : ''}</span>
-                            {eco ? (
-                              <span className="soft-badge" title={openingTitle}>
-                                {eco}
-                              </span>
-                            ) : null}
-                            {cached && whiteAcc !== null && blackAcc !== null ? (
-                              <span className="snapshot-status is-final" title={`Stockfish D${cached.depth}`}>
-                                {whiteAcc}% / {blackAcc}%
-                              </span>
-                            ) : (
-                              <span className="snapshot-status is-partial">
-                                <Clock3 size={11} /> {isEs ? 'Pendiente' : 'Pending'}
-                              </span>
-                            )}
-                            {totalBrilliant > 0 ? (
-                              <span className="move-glyph move-glyph--best">!! {totalBrilliant}</span>
-                            ) : null}
-                            <TimeControlBadge value={savedGame.timeControl} isEs={isEs} />
-                            <span className="soft-badge">{savedGame.result}</span>
-                            {savedGame.lichessId ? <span className="soft-badge">Lichess</span> : null}
-                            {partialGameIds.has(savedGame.id) ? (
-                              <span className="soft-badge unlinked-badge">
-                                {isEs ? 'Falta 1 jugador' : '1 player missing'}
-                              </span>
-                            ) : linkedGameIds.has(savedGame.id) ? (
-                              <span className="soft-badge">{isEs ? 'Vinculada' : 'Linked'}</span>
-                            ) : (
-                              <span className="soft-badge unlinked-badge">{isEs ? 'Sin vincular' : 'Unlinked'}</span>
-                            )}
-                          </div>
-                        </button>
-                        <DeleteGameButton
-                          gameId={savedGame.id}
-                          gameLabel={`${savedGame.white} vs ${savedGame.black}`}
-                          className="game-library__delete"
-                          disabled={batchRunning}
-                        />
-                      </div>
-                    )
-                  })}
-                </div>
-                <Pagination
-                  page={gamesPager.page}
-                  totalPages={gamesPager.totalPages}
-                  totalItems={gamesPager.totalItems}
-                  pageSize={gamesPager.pageSize}
-                  onPageChange={gamesPager.setPage}
-                  onPageSizeChange={gamesPager.setPageSize}
-                />
-              </>
-            ) : (
-              <div className="empty-state empty-state--compact">
-                <Library size={28} />
-                <p>
-                  {linkFilter === 'unlinked'
-                    ? isEs
-                      ? 'No hay partidas sin vincular con los filtros actuales.'
-                      : 'No unlinked games match the current filters.'
-                    : linkFilter === 'partial'
-                      ? isEs
-                        ? 'No hay partidas incompletas con los filtros actuales.'
-                        : 'No incomplete games match the current filters.'
-                      : games.length
-                        ? intl.formatMessage({ id: 'analysis.noGames' })
-                        : intl.formatMessage({ id: 'analysis.noSaved' })}
-                </p>
-                {linkFilter !== 'unlinked' && linkFilter !== 'partial' ? (
-                  <button className="button button--primary" onClick={() => setModal('paste')}>
-                    <Plus size={16} /> {intl.formatMessage({ id: 'analysis.paste' })}
-                  </button>
-                ) : null}
-              </div>
-            )}
-          </section>
+              )}
+            </section>
+          ) : null}
         </>
       ) : (
         <>
