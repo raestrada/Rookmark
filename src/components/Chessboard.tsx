@@ -282,7 +282,11 @@ export function Chessboard({
     const onPointerMove = (e: PointerEvent) => {
       const dx = e.clientX - dragState.startX
       const dy = e.clientY - dragState.startY
-      const active = dragState.active || Math.hypot(dx, dy) > 5
+      const becameActive = !dragState.active && Math.hypot(dx, dy) > 8
+      if (becameActive) {
+        setSelectedSquare(dragState.from)
+      }
+      const active = dragState.active || becameActive
       const hoverSquare = active ? squareFromClientPoint(e.clientX, e.clientY) : null
       setDragState((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY, active, hoverSquare } : null))
     }
@@ -293,10 +297,12 @@ export function Chessboard({
       suppressClickRef.current = true
       window.setTimeout(() => {
         suppressClickRef.current = false
-      }, 40)
+      }, 100)
       const targetSq = squareFromClientPoint(e.clientX, e.clientY)
       if (targetSq && targetSq !== current.from) {
         tryExecuteOrPremove(current.from, targetSq)
+      } else {
+        setSelectedSquare(null)
       }
     }
     window.addEventListener('pointermove', onPointerMove)
@@ -395,7 +401,9 @@ export function Chessboard({
       isMyTurn && piece.color === chessInstance.turn() && (!playerColor || piece.color === playerColor)
     const canDragPremove = canPremoveNow && piece.color === playerColor
     if (!canDragOwnMove && !canDragPremove) return
-    setSelectedSquare(square)
+    // Do NOT select on pointerDown so a plain tap/click doesn't immediately
+    // toggle selection off inside handleSquareClick. Selection happens either
+    // on click or once pointer movement exceeds the drag threshold.
     setDragState({
       from: square,
       pieceColor: piece.color,

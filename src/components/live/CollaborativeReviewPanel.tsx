@@ -546,7 +546,7 @@ export function CollaborativeReviewPanel({
 
       {opening ? (
         <div className="live-review__opening">
-          <span className="pill">{opening.eco}</span>
+          <span className="live-pill">{opening.eco}</span>
           <span>{opening.name}</span>
         </div>
       ) : null}
