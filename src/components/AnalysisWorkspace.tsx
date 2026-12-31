@@ -43,6 +43,7 @@ import { buildReplay } from '../lib/pgn'
 import { useLocale } from '../contexts/LocaleContext'
 import { useActivity } from '../contexts/ActivityContext'
 import { paintFrame } from '../lib/asyncYield'
+import { materialFromFen } from '../lib/material'
 import { cx, formatDate, formatNumber } from '../lib/utils'
 import { StockfishEngine } from '../engine/stockfish'
 import {
@@ -57,7 +58,8 @@ import {
   type FullGameAnalysis
 } from '../engine/analysis'
 import { detectOpening, getBookPlyCount } from '../engine/openings'
-import { MaiaEngine, type MaiaEngineStatus, type MaiaSnapshot } from '../engine/maiaEngine'
+import type { MaiaEngineStatus, MaiaSnapshot } from '../engine/maiaEngine'
+import { MaiaEnginePool } from '../engine/maiaPool'
 import {
   analyzeGameHumanLens,
   HUMAN_LENS_VERSION,
@@ -85,6 +87,7 @@ import { CHESS_SCHOOL_INFO, type ChessSchoolId } from '../engine/chessSchool'
 import { normalizeName } from '../lib/utils'
 import { findLichessMasterGame, type LichessMasterMatch } from '../lib/lichess'
 import { Chessboard, EvaluationBar, type BoardArrow } from './Chessboard'
+import { MaterialAdvantage } from './MaterialAdvantage'
 import { GameAiCommentator } from './GameAiCommentator'
 import { LoadingState } from './LoadingState'
 import { Modal } from './Modal'
@@ -269,7 +272,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
   const { db, refresh, revision } = useDatabase()
   const { showToast } = useToast()
   const engineRef = useRef<StockfishEngine | null>(null)
-  const maiaRef = useRef<MaiaEngine | null>(null)
+  const maiaRef = useRef<MaiaEnginePool | null>(null)
   const humanLensStopRef = useRef(false)
   const stopRef = useRef(false)
   const [engineState, setEngineState] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -378,9 +381,9 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     }
   }, [])
 
-  const getOrCreateMaia = (): MaiaEngine => {
+  const getOrCreateMaia = (): MaiaEnginePool => {
     if (!maiaRef.current) {
-      const instance = new MaiaEngine()
+      const instance = new MaiaEnginePool()
       maiaRef.current = instance
       maiaUnsubRef.current?.()
       maiaUnsubRef.current = instance.subscribe((snap: MaiaSnapshot) => {
@@ -436,7 +439,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
 
   const humanTagGlyph = (tag: HumanMoveTag) => (tag === 'mature' ? '✦' : tag === 'creative' ? '◆' : '▲')
 
-  const ensureMaiaReady = async (maia: MaiaEngine): Promise<void> => {
+  const ensureMaiaReady = async (maia: MaiaEnginePool): Promise<void> => {
     let downloadStarted = false
     await new Promise<void>((resolve, reject) => {
       const unsub = maia.subscribe((snap: MaiaSnapshot) => {
@@ -478,25 +481,41 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
       setHumanLensPct(0)
       const whiteActor = mySide === 'w' ? selfProfile : oppProfile
       const blackActor = mySide === 'b' ? selfProfile : oppProfile
-      const lens = await analyzeGameHumanLens(maia, targetAnalysis, {
-        bookPlies,
-        timeControl: game.timeControl ?? 'standard',
-        whiteOpponentMaiaElo: blackActor.maiaElo,
-        blackOpponentMaiaElo: whiteActor.maiaElo,
-        whiteOpponentBook: blackActor.bookPositionsCount > 0 ? blackActor.bookIndex : undefined,
-        blackOpponentBook: whiteActor.bookPositionsCount > 0 ? whiteActor.bookIndex : undefined,
-        onProgress: (done, total) => setHumanLensPct(total > 0 ? Math.round((done / total) * 100) : 0),
-        shouldStop: () => humanLensStopRef.current
+      const analysisDepth = analysisMeta?.depth ?? targetAnalysis.depth ?? depth
+      await db.batch(async () => {
+        const lens = await analyzeGameHumanLens(maia, targetAnalysis, {
+          bookPlies,
+          timeControl: game.timeControl ?? 'standard',
+          whiteOpponentMaiaElo: blackActor.maiaElo,
+          blackOpponentMaiaElo: whiteActor.maiaElo,
+          whiteOpponentBook: blackActor.bookPositionsCount > 0 ? blackActor.bookIndex : undefined,
+          blackOpponentBook: whiteActor.bookPositionsCount > 0 ? whiteActor.bookIndex : undefined,
+          previousLens: targetAnalysis.humanLens,
+          onProgress: (done, total) => setHumanLensPct(total > 0 ? Math.round((done / total) * 100) : 0),
+          onPartial: async (partial) => {
+            const partialAnalysis: FullGameAnalysis = { ...targetAnalysis, humanLens: partial }
+            await db.saveGameAnalysis(game.id, analysisDepth, partialAnalysis)
+            setAnalysis(partialAnalysis)
+          },
+          shouldStop: () => humanLensStopRef.current
+        })
+        const updated: FullGameAnalysis = { ...targetAnalysis, humanLens: lens }
+        await db.saveGameAnalysis(game.id, analysisDepth, updated)
+        setAnalysis(updated)
       })
-      const updated: FullGameAnalysis = { ...targetAnalysis, humanLens: lens }
-      await db.saveGameAnalysis(game.id, analysisMeta?.depth ?? targetAnalysis.depth ?? depth, updated)
-      setAnalysis(updated)
       showToast(
         isEs ? 'Compás Humano (Maia-3) guardado en SQLite.' : 'Human Compass (Maia-3) saved to SQLite.',
         'success'
       )
     } catch (error) {
-      if (String((error as Error)?.message) !== 'human-lens-stopped') {
+      if (String((error as Error)?.message) === 'human-lens-stopped') {
+        showToast(
+          isEs
+            ? 'Progreso de Maia-3 guardado. Puedes continuar donde quedó.'
+            : 'Maia-3 progress saved. You can resume where it left off.',
+          'info'
+        )
+      } else {
         console.error(error)
         showToast(isEs ? 'No se pudo completar el análisis Maia-3.' : 'Could not complete Maia-3 analysis.', 'error')
       }
@@ -588,6 +607,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
     : previewBetter && currentMoveAnalysis
       ? currentMoveAnalysis.fenBefore
       : currentFen
+  const material = useMemo(() => materialFromFen(boardFen), [boardFen])
 
   const boardAnnotation =
     !variation &&
@@ -1602,6 +1622,7 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                 ) : (
                   <strong className="board-player-bar__name">{p.name}</strong>
                 )}
+                <MaterialAdvantage material={material} side={p.color} isEs={isEs} compact />
                 {p.elo ? <span className="board-player-bar__elo">{p.elo}</span> : null}
               </div>
             )
@@ -2598,7 +2619,10 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                       type="button"
                       className={cx(
                         'button button--sm',
-                        !analysis || !analysis.humanLens || analysis.humanLens.version < HUMAN_LENS_VERSION
+                        !analysis ||
+                          !analysis.humanLens ||
+                          analysis.humanLens.version < HUMAN_LENS_VERSION ||
+                          analysis.humanLens.complete === false
                           ? 'button--primary'
                           : 'button--outline'
                       )}
@@ -2618,9 +2642,13 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                             ? isEs
                               ? `Actualizar a análisis humano v${HUMAN_LENS_VERSION}`
                               : `Upgrade to Human Lens v${HUMAN_LENS_VERSION}`
-                            : isEs
-                              ? 'Recalcular'
-                              : 'Recompute'}
+                            : analysis.humanLens.complete === false
+                              ? isEs
+                                ? `Continuar análisis (${analysis.humanLens.progress?.movesDone ?? 0}/${analysis.humanLens.progress?.movesTotal ?? '…'})`
+                                : `Continue lens (${analysis.humanLens.progress?.movesDone ?? 0}/${analysis.humanLens.progress?.movesTotal ?? '…'})`
+                              : isEs
+                                ? 'Recalcular'
+                                : 'Recompute'}
                     </button>
                   ) : humanLensBusy ? (
                     <button
@@ -2673,6 +2701,13 @@ export function AnalysisWorkspace({ game, onDelete }: AnalysisWorkspaceProps) {
                           '). Click "Upgrade to Human Lens v' +
                           HUMAN_LENS_VERSION +
                           '" for the full human curve and estimated difficulty.'}
+                    </div>
+                  ) : null}
+                  {analysis?.humanLens?.complete === false ? (
+                    <div className="compass-upgrade-note">
+                      {isEs
+                        ? `Progreso de Maia-3 guardado (${analysis.humanLens.progress?.movesDone ?? 0}/${analysis.humanLens.progress?.movesTotal ?? '…'} jugadas). Pulsa «Continuar análisis» para retomarlo donde quedó.`
+                        : `Maia-3 progress saved (${analysis.humanLens.progress?.movesDone ?? 0}/${analysis.humanLens.progress?.movesTotal ?? '…'} moves). Click "Continue lens" to resume where it left off.`}
                     </div>
                   ) : null}
 

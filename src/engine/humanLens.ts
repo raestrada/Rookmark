@@ -4,6 +4,7 @@ import { computeLichessAccuracy, type FullGameAnalysis } from './analysis'
 import type { MaiaEngine, MaiaEvaluation } from './maiaEngine'
 import { normalizeFenKey } from './positionSearch'
 import { estimateEloFromAcpl } from './strengthModel'
+import { hashString } from '../lib/utils'
 
 export const HUMAN_LENS_VERSION = 5
 export const MAIA_LENS_ELO_GRID = [800, 1200, 1600, 2000, 2450] as const
@@ -74,6 +75,8 @@ export interface HumanMoveInsight {
   topMaia1600Uci?: string | null
   topMaia1600Prob?: number | null
   policyEntropy1600?: number | null
+  /** Raw Maia policy for the played move across the Elo grid, kept for resumable checkpoints. */
+  probAtGrid?: number[]
 }
 
 export interface HumanSideSummary {
@@ -96,6 +99,11 @@ export interface HumanSideSummary {
   practicalAccuracy?: number | null
 }
 
+export interface HumanLensProgress {
+  movesDone: number
+  movesTotal: number
+}
+
 export interface HumanGameLens {
   version: number
   analyzedAt: string
@@ -103,6 +111,15 @@ export interface HumanGameLens {
   white: HumanSideSummary
   black: HumanSideSummary
   moves: HumanMoveInsight[]
+  /** False while the lens is a resumable partial checkpoint. Absent means complete for legacy lenses. */
+  complete?: boolean
+  /** Fingerprint of the input analysis/settings so partial checkpoints only resume when still valid. */
+  resumeKey?: string
+  progress?: HumanLensProgress
+}
+
+export function isHumanLensComplete(lens: HumanGameLens | null | undefined): lens is HumanGameLens {
+  return Boolean(lens && lens.version >= HUMAN_LENS_VERSION && lens.complete !== false)
 }
 
 export interface FeaturedHumanMove {
@@ -776,30 +793,87 @@ function computePracticalAccuracyForSide(
   return round1(computeLichessAccuracy(adjusted, color, moves))
 }
 
+export interface AnalyzeGameHumanLensOptions {
+  bookPlies?: number
+  timeControl?: GameTimeControl
+  whiteOpponentMaiaElo?: number
+  blackOpponentMaiaElo?: number
+  whiteOpponentBook?: Map<string, LensBookMoveStat[]>
+  blackOpponentBook?: Map<string, LensBookMoveStat[]>
+  /** Previous partial checkpoint for this exact analysis/settings. */
+  previousLens?: HumanGameLens
+  onProgress?: (done: number, total: number) => void
+  /** Called after each chunk of moves with a persisted-ready partial lens. */
+  onPartial?: (lens: HumanGameLens) => void | Promise<void>
+  shouldStop?: () => boolean
+  moveChunkSize?: number
+  maiaChunkSize?: number
+}
+
+interface SideEntry {
+  drop: number
+  llVec: number[]
+  match1600: boolean
+  tags: HumanMoveTag[]
+  verdict: PracticalMoveVerdict | null
+}
+
+function lensResumeKey(
+  eligibleMoves: MoveAnalysis[],
+  options: AnalyzeGameHumanLensOptions,
+  timeControl: GameTimeControl,
+  whiteOppElo: number,
+  blackOppElo: number
+): string {
+  const movesKey = eligibleMoves
+    .map((m) =>
+      [
+        m.ply,
+        m.fenBefore,
+        m.fenAfter,
+        m.uci,
+        m.bestMoveUci,
+        m.bestMoveSan,
+        m.scoreBeforeWhite,
+        m.scoreAfterWhite,
+        m.winPercentDrop,
+        m.classification
+      ].join('~')
+    )
+    .join('|')
+  return hashString(
+    [
+      `v${HUMAN_LENS_VERSION}`,
+      `tc:${timeControl}`,
+      `wo:${whiteOppElo}`,
+      `bo:${blackOppElo}`,
+      `wp:${options.whiteOpponentBook?.size ?? 0}`,
+      `bp:${options.blackOpponentBook?.size ?? 0}`,
+      movesKey
+    ].join('||')
+  )
+}
+
 /**
  * Runs Maia-3 ONNX in batched mode over a Stockfish-analyzed game to produce
  * human-aligned Elo estimates, ceiling Elo, move-level insights (mature, creative, venom),
  * and Phase 2 practical verdicts (practical_rescue, anti_prep_exit, missed_handbrake).
+ *
+ * Work is processed in move chunks and emitted through `onPartial` so callers can
+ * persist progress immediately. A stopped/interrupted run resumes from its last
+ * partial lens without re-running completed moves.
  */
 export async function analyzeGameHumanLens(
   maia: Pick<MaiaEngine, 'evaluateBatch'>,
   analysis: FullGameAnalysis,
-  options?: {
-    bookPlies?: number
-    timeControl?: GameTimeControl
-    whiteOpponentMaiaElo?: number
-    blackOpponentMaiaElo?: number
-    whiteOpponentBook?: Map<string, LensBookMoveStat[]>
-    blackOpponentBook?: Map<string, LensBookMoveStat[]>
-    onProgress?: (done: number, total: number) => void
-    shouldStop?: () => boolean
-  }
+  options?: AnalyzeGameHumanLensOptions
 ): Promise<HumanGameLens> {
   const minPly = 8
   const timeControl: GameTimeControl = options?.timeControl ?? 'standard'
   const whiteOppElo = clamp(Math.round(options?.whiteOpponentMaiaElo ?? 1600), 600, 2600)
   const blackOppElo = clamp(Math.round(options?.blackOpponentMaiaElo ?? 1600), 600, 2600)
   const eligibleMoves = analysis.moves.filter((m) => m.ply > minPly && m.fenBefore)
+  const nElos = MAIA_LENS_ELO_GRID.length
 
   if (eligibleMoves.length === 0) {
     return {
@@ -808,214 +882,245 @@ export async function analyzeGameHumanLens(
       eloGrid: [...MAIA_LENS_ELO_GRID],
       white: emptySideSummary(),
       black: emptySideSummary(),
-      moves: []
+      moves: [],
+      complete: true,
+      progress: { movesDone: 0, movesTotal: 0 }
     }
   }
 
-  const beforeFenSet = new Set<string>()
-  const extraAfterFenSet = new Set<string>()
-  for (const m of eligibleMoves) {
-    beforeFenSet.add(m.fenBefore)
-    if (m.fenAfter && hasAnyLegalMove(m.fenAfter)) {
-      extraAfterFenSet.add(m.fenAfter)
+  const eligibleByPly = new Map(eligibleMoves.map((m) => [m.ply, m]))
+  const resumeKey = lensResumeKey(eligibleMoves, options ?? {}, timeControl, whiteOppElo, blackOppElo)
+  const previous = options?.previousLens
+
+  const insights = new Map<number, HumanMoveInsight>()
+  if (
+    previous &&
+    previous.version === HUMAN_LENS_VERSION &&
+    previous.complete === false &&
+    previous.resumeKey === resumeKey
+  ) {
+    for (const insight of previous.moves ?? []) {
+      if (!eligibleByPly.has(insight.ply)) continue
+      if (!Array.isArray(insight.probAtGrid) || insight.probAtGrid.length !== nElos) continue
+      insights.set(insight.ply, insight)
     }
   }
 
-  const beforeFens = [...beforeFenSet]
-  const extraAfterFens = [...extraAfterFenSet].filter((f) => !beforeFenSet.has(f))
-  const allGridFens = [...beforeFens, ...extraAfterFens]
-
-  const gridItems: Array<{ fen: string; eloSelf: number; eloOppo: number }> = []
-  for (const fen of allGridFens) {
-    for (const elo of MAIA_LENS_ELO_GRID) {
-      gridItems.push({ fen, eloSelf: elo, eloOppo: elo })
-    }
-  }
-
-  const totalInferences = gridItems.length
-  let completed = 0
-  options?.onProgress?.(0, totalInferences)
-
-  const gridEvals: MaiaEvaluation[] = []
-  const chunkItems = 20 // 4 positions x 5 Elos per WASM batch
-  for (let i = 0; i < gridItems.length; i += chunkItems) {
-    if (options?.shouldStop?.()) throw new Error('human-lens-stopped')
-    const slice = gridItems.slice(i, i + chunkItems)
-    const out = await maia.evaluateBatch(slice, chunkItems)
-    gridEvals.push(...out)
-    completed += slice.length
-    options?.onProgress?.(completed, totalInferences)
-  }
-
-  const evalMap = new Map<string, MaiaEvaluation[]>()
-  const nElos = MAIA_LENS_ELO_GRID.length
-  for (let i = 0; i < allGridFens.length; i += 1) {
-    evalMap.set(allGridFens[i], gridEvals.slice(i * nElos, (i + 1) * nElos))
-  }
-
-  const whiteEntries: Array<{
-    drop: number
-    llVec: number[]
-    match1600: boolean
-    tags: HumanMoveTag[]
-    verdict: PracticalMoveVerdict | null
-  }> = []
-  const blackEntries: Array<{
-    drop: number
-    llVec: number[]
-    match1600: boolean
-    tags: HumanMoveTag[]
-    verdict: PracticalMoveVerdict | null
-  }> = []
-  const whiteRescuedPlies = new Set<number>()
-  const blackRescuedPlies = new Set<number>()
-  const insights: HumanMoveInsight[] = []
-
-  for (const m of eligibleMoves) {
-    const evals = evalMap.get(m.fenBefore)
-    if (!evals || evals.length !== nElos) continue
-
-    const probs = evals.map((ev) => ev.moves.find((c) => c.uci === m.uci)?.prob ?? 0)
-    const llVec = probs.map((p) => Math.log(Math.max(MAIA_LOG_PROB_FLOOR, p)))
-    const ev1600 = evals[2]
-    const ev2450 = evals[4]
-    const top1600 = ev1600?.moves[0]
-    const match1600 = Boolean(top1600?.uci && top1600.uci === m.uci)
-
-    const probAt1200 = probs[1] ?? 0
-    const probAt1600 = probs[2] ?? 0
-    const probAt2450 = probs[4] ?? 0
-    const maturityRatio = round1(probAt2450 / Math.max(MAIA_LOG_PROB_FLOOR, probAt1200))
-
-    const bestMoveProb1600 = m.bestMoveUci
-      ? round4(ev1600?.moves.find((c) => c.uci === m.bestMoveUci)?.prob ?? 0)
-      : null
-    const bestMoveProb2450 = m.bestMoveUci
-      ? round4(ev2450?.moves.find((c) => c.uci === m.bestMoveUci)?.prob ?? 0)
-      : null
-    const topMaia1600Uci = top1600?.uci ?? null
-    const topMaia1600Prob = top1600 ? round4(top1600.prob) : null
-    const policyEntropy1600 = computeNormalizedPolicyEntropy(ev1600)
-
-    const oppElo = m.color === 'w' ? whiteOppElo : blackOppElo
-    const whiteHumanBefore = interpolateGridExpectedWhite(evals, oppElo)
-    const humanWinPctBefore =
-      whiteHumanBefore !== null ? round1(m.color === 'w' ? whiteHumanBefore : 100 - whiteHumanBefore) : null
-
-    let humanWinPctAfter: number | null = null
-    let humanWinDelta: number | null = null
-    let sfWinPctAfter: number | null = null
-    let practicalVenom: number | null = null
-
-    if (m.fenAfter) {
-      const afterEvals = evalMap.get(m.fenAfter)
-      const whiteHumanAfter = afterEvals
-        ? interpolateGridExpectedWhite(afterEvals, oppElo)
-        : terminalExpectedWhite(m.fenAfter, m.color)
-      if (whiteHumanAfter !== null) {
-        humanWinPctAfter = round1(m.color === 'w' ? whiteHumanAfter : 100 - whiteHumanAfter)
-        if (humanWinPctBefore !== null) {
-          humanWinDelta = round1(humanWinPctAfter - humanWinPctBefore)
+  const totalMoves = eligibleMoves.length
+  const buildLens = (complete: boolean): HumanGameLens => {
+    const ordered = [...insights.values()].sort((a, b) => a.ply - b.ply)
+    const entriesFor = (color: 'w' | 'b'): { entries: SideEntry[]; rescued: Set<number> } => {
+      const entries: SideEntry[] = []
+      const rescued = new Set<number>()
+      for (const insight of ordered) {
+        if (insight.color !== color) continue
+        const move = eligibleByPly.get(insight.ply)
+        if (!move) continue
+        const probs =
+          insight.probAtGrid && insight.probAtGrid.length === nElos
+            ? insight.probAtGrid
+            : [MAIA_LOG_PROB_FLOOR, insight.probAt1200, insight.probAt1600, MAIA_LOG_PROB_FLOOR, insight.probAt2450]
+        const llVec = probs.map((p) => Math.log(Math.max(MAIA_LOG_PROB_FLOOR, p)))
+        entries.push({
+          drop: move.winPercentDrop ?? 0,
+          llVec,
+          match1600: Boolean(insight.topMaia1600Uci && insight.topMaia1600Uci === insight.uci),
+          tags: insight.tags,
+          verdict: insight.practicalVerdict ?? null
+        })
+        if (insight.practicalVerdict === 'practical_rescue' || insight.practicalVerdict === 'anti_prep_exit') {
+          rescued.add(insight.ply)
         }
       }
+      return { entries, rescued }
     }
 
-    if (m.scoreAfterWhite !== null) {
-      const sfWhiteAfter = sfWinPercentWhite(m.scoreAfterWhite)
-      sfWinPctAfter = round1(m.color === 'w' ? sfWhiteAfter : 100 - sfWhiteAfter)
-      if (humanWinPctAfter !== null) {
-        practicalVenom = round1(humanWinPctAfter - sfWinPctAfter)
+    const white = entriesFor('w')
+    const black = entriesFor('b')
+    const whitePracticalAcc = computePracticalAccuracyForSide(analysis.moves, 'w', white.rescued)
+    const blackPracticalAcc = computePracticalAccuracyForSide(analysis.moves, 'b', black.rescued)
+    return {
+      version: HUMAN_LENS_VERSION,
+      analyzedAt: new Date().toISOString(),
+      eloGrid: [...MAIA_LENS_ELO_GRID],
+      white: finalizeSideSummary(white.entries, timeControl, whitePracticalAcc),
+      black: finalizeSideSummary(black.entries, timeControl, blackPracticalAcc),
+      moves: ordered,
+      complete,
+      resumeKey,
+      progress: { movesDone: ordered.length, movesTotal: totalMoves }
+    }
+  }
+
+  const emitProgress = () => options?.onProgress?.(insights.size, totalMoves)
+  emitProgress()
+
+  const evalCache = new Map<string, MaiaEvaluation[]>()
+  const moveChunkSize = Math.max(1, Math.floor(options?.moveChunkSize ?? 8))
+  const maiaChunkSize = Math.max(5, Math.min(64, Math.floor(options?.maiaChunkSize ?? 20)))
+  const pendingMoves = eligibleMoves.filter((m) => !insights.has(m.ply))
+
+  for (let index = 0; index < pendingMoves.length; index += moveChunkSize) {
+    if (options?.shouldStop?.()) throw new Error('human-lens-stopped')
+    const chunkMoves = pendingMoves.slice(index, index + moveChunkSize)
+    const neededFens: string[] = []
+    const seenFens = new Set<string>()
+    const addFen = (fen: string | null | undefined) => {
+      if (!fen || seenFens.has(fen) || evalCache.has(fen)) return
+      if (!hasAnyLegalMove(fen)) return
+      seenFens.add(fen)
+      neededFens.push(fen)
+    }
+    for (const m of chunkMoves) {
+      addFen(m.fenBefore)
+      addFen(m.fenAfter)
+    }
+
+    if (neededFens.length > 0) {
+      const gridItems: Array<{ fen: string; eloSelf: number; eloOppo: number }> = []
+      for (const fen of neededFens) {
+        for (const elo of MAIA_LENS_ELO_GRID) {
+          gridItems.push({ fen, eloSelf: elo, eloOppo: elo })
+        }
+      }
+      const out = await maia.evaluateBatch(gridItems, maiaChunkSize)
+      for (let f = 0; f < neededFens.length; f += 1) {
+        evalCache.set(neededFens[f], out.slice(f * nElos, (f + 1) * nElos))
       }
     }
 
-    const oppBook = m.color === 'w' ? options?.whiteOpponentBook : options?.blackOpponentBook
-    let exitedOpponentBook = false
-    if (oppBook && oppBook.size > 0 && m.ply <= 24) {
-      const beforeKey = normalizeFenKey(m.fenBefore)
-      const afterKey = m.fenAfter ? normalizeFenKey(m.fenAfter) : null
-      const movesAtBefore = oppBook.get(beforeKey) ?? []
-      const matched = movesAtBefore.find((b) => b.san === m.san)
-      const repliesAtAfter = afterKey ? (oppBook.get(afterKey) ?? []) : []
-      if (movesAtBefore.length > 0 && !matched && repliesAtAfter.length === 0) {
-        exitedOpponentBook = true
+    for (const m of chunkMoves) {
+      const evals = evalCache.get(m.fenBefore)
+      if (!evals || evals.length !== nElos) continue
+
+      const rawProbs = evals.map((ev) => ev.moves.find((c) => c.uci === m.uci)?.prob ?? 0)
+      const probAtGrid = rawProbs.map((p) => Math.round(p * 1_000_000) / 1_000_000)
+      const ev1600 = evals[2]
+      const ev2450 = evals[4]
+      const top1600 = ev1600?.moves[0]
+      const probAt1200 = rawProbs[1] ?? 0
+      const probAt1600 = rawProbs[2] ?? 0
+      const probAt2450 = rawProbs[4] ?? 0
+      const maturityRatio = round1(probAt2450 / Math.max(MAIA_LOG_PROB_FLOOR, probAt1200))
+
+      const bestMoveProb1600 = m.bestMoveUci
+        ? round4(ev1600?.moves.find((c) => c.uci === m.bestMoveUci)?.prob ?? 0)
+        : null
+      const bestMoveProb2450 = m.bestMoveUci
+        ? round4(ev2450?.moves.find((c) => c.uci === m.bestMoveUci)?.prob ?? 0)
+        : null
+      const topMaia1600Uci = top1600?.uci ?? null
+      const topMaia1600Prob = top1600 ? round4(top1600.prob) : null
+      const policyEntropy1600 = computeNormalizedPolicyEntropy(ev1600)
+
+      const oppElo = m.color === 'w' ? whiteOppElo : blackOppElo
+      const whiteHumanBefore = interpolateGridExpectedWhite(evals, oppElo)
+      const humanWinPctBefore =
+        whiteHumanBefore !== null ? round1(m.color === 'w' ? whiteHumanBefore : 100 - whiteHumanBefore) : null
+
+      let humanWinPctAfter: number | null = null
+      let humanWinDelta: number | null = null
+      let sfWinPctAfter: number | null = null
+      let practicalVenom: number | null = null
+
+      if (m.fenAfter) {
+        const afterEvals = evalCache.get(m.fenAfter)
+        const whiteHumanAfter = afterEvals
+          ? interpolateGridExpectedWhite(afterEvals, oppElo)
+          : terminalExpectedWhite(m.fenAfter, m.color)
+        if (whiteHumanAfter !== null) {
+          humanWinPctAfter = round1(m.color === 'w' ? whiteHumanAfter : 100 - whiteHumanAfter)
+          if (humanWinPctBefore !== null) {
+            humanWinDelta = round1(humanWinPctAfter - humanWinPctBefore)
+          }
+        }
       }
+
+      if (m.scoreAfterWhite !== null) {
+        const sfWhiteAfter = sfWinPercentWhite(m.scoreAfterWhite)
+        sfWinPctAfter = round1(m.color === 'w' ? sfWhiteAfter : 100 - sfWhiteAfter)
+        if (humanWinPctAfter !== null) {
+          practicalVenom = round1(humanWinPctAfter - sfWinPctAfter)
+        }
+      }
+
+      const oppBook = m.color === 'w' ? options?.whiteOpponentBook : options?.blackOpponentBook
+      let exitedOpponentBook = false
+      if (oppBook && oppBook.size > 0 && m.ply <= 24) {
+        const beforeKey = normalizeFenKey(m.fenBefore)
+        const afterKey = m.fenAfter ? normalizeFenKey(m.fenAfter) : null
+        const movesAtBefore = oppBook.get(beforeKey) ?? []
+        const matched = movesAtBefore.find((b) => b.san === m.san)
+        const repliesAtAfter = afterKey ? (oppBook.get(afterKey) ?? []) : []
+        if (movesAtBefore.length > 0 && !matched && repliesAtAfter.length === 0) {
+          exitedOpponentBook = true
+        }
+      }
+
+      const tags = classifyHumanMoveTags({
+        winPercentDrop: m.winPercentDrop,
+        scoreBeforeWhite: m.scoreBeforeWhite,
+        probAt1200,
+        probAt2450,
+        practicalVenom
+      })
+
+      const practical = classifyPracticalMoveVerdict({
+        ply: m.ply,
+        color: m.color,
+        san: m.san,
+        classification: m.classification,
+        bestMoveSan: m.bestMoveSan,
+        scoreBeforeWhite: m.scoreBeforeWhite,
+        scoreAfterWhite: m.scoreAfterWhite,
+        centipawnLoss: m.centipawnLoss,
+        winPercentDrop: m.winPercentDrop,
+        probAt1600,
+        humanWinPctAfter,
+        humanWinDelta,
+        practicalVenom,
+        exitedOpponentBook
+      })
+
+      insights.set(m.ply, {
+        ply: m.ply,
+        moveNumber: m.moveNumber,
+        color: m.color,
+        san: m.san,
+        uci: m.uci,
+        probAt1200: round4(probAt1200),
+        probAt1600: round4(probAt1600),
+        probAt2450: round4(probAt2450),
+        maturityRatio,
+        humanWinPctBefore,
+        humanWinPctAfter,
+        humanWinDelta,
+        sfWinPctAfter,
+        practicalVenom,
+        tags,
+        practicalVerdict: practical.verdict,
+        practicalReasonEs: practical.reasonEs,
+        practicalReasonEn: practical.reasonEn,
+        bestMoveProb1600,
+        bestMoveProb2450,
+        topMaia1600Uci,
+        topMaia1600Prob,
+        policyEntropy1600,
+        probAtGrid
+      })
     }
 
-    const tags = classifyHumanMoveTags({
-      winPercentDrop: m.winPercentDrop,
-      scoreBeforeWhite: m.scoreBeforeWhite,
-      probAt1200,
-      probAt2450,
-      practicalVenom
-    })
-
-    const practical = classifyPracticalMoveVerdict({
-      ply: m.ply,
-      color: m.color,
-      san: m.san,
-      classification: m.classification,
-      bestMoveSan: m.bestMoveSan,
-      scoreBeforeWhite: m.scoreBeforeWhite,
-      scoreAfterWhite: m.scoreAfterWhite,
-      centipawnLoss: m.centipawnLoss,
-      winPercentDrop: m.winPercentDrop,
-      probAt1600,
-      humanWinPctAfter,
-      humanWinDelta,
-      practicalVenom,
-      exitedOpponentBook
-    })
-
-    if (practical.verdict === 'practical_rescue' || practical.verdict === 'anti_prep_exit') {
-      if (m.color === 'w') whiteRescuedPlies.add(m.ply)
-      else blackRescuedPlies.add(m.ply)
+    emitProgress()
+    const stopping = options?.shouldStop?.() ?? false
+    if (insights.size < totalMoves) {
+      await options?.onPartial?.(buildLens(false))
+      if (stopping) throw new Error('human-lens-stopped')
+    } else if (stopping) {
+      // The last chunk finished even though the user pressed Stop; finalize it.
+      break
     }
-
-    const bucket = m.color === 'w' ? whiteEntries : blackEntries
-    bucket.push({
-      drop: m.winPercentDrop ?? 0,
-      llVec,
-      match1600,
-      tags,
-      verdict: practical.verdict
-    })
-
-    insights.push({
-      ply: m.ply,
-      moveNumber: m.moveNumber,
-      color: m.color,
-      san: m.san,
-      uci: m.uci,
-      probAt1200: round4(probAt1200),
-      probAt1600: round4(probAt1600),
-      probAt2450: round4(probAt2450),
-      maturityRatio,
-      humanWinPctBefore,
-      humanWinPctAfter,
-      humanWinDelta,
-      sfWinPctAfter,
-      practicalVenom,
-      tags,
-      practicalVerdict: practical.verdict,
-      practicalReasonEs: practical.reasonEs,
-      practicalReasonEn: practical.reasonEn,
-      bestMoveProb1600,
-      bestMoveProb2450,
-      topMaia1600Uci,
-      topMaia1600Prob,
-      policyEntropy1600
-    })
   }
 
-  const whitePracticalAcc = computePracticalAccuracyForSide(analysis.moves, 'w', whiteRescuedPlies)
-  const blackPracticalAcc = computePracticalAccuracyForSide(analysis.moves, 'b', blackRescuedPlies)
-
-  return {
-    version: HUMAN_LENS_VERSION,
-    analyzedAt: new Date().toISOString(),
-    eloGrid: [...MAIA_LENS_ELO_GRID],
-    white: finalizeSideSummary(whiteEntries, timeControl, whitePracticalAcc),
-    black: finalizeSideSummary(blackEntries, timeControl, blackPracticalAcc),
-    moves: insights
-  }
+  emitProgress()
+  return buildLens(true)
 }

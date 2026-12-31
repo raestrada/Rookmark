@@ -7,7 +7,7 @@ import type { OpeningFamily } from './openings'
 import {
   computePlayerCompetitiveProcess,
   estimateMaiaEloFromLogLikelihood,
-  HUMAN_LENS_VERSION,
+  isHumanLensComplete,
   maiaBlitzToOtbElo,
   MAIA_LENS_ELO_GRID,
   type FeaturedHumanMove,
@@ -588,7 +588,7 @@ export function buildPlayerCoachingProfile(
         moves: enriched.moves
       })
 
-      if (enriched.humanLens && enriched.humanLens.version >= HUMAN_LENS_VERSION) {
+      if (isHumanLensComplete(enriched.humanLens)) {
         const sideLens = isWhite ? enriched.humanLens.white : enriched.humanLens.black
         if (sideLens.evaluatedMoves > 0) {
           hlAuditedGames += 1

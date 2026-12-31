@@ -43,8 +43,9 @@ import { buildReplay } from '../lib/pgn'
 import { cx, formatDate, formatDuration, formatNumber } from '../lib/utils'
 import { filterGamesByTimeControl } from '../lib/timeControl'
 import { enrichGameAnalysis, isAnalysisEnriched, type FullGameAnalysis } from '../engine/analysis'
-import { MaiaEngine, type MaiaSnapshot } from '../engine/maiaEngine'
-import { analyzeGameHumanLens, HUMAN_LENS_VERSION, type HumanMoveTag } from '../engine/humanLens'
+import type { MaiaSnapshot } from '../engine/maiaEngine'
+import { defaultMaiaConcurrency, MaiaEnginePool } from '../engine/maiaPool'
+import { analyzeGameHumanLens, isHumanLensComplete, type HumanMoveTag } from '../engine/humanLens'
 import { getBookPlyCount } from '../engine/openings'
 import { runParallelAnalysis } from '../engine/parallelAnalysis'
 import { CHESS_SCHOOL_INFO, classifyChessSchool } from '../engine/chessSchool'
@@ -181,12 +182,12 @@ export function PlayerDashboardPage() {
   } | null>(null)
 
   const batchAbortRef = useRef<AbortController | null>(null)
-  const maiaRef = useRef<MaiaEngine | null>(null)
+  const maiaRef = useRef<MaiaEnginePool | null>(null)
   const humanLensStopRef = useRef(false)
   const loadedPlayerIdRef = useRef<string | undefined>(undefined)
   const [humanLensBusy, setHumanLensBusy] = useState(false)
   const [humanLensStage, setHumanLensStage] = useState<'idle' | 'downloading' | 'running'>('idle')
-  const [humanLensProgress, setHumanLensProgress] = useState({ done: 0, total: 0, pct: 0 })
+  const [humanLensProgress, setHumanLensProgress] = useState({ done: 0, total: 0, pct: 0, active: 0 })
 
   useBusyTask(
     loadingPlayer,
@@ -639,7 +640,7 @@ export function PlayerDashboardPage() {
     batchAbortRef.current?.abort()
   }
 
-  const ensureMaiaReady = async (maia: MaiaEngine): Promise<void> => {
+  const ensureMaiaReady = async (maia: MaiaEnginePool): Promise<void> => {
     let downloadStarted = false
     await new Promise<void>((resolve, reject) => {
       const unsub = maia.subscribe((snap: MaiaSnapshot) => {
@@ -652,11 +653,11 @@ export function PlayerDashboardPage() {
         } else if (snap.status === 'no-cache' && !downloadStarted) {
           downloadStarted = true
           setHumanLensStage('downloading')
-          setHumanLensProgress({ done: 0, total: 100, pct: 0 })
+          setHumanLensProgress({ done: 0, total: 100, pct: 0, active: 0 })
           maia.download()
         } else if (snap.status === 'downloading') {
           setHumanLensStage('downloading')
-          setHumanLensProgress({ done: snap.progress, total: 100, pct: snap.progress })
+          setHumanLensProgress({ done: snap.progress, total: 100, pct: snap.progress, active: 0 })
         }
       })
       const cur = maia.getSnapshot()
@@ -670,12 +671,29 @@ export function PlayerDashboardPage() {
     humanLensStopRef.current = true
   }
 
+  const pendingHumanLensCount = useMemo(() => {
+    if (!engineProfile) return 0
+    return engineProfile.games.filter((g) => {
+      if (!g.analyzed || g.anomaly) return false
+      const cached = analyses.get(g.game.id)
+      return Boolean(cached && !isHumanLensComplete(cached.analysis.humanLens))
+    }).length
+  }, [engineProfile, analyses])
+
+  const hasPartialHumanLens = useMemo(() => {
+    if (!engineProfile) return false
+    return engineProfile.games.some((g) => {
+      const cached = analyses.get(g.game.id)
+      return cached?.analysis.humanLens?.complete === false
+    })
+  }, [engineProfile, analyses])
+
   const runHumanLensBatch = async () => {
     if (!engineProfile || humanLensBusy) return
     const pending = engineProfile.games.filter((g) => {
       if (!g.analyzed || g.anomaly) return false
       const cached = analyses.get(g.game.id)
-      return cached && (!cached.analysis.humanLens || cached.analysis.humanLens.version < HUMAN_LENS_VERSION)
+      return cached && !isHumanLensComplete(cached.analysis.humanLens)
     })
     const queue =
       pending.length > 0
@@ -686,63 +704,111 @@ export function PlayerDashboardPage() {
     humanLensStopRef.current = false
     setHumanLensBusy(true)
     setHumanLensStage('running')
-    setHumanLensProgress({ done: 0, total: queue.length, pct: 0 })
+    setHumanLensProgress({ done: 0, total: queue.length, pct: 0, active: 0 })
     let completed = 0
+    let failed = false
+    const activeProgress = new Map<string, number>()
+    const emitProgress = () => {
+      const activeFraction = [...activeProgress.values()].reduce((sum, value) => sum + value, 0)
+      const pct = Math.min(100, Math.round(((completed + activeFraction) / Math.max(1, queue.length)) * 100))
+      setHumanLensProgress({ done: completed, total: queue.length, pct, active: activeProgress.size })
+    }
 
     try {
-      if (!maiaRef.current) maiaRef.current = new MaiaEngine()
-      await ensureMaiaReady(maiaRef.current)
+      if (!maiaRef.current) maiaRef.current = new MaiaEnginePool()
+      const pool = maiaRef.current
+      await ensureMaiaReady(pool)
+      if (humanLensStopRef.current) return
       setHumanLensStage('running')
 
       const updatedMap = new Map(analyses)
+      let changed = false
+      const concurrency = Math.max(1, Math.min(defaultMaiaConcurrency(), queue.length))
       await db.batch(async () => {
-        for (let i = 0; i < queue.length; i += 1) {
-          if (humanLensStopRef.current) break
-          const g = queue[i]
-          const cached = updatedMap.get(g.game.id)
-          if (!cached) continue
-          const bookPlies = (() => {
+        let nextIndex = 0
+        const worker = async () => {
+          while (!humanLensStopRef.current) {
+            const index = nextIndex
+            nextIndex += 1
+            if (index >= queue.length) break
+            const g = queue[index]
+            const cached = updatedMap.get(g.game.id)
+            if (!cached) continue
+            const bookPlies = (() => {
+              try {
+                const replay = buildReplay(g.game.pgn)
+                return getBookPlyCount(replay.moves.map((m) => m.san))
+              } catch {
+                return 0
+              }
+            })()
+            const tc = g.game.timeControl ?? 'standard'
+            const myAnchorElo =
+              fideProfile?.standard ?? fideProfile?.rapid ?? fideProfile?.blitz ?? engineProfile.estimatedElo ?? 1450
+            const myMaiaElo = engineProfile.humanLens?.maiaBlitzElo ?? otbToMaiaBlitzElo(myAnchorElo, tc)
+            const oppOtbElo = opponentEloFromGame(g.game, g.side)
+            const oppMaiaElo = oppOtbElo !== null ? otbToMaiaBlitzElo(oppOtbElo, tc) : undefined
+            const whiteOpponentMaiaElo = g.side === 'w' ? oppMaiaElo : g.side === 'b' ? myMaiaElo : undefined
+            const blackOpponentMaiaElo = g.side === 'b' ? oppMaiaElo : g.side === 'w' ? myMaiaElo : undefined
+            activeProgress.set(g.game.id, 0)
+            emitProgress()
             try {
-              const replay = buildReplay(g.game.pgn)
-              return getBookPlyCount(replay.moves.map((m) => m.san))
-            } catch {
-              return 0
+              await pool.runExclusive(async (engine) => {
+                const lens = await analyzeGameHumanLens(engine, cached.analysis, {
+                  bookPlies,
+                  timeControl: tc,
+                  whiteOpponentMaiaElo,
+                  blackOpponentMaiaElo,
+                  previousLens: cached.analysis.humanLens,
+                  shouldStop: () => humanLensStopRef.current,
+                  onPartial: async (partial) => {
+                    const partialAnalysis: FullGameAnalysis = { ...cached.analysis, humanLens: partial }
+                    await db.saveGameAnalysis(g.game.id, cached.depth, partialAnalysis)
+                    updatedMap.set(g.game.id, { ...cached, analysis: partialAnalysis })
+                    changed = true
+                    const done = partial.progress?.movesDone ?? 0
+                    const total = partial.progress?.movesTotal ?? 0
+                    activeProgress.set(g.game.id, total > 0 ? done / total : 0)
+                    emitProgress()
+                  },
+                  onProgress: (done, total) => {
+                    activeProgress.set(g.game.id, total > 0 ? done / total : 0)
+                    emitProgress()
+                  }
+                })
+                if (humanLensStopRef.current) return
+                const nextAnalysis: FullGameAnalysis = { ...cached.analysis, humanLens: lens }
+                await db.saveGameAnalysis(g.game.id, cached.depth, nextAnalysis)
+                updatedMap.set(g.game.id, { ...cached, analysis: nextAnalysis })
+                changed = true
+                completed += 1
+              })
+            } catch (error) {
+              if ((error as Error)?.message !== 'human-lens-stopped') {
+                console.error(error)
+                failed = true
+                humanLensStopRef.current = true
+              }
+            } finally {
+              activeProgress.delete(g.game.id)
+              emitProgress()
             }
-          })()
-          const tc = g.game.timeControl ?? 'standard'
-          const myAnchorElo =
-            fideProfile?.standard ?? fideProfile?.rapid ?? fideProfile?.blitz ?? engineProfile.estimatedElo ?? 1450
-          const myMaiaElo = engineProfile.humanLens?.maiaBlitzElo ?? otbToMaiaBlitzElo(myAnchorElo, tc)
-          const oppOtbElo = opponentEloFromGame(g.game, g.side)
-          const oppMaiaElo = oppOtbElo !== null ? otbToMaiaBlitzElo(oppOtbElo, tc) : undefined
-          const whiteOpponentMaiaElo = g.side === 'w' ? oppMaiaElo : g.side === 'b' ? myMaiaElo : undefined
-          const blackOpponentMaiaElo = g.side === 'b' ? oppMaiaElo : g.side === 'w' ? myMaiaElo : undefined
-          const lens = await analyzeGameHumanLens(maiaRef.current!, cached.analysis, {
-            bookPlies,
-            timeControl: g.game.timeControl ?? 'standard',
-            whiteOpponentMaiaElo,
-            blackOpponentMaiaElo,
-            shouldStop: () => humanLensStopRef.current,
-            onProgress: (done, total) => {
-              const sub = total > 0 ? done / total : 0
-              const pct = Math.round(((i + sub) / queue.length) * 100)
-              setHumanLensProgress({ done: i, total: queue.length, pct })
-            }
-          })
-          const nextAnalysis: FullGameAnalysis = { ...cached.analysis, humanLens: lens }
-          await db.saveGameAnalysis(g.game.id, cached.depth, nextAnalysis)
-          updatedMap.set(g.game.id, { ...cached, analysis: nextAnalysis })
-          completed += 1
-          setHumanLensProgress({
-            done: completed,
-            total: queue.length,
-            pct: Math.round((completed / queue.length) * 100)
-          })
+          }
         }
+        await Promise.all(Array.from({ length: concurrency }, () => worker()))
       })
 
-      if (completed > 0) {
-        setAnalyses(updatedMap)
+      if (changed) setAnalyses(updatedMap)
+      if (failed) {
+        showToast(isEs ? 'No se pudo completar la auditoría Maia-3.' : 'Could not complete Maia-3 audit.', 'error')
+      } else if (humanLensStopRef.current) {
+        showToast(
+          isEs
+            ? 'Progreso de Maia-3 guardado. Puedes continuar donde quedó.'
+            : 'Maia-3 progress saved. You can resume where it left off.',
+          'info'
+        )
+      } else if (completed > 0) {
         showToast(
           isEs
             ? `Lente Humano Maia-3 completado (${completed} partidas guardadas en SQLite).`
@@ -758,7 +824,7 @@ export function PlayerDashboardPage() {
     } finally {
       setHumanLensBusy(false)
       setHumanLensStage('idle')
-      setHumanLensProgress({ done: 0, total: 0, pct: 0 })
+      setHumanLensProgress({ done: 0, total: 0, pct: 0, active: 0 })
     }
   }
 
@@ -2005,9 +2071,14 @@ export function PlayerDashboardPage() {
                           <Sparkles size={13} />
                           {(() => {
                             const audited = engineProfile.humanLens?.auditedGames ?? 0
-                            const rem = Math.max(0, engineProfile.analyzedGames - audited)
-                            if (rem > 0 && audited > 0)
-                              return isEs ? `Auditar pendientes (${rem})` : `Audit pending (${rem})`
+                            if (pendingHumanLensCount > 0 && hasPartialHumanLens)
+                              return isEs
+                                ? `Continuar lente (${pendingHumanLensCount})`
+                                : `Continue lens (${pendingHumanLensCount})`
+                            if (pendingHumanLensCount > 0 && audited > 0)
+                              return isEs
+                                ? `Auditar pendientes (${pendingHumanLensCount})`
+                                : `Audit pending (${pendingHumanLensCount})`
                             if (audited === 0) return isEs ? `Auditar con Maia-3` : `Audit with Maia-3`
                             return isEs ? 'Recalcular' : 'Recompute'
                           })()}
@@ -2032,9 +2103,13 @@ export function PlayerDashboardPage() {
                             ? isEs
                               ? 'Descargando Maia-3 ONNX (45 MB, una sola vez)…'
                               : 'Downloading Maia-3 ONNX (45 MB, once)…'
-                            : isEs
-                              ? `Auditando partidas (${humanLensProgress.done}/${humanLensProgress.total})…`
-                              : `Auditing games (${humanLensProgress.done}/${humanLensProgress.total})…`}
+                            : humanLensProgress.active > 1
+                              ? isEs
+                                ? `Auditando ${humanLensProgress.active} partidas en paralelo (${humanLensProgress.done}/${humanLensProgress.total})…`
+                                : `Auditing ${humanLensProgress.active} games in parallel (${humanLensProgress.done}/${humanLensProgress.total})…`
+                              : isEs
+                                ? `Auditando partidas (${humanLensProgress.done}/${humanLensProgress.total})…`
+                                : `Auditing games (${humanLensProgress.done}/${humanLensProgress.total})…`}
                         </span>
                         <strong>{humanLensProgress.pct}%</strong>
                       </div>
