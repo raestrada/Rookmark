@@ -11,8 +11,11 @@ import {
   Clock3,
   Copy,
   Flag,
+  FlipVertical2,
+  Hand,
   Handshake,
   MessageSquareText,
+  MousePointerClick,
   Plus,
   RotateCcw,
   Share2,
@@ -105,6 +108,13 @@ export function LiveGameRoom({
   const [orientationManual, setOrientationManual] = useState(false)
   const [viewPly, setViewPly] = useState<number>(0)
   const [premove, setPremove] = useState<{ from: string; to: string; promotion?: string } | null>(null)
+  const [dragEnabled, setDragEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('rookmark.live.drag_enabled') !== '0'
+    } catch {
+      return true
+    }
+  })
   const [confirmMoveMode, setConfirmMoveMode] = useState(false)
   const [pendingConfirmMove, setPendingConfirmMove] = useState<{
     from: string
@@ -718,9 +728,21 @@ export function LiveGameRoom({
     refresh()
   }
 
+  const handleToggleDrag = () => {
+    setDragEnabled((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('rookmark.live.drag_enabled', next ? '1' : '0')
+      } catch {
+        // Ignore storage errors.
+      }
+      return next
+    })
+  }
+
   if (connError) {
     return (
-      <div className="card live-error-card">
+      <div className="live-surface live-error-card">
         <WifiOff size={28} />
         <h2>{connError}</h2>
         <button type="button" className="button button--primary" onClick={onLeave}>
@@ -733,7 +755,7 @@ export function LiveGameRoom({
 
   if (!snapshot) {
     return (
-      <div className="card live-error-card">
+      <div className="live-surface live-error-card">
         <div className="spinner" />
         <p className="muted">{isEs ? `Conectando con la sala ${roomCode}…` : `Connecting to room ${roomCode}…`}</p>
       </div>
@@ -762,7 +784,7 @@ export function LiveGameRoom({
           />
           <span className={cx('live-piece-dot', color === 'w' ? 'live-piece-dot--w' : 'live-piece-dot--b')} />
           <strong>{name}</strong>
-          {isMe ? <span className="pill">{isEs ? 'Tú' : 'You'}</span> : null}
+          {isMe ? <span className="live-pill">{isEs ? 'Tú' : 'You'}</span> : null}
           <MaterialAdvantage material={material} side={color} isEs={isEs} compact />
         </div>
         <div className="live-seat-bar__right">
@@ -822,8 +844,8 @@ export function LiveGameRoom({
               <Copy size={13} />
             </button>
           </div>
-          <span className="pill">{snapshot.timeControl.unlimited ? '∞ Coach' : snapshot.timeControl.label}</span>
-          {snapshot.gameNumber > 1 ? <span className="pill">#{snapshot.gameNumber}</span> : null}
+          <span className="live-pill">{snapshot.timeControl.unlimited ? '∞ Coach' : snapshot.timeControl.label}</span>
+          {snapshot.gameNumber > 1 ? <span className="live-pill">#{snapshot.gameNumber}</span> : null}
           {opening ? (
             <span className="live-opening-chip" title={opening.name}>
               {opening.eco} · {opening.name}
@@ -833,7 +855,7 @@ export function LiveGameRoom({
 
         <div className="live-room__topbar-right">
           {spectators > 0 ? (
-            <span className="pill" title={isEs ? 'Espectadores' : 'Spectators'}>
+            <span className="live-pill" title={isEs ? 'Espectadores' : 'Spectators'}>
               <Users size={13} /> {spectators}
             </span>
           ) : null}
@@ -844,6 +866,18 @@ export function LiveGameRoom({
             <Wifi size={13} />
             {connStatus === 'connected' ? `${rttMs} ms` : isEs ? 'Reconectando…' : 'Reconnecting…'}
           </span>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => {
+              setOrientationManual(true)
+              setOrientation((o) => (o === 'white' ? 'black' : 'white'))
+            }}
+            aria-label={isEs ? 'Girar tablero' : 'Flip board'}
+            title={isEs ? 'Girar tablero (F)' : 'Flip board (F)'}
+          >
+            <FlipVertical2 size={16} />
+          </button>
           <button
             type="button"
             className="icon-button"
@@ -858,7 +892,7 @@ export function LiveGameRoom({
       </header>
 
       {snapshot.status === 'waiting' ? (
-        <div className="card live-waiting-card">
+        <div className="live-surface live-waiting-card">
           <div className="live-waiting-card__body">
             <span className="kicker">{isEs ? 'Esperando rival' : 'Waiting for opponent'}</span>
             <h2>{isEs ? 'Comparte este código o enlace' : 'Share this code or invite link'}</h2>
@@ -918,8 +952,9 @@ export function LiveGameRoom({
                 premove={premove}
                 onPremoveChange={setPremove}
                 enableDrag={
-                  (snapshot.status === 'playing' && isPlayer && isViewingLatest) ||
-                  (snapshot.status === 'finished' && isPlayer && !drawColor)
+                  dragEnabled &&
+                  ((snapshot.status === 'playing' && isPlayer && isViewingLatest) ||
+                    (snapshot.status === 'finished' && isPlayer && !drawColor))
                 }
                 drawColorOverride={snapshot.status === 'finished' ? drawColor : null}
                 onUserDrawChange={handleUserDrawChange}
@@ -931,7 +966,6 @@ export function LiveGameRoom({
                     tryPlayReviewVariationMove(from, to, promotion)
                   }
                 }}
-                showFlipButton
               />
             </div>
 
@@ -1089,6 +1123,26 @@ export function LiveGameRoom({
                   ) : null}
                   <button
                     type="button"
+                    className={cx('button button--xs', !dragEnabled ? 'button--primary' : 'button--ghost')}
+                    onClick={handleToggleDrag}
+                    title={
+                      dragEnabled
+                        ? isEs
+                          ? 'Clic o arrastrar (pulsa para solo clic)'
+                          : 'Click or drag (click for click-only)'
+                        : isEs
+                          ? 'Solo clic activo (pulsa para permitir arrastrar)'
+                          : 'Click-only active (click to allow drag)'
+                    }
+                    aria-pressed={!dragEnabled}
+                  >
+                    {dragEnabled ? <Hand size={13} /> : <MousePointerClick size={13} />}
+                    <span className="live-hide-phone">
+                      {dragEnabled ? (isEs ? 'Arrastrar' : 'Drag') : isEs ? 'Solo clic' : 'Click'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
                     className={cx('button button--xs', confirmMoveMode ? 'button--primary' : 'button--ghost')}
                     onClick={() => setConfirmMoveMode((v) => !v)}
                     title={isEs ? 'Confirmar jugada antes de enviar' : 'Confirm move before sending'}
@@ -1139,7 +1193,7 @@ export function LiveGameRoom({
             </div>
           </div>
 
-          <aside className="live-arena__side-col card">
+          <aside className="live-arena__side-col live-surface">
             {snapshot.status === 'finished' ? (
               <div className="live-result-banner">
                 <div>

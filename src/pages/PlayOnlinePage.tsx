@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Chess } from 'chess.js'
-import { Eye, Plus, ShieldCheck, Swords, UserPlus, Zap } from 'lucide-react'
+import { ChevronDown, Eye, Plus, ShieldCheck, Swords, UserPlus, Users, Zap } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useDatabase } from '../contexts/DatabaseContext'
 import { useLocale } from '../contexts/LocaleContext'
@@ -18,13 +18,21 @@ import {
 import { createLiveRoom, fetchLiveRoomInfo, getSavedDisplayName, saveDisplayName } from '../lib/liveClient'
 import { cx } from '../lib/utils'
 
-const PRESET_CATEGORIES: Array<{ id: LivePreset['category']; es: string; en: string }> = [
-  { id: 'bullet', es: 'Bullet', en: 'Bullet' },
-  { id: 'blitz', es: 'Blitz', en: 'Blitz' },
-  { id: 'rapid', es: 'Rápida', en: 'Rapid' },
-  { id: 'classical', es: 'Clásica', en: 'Classical' },
-  { id: 'coach', es: 'Profesor', en: 'Coach' }
-]
+const CATEGORY_SHORT_ES: Record<LivePreset['category'], string> = {
+  bullet: 'Bullet',
+  blitz: 'Blitz',
+  rapid: 'Rápida',
+  classical: 'Clásica',
+  coach: 'Profesor'
+}
+
+const CATEGORY_SHORT_EN: Record<LivePreset['category'], string> = {
+  bullet: 'Bullet',
+  blitz: 'Blitz',
+  rapid: 'Rapid',
+  classical: 'Classical',
+  coach: 'Coach'
+}
 
 export function PlayOnlinePage() {
   const { roomCode: routeRoomCode } = useParams<{ roomCode?: string }>()
@@ -35,10 +43,12 @@ export function PlayOnlinePage() {
   const isEs = locale.startsWith('es')
 
   const followed = useMemo(() => db.listFollowing(), [db, revision])
+  const savedCount = useMemo(() => db.listOnlineSessions({ limit: 500 }).length, [db, revision])
 
   const [displayName, setDisplayName] = useState(() => getSavedDisplayName())
   const [myPlayerId, setMyPlayerId] = useState('')
   const [rivalPlayerId, setRivalPlayerId] = useState('')
+  const [coachOpen, setCoachOpen] = useState(false)
   const [newStudentName, setNewStudentName] = useState('')
   const [selectedPreset, setSelectedPreset] = useState<string>('5+3')
   const [side, setSide] = useState<'random' | 'w' | 'b'>('random')
@@ -55,7 +65,6 @@ export function PlayOnlinePage() {
     if (displayName.trim()) saveDisplayName(displayName)
   }, [displayName])
 
-  // Auto-fill displayName when selecting a local player profile
   const handleSelectMyPlayer = (id: string) => {
     setMyPlayerId(id)
     if (id && !displayName.trim()) {
@@ -159,114 +168,89 @@ export function PlayOnlinePage() {
     )
   }
 
+  const categoryMap = isEs ? CATEGORY_SHORT_ES : CATEGORY_SHORT_EN
+
   return (
     <div className="page page--play">
-      <header className="page-head">
+      <header className="page-header live-page-header">
         <div>
-          <span className="kicker">
-            <ShieldCheck size={13} />
+          <span className="eyebrow">
+            <span className="privacy-dot" aria-hidden="true" />
             {isEs ? 'Pivot efímero seguro · SQLite local' : 'Ephemeral secure pivot · Local SQLite'}
           </span>
           <h1>{isEs ? 'Jugar en línea' : 'Play online'}</h1>
-          <p className="muted">
+          <p>
             {isEs
-              ? 'Partidas en vivo con reloj, chat, drag & drop, premoves y revisión colaborativa con Stockfish + Maia-3. Todo queda guardado en el SQLite de cada jugador.'
-              : 'Live games with clocks, chat, drag & drop, premoves, and collaborative Stockfish + Maia-3 review. Everything is saved in each player’s local SQLite.'}
+              ? 'Partidas en vivo con reloj, chat y revisión colaborativa con Stockfish + Maia-3. Todo queda guardado en tu SQLite local.'
+              : 'Live games with clocks, chat, and collaborative Stockfish + Maia-3 review. Everything stays saved in your local SQLite.'}
           </p>
         </div>
+        {savedCount > 0 ? (
+          <a href="#live-archive" className="live-archive-badge">
+            <Users size={15} />
+            <span>
+              {savedCount}{' '}
+              {isEs
+                ? savedCount === 1
+                  ? 'partida guardada'
+                  : 'partidas guardadas'
+                : savedCount === 1
+                  ? 'saved game'
+                  : 'saved games'}
+            </span>
+          </a>
+        ) : null}
       </header>
 
-      <section className="card live-identity-card">
-        <div className="live-identity-card__field">
-          <label htmlFor="live-display-name">{isEs ? 'Tu nombre en la partida' : 'Your display name'}</label>
-          <input
-            id="live-display-name"
-            type="text"
-            maxLength={48}
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            placeholder={isEs ? 'Ej. Profe Rodrigo' : 'e.g. Coach Alex'}
-          />
-        </div>
-        <div className="live-identity-card__field">
-          <PlayerPicker
-            value={myPlayerId}
-            onChange={handleSelectMyPlayer}
-            followed={followed}
-            label={isEs ? 'Tu perfil en SQLite (opcional)' : 'Your SQLite profile (optional)'}
-            placeholder={isEs ? 'Vincular para tus estadísticas…' : 'Link for your stats…'}
-            size="sm"
-          />
-        </div>
-        <div className="live-identity-card__field">
-          <PlayerPicker
-            value={rivalPlayerId}
-            onChange={setRivalPlayerId}
-            followed={followed}
-            label={isEs ? 'Alumno / rival (para organizar)' : 'Student / rival (to organize)'}
-            placeholder={isEs ? 'Elegir alumno…' : 'Pick student…'}
-            size="sm"
-          />
-          <div className="live-quick-student">
-            <input
-              type="text"
-              value={newStudentName}
-              onChange={(e) => setNewStudentName(e.target.value)}
-              placeholder={isEs ? '+ Crear alumno nuevo…' : '+ Create new student…'}
-            />
-            <button
-              type="button"
-              className="button button--outline button--xs"
-              disabled={!newStudentName.trim()}
-              onClick={() => void handleCreateStudent()}
-            >
-              <UserPlus size={13} />
-            </button>
-          </div>
-        </div>
-      </section>
-
       <div className="live-lobby-grid">
-        <section className="card live-lobby-card">
+        <section className="live-surface live-lobby-card">
           <div className="live-lobby-card__head">
-            <Swords size={18} />
-            <h2>{isEs ? 'Crear nueva sala' : 'Create new room'}</h2>
+            <span className="live-lobby-icon">
+              <Swords size={18} />
+            </span>
+            <div>
+              <h2>{isEs ? 'Crear nueva sala' : 'Create new room'}</h2>
+              <p className="muted">
+                {isEs ? 'Elige ritmo, color y comparte el enlace.' : 'Pick time control, side, and share the link.'}
+              </p>
+            </div>
           </div>
 
-          <div className="live-presets">
-            {PRESET_CATEGORIES.map((cat) => (
-              <div key={cat.id} className="live-preset-row">
-                <span className="live-preset-row__label">{isEs ? cat.es : cat.en}</span>
-                <div className="live-preset-row__btns">
-                  {LIVE_TIME_PRESETS.filter((p) => p.category === cat.id).map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className={cx('live-preset-btn', selectedPreset === preset.id && 'is-active')}
-                      onClick={() => setSelectedPreset(preset.id)}
-                    >
-                      {preset.label === '∞' ? (isEs ? '∞ Sin reloj' : '∞ Unlimited') : preset.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
+          <div className="live-preset-grid" role="radiogroup" aria-label={isEs ? 'Control de tiempo' : 'Time control'}>
+            {LIVE_TIME_PRESETS.map((preset) => {
+              const active = selectedPreset === preset.id
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={cx('live-preset-tile', active && 'is-active', preset.unlimited && 'is-coach')}
+                  onClick={() => setSelectedPreset(preset.id)}
+                >
+                  <strong>{preset.label}</strong>
+                  <span>{categoryMap[preset.category]}</span>
+                </button>
+              )
+            })}
           </div>
 
-          <div className="live-side-picker">
-            <span>{isEs ? 'Color' : 'Side'}</span>
-            <div className="row-actions">
+          <div className="live-control-row">
+            <span className="live-field-label">{isEs ? 'Color' : 'Side'}</span>
+            <div className="live-segmented" role="radiogroup" aria-label={isEs ? 'Color' : 'Side'}>
               {(
                 [
-                  { id: 'random', labelEs: 'Aleatorio', labelEn: 'Random' },
                   { id: 'w', labelEs: '♔ Blancas', labelEn: '♔ White' },
+                  { id: 'random', labelEs: 'Aleatorio', labelEn: 'Random' },
                   { id: 'b', labelEs: '♚ Negras', labelEn: '♚ Black' }
                 ] as const
               ).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
-                  className={cx('button button--sm', side === opt.id ? 'button--primary' : 'button--outline')}
+                  role="radio"
+                  aria-checked={side === opt.id}
+                  className={cx('live-segmented__btn', side === opt.id && 'is-active')}
                   onClick={() => setSide(opt.id)}
                 >
                   {isEs ? opt.labelEs : opt.labelEn}
@@ -275,25 +259,19 @@ export function PlayOnlinePage() {
             </div>
           </div>
 
-          <div className="live-toggles">
-            <label className="live-check">
+          <div className="live-toggle-row">
+            <label className={cx('live-toggle-chip', allowTakebacks && 'is-active')}>
               <input type="checkbox" checked={allowTakebacks} onChange={(e) => setAllowTakebacks(e.target.checked)} />
-              <span>
-                {isEs ? 'Permitir deshacer jugada (ideal para clases)' : 'Allow takebacks (great for coaching)'}
-              </span>
+              <span>{isEs ? 'Permitir deshacer jugada' : 'Allow takebacks'}</span>
             </label>
-            <label className="live-check">
+            <label className={cx('live-toggle-chip', allowSpectators && 'is-active')}>
               <input type="checkbox" checked={allowSpectators} onChange={(e) => setAllowSpectators(e.target.checked)} />
               <span>{isEs ? 'Permitir espectadores' : 'Allow spectators'}</span>
             </label>
           </div>
 
           <details className="live-fen-details">
-            <summary>
-              {isEs
-                ? 'Posición inicial personalizada (FEN) — ejercicios de clase'
-                : 'Custom starting position (FEN) — coaching drills'}
-            </summary>
+            <summary>{isEs ? 'Posición inicial personalizada (FEN)' : 'Custom starting position (FEN)'}</summary>
             <input
               type="text"
               value={customFen}
@@ -304,11 +282,11 @@ export function PlayOnlinePage() {
 
           <button
             type="button"
-            className="button button--primary live-create-btn"
+            className="button button--primary button--lg live-create-btn"
             disabled={creating}
             onClick={() => void handleCreateRoom()}
           >
-            <Plus size={17} />
+            <Plus size={18} />
             {creating
               ? isEs
                 ? 'Creando sala…'
@@ -319,106 +297,185 @@ export function PlayOnlinePage() {
           </button>
         </section>
 
-        <section className="card live-lobby-card">
-          <div className="live-lobby-card__head">
-            <Zap size={18} />
-            <h2>{isEs ? 'Unirse a una sala' : 'Join a room'}</h2>
-          </div>
-          <p className="muted">
-            {isEs
-              ? 'Pega el código de 8 letras o el enlace que te compartió tu rival o profesor.'
-              : 'Paste the 8-character code or invite link shared by your opponent or coach.'}
-          </p>
-
-          <form
-            className="live-join-form"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const code = extractRoomCode(joinInput)
-              if (code) handleJoinRoom(code, false)
-              else void handleCheckRoom()
-            }}
-          >
-            <input
-              type="text"
-              value={joinInput}
-              onChange={(e) => {
-                setJoinInput(e.target.value)
-                setJoinPreview(null)
-              }}
-              placeholder={isEs ? 'Ej. K7MP4Q9R o enlace…' : 'e.g. K7MP4Q9R or link…'}
-            />
-            <div className="row-actions">
-              <button
-                type="button"
-                className="button button--outline"
-                disabled={joinChecking || !joinInput.trim()}
-                onClick={() => void handleCheckRoom()}
-              >
-                {joinChecking ? (isEs ? 'Buscando…' : 'Checking…') : isEs ? 'Ver sala' : 'Preview'}
-              </button>
-              <button type="submit" className="button button--primary" disabled={!extractRoomCode(joinInput)}>
-                <Swords size={15} />
-                {isEs ? 'Entrar a jugar' : 'Join game'}
-              </button>
-            </div>
-          </form>
-
-          {joinPreview?.exists ? (
-            <div className="live-join-preview">
-              <strong>
-                {joinPreview.whiteName ?? (isEs ? 'Libre' : 'Open')} vs{' '}
-                {joinPreview.blackName ?? (isEs ? 'Libre' : 'Open')}
-              </strong>
-              <div className="live-history-card__meta">
-                <span className="pill">
-                  {joinPreview.timeControl?.unlimited ? '∞' : joinPreview.timeControl?.label}
-                </span>
-                <span className="pill">{joinPreview.status}</span>
-                {joinPreview.openSeat ? (
-                  <span className="muted">
-                    {isEs
-                      ? `Asiento libre: ${joinPreview.openSeat === 'w' ? 'Blancas' : 'Negras'}`
-                      : `Open seat: ${joinPreview.openSeat === 'w' ? 'White' : 'Black'}`}
-                  </span>
-                ) : null}
+        <div className="live-lobby-right">
+          <section className="live-surface live-lobby-card">
+            <div className="live-lobby-card__head">
+              <span className="live-lobby-icon live-lobby-icon--join">
+                <Zap size={18} />
+              </span>
+              <div>
+                <h2>{isEs ? 'Unirse a una sala' : 'Join a room'}</h2>
+                <p className="muted">
+                  {isEs
+                    ? 'Pega el código de 8 letras o el enlace recibido.'
+                    : 'Paste the 8-character code or invite link.'}
+                </p>
               </div>
-              <div className="row-actions">
-                {joinPreview.openSeat ? (
-                  <button
-                    type="button"
-                    className="button button--primary button--sm"
-                    onClick={() => handleJoinRoom(joinPreview.roomCode, false)}
-                  >
-                    {isEs ? 'Jugar ahora' : 'Play now'}
-                  </button>
-                ) : null}
-                {joinPreview.allowSpectators ? (
+            </div>
+
+            <form
+              className="live-join-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const code = extractRoomCode(joinInput)
+                if (code) handleJoinRoom(code, false)
+                else void handleCheckRoom()
+              }}
+            >
+              <input
+                type="text"
+                value={joinInput}
+                onChange={(e) => {
+                  setJoinInput(e.target.value)
+                  setJoinPreview(null)
+                }}
+                placeholder={isEs ? 'Ej. K7MP4Q9R o enlace…' : 'e.g. K7MP4Q9R or link…'}
+              />
+              <div className="live-join-actions">
+                <button type="submit" className="button button--primary" disabled={!extractRoomCode(joinInput)}>
+                  <Swords size={15} />
+                  {isEs ? 'Entrar a jugar' : 'Join game'}
+                </button>
+                <button
+                  type="button"
+                  className="button button--outline"
+                  disabled={joinChecking || !joinInput.trim()}
+                  onClick={() => void handleCheckRoom()}
+                >
+                  {joinChecking ? (isEs ? 'Buscando…' : 'Checking…') : isEs ? 'Ver sala' : 'Preview'}
+                </button>
+              </div>
+            </form>
+
+            {joinPreview?.exists ? (
+              <div className="live-join-preview">
+                <strong>
+                  {joinPreview.whiteName ?? (isEs ? 'Libre' : 'Open')} vs{' '}
+                  {joinPreview.blackName ?? (isEs ? 'Libre' : 'Open')}
+                </strong>
+                <div className="live-history-card__meta">
+                  <span className="live-pill">
+                    {joinPreview.timeControl?.unlimited ? '∞' : joinPreview.timeControl?.label}
+                  </span>
+                  <span className="live-pill">{joinPreview.status}</span>
+                  {joinPreview.openSeat ? (
+                    <span className="muted">
+                      {isEs
+                        ? `Asiento libre: ${joinPreview.openSeat === 'w' ? 'Blancas' : 'Negras'}`
+                        : `Open seat: ${joinPreview.openSeat === 'w' ? 'White' : 'Black'}`}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="row-actions">
+                  {joinPreview.openSeat ? (
+                    <button
+                      type="button"
+                      className="button button--primary button--sm"
+                      onClick={() => handleJoinRoom(joinPreview.roomCode, false)}
+                    >
+                      {isEs ? 'Jugar ahora' : 'Play now'}
+                    </button>
+                  ) : null}
+                  {joinPreview.allowSpectators ? (
+                    <button
+                      type="button"
+                      className="button button--outline button--sm"
+                      onClick={() => handleJoinRoom(joinPreview.roomCode, true)}
+                    >
+                      <Eye size={14} />
+                      {isEs ? 'Ver como espectador' : 'Watch'}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </section>
+
+          <section className="live-surface live-lobby-card">
+            <div className="live-identity-field">
+              <label className="live-field-label" htmlFor="live-display-name">
+                {isEs ? 'Tu nombre en la partida' : 'Your display name'}
+              </label>
+              <input
+                id="live-display-name"
+                type="text"
+                maxLength={48}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder={isEs ? 'Ej. Profe Rodrigo' : 'e.g. Coach Alex'}
+              />
+            </div>
+
+            <button
+              type="button"
+              className="live-coach-accordion-btn"
+              onClick={() => setCoachOpen((v) => !v)}
+              aria-expanded={coachOpen}
+            >
+              <span>
+                <Users size={15} />
+                {isEs
+                  ? 'Modo profesor: vincular perfil / alumno (SQLite)'
+                  : 'Coach mode: link profile / student (SQLite)'}
+              </span>
+              <ChevronDown size={16} className={cx('live-chevron', coachOpen && 'is-open')} />
+            </button>
+
+            {coachOpen ? (
+              <div className="live-coach-panel">
+                <div className="live-coach-grid">
+                  <PlayerPicker
+                    value={myPlayerId}
+                    onChange={handleSelectMyPlayer}
+                    followed={followed}
+                    label={isEs ? 'Tu perfil en SQLite' : 'Your SQLite profile'}
+                    placeholder={isEs ? 'Elegir perfil…' : 'Select profile…'}
+                    size="sm"
+                  />
+                  <PlayerPicker
+                    value={rivalPlayerId}
+                    onChange={setRivalPlayerId}
+                    followed={followed}
+                    label={isEs ? 'Alumno / rival' : 'Student / rival'}
+                    placeholder={isEs ? 'Elegir alumno…' : 'Select student…'}
+                    size="sm"
+                  />
+                </div>
+                <div className="live-quick-student">
+                  <input
+                    type="text"
+                    value={newStudentName}
+                    onChange={(e) => setNewStudentName(e.target.value)}
+                    placeholder={isEs ? 'Crear alumno nuevo en SQLite…' : 'Create new local student…'}
+                  />
                   <button
                     type="button"
                     className="button button--outline button--sm"
-                    onClick={() => handleJoinRoom(joinPreview.roomCode, true)}
+                    disabled={!newStudentName.trim()}
+                    onClick={() => void handleCreateStudent()}
                   >
-                    <Eye size={14} />
-                    {isEs ? 'Entrar como espectador' : 'Watch as spectator'}
+                    <UserPlus size={14} />
+                    {isEs ? 'Crear' : 'Create'}
                   </button>
-                ) : null}
+                </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
 
-          <div className="live-privacy-note">
-            <ShieldCheck size={16} />
-            <p className="muted">
-              {isEs
-                ? 'Privacidad total: el worker de Cloudflare solo hace de pivote temporal (auto-borrado en 3 h). Las partidas, chats, notas de profesor y análisis viven exclusivamente en tu navegador.'
-                : 'Privacy first: the Cloudflare worker only acts as an ephemeral relay (auto-wiped after 3 h). Games, chats, coach notes, and analyses stay exclusively in your browser.'}
-            </p>
-          </div>
-        </section>
+            <div className="live-privacy-note">
+              <ShieldCheck size={15} />
+              <span>
+                {isEs
+                  ? 'El worker de Cloudflare solo hace de pivote efímero (se auto-borra en 3 h). Partidas, chats y notas viven en tu navegador.'
+                  : 'The Cloudflare Worker is only an ephemeral relay (auto-wiped in 3 h). Games, chats, and notes live in your browser.'}
+              </span>
+            </div>
+          </section>
+        </div>
       </div>
 
-      <OnlineHistoryPanel followed={followed} />
+      <div id="live-archive">
+        <OnlineHistoryPanel followed={followed} />
+      </div>
     </div>
   )
 }

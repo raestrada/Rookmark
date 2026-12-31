@@ -239,8 +239,8 @@ export function OnlineHistoryPanel({ followed }: OnlineHistoryPanelProps) {
               {s.blackPlayerId ? <UserCheck size={12} className="live-linked-icon" /> : null}
             </span>
             <div className="live-history-card__meta">
-              <span className="pill">{s.result}</span>
-              <span className="pill">{s.unlimited ? '∞' : s.timeControlLabel}</span>
+              <span className="live-pill">{s.result}</span>
+              <span className="live-pill">{s.unlimited ? '∞' : s.timeControlLabel}</span>
               {s.openingEco ? (
                 <span className="muted">
                   {s.openingEco}
@@ -353,7 +353,7 @@ export function OnlineHistoryPanel({ followed }: OnlineHistoryPanelProps) {
   }
 
   return (
-    <section className="card live-history">
+    <section className="live-surface live-history">
       <div className="live-history__header">
         <div>
           <h2>{isEs ? 'Archivo de partidas en línea (SQLite local)' : 'Online game archive (local SQLite)'}</h2>
