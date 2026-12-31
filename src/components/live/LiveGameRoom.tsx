@@ -891,181 +891,148 @@ export function LiveGameRoom({
         </div>
       </header>
 
-      {snapshot.status === 'waiting' ? (
-        <div className="live-surface live-waiting-card">
-          <div className="live-waiting-card__body">
-            <span className="kicker">{isEs ? 'Esperando rival' : 'Waiting for opponent'}</span>
-            <h2>{isEs ? 'Comparte este código o enlace' : 'Share this code or invite link'}</h2>
-            <div className="live-waiting-code">{roomCode}</div>
-            <div className="row-actions" style={{ justifyContent: 'center' }}>
-              <button type="button" className="button button--primary" onClick={() => void handleCopyInvite('link')}>
-                <Copy size={16} />
-                {isEs ? 'Copiar enlace' : 'Copy invite link'}
-              </button>
-              <button type="button" className="button button--outline" onClick={() => void handleCopyInvite('code')}>
-                {isEs ? 'Copiar código' : 'Copy code'}
-              </button>
-              <button type="button" className="button button--outline" onClick={() => void handleShareInvite()}>
-                <Share2 size={16} />
-                {isEs ? 'Compartir' : 'Share'}
-              </button>
-            </div>
-            <p className="muted">
-              {isEs
-                ? `Tú juegas con ${myRole === 'w' ? 'Blancas' : 'Negras'} · Control: ${snapshot.timeControl.unlimited ? 'Sin reloj (Entrenamiento)' : snapshot.timeControl.label}`
-                : `You play ${myRole === 'w' ? 'White' : 'Black'} · Time control: ${snapshot.timeControl.unlimited ? 'Unlimited (Coach)' : snapshot.timeControl.label}`}
-            </p>
-          </div>
-          <div className="live-waiting-card__preview">
-            <Chessboard fen={snapshot.initialFen} orientation={orientation} interactive={false} enableDrawing={false} />
-          </div>
-        </div>
-      ) : (
-        <div className="live-arena">
-          <div className="live-arena__board-col">
-            {renderSeatBar(topColor)}
+      <div className={cx('live-arena', snapshot.status === 'waiting' && 'live-arena--waiting')}>
+        <div className="live-arena__board-col">
+          {renderSeatBar(topColor)}
 
-            <div className="live-board-stage">
-              {snapshot.status === 'finished' && evalBarInfo ? (
-                <EvaluationBar
-                  scoreWhite={evalBarInfo.scoreWhite}
-                  label={evalBarInfo.label}
-                  orientation={orientation}
-                />
-              ) : null}
-              <Chessboard
-                fen={displayedFen}
-                lastMove={displayedLastMove}
-                arrows={boardArrows}
-                externalSquares={externalSquares}
-                orientation={orientation}
-                onOrientationChange={(o) => {
-                  setOrientationManual(true)
-                  setOrientation(o)
-                }}
-                interactive={
-                  (snapshot.status === 'playing' && isPlayer && isViewingLatest) ||
-                  (snapshot.status === 'finished' && isPlayer && !drawColor)
+          <div className="live-board-stage">
+            {snapshot.status === 'finished' && evalBarInfo ? (
+              <EvaluationBar scoreWhite={evalBarInfo.scoreWhite} label={evalBarInfo.label} orientation={orientation} />
+            ) : null}
+            <Chessboard
+              fen={displayedFen}
+              lastMove={displayedLastMove}
+              arrows={boardArrows}
+              externalSquares={externalSquares}
+              orientation={orientation}
+              onOrientationChange={(o) => {
+                setOrientationManual(true)
+                setOrientation(o)
+              }}
+              interactive={
+                (snapshot.status === 'playing' && isPlayer && isViewingLatest) ||
+                (snapshot.status === 'finished' && isPlayer && !drawColor)
+              }
+              playerColor={snapshot.status === 'playing' ? myColor : null}
+              allowPremove={snapshot.status === 'playing' && isPlayer && isViewingLatest}
+              premove={premove}
+              onPremoveChange={setPremove}
+              enableDrag={
+                dragEnabled &&
+                ((snapshot.status === 'playing' && isPlayer && isViewingLatest) ||
+                  (snapshot.status === 'finished' && isPlayer && !drawColor))
+              }
+              drawColorOverride={snapshot.status === 'finished' ? drawColor : null}
+              onUserDrawChange={handleUserDrawChange}
+              clearDrawSignal={clearDrawSignal}
+              onMove={(from, to, promotion) => {
+                if (snapshot.status === 'playing') {
+                  tryExecuteMove(from, to, promotion)
+                } else if (snapshot.status === 'finished') {
+                  tryPlayReviewVariationMove(from, to, promotion)
                 }
-                playerColor={snapshot.status === 'playing' ? myColor : null}
-                allowPremove={snapshot.status === 'playing' && isPlayer && isViewingLatest}
-                premove={premove}
-                onPremoveChange={setPremove}
-                enableDrag={
-                  dragEnabled &&
-                  ((snapshot.status === 'playing' && isPlayer && isViewingLatest) ||
-                    (snapshot.status === 'finished' && isPlayer && !drawColor))
-                }
-                drawColorOverride={snapshot.status === 'finished' ? drawColor : null}
-                onUserDrawChange={handleUserDrawChange}
-                clearDrawSignal={clearDrawSignal}
-                onMove={(from, to, promotion) => {
-                  if (snapshot.status === 'playing') {
-                    tryExecuteMove(from, to, promotion)
-                  } else if (snapshot.status === 'finished') {
-                    tryPlayReviewVariationMove(from, to, promotion)
+              }}
+            />
+          </div>
+
+          {renderSeatBar(bottomColor)}
+
+          {pendingConfirmMove ? (
+            <div className="live-offer-banner">
+              <span>
+                {isEs ? `Confirmar jugada: ${pendingConfirmMove.san}` : `Confirm move: ${pendingConfirmMove.san}`}
+              </span>
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="button button--primary button--xs"
+                  onClick={() =>
+                    tryExecuteMove(pendingConfirmMove.from, pendingConfirmMove.to, pendingConfirmMove.promotion, true)
                   }
-                }}
-              />
+                >
+                  <Check size={13} />
+                  {isEs ? 'Confirmar' : 'Confirm'}
+                </button>
+                <button
+                  type="button"
+                  className="button button--ghost button--xs"
+                  onClick={() => setPendingConfirmMove(null)}
+                >
+                  <X size={13} />
+                  {isEs ? 'Cancelar' : 'Cancel'}
+                </button>
+              </div>
             </div>
+          ) : null}
 
-            {renderSeatBar(bottomColor)}
-
-            {pendingConfirmMove ? (
-              <div className="live-offer-banner">
-                <span>
-                  {isEs ? `Confirmar jugada: ${pendingConfirmMove.san}` : `Confirm move: ${pendingConfirmMove.san}`}
-                </span>
-                <div className="row-actions">
-                  <button
-                    type="button"
-                    className="button button--primary button--xs"
-                    onClick={() =>
-                      tryExecuteMove(pendingConfirmMove.from, pendingConfirmMove.to, pendingConfirmMove.promotion, true)
-                    }
-                  >
-                    <Check size={13} />
-                    {isEs ? 'Confirmar' : 'Confirm'}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--ghost button--xs"
-                    onClick={() => setPendingConfirmMove(null)}
-                  >
-                    <X size={13} />
-                    {isEs ? 'Cancelar' : 'Cancel'}
-                  </button>
-                </div>
+          {incomingDraw ? (
+            <div className="live-offer-banner">
+              <span>{isEs ? `${partnerName} ofrece tablas.` : `${partnerName} offers a draw.`}</span>
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="button button--primary button--xs"
+                  onClick={() => connRef.current?.respondDraw(true)}
+                >
+                  {isEs ? 'Aceptar' : 'Accept'}
+                </button>
+                <button
+                  type="button"
+                  className="button button--outline button--xs"
+                  onClick={() => connRef.current?.respondDraw(false)}
+                >
+                  {isEs ? 'Rechazar' : 'Decline'}
+                </button>
               </div>
-            ) : null}
+            </div>
+          ) : null}
 
-            {incomingDraw ? (
-              <div className="live-offer-banner">
-                <span>{isEs ? `${partnerName} ofrece tablas.` : `${partnerName} offers a draw.`}</span>
-                <div className="row-actions">
-                  <button
-                    type="button"
-                    className="button button--primary button--xs"
-                    onClick={() => connRef.current?.respondDraw(true)}
-                  >
-                    {isEs ? 'Aceptar' : 'Accept'}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--outline button--xs"
-                    onClick={() => connRef.current?.respondDraw(false)}
-                  >
-                    {isEs ? 'Rechazar' : 'Decline'}
-                  </button>
-                </div>
+          {incomingTakeback ? (
+            <div className="live-offer-banner">
+              <span>{isEs ? `${partnerName} solicita deshacer jugada.` : `${partnerName} requests a takeback.`}</span>
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="button button--primary button--xs"
+                  onClick={() => connRef.current?.respondTakeback(true)}
+                >
+                  {isEs ? 'Aceptar' : 'Accept'}
+                </button>
+                <button
+                  type="button"
+                  className="button button--outline button--xs"
+                  onClick={() => connRef.current?.respondTakeback(false)}
+                >
+                  {isEs ? 'Rechazar' : 'Decline'}
+                </button>
               </div>
-            ) : null}
+            </div>
+          ) : null}
 
-            {incomingTakeback ? (
-              <div className="live-offer-banner">
-                <span>{isEs ? `${partnerName} solicita deshacer jugada.` : `${partnerName} requests a takeback.`}</span>
-                <div className="row-actions">
-                  <button
-                    type="button"
-                    className="button button--primary button--xs"
-                    onClick={() => connRef.current?.respondTakeback(true)}
-                  >
-                    {isEs ? 'Aceptar' : 'Accept'}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--outline button--xs"
-                    onClick={() => connRef.current?.respondTakeback(false)}
-                  >
-                    {isEs ? 'Rechazar' : 'Decline'}
-                  </button>
-                </div>
+          {incomingRematch ? (
+            <div className="live-offer-banner is-rematch">
+              <span>{isEs ? `${partnerName} quiere la revancha.` : `${partnerName} wants a rematch.`}</span>
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="button button--primary button--xs"
+                  onClick={() => connRef.current?.respondRematch(true, true)}
+                >
+                  <RotateCcw size={13} />
+                  {isEs ? 'Aceptar (cambiar color)' : 'Accept (swap colors)'}
+                </button>
+                <button
+                  type="button"
+                  className="button button--outline button--xs"
+                  onClick={() => connRef.current?.respondRematch(false)}
+                >
+                  {isEs ? 'No ahora' : 'Decline'}
+                </button>
               </div>
-            ) : null}
+            </div>
+          ) : null}
 
-            {incomingRematch ? (
-              <div className="live-offer-banner is-rematch">
-                <span>{isEs ? `${partnerName} quiere la revancha.` : `${partnerName} wants a rematch.`}</span>
-                <div className="row-actions">
-                  <button
-                    type="button"
-                    className="button button--primary button--xs"
-                    onClick={() => connRef.current?.respondRematch(true, true)}
-                  >
-                    <RotateCcw size={13} />
-                    {isEs ? 'Aceptar (cambiar color)' : 'Accept (swap colors)'}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--outline button--xs"
-                    onClick={() => connRef.current?.respondRematch(false)}
-                  >
-                    {isEs ? 'No ahora' : 'Decline'}
-                  </button>
-                </div>
-              </div>
-            ) : null}
-
+          {snapshot.status !== 'waiting' ? (
             <div className="live-controls-bar">
               <div className="move-controls" style={{ marginTop: 0 }}>
                 <button type="button" className="icon-button" onClick={() => jumpToPly(0)} disabled={viewPly === 0}>
@@ -1191,233 +1158,298 @@ export function LiveGameRoom({
                 </div>
               ) : null}
             </div>
-          </div>
+          ) : null}
+        </div>
 
-          <aside className="live-arena__side-col live-surface">
-            {snapshot.status === 'finished' ? (
-              <div className="live-result-banner">
-                <div>
-                  <strong>{snapshot.result}</strong>
-                  <span>{terminationLabel(snapshot.termination, isEs)}</span>
+        <aside className="live-arena__side-col live-surface">
+          {snapshot.status === 'waiting' ? (
+            <div className="live-waiting-panel">
+              <span className="live-waiting-eyebrow">
+                <span className="live-waiting-dot" aria-hidden="true" />
+                {isEs ? 'Esperando rival' : 'Waiting for opponent'}
+              </span>
+              <h2>{isEs ? 'Comparte este código o enlace' : 'Share this code or invite link'}</h2>
+              <div className="live-waiting-code">{roomCode}</div>
+              <input
+                type="text"
+                readOnly
+                className="live-waiting-url"
+                value={buildInviteUrl(roomCode)}
+                aria-label={isEs ? 'Enlace de invitación' : 'Invite link'}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <div className="live-waiting-actions">
+                <button type="button" className="button button--primary" onClick={() => void handleCopyInvite('link')}>
+                  <Copy size={16} />
+                  {isEs ? 'Copiar enlace' : 'Copy invite link'}
+                </button>
+                <button type="button" className="button button--outline" onClick={() => void handleCopyInvite('code')}>
+                  {isEs ? 'Copiar código' : 'Copy code'}
+                </button>
+                <button type="button" className="button button--outline" onClick={() => void handleShareInvite()}>
+                  <Share2 size={16} />
+                  {isEs ? 'Compartir' : 'Share'}
+                </button>
+              </div>
+              <div className="live-waiting-meta">
+                <span className="live-pill">
+                  {myRole === 'w' ? (isEs ? '♔ Blancas' : '♔ White') : isEs ? '♚ Negras' : '♚ Black'}
+                </span>
+                <span className="live-pill">
+                  {snapshot.timeControl.unlimited ? (isEs ? '∞ Sin reloj' : '∞ Unlimited') : snapshot.timeControl.label}
+                </span>
+                <span className="live-pill">
+                  {snapshot.allowTakebacks
+                    ? isEs
+                      ? 'Deshacer: Sí'
+                      : 'Takebacks: On'
+                    : isEs
+                      ? 'Deshacer: No'
+                      : 'Takebacks: Off'}
+                </span>
+                <span className="live-pill">
+                  {snapshot.allowSpectators
+                    ? isEs
+                      ? 'Espectadores: Sí'
+                      : 'Spectators: On'
+                    : isEs
+                      ? 'Espectadores: No'
+                      : 'Spectators: Off'}
+                </span>
+              </div>
+              <p className="muted live-waiting-hint">
+                {isEs
+                  ? 'El tablero ya está listo. La partida comenzará automáticamente en cuanto se conecte tu rival.'
+                  : 'The board is ready. The game will start automatically as soon as your opponent joins.'}
+              </p>
+            </div>
+          ) : (
+            <>
+              {snapshot.status === 'finished' ? (
+                <div className="live-result-banner">
+                  <div>
+                    <strong>{snapshot.result}</strong>
+                    <span>{terminationLabel(snapshot.termination, isEs)}</span>
+                  </div>
+                  <div className="row-actions">
+                    {isPlayer ? (
+                      <button
+                        type="button"
+                        className="button button--primary button--xs"
+                        onClick={() => connRef.current?.offerRematch()}
+                      >
+                        <RotateCcw size={13} />
+                        {isEs ? 'Revancha' : 'Rematch'}
+                      </button>
+                    ) : null}
+                    {savedSessionId ? (
+                      <button
+                        type="button"
+                        className="button button--outline button--xs"
+                        onClick={() => setPostLinkOpen((v) => !v)}
+                      >
+                        <UserPlus size={13} />
+                        {isEs ? 'Alumnos' : 'Students'}
+                      </button>
+                    ) : null}
+                    {savedGameId ? (
+                      <Link
+                        to={`/analysis?game=${encodeURIComponent(savedGameId)}`}
+                        className="button button--outline button--xs"
+                      >
+                        <BarChart3 size={13} />
+                        {isEs ? 'Análisis' : 'Analysis'}
+                      </Link>
+                    ) : null}
+                  </div>
                 </div>
-                <div className="row-actions">
-                  {isPlayer ? (
+              ) : null}
+
+              {postLinkOpen && savedSessionId ? (
+                <div className="live-post-link">
+                  <small className="muted">
+                    {isEs
+                      ? 'Vincula cada jugador en tu SQLite para organizarlo por alumno:'
+                      : 'Link each seat in your SQLite to organize by student:'}
+                  </small>
+                  <div className="live-post-link__grid">
+                    <PlayerPicker
+                      value={postWhiteId}
+                      onChange={setPostWhiteId}
+                      followed={followed}
+                      label={`♔ ${whiteName}`}
+                      size="sm"
+                    />
+                    <PlayerPicker
+                      value={postBlackId}
+                      onChange={setPostBlackId}
+                      followed={followed}
+                      label={`♚ ${blackName}`}
+                      size="sm"
+                    />
+                  </div>
+                  <div className="live-link-modal__create-row">
+                    <input
+                      type="text"
+                      value={newStudentName}
+                      onChange={(e) => setNewStudentName(e.target.value)}
+                      placeholder={isEs ? 'Crear alumno rápido…' : 'Quick create student…'}
+                    />
+                    <button
+                      type="button"
+                      className="button button--outline button--xs"
+                      disabled={!newStudentName.trim()}
+                      onClick={() => void handleQuickCreateStudent('w')}
+                    >
+                      +♔
+                    </button>
+                    <button
+                      type="button"
+                      className="button button--outline button--xs"
+                      disabled={!newStudentName.trim()}
+                      onClick={() => void handleQuickCreateStudent('b')}
+                    >
+                      +♚
+                    </button>
                     <button
                       type="button"
                       className="button button--primary button--xs"
-                      onClick={() => connRef.current?.offerRematch()}
+                      onClick={() => void handleSavePostLinks()}
                     >
-                      <RotateCcw size={13} />
-                      {isEs ? 'Revancha' : 'Rematch'}
+                      {isEs ? 'Guardar' : 'Save'}
                     </button>
-                  ) : null}
-                  {savedSessionId ? (
-                    <button
-                      type="button"
-                      className="button button--outline button--xs"
-                      onClick={() => setPostLinkOpen((v) => !v)}
-                    >
-                      <UserPlus size={13} />
-                      {isEs ? 'Alumnos' : 'Students'}
-                    </button>
-                  ) : null}
-                  {savedGameId ? (
-                    <Link
-                      to={`/analysis?game=${encodeURIComponent(savedGameId)}`}
-                      className="button button--outline button--xs"
-                    >
-                      <BarChart3 size={13} />
-                      {isEs ? 'Análisis' : 'Analysis'}
-                    </Link>
-                  ) : null}
+                  </div>
                 </div>
-              </div>
-            ) : null}
+              ) : null}
 
-            {postLinkOpen && savedSessionId ? (
-              <div className="live-post-link">
-                <small className="muted">
-                  {isEs
-                    ? 'Vincula cada jugador en tu SQLite para organizarlo por alumno:'
-                    : 'Link each seat in your SQLite to organize by student:'}
-                </small>
-                <div className="live-post-link__grid">
-                  <PlayerPicker
-                    value={postWhiteId}
-                    onChange={setPostWhiteId}
-                    followed={followed}
-                    label={`♔ ${whiteName}`}
-                    size="sm"
-                  />
-                  <PlayerPicker
-                    value={postBlackId}
-                    onChange={setPostBlackId}
-                    followed={followed}
-                    label={`♚ ${blackName}`}
-                    size="sm"
-                  />
-                </div>
-                <div className="live-link-modal__create-row">
-                  <input
-                    type="text"
-                    value={newStudentName}
-                    onChange={(e) => setNewStudentName(e.target.value)}
-                    placeholder={isEs ? 'Crear alumno rápido…' : 'Quick create student…'}
-                  />
-                  <button
-                    type="button"
-                    className="button button--outline button--xs"
-                    disabled={!newStudentName.trim()}
-                    onClick={() => void handleQuickCreateStudent('w')}
-                  >
-                    +♔
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--outline button--xs"
-                    disabled={!newStudentName.trim()}
-                    onClick={() => void handleQuickCreateStudent('b')}
-                  >
-                    +♚
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--primary button--xs"
-                    onClick={() => void handleSavePostLinks()}
-                  >
-                    {isEs ? 'Guardar' : 'Save'}
-                  </button>
-                </div>
-              </div>
-            ) : null}
-
-            <div className="live-side-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={sideTab === 'chat'}
-                className={cx('live-side-tab', sideTab === 'chat' && 'is-active')}
-                onClick={() => {
-                  setSideTab('chat')
-                  setUnreadChat(0)
-                }}
-              >
-                <MessageSquareText size={14} />
-                {isEs ? 'Chat' : 'Chat'}
-                {unreadChat > 0 ? <span className="live-unread-badge">{unreadChat}</span> : null}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={sideTab === 'moves'}
-                className={cx('live-side-tab', sideTab === 'moves' && 'is-active')}
-                onClick={() => setSideTab('moves')}
-              >
-                {isEs ? `Jugadas (${snapshot.moves.length})` : `Moves (${snapshot.moves.length})`}
-              </button>
-              {snapshot.status === 'finished' ? (
+              <div className="live-side-tabs" role="tablist">
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={sideTab === 'review'}
-                  className={cx('live-side-tab', sideTab === 'review' && 'is-active')}
-                  onClick={() => setSideTab('review')}
-                >
-                  <BarChart3 size={14} />
-                  {isEs ? 'Revisión' : 'Review'}
-                </button>
-              ) : null}
-            </div>
-
-            <div className="live-side-body">
-              {sideTab === 'chat' ? (
-                <LiveChatPanel
-                  messages={snapshot.chat}
-                  myRole={myRole}
-                  typingName={typingName}
-                  onSend={(text, ref) => connRef.current?.sendChat(text, ref)}
-                  onTyping={(t) => connRef.current?.sendTyping(t)}
-                  onJumpToPly={(ply) => jumpToPly(ply)}
-                  draftRefMove={draftChatRef}
-                  onClearDraftRef={() => setDraftChatRef(null)}
-                  isEs={isEs}
-                />
-              ) : null}
-
-              {sideTab === 'moves' ? (
-                <div className="live-movelist">
-                  {movePairs.length === 0 ? (
-                    <p className="muted" style={{ padding: '12px' }}>
-                      {isEs ? 'Esperando la primera jugada…' : 'Waiting for the first move…'}
-                    </p>
-                  ) : (
-                    movePairs.map((pair) => (
-                      <div key={pair.num} className="live-movelist__row">
-                        <span className="live-movelist__num">{pair.num}.</span>
-                        <button
-                          type="button"
-                          className={cx('live-movelist__san', viewPly === pair.w?.ply && 'is-active')}
-                          onClick={() => pair.w && jumpToPly(pair.w.ply)}
-                        >
-                          {pair.w?.san ?? ''}
-                        </button>
-                        <button
-                          type="button"
-                          className={cx('live-movelist__san', viewPly === pair.b?.ply && 'is-active')}
-                          onClick={() => pair.b && jumpToPly(pair.b.ply)}
-                        >
-                          {pair.b?.san ?? ''}
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              ) : null}
-
-              {sideTab === 'review' && snapshot.status === 'finished' ? (
-                <CollaborativeReviewPanel
-                  pgn={livePgn}
-                  savedGameId={savedGameId}
-                  timeControl={roomTimeControl}
-                  myName={myNameResolved}
-                  partnerName={partnerName}
-                  review={syncEnabled ? snapshot.review : { ...snapshot.review, variation: localVariation }}
-                  currentPly={viewPly}
-                  currentFen={displayedFen}
-                  syncEnabled={syncEnabled}
-                  onToggleSync={() => {
-                    setSyncEnabled((v) => {
-                      const next = !v
-                      setLocalVariation(null)
-                      return next
-                    })
-                  }}
-                  drawColor={drawColor}
-                  onDrawColorChange={setDrawColor}
-                  onClearDraw={handleClearDraw}
-                  onJumpToPly={jumpToPly}
-                  onSelectVariation={handleSelectVariation}
-                  onEvalUpdate={setLiveEval}
-                  onAnalyzingBroadcast={(stage, pct) => connRef.current?.sendReviewAnalyzing(stage, pct)}
-                  onShareAnalysis={(shared: SharedReviewAnalysis) => connRef.current?.sendReviewAnalysis(shared)}
-                  onCommentMove={(movePly, moveSan) => {
-                    setDraftChatRef({ movePly, moveSan })
+                  aria-selected={sideTab === 'chat'}
+                  className={cx('live-side-tab', sideTab === 'chat' && 'is-active')}
+                  onClick={() => {
                     setSideTab('chat')
                     setUnreadChat(0)
                   }}
-                  onToggleBestArrow={(show, move) => {
-                    setShowBestArrow(show)
-                    setBestArrowMove(move)
-                  }}
-                  showBestArrow={showBestArrow}
-                  isEs={isEs}
-                  isPlayer={isPlayer}
-                />
-              ) : null}
-            </div>
-          </aside>
-        </div>
-      )}
+                >
+                  <MessageSquareText size={14} />
+                  {isEs ? 'Chat' : 'Chat'}
+                  {unreadChat > 0 ? <span className="live-unread-badge">{unreadChat}</span> : null}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sideTab === 'moves'}
+                  className={cx('live-side-tab', sideTab === 'moves' && 'is-active')}
+                  onClick={() => setSideTab('moves')}
+                >
+                  {isEs ? `Jugadas (${snapshot.moves.length})` : `Moves (${snapshot.moves.length})`}
+                </button>
+                {snapshot.status === 'finished' ? (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={sideTab === 'review'}
+                    className={cx('live-side-tab', sideTab === 'review' && 'is-active')}
+                    onClick={() => setSideTab('review')}
+                  >
+                    <BarChart3 size={14} />
+                    {isEs ? 'Revisión' : 'Review'}
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="live-side-body">
+                {sideTab === 'chat' ? (
+                  <LiveChatPanel
+                    messages={snapshot.chat}
+                    myRole={myRole}
+                    typingName={typingName}
+                    onSend={(text, ref) => connRef.current?.sendChat(text, ref)}
+                    onTyping={(t) => connRef.current?.sendTyping(t)}
+                    onJumpToPly={(ply) => jumpToPly(ply)}
+                    draftRefMove={draftChatRef}
+                    onClearDraftRef={() => setDraftChatRef(null)}
+                    isEs={isEs}
+                  />
+                ) : null}
+
+                {sideTab === 'moves' ? (
+                  <div className="live-movelist">
+                    {movePairs.length === 0 ? (
+                      <p className="muted" style={{ padding: '12px' }}>
+                        {isEs ? 'Esperando la primera jugada…' : 'Waiting for the first move…'}
+                      </p>
+                    ) : (
+                      movePairs.map((pair) => (
+                        <div key={pair.num} className="live-movelist__row">
+                          <span className="live-movelist__num">{pair.num}.</span>
+                          <button
+                            type="button"
+                            className={cx('live-movelist__san', viewPly === pair.w?.ply && 'is-active')}
+                            onClick={() => pair.w && jumpToPly(pair.w.ply)}
+                          >
+                            {pair.w?.san ?? ''}
+                          </button>
+                          <button
+                            type="button"
+                            className={cx('live-movelist__san', viewPly === pair.b?.ply && 'is-active')}
+                            onClick={() => pair.b && jumpToPly(pair.b.ply)}
+                          >
+                            {pair.b?.san ?? ''}
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                ) : null}
+
+                {sideTab === 'review' && snapshot.status === 'finished' ? (
+                  <CollaborativeReviewPanel
+                    pgn={livePgn}
+                    savedGameId={savedGameId}
+                    timeControl={roomTimeControl}
+                    myName={myNameResolved}
+                    partnerName={partnerName}
+                    review={syncEnabled ? snapshot.review : { ...snapshot.review, variation: localVariation }}
+                    currentPly={viewPly}
+                    currentFen={displayedFen}
+                    syncEnabled={syncEnabled}
+                    onToggleSync={() => {
+                      setSyncEnabled((v) => {
+                        const next = !v
+                        setLocalVariation(null)
+                        return next
+                      })
+                    }}
+                    drawColor={drawColor}
+                    onDrawColorChange={setDrawColor}
+                    onClearDraw={handleClearDraw}
+                    onJumpToPly={jumpToPly}
+                    onSelectVariation={handleSelectVariation}
+                    onEvalUpdate={setLiveEval}
+                    onAnalyzingBroadcast={(stage, pct) => connRef.current?.sendReviewAnalyzing(stage, pct)}
+                    onShareAnalysis={(shared: SharedReviewAnalysis) => connRef.current?.sendReviewAnalysis(shared)}
+                    onCommentMove={(movePly, moveSan) => {
+                      setDraftChatRef({ movePly, moveSan })
+                      setSideTab('chat')
+                      setUnreadChat(0)
+                    }}
+                    onToggleBestArrow={(show, move) => {
+                      setShowBestArrow(show)
+                      setBestArrowMove(move)
+                    }}
+                    showBestArrow={showBestArrow}
+                    isEs={isEs}
+                    isPlayer={isPlayer}
+                  />
+                ) : null}
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
     </div>
   )
 }
