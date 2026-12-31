@@ -1321,9 +1321,21 @@ export function PlayerDashboardPage() {
           </div>
 
           <div className="player-hero__actions">
+            <Link
+              to={`/following/compare?mode=sim&simMode=play&clone=${encodeURIComponent(player.id)}`}
+              className="button button--primary button--sm"
+              title={
+                isEs
+                  ? 'Jugar una partida de entrenamiento contra el clon calibrado de este jugador'
+                  : 'Play a training game against this player’s calibrated clone'
+              }
+            >
+              <Swords size={14} />
+              {isEs ? 'Jugar vs Clon' : 'Play vs Clone'}
+            </Link>
             <button
               type="button"
-              className={`button button--sm ${isFollowingPlayer ? 'button--outline' : 'button--primary'}`}
+              className="button button--outline button--sm"
               onClick={async () => {
                 await db.toggleFollow(player.id)
                 refresh()
@@ -1346,35 +1358,25 @@ export function PlayerDashboardPage() {
               {pgnSyncBusy ? <LoaderCircle size={14} className="spin" /> : <Globe size={14} />}
               {pgnSyncBusy ? (isEs ? 'Buscando...' : 'Searching...') : isEs ? 'Buscar PGNs' : 'Find PGNs'}
             </button>
-            <Link
-              to={`/following/compare?mode=sim&simMode=play&clone=${encodeURIComponent(player.id)}`}
-              className="button button--outline button--sm"
-              title={
-                isEs
-                  ? 'Jugar una partida de entrenamiento contra el clon calibrado de este jugador'
-                  : 'Play a training game against this player’s calibrated clone'
-              }
-            >
-              <Swords size={14} />
-              {isEs ? 'Jugar vs Clon' : 'Play vs Clone'}
-            </Link>
-            {safeFideId ? (
-              <button
-                type="button"
-                className="button button--outline button--sm"
-                onClick={() => handleFetchFide(safeFideId)}
-                disabled={fideBusy}
-                title={isEs ? 'Actualizar Elo y datos desde FIDE' : 'Refresh ratings from FIDE'}
-              >
-                {fideBusy ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
-                {isEs ? 'Actualizar FIDE' : 'Refresh FIDE'}
-              </button>
-            ) : null}
             <details className="action-menu">
               <summary className="button button--outline button--sm">
                 {isEs ? 'Más' : 'More'} <ChevronDown size={14} />
               </summary>
               <div className="action-menu__list">
+                {safeFideId ? (
+                  <button
+                    type="button"
+                    className="action-menu__item"
+                    onClick={(e) => {
+                      e.currentTarget.closest('details')?.removeAttribute('open')
+                      void handleFetchFide(safeFideId)
+                    }}
+                    disabled={fideBusy}
+                  >
+                    {fideBusy ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
+                    {isEs ? 'Actualizar FIDE' : 'Refresh FIDE'}
+                  </button>
+                ) : null}
                 {isFollowingPlayer ? (
                   <button
                     type="button"
@@ -1465,31 +1467,27 @@ export function PlayerDashboardPage() {
             </span>
           </div>
           <div className="player-hero__stat">
-            <span className="player-hero__stat-label">{intl.formatMessage({ id: 'following.tournaments' })}</span>
-            <strong className="player-hero__stat-value">{player.tournamentsCount}</strong>
-            <span className="player-hero__stat-sub">
-              {tournamentProfile.yearsPlaying !== null
-                ? `${tournamentProfile.yearsPlaying} ${isEs ? 'años' : 'yrs'} (${tournamentProfile.firstYear}–${tournamentProfile.lastYear})`
-                : '—'}
+            <span className="player-hero__stat-label">
+              {intl.formatMessage({ id: 'following.tournaments' })} · {isEs ? 'Score' : 'Score'}
             </span>
-          </div>
-          <div className="player-hero__stat">
-            <span className="player-hero__stat-label">{isEs ? 'Score total' : 'Overall score'}</span>
             <strong className="player-hero__stat-value">
-              {tournamentProfile.overallScorePercent !== null
-                ? `${formatNumber(tournamentProfile.overallScorePercent, locale)}%`
-                : '—'}
+              {player.tournamentsCount}
+              {tournamentProfile.overallScorePercent !== null ? (
+                <span className="elo-sigma">· {formatNumber(tournamentProfile.overallScorePercent, locale)}%</span>
+              ) : null}
             </strong>
             <span className="player-hero__stat-sub">
               {tournamentProfile.averagePerformance
                 ? `Perf ${Math.round(tournamentProfile.averagePerformance)}`
-                : isEs
-                  ? 'En torneos'
-                  : 'Across events'}
+                : tournamentProfile.yearsPlaying !== null
+                  ? `${tournamentProfile.yearsPlaying} ${isEs ? 'años' : 'yrs'} (${tournamentProfile.firstYear}–${tournamentProfile.lastYear})`
+                  : isEs
+                    ? 'En torneos'
+                    : 'Across events'}
             </span>
           </div>
           <div className="player-hero__stat">
-            <span className="player-hero__stat-label">{isEs ? 'Partidas PGN' : 'PGN games'}</span>
+            <span className="player-hero__stat-label">{isEs ? 'Partidas PGN' : 'PGN analysis'}</span>
             <strong className="player-hero__stat-value">
               {profile.analyzedGames}/{profile.totalGames}
             </strong>
@@ -1503,26 +1501,6 @@ export function PlayerDashboardPage() {
           </div>
         </div>
       </header>
-
-      {player && (safeFideId || fideProfile || nextMonthForecast.hasAnyGames || tournamentHistory.length > 0) ? (
-        <FideRatingForecastCard forecast={nextMonthForecast} isEs={isEs} locale={locale} />
-      ) : null}
-
-      {activeTab !== 'tournaments' ? (
-        <div className="time-control-toolbar">
-          <span className="filter-label">{isEs ? 'Modalidad' : 'Time control'}</span>
-          <TimeControlFilter value={timeControlFilter} onChange={setTimeControlFilter} counts={timeControlCounts} />
-          <span className="time-control-toolbar__hint">
-            {timeControlFilter !== 'all' && timeFilteredGames.length === 0
-              ? isEs
-                ? 'Sin partidas en esta modalidad. Cambia a Total para ver todas.'
-                : 'No games in this time control. Switch to Total to see all.'
-              : isEs
-                ? 'Métricas y análisis calculados con la modalidad seleccionada.'
-                : 'Metrics and analysis computed for the selected time control.'}
-          </span>
-        </div>
-      ) : null}
 
       {pgnSyncProgress ? (
         <div className="fide-progress fide-progress--inline" role="status" aria-live="polite">
@@ -1638,65 +1616,73 @@ export function PlayerDashboardPage() {
         </section>
       ) : null}
 
-      <nav className="dash-tabs" role="tablist" aria-label={player.name}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'overview'}
-          className={cx('dash-tab', activeTab === 'overview' && 'is-active')}
-          onClick={() => setActiveTab('overview')}
-        >
-          <BarChart3 size={15} /> {isEs ? 'Resumen' : 'Overview'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'tournaments'}
-          className={cx('dash-tab', activeTab === 'tournaments' && 'is-active')}
-          onClick={() => setActiveTab('tournaments')}
-        >
-          <Trophy size={15} /> {isEs ? 'Torneos y Evolución' : 'Tournaments & Evolution'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'games'}
-          className={cx('dash-tab', activeTab === 'games' && 'is-active')}
-          onClick={() => setActiveTab('games')}
-        >
-          <BookOpen size={15} /> {isEs ? 'Partidas' : 'Games'} ({profile.totalGames})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'openings'}
-          className={cx('dash-tab', activeTab === 'openings' && 'is-active')}
-          onClick={() => setActiveTab('openings')}
-        >
-          <GitBranch size={15} /> {isEs ? 'Aperturas' : 'Openings'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'trainer'}
-          className={cx('dash-tab', activeTab === 'trainer' && 'is-active')}
-          onClick={() => setActiveTab('trainer')}
-        >
-          <Target size={15} /> {isEs ? 'Entrenar errores' : 'Mistake trainer'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'prep'}
-          className={cx('dash-tab', activeTab === 'prep' && 'is-active')}
-          onClick={() => setActiveTab('prep')}
-        >
-          <Crosshair size={15} /> {isEs ? 'Preparación e IA' : 'Prep & AI'}
-        </button>
-      </nav>
+      <div className="player-nav-row">
+        <nav className="dash-tabs" role="tablist" aria-label={player.name}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'overview'}
+            className={cx('dash-tab', activeTab === 'overview' && 'is-active')}
+            onClick={() => setActiveTab('overview')}
+          >
+            <BarChart3 size={15} /> {isEs ? 'Resumen' : 'Overview'}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'tournaments'}
+            className={cx('dash-tab', activeTab === 'tournaments' && 'is-active')}
+            onClick={() => setActiveTab('tournaments')}
+          >
+            <Trophy size={15} /> {isEs ? 'Torneos y Evolución' : 'Tournaments'}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'games'}
+            className={cx('dash-tab', activeTab === 'games' && 'is-active')}
+            onClick={() => setActiveTab('games')}
+          >
+            <BookOpen size={15} /> {isEs ? 'Partidas' : 'Games'} ({profile.totalGames})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'openings'}
+            className={cx('dash-tab', activeTab === 'openings' && 'is-active')}
+            onClick={() => setActiveTab('openings')}
+          >
+            <GitBranch size={15} /> {isEs ? 'Aperturas' : 'Openings'}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'trainer'}
+            className={cx('dash-tab', activeTab === 'trainer' && 'is-active')}
+            onClick={() => setActiveTab('trainer')}
+          >
+            <Target size={15} /> {isEs ? 'Entrenar errores' : 'Mistake trainer'}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'prep'}
+            className={cx('dash-tab', activeTab === 'prep' && 'is-active')}
+            onClick={() => setActiveTab('prep')}
+          >
+            <Crosshair size={15} /> {isEs ? 'Preparación e IA' : 'Prep & AI'}
+          </button>
+        </nav>
 
-      {/* Batch Stockfish Analysis Bar (shown inside Games or while batch is actively running) */}
-      {batchRunning || targetGames.length > 0 ? (
+        {activeTab !== 'tournaments' ? (
+          <div className="player-nav-row__tc">
+            <TimeControlFilter value={timeControlFilter} onChange={setTimeControlFilter} counts={timeControlCounts} />
+          </div>
+        ) : null}
+      </div>
+
+      {/* Batch Stockfish Analysis Bar (shown strictly inside Games or while actively running) */}
+      {batchRunning || (activeTab === 'games' && targetGames.length > 0) ? (
         <section className="batch-bar">
           <div className="batch-bar__info">
             <span className="kicker">
@@ -1794,6 +1780,16 @@ export function PlayerDashboardPage() {
               <h2>{isEs ? 'Revisión del motor' : 'Engine review'}</h2>
             </div>
             <div className="engine-window-bar">
+              {!batchRunning && targetGames.length > 0 ? (
+                <button
+                  type="button"
+                  className="button button--outline button--sm"
+                  onClick={() => setActiveTab('games')}
+                >
+                  <Zap size={13} />
+                  {isEs ? `${targetGames.length} pendientes` : `${targetGames.length} pending`}
+                </button>
+              ) : null}
               {profile.analyzedGames > 0 ? (
                 <div
                   className="engine-window-switch"
@@ -1834,7 +1830,8 @@ export function PlayerDashboardPage() {
 
           {engineProfile.analyzedGames > 0 ? (
             <>
-              <section className="stat-strip">
+              {/* Tier 2A: Calm Pulse Strip (3 scannable KPIs, zero duplication) */}
+              <section className="player-pulse-strip">
                 {(() => {
                   const accDelta = formatMetricDelta(engineProfile.evolution?.accuracyDelta, {
                     unit: '%',
@@ -1845,14 +1842,10 @@ export function PlayerDashboardPage() {
                     threshold: 4,
                     lowerIsBetter: true
                   })
-                  const sfEloLabel =
-                    engineWindow === 'weighted'
-                      ? combinedElo.elo
-                        ? ` · ~${combinedElo.elo} Elo`
-                        : ''
-                      : engineProfile.estimatedElo
-                        ? ` · ~${engineProfile.estimatedElo} Elo`
-                        : ''
+                  const weakestPhase = (['opening', 'middlegame', 'endgame'] as GamePhase[])
+                    .map((phase) => ({ phase, acc: engineProfile.phases[phase].avgAccuracy }))
+                    .filter((x): x is { phase: GamePhase; acc: number } => x.acc !== null)
+                    .sort((a, b) => a.acc - b.acc)[0]
                   return (
                     <>
                       <div className="stat-card">
@@ -1863,368 +1856,47 @@ export function PlayerDashboardPage() {
                             <span className={`metric-delta metric-delta--${accDelta.tone}`}>{accDelta.text}</span>
                           ) : null}
                         </strong>
-                        <span>{isEs ? 'Precisión global' : 'Overall accuracy'}</span>
-                      </div>
-                      <div className="stat-card">
-                        <Activity size={18} />
-                        <strong>
+                        <span>
+                          {isEs ? 'Precisión · ACPL' : 'Accuracy · ACPL'}{' '}
                           {engineProfile.overall.avgAcpl !== null ? `${engineProfile.overall.avgAcpl} CP` : '—'}
                           {acplDelta ? (
                             <span className={`metric-delta metric-delta--${acplDelta.tone}`}>{acplDelta.text}</span>
                           ) : null}
-                        </strong>
-                        <span>
-                          {isEs ? 'ACPL medio' : 'Avg ACPL'}
-                          {sfEloLabel}
                         </span>
                       </div>
+                      <div className="stat-card">
+                        <Sparkles size={18} />
+                        <strong>
+                          {engineProfile.overall.wins}-{engineProfile.overall.draws}-{engineProfile.overall.losses}
+                          <span className="elo-sigma">· {engineProfile.overall.scorePercent}%</span>
+                        </strong>
+                        <span>
+                          {engineProfile.totalBrilliant} {isEs ? 'brillantes (!!)' : 'brilliant (!!)'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="stat-card stat-card--action"
+                        onClick={() => setActiveTab('trainer')}
+                      >
+                        <Activity size={18} />
+                        <strong>
+                          {weakestPhase ? phaseLabel(weakestPhase.phase, isEs) : isEs ? 'Entrenar' : 'Train'}
+                        </strong>
+                        <span>
+                          {weakestPhase
+                            ? `${weakestPhase.acc}% · ${isEs ? 'Ir a errores →' : 'Drill mistakes →'}`
+                            : isEs
+                              ? 'Abrir entrenador →'
+                              : 'Open trainer →'}
+                        </span>
+                      </button>
                     </>
                   )
                 })()}
-                <div className="stat-card">
-                  <Sparkles size={18} />
-                  <strong>{engineProfile.totalBrilliant}</strong>
-                  <span>{isEs ? 'Brillantes (!!)' : 'Brilliant (!!)'}</span>
-                </div>
-                <div className="stat-card">
-                  <Trophy size={18} />
-                  <strong>
-                    {engineProfile.overall.wins}-{engineProfile.overall.draws}-{engineProfile.overall.losses}
-                  </strong>
-                  <span>
-                    {isEs ? 'Score' : 'Score'} ({engineProfile.overall.scorePercent}%)
-                  </span>
-                </div>
               </section>
 
-              <div className="coach-grid">
-                {/* Layer 1: Potential (P85 Ceiling) & Competitive Process */}
-                <article className="coach-card potential-card">
-                  <div className="coach-card__head">
-                    <h3>
-                      <TrendingUp size={17} />{' '}
-                      {isEs
-                        ? 'Techo P85 personalizado (diagnóstico) y Proceso'
-                        : 'Personalized P85 Ceiling (diagnostic) & Process'}
-                    </h3>
-                    {engineProfile.process.growthGapElo !== null && engineProfile.process.growthGapElo > 0 ? (
-                      <span className="growth-gap-pill">
-                        +{engineProfile.process.growthGapElo} Elo {isEs ? 'sobre ancla' : 'above anchor'}
-                      </span>
-                    ) : null}
-                  </div>
-
-                  {(() => {
-                    const baseElo =
-                      engineProfile.process.anchorElo ??
-                      (engineWindow === 'weighted'
-                        ? (combinedElo.elo ?? engineProfile.estimatedElo)
-                        : engineProfile.estimatedElo)
-                    const ceilElo = engineProfile.process.ceilingSfElo
-                    const minScale = 700
-                    const maxScale = 2600
-                    const basePct =
-                      baseElo !== null
-                        ? Math.max(2, Math.min(98, ((baseElo - minScale) / (maxScale - minScale)) * 100))
-                        : 0
-                    const ceilPct =
-                      ceilElo !== null
-                        ? Math.max(basePct, Math.min(98, ((ceilElo - minScale) / (maxScale - minScale)) * 100))
-                        : basePct
-                    return (
-                      <div className="range-meter">
-                        <div className="range-meter__labels">
-                          <span>
-                            <small>{isEs ? 'Base actual' : 'Baseline'}</small>
-                            <strong>{baseElo ?? '—'}</strong>
-                          </span>
-                          <span className="is-right">
-                            <small>{isEs ? 'Indicador P85' : 'P85 indicator'}</small>
-                            <strong>{ceilElo ?? '—'}</strong>
-                          </span>
-                        </div>
-                        <div className="range-meter__track">
-                          <span className="range-meter__base" style={{ width: `${basePct}%` }} />
-                          <span
-                            className="range-meter__gap"
-                            style={{ left: `${basePct}%`, width: `${Math.max(0, ceilPct - basePct)}%` }}
-                          />
-                          {baseElo !== null ? <i className="range-meter__dot" style={{ left: `${basePct}%` }} /> : null}
-                          {ceilElo !== null ? (
-                            <i className="range-meter__dot is-ceil" style={{ left: `${ceilPct}%` }} />
-                          ) : null}
-                        </div>
-                      </div>
-                    )
-                  })()}
-
-                  <div className="process-kpis">
-                    <div>
-                      <small>{isEs ? 'Trim85 ACPL' : 'Trim85 ACPL'}</small>
-                      <strong>{engineProfile.process.trimmedAcpl85 ?? '—'} CP</strong>
-                    </div>
-                    <div>
-                      <small>{isEs ? 'Impuesto cola' : 'Blunder tax'}</small>
-                      <strong>
-                        {engineProfile.process.blunderTaxCp !== null
-                          ? `+${engineProfile.process.blunderTaxCp} CP`
-                          : '—'}
-                      </strong>
-                    </div>
-                    <div>
-                      <small>{isEs ? 'Mediana CPL' : 'Median CPL'}</small>
-                      <strong>{engineProfile.process.medianCpl ?? '—'}</strong>
-                    </div>
-                    <div>
-                      <small>{isEs ? 'Precisión P85' : 'P85 Accuracy'}</small>
-                      <strong>
-                        {engineProfile.process.robustAccuracy85 !== null
-                          ? `${engineProfile.process.robustAccuracy85}%`
-                          : '—'}
-                      </strong>
-                    </div>
-                  </div>
-
-                  <div className="meter-list">
-                    <div className="meter-row">
-                      <div className="meter-row__top">
-                        <strong>{isEs ? 'Genera ventaja (≥ +1.5)' : 'Creates advantage (≥ +1.5)'}</strong>
-                        <span>
-                          {engineProfile.process.advantageRate ?? 0}% ({engineProfile.process.advantagedGames}/
-                          {engineProfile.analyzedGames})
-                        </span>
-                      </div>
-                      <div className="meter-track">
-                        <span style={{ width: `${engineProfile.process.advantageRate ?? 0}%` }} />
-                      </div>
-                    </div>
-                    <div className="meter-row">
-                      <div className="meter-row__top">
-                        <strong>{isEs ? 'Conversión en victoria' : 'Win conversion'}</strong>
-                        <span>
-                          {engineProfile.process.conversionRate !== null
-                            ? `${engineProfile.process.conversionRate}% (${engineProfile.process.convertedWins}/${engineProfile.process.advantagedGames})`
-                            : '—'}
-                        </span>
-                      </div>
-                      <div className="meter-track meter-track--accent">
-                        <span style={{ width: `${engineProfile.process.conversionRate ?? 0}%` }} />
-                      </div>
-                    </div>
-                  </div>
-
-                  {engineProfile.process.blunderAnatomy.total > 0 ? (
-                    <div className="blunder-anatomy">
-                      <span className="filter-label">
-                        {isEs
-                          ? `Anatomía de blunders (${engineProfile.process.blunderAnatomy.total})`
-                          : `Blunder anatomy (${engineProfile.process.blunderAnatomy.total})`}
-                      </span>
-                      <div className="phase-reach__chips">
-                        <span className="snapshot-chip">
-                          {phaseLabel('opening', isEs)}:{' '}
-                          <strong>{engineProfile.process.blunderAnatomy.byPhase.opening}</strong>
-                        </span>
-                        <span className="snapshot-chip is-final">
-                          {phaseLabel('middlegame', isEs)}:{' '}
-                          <strong>{engineProfile.process.blunderAnatomy.byPhase.middlegame}</strong>
-                        </span>
-                        <span className="snapshot-chip">
-                          {phaseLabel('endgame', isEs)}:{' '}
-                          <strong>{engineProfile.process.blunderAnatomy.byPhase.endgame}</strong>
-                        </span>
-                        <span className="snapshot-chip">
-                          {isEs ? 'Ganando' : 'Winning'}:{' '}
-                          <strong>{engineProfile.process.blunderAnatomy.byContext.winning}</strong>
-                        </span>
-                        <span className="snapshot-chip">
-                          {isEs ? 'Igualado' : 'Equal'}:{' '}
-                          <strong>{engineProfile.process.blunderAnatomy.byContext.equal}</strong>
-                        </span>
-                        <span className="snapshot-chip">
-                          {isEs ? 'Perdiendo' : 'Losing'}:{' '}
-                          <strong>{engineProfile.process.blunderAnatomy.byContext.losing}</strong>
-                        </span>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {(isEs ? engineProfile.process.coachDiagnosisEs : engineProfile.process.coachDiagnosisEn) ? (
-                    <p className="process-diagnosis">
-                      {isEs ? engineProfile.process.coachDiagnosisEs : engineProfile.process.coachDiagnosisEn}
-                    </p>
-                  ) : null}
-                </article>
-
-                {/* Layer 2: Maia-3 Human Lens */}
-                <article className="coach-card human-lens-card">
-                  <div className="coach-card__head">
-                    <h3>
-                      <Sparkles size={17} /> {isEs ? 'Lente Humano Maia-3' : 'Maia-3 Human Lens'}
-                    </h3>
-                    <div className="row-actions">
-                      <span className="soft-badge">
-                        {engineProfile.humanLens?.auditedGames ?? 0}/{engineProfile.analyzedGames}
-                      </span>
-                      {!humanLensBusy ? (
-                        <button type="button" className="button button--outline button--sm" onClick={runHumanLensBatch}>
-                          <Sparkles size={13} />
-                          {(() => {
-                            const audited = engineProfile.humanLens?.auditedGames ?? 0
-                            if (pendingHumanLensCount > 0 && hasPartialHumanLens)
-                              return isEs
-                                ? `Continuar lente (${pendingHumanLensCount})`
-                                : `Continue lens (${pendingHumanLensCount})`
-                            if (pendingHumanLensCount > 0 && audited > 0)
-                              return isEs
-                                ? `Auditar pendientes (${pendingHumanLensCount})`
-                                : `Audit pending (${pendingHumanLensCount})`
-                            if (audited === 0) return isEs ? `Auditar con Maia-3` : `Audit with Maia-3`
-                            return isEs ? 'Recalcular' : 'Recompute'
-                          })()}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="button button--outline button--sm"
-                          onClick={stopHumanLensBatch}
-                        >
-                          <Square size={12} /> {isEs ? 'Detener' : 'Stop'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {humanLensBusy ? (
-                    <div className="human-lens-progress">
-                      <div className="human-lens-progress__meta">
-                        <span>
-                          {humanLensStage === 'downloading'
-                            ? isEs
-                              ? 'Descargando Maia-3 ONNX (45 MB, una sola vez)…'
-                              : 'Downloading Maia-3 ONNX (45 MB, once)…'
-                            : humanLensProgress.active > 1
-                              ? isEs
-                                ? `Auditando ${humanLensProgress.active} partidas en paralelo (${humanLensProgress.done}/${humanLensProgress.total})…`
-                                : `Auditing ${humanLensProgress.active} games in parallel (${humanLensProgress.done}/${humanLensProgress.total})…`
-                              : isEs
-                                ? `Auditando partidas (${humanLensProgress.done}/${humanLensProgress.total})…`
-                                : `Auditing games (${humanLensProgress.done}/${humanLensProgress.total})…`}
-                        </span>
-                        <strong>{humanLensProgress.pct}%</strong>
-                      </div>
-                      <div className="progress-track">
-                        <span style={{ width: `${Math.max(2, humanLensProgress.pct)}%` }} />
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {engineProfile.humanLens ? (
-                    <>
-                      <div className="human-lens-hero">
-                        <div>
-                          <small>{isEs ? 'Elo humano estimado (OTB eq.)' : 'Estimated human Elo (OTB eq.)'}</small>
-                          <strong>
-                            {engineProfile.humanLens.saturatedTop
-                              ? '≥ 1900'
-                              : (engineProfile.humanLens.otbEquivalentElo ?? '—')}
-                          </strong>
-                          <span>Maia {engineProfile.humanLens.maiaBlitzElo ?? '—'}</span>
-                        </div>
-                        <div className="human-lens-hero__arrow">→</div>
-                        <div>
-                          <small>{isEs ? 'Techo humano estimado (P85)' : 'Estimated human ceiling (P85)'}</small>
-                          <strong>
-                            {engineProfile.humanLens.saturatedTop
-                              ? '≥ 1950'
-                              : (engineProfile.humanLens.otbCeilingElo ?? '—')}
-                          </strong>
-                          <span>
-                            {engineProfile.humanLens.saturatedTop
-                              ? isEs
-                                ? 'Saturado (>1800 OTB)'
-                                : 'Saturated (>1800 OTB)'
-                              : `Maia ${engineProfile.humanLens.maiaCeilingBlitzElo ?? '—'}`}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="human-pill-grid">
-                        <div className="human-pill human-pill--mature">
-                          <strong>✦ {engineProfile.humanLens.matureMoves}</strong>
-                          <span>
-                            {isEs ? 'Maduras' : 'Mature'} ({engineProfile.humanLens.matureRate}%)
-                          </span>
-                        </div>
-                        <div className="human-pill human-pill--creative">
-                          <strong>◆ {engineProfile.humanLens.creativeMoves}</strong>
-                          <span>
-                            {isEs ? 'Creativas' : 'Creative'} ({engineProfile.humanLens.creativeRate}%)
-                          </span>
-                        </div>
-                        <div className="human-pill human-pill--venom">
-                          <strong>▲ {engineProfile.humanLens.venomMoves}</strong>
-                          <span>
-                            {isEs ? 'Veneno' : 'Venom'} ({engineProfile.humanLens.venomRate}%)
-                          </span>
-                        </div>
-                      </div>
-
-                      {engineProfile.humanLens.featuredMoves.length > 0 ? (
-                        <div className="human-featured-list">
-                          <span className="filter-label">
-                            {isEs ? 'Joyas humanas destacadas' : 'Featured human gems'}
-                          </span>
-                          <div className="human-featured-items">
-                            {engineProfile.humanLens.featuredMoves.slice(0, 6).map((m) => {
-                              const lead: HumanMoveTag = m.tags[0] ?? 'mature'
-                              const glyph = lead === 'mature' ? '✦' : lead === 'creative' ? '◆' : '▲'
-                              const badgeText =
-                                lead === 'venom' && m.practicalVenom !== null
-                                  ? `+${m.practicalVenom}%`
-                                  : `${Math.round(m.probAt1200 * 100)}→${Math.round(m.probAt2450 * 100)}%`
-                              return (
-                                <Link
-                                  key={`${m.gameId}-${m.ply}`}
-                                  to={`/analysis?game=${encodeURIComponent(m.gameId)}&ply=${m.ply}`}
-                                  className={`human-featured-item human-featured-item--${lead}`}
-                                >
-                                  <em className={`human-tag human-tag--${lead}`}>{glyph}</em>
-                                  <span className="human-featured-item__main">
-                                    <strong>
-                                      {m.moveNumber}
-                                      {m.color === 'w' ? '.' : '…'}
-                                      {m.san}
-                                    </strong>
-                                    <small>
-                                      vs {m.opponent.split(',')[0]}
-                                      {m.outcome === 'win'
-                                        ? ' · V'
-                                        : m.outcome === 'draw'
-                                          ? ' · E'
-                                          : m.outcome === 'loss'
-                                            ? ' · D'
-                                            : ''}
-                                    </small>
-                                  </span>
-                                  <span className="human-featured-item__stat">{badgeText}</span>
-                                </Link>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      ) : null}
-                    </>
-                  ) : (
-                    <p className="human-lens-empty">
-                      {isEs
-                        ? 'Evalúa tus partidas analizadas con Maia-3 ONNX (local en el navegador, 600–2600 Elo) para estimar su nivel humano, un indicador de techo de comprensión y rescatar jugadas maduras, creativas o de alta presión práctica.'
-                        : 'Run Maia-3 ONNX (local in your browser, 600–2600 Elo) over analyzed games to estimate human Elo, estimated comprehension ceiling, and highlight mature, creative, and high-pressure moves.'}
-                    </p>
-                  )}
-                </article>
-              </div>
-
+              {/* Tier 2B: Core Bento (Phase accuracy + Playstyle summary) */}
               <div className="coach-grid">
                 {/* Phase Performance */}
                 <article className="coach-card">
@@ -2443,15 +2115,401 @@ export function PlayerDashboardPage() {
                 </article>
               </div>
 
-              <div className="coach-grid">
-                {renderRepertoireTable(
-                  isEs ? 'Repertorio con Blancas' : 'Repertoire as White',
-                  engineProfile.repertoireWhite
-                )}
-                {renderRepertoireTable(
-                  isEs ? 'Defensas con Negras' : 'Defenses as Black',
-                  engineProfile.repertoireBlack
-                )}
+              {/* Tier 3: Progressive-disclosure deep diagnostics (100% preserved) */}
+              <div className="player-disclosures">
+                {/* Layer 1: Potential (P85 Ceiling) & Competitive Process */}
+                <details className="coach-card chess-school-card player-disclosure">
+                  <summary className="chess-school-summary">
+                    <div className="chess-school-summary__title">
+                      <TrendingUp size={17} />
+                      <strong>{isEs ? 'Techo P85 y Proceso competitivo' : 'P85 Ceiling & Competitive Process'}</strong>
+                      {engineProfile.process.growthGapElo !== null && engineProfile.process.growthGapElo > 0 ? (
+                        <span className="growth-gap-pill">
+                          +{engineProfile.process.growthGapElo} Elo {isEs ? 'sobre ancla' : 'above anchor'}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="chess-school-summary__right">
+                      <span className="soft-badge">
+                        P85 {engineProfile.process.ceilingSfElo ?? '—'} · Trim85{' '}
+                        {engineProfile.process.trimmedAcpl85 ?? '—'} CP
+                      </span>
+                      <ChevronDown size={15} className="chess-school-summary__chevron" />
+                    </div>
+                  </summary>
+
+                  <div className="chess-school-body">
+                    {(() => {
+                      const baseElo =
+                        engineProfile.process.anchorElo ??
+                        (engineWindow === 'weighted'
+                          ? (combinedElo.elo ?? engineProfile.estimatedElo)
+                          : engineProfile.estimatedElo)
+                      const ceilElo = engineProfile.process.ceilingSfElo
+                      const minScale = 700
+                      const maxScale = 2600
+                      const basePct =
+                        baseElo !== null
+                          ? Math.max(2, Math.min(98, ((baseElo - minScale) / (maxScale - minScale)) * 100))
+                          : 0
+                      const ceilPct =
+                        ceilElo !== null
+                          ? Math.max(basePct, Math.min(98, ((ceilElo - minScale) / (maxScale - minScale)) * 100))
+                          : basePct
+                      return (
+                        <div className="range-meter">
+                          <div className="range-meter__labels">
+                            <span>
+                              <small>{isEs ? 'Base actual' : 'Baseline'}</small>
+                              <strong>{baseElo ?? '—'}</strong>
+                            </span>
+                            <span className="is-right">
+                              <small>{isEs ? 'Indicador P85' : 'P85 indicator'}</small>
+                              <strong>{ceilElo ?? '—'}</strong>
+                            </span>
+                          </div>
+                          <div className="range-meter__track">
+                            <span className="range-meter__base" style={{ width: `${basePct}%` }} />
+                            <span
+                              className="range-meter__gap"
+                              style={{ left: `${basePct}%`, width: `${Math.max(0, ceilPct - basePct)}%` }}
+                            />
+                            {baseElo !== null ? (
+                              <i className="range-meter__dot" style={{ left: `${basePct}%` }} />
+                            ) : null}
+                            {ceilElo !== null ? (
+                              <i className="range-meter__dot is-ceil" style={{ left: `${ceilPct}%` }} />
+                            ) : null}
+                          </div>
+                        </div>
+                      )
+                    })()}
+
+                    <div className="process-kpis">
+                      <div>
+                        <small>{isEs ? 'Trim85 ACPL' : 'Trim85 ACPL'}</small>
+                        <strong>{engineProfile.process.trimmedAcpl85 ?? '—'} CP</strong>
+                      </div>
+                      <div>
+                        <small>{isEs ? 'Impuesto cola' : 'Blunder tax'}</small>
+                        <strong>
+                          {engineProfile.process.blunderTaxCp !== null
+                            ? `+${engineProfile.process.blunderTaxCp} CP`
+                            : '—'}
+                        </strong>
+                      </div>
+                      <div>
+                        <small>{isEs ? 'Mediana CPL' : 'Median CPL'}</small>
+                        <strong>{engineProfile.process.medianCpl ?? '—'}</strong>
+                      </div>
+                      <div>
+                        <small>{isEs ? 'Precisión P85' : 'P85 Accuracy'}</small>
+                        <strong>
+                          {engineProfile.process.robustAccuracy85 !== null
+                            ? `${engineProfile.process.robustAccuracy85}%`
+                            : '—'}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="meter-list">
+                      <div className="meter-row">
+                        <div className="meter-row__top">
+                          <strong>{isEs ? 'Genera ventaja (≥ +1.5)' : 'Creates advantage (≥ +1.5)'}</strong>
+                          <span>
+                            {engineProfile.process.advantageRate ?? 0}% ({engineProfile.process.advantagedGames}/
+                            {engineProfile.analyzedGames})
+                          </span>
+                        </div>
+                        <div className="meter-track">
+                          <span style={{ width: `${engineProfile.process.advantageRate ?? 0}%` }} />
+                        </div>
+                      </div>
+                      <div className="meter-row">
+                        <div className="meter-row__top">
+                          <strong>{isEs ? 'Conversión en victoria' : 'Win conversion'}</strong>
+                          <span>
+                            {engineProfile.process.conversionRate !== null
+                              ? `${engineProfile.process.conversionRate}% (${engineProfile.process.convertedWins}/${engineProfile.process.advantagedGames})`
+                              : '—'}
+                          </span>
+                        </div>
+                        <div className="meter-track meter-track--accent">
+                          <span style={{ width: `${engineProfile.process.conversionRate ?? 0}%` }} />
+                        </div>
+                      </div>
+                    </div>
+
+                    {engineProfile.process.blunderAnatomy.total > 0 ? (
+                      <div className="blunder-anatomy">
+                        <span className="filter-label">
+                          {isEs
+                            ? `Anatomía de blunders (${engineProfile.process.blunderAnatomy.total})`
+                            : `Blunder anatomy (${engineProfile.process.blunderAnatomy.total})`}
+                        </span>
+                        <div className="phase-reach__chips">
+                          <span className="snapshot-chip">
+                            {phaseLabel('opening', isEs)}:{' '}
+                            <strong>{engineProfile.process.blunderAnatomy.byPhase.opening}</strong>
+                          </span>
+                          <span className="snapshot-chip is-final">
+                            {phaseLabel('middlegame', isEs)}:{' '}
+                            <strong>{engineProfile.process.blunderAnatomy.byPhase.middlegame}</strong>
+                          </span>
+                          <span className="snapshot-chip">
+                            {phaseLabel('endgame', isEs)}:{' '}
+                            <strong>{engineProfile.process.blunderAnatomy.byPhase.endgame}</strong>
+                          </span>
+                          <span className="snapshot-chip">
+                            {isEs ? 'Ganando' : 'Winning'}:{' '}
+                            <strong>{engineProfile.process.blunderAnatomy.byContext.winning}</strong>
+                          </span>
+                          <span className="snapshot-chip">
+                            {isEs ? 'Igualado' : 'Equal'}:{' '}
+                            <strong>{engineProfile.process.blunderAnatomy.byContext.equal}</strong>
+                          </span>
+                          <span className="snapshot-chip">
+                            {isEs ? 'Perdiendo' : 'Losing'}:{' '}
+                            <strong>{engineProfile.process.blunderAnatomy.byContext.losing}</strong>
+                          </span>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {(isEs ? engineProfile.process.coachDiagnosisEs : engineProfile.process.coachDiagnosisEn) ? (
+                      <p className="process-diagnosis">
+                        {isEs ? engineProfile.process.coachDiagnosisEs : engineProfile.process.coachDiagnosisEn}
+                      </p>
+                    ) : null}
+                  </div>
+                </details>
+
+                {/* Layer 2: Maia-3 Human Lens (auto-open when audited or running) */}
+                <details
+                  className="coach-card chess-school-card player-disclosure"
+                  open={humanLensBusy || Boolean(engineProfile.humanLens)}
+                >
+                  <summary className="chess-school-summary">
+                    <div className="chess-school-summary__title">
+                      <Sparkles size={17} />
+                      <strong>{isEs ? 'Lente Humano Maia-3' : 'Maia-3 Human Lens'}</strong>
+                      <span className="soft-badge">
+                        {engineProfile.humanLens?.auditedGames ?? 0}/{engineProfile.analyzedGames}
+                      </span>
+                    </div>
+                    <div className="chess-school-summary__right">
+                      {!humanLensBusy ? (
+                        <button
+                          type="button"
+                          className="button button--outline button--sm"
+                          onClick={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            void runHumanLensBatch()
+                          }}
+                        >
+                          <Sparkles size={13} />
+                          {(() => {
+                            const audited = engineProfile.humanLens?.auditedGames ?? 0
+                            if (pendingHumanLensCount > 0 && hasPartialHumanLens)
+                              return isEs
+                                ? `Continuar lente (${pendingHumanLensCount})`
+                                : `Continue lens (${pendingHumanLensCount})`
+                            if (pendingHumanLensCount > 0 && audited > 0)
+                              return isEs
+                                ? `Auditar pendientes (${pendingHumanLensCount})`
+                                : `Audit pending (${pendingHumanLensCount})`
+                            if (audited === 0) return isEs ? `Auditar con Maia-3` : `Audit with Maia-3`
+                            return isEs ? 'Recalcular' : 'Recompute'
+                          })()}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="button button--outline button--sm"
+                          onClick={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            stopHumanLensBatch()
+                          }}
+                        >
+                          <Square size={12} /> {isEs ? 'Detener' : 'Stop'}
+                        </button>
+                      )}
+                      <ChevronDown size={15} className="chess-school-summary__chevron" />
+                    </div>
+                  </summary>
+
+                  <div className="chess-school-body">
+                    {humanLensBusy ? (
+                      <div className="human-lens-progress">
+                        <div className="human-lens-progress__meta">
+                          <span>
+                            {humanLensStage === 'downloading'
+                              ? isEs
+                                ? 'Descargando Maia-3 ONNX (45 MB, una sola vez)…'
+                                : 'Downloading Maia-3 ONNX (45 MB, once)…'
+                              : humanLensProgress.active > 1
+                                ? isEs
+                                  ? `Auditando ${humanLensProgress.active} partidas en paralelo (${humanLensProgress.done}/${humanLensProgress.total})…`
+                                  : `Auditing ${humanLensProgress.active} games in parallel (${humanLensProgress.done}/${humanLensProgress.total})…`
+                                : isEs
+                                  ? `Auditando partidas (${humanLensProgress.done}/${humanLensProgress.total})…`
+                                  : `Auditing games (${humanLensProgress.done}/${humanLensProgress.total})…`}
+                          </span>
+                          <strong>{humanLensProgress.pct}%</strong>
+                        </div>
+                        <div className="progress-track">
+                          <span style={{ width: `${Math.max(2, humanLensProgress.pct)}%` }} />
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {engineProfile.humanLens ? (
+                      <>
+                        <div className="human-lens-hero">
+                          <div>
+                            <small>{isEs ? 'Elo humano estimado (OTB eq.)' : 'Estimated human Elo (OTB eq.)'}</small>
+                            <strong>
+                              {engineProfile.humanLens.saturatedTop
+                                ? '≥ 1900'
+                                : (engineProfile.humanLens.otbEquivalentElo ?? '—')}
+                            </strong>
+                            <span>Maia {engineProfile.humanLens.maiaBlitzElo ?? '—'}</span>
+                          </div>
+                          <div className="human-lens-hero__arrow">→</div>
+                          <div>
+                            <small>{isEs ? 'Techo humano estimado (P85)' : 'Estimated human ceiling (P85)'}</small>
+                            <strong>
+                              {engineProfile.humanLens.saturatedTop
+                                ? '≥ 1950'
+                                : (engineProfile.humanLens.otbCeilingElo ?? '—')}
+                            </strong>
+                            <span>
+                              {engineProfile.humanLens.saturatedTop
+                                ? isEs
+                                  ? 'Saturado (>1800 OTB)'
+                                  : 'Saturated (>1800 OTB)'
+                                : `Maia ${engineProfile.humanLens.maiaCeilingBlitzElo ?? '—'}`}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="human-pill-grid">
+                          <div className="human-pill human-pill--mature">
+                            <strong>✦ {engineProfile.humanLens.matureMoves}</strong>
+                            <span>
+                              {isEs ? 'Maduras' : 'Mature'} ({engineProfile.humanLens.matureRate}%)
+                            </span>
+                          </div>
+                          <div className="human-pill human-pill--creative">
+                            <strong>◆ {engineProfile.humanLens.creativeMoves}</strong>
+                            <span>
+                              {isEs ? 'Creativas' : 'Creative'} ({engineProfile.humanLens.creativeRate}%)
+                            </span>
+                          </div>
+                          <div className="human-pill human-pill--venom">
+                            <strong>▲ {engineProfile.humanLens.venomMoves}</strong>
+                            <span>
+                              {isEs ? 'Veneno' : 'Venom'} ({engineProfile.humanLens.venomRate}%)
+                            </span>
+                          </div>
+                        </div>
+
+                        {engineProfile.humanLens.featuredMoves.length > 0 ? (
+                          <div className="human-featured-list">
+                            <span className="filter-label">
+                              {isEs ? 'Joyas humanas destacadas' : 'Featured human gems'}
+                            </span>
+                            <div className="human-featured-items">
+                              {engineProfile.humanLens.featuredMoves.slice(0, 6).map((m) => {
+                                const lead: HumanMoveTag = m.tags[0] ?? 'mature'
+                                const glyph = lead === 'mature' ? '✦' : lead === 'creative' ? '◆' : '▲'
+                                const badgeText =
+                                  lead === 'venom' && m.practicalVenom !== null
+                                    ? `+${m.practicalVenom}%`
+                                    : `${Math.round(m.probAt1200 * 100)}→${Math.round(m.probAt2450 * 100)}%`
+                                return (
+                                  <Link
+                                    key={`${m.gameId}-${m.ply}`}
+                                    to={`/analysis?game=${encodeURIComponent(m.gameId)}&ply=${m.ply}`}
+                                    className={`human-featured-item human-featured-item--${lead}`}
+                                  >
+                                    <em className={`human-tag human-tag--${lead}`}>{glyph}</em>
+                                    <span className="human-featured-item__main">
+                                      <strong>
+                                        {m.moveNumber}
+                                        {m.color === 'w' ? '.' : '…'}
+                                        {m.san}
+                                      </strong>
+                                      <small>
+                                        vs {m.opponent.split(',')[0]}
+                                        {m.outcome === 'win'
+                                          ? ' · V'
+                                          : m.outcome === 'draw'
+                                            ? ' · E'
+                                            : m.outcome === 'loss'
+                                              ? ' · D'
+                                              : ''}
+                                      </small>
+                                    </span>
+                                    <span className="human-featured-item__stat">{badgeText}</span>
+                                  </Link>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        ) : null}
+                      </>
+                    ) : (
+                      <p className="human-lens-empty">
+                        {isEs
+                          ? 'Evalúa tus partidas analizadas con Maia-3 ONNX (local en el navegador, 600–2600 Elo) para estimar su nivel humano, un indicador de techo de comprensión y rescatar jugadas maduras, creativas o de alta presión práctica.'
+                          : 'Run Maia-3 ONNX (local in your browser, 600–2600 Elo) over analyzed games to estimate human Elo, estimated comprehension ceiling, and highlight mature, creative, and high-pressure moves.'}
+                      </p>
+                    )}
+                  </div>
+                </details>
+
+                {/* Repertoire snapshot (White & Black) */}
+                <details className="coach-card chess-school-card player-disclosure">
+                  <summary className="chess-school-summary">
+                    <div className="chess-school-summary__title">
+                      <GitBranch size={17} />
+                      <strong>{isEs ? 'Resumen de repertorio' : 'Repertoire snapshot'}</strong>
+                      <span className="soft-badge">
+                        {isEs ? 'Blancas' : 'White'} {engineProfile.repertoireWhite.length} ·{' '}
+                        {isEs ? 'Negras' : 'Black'} {engineProfile.repertoireBlack.length}
+                      </span>
+                    </div>
+                    <div className="chess-school-summary__right">
+                      <button
+                        type="button"
+                        className="button button--outline button--sm"
+                        onClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          setActiveTab('openings')
+                        }}
+                      >
+                        {isEs ? 'Árbol interactivo →' : 'Interactive tree →'}
+                      </button>
+                      <ChevronDown size={15} className="chess-school-summary__chevron" />
+                    </div>
+                  </summary>
+                  <div className="chess-school-body">
+                    <div className="coach-grid">
+                      {renderRepertoireTable(
+                        isEs ? 'Repertorio con Blancas' : 'Repertoire as White',
+                        engineProfile.repertoireWhite
+                      )}
+                      {renderRepertoireTable(
+                        isEs ? 'Defensas con Negras' : 'Defenses as Black',
+                        engineProfile.repertoireBlack
+                      )}
+                    </div>
+                  </div>
+                </details>
               </div>
 
               {chessSchool ? (
@@ -2635,6 +2693,9 @@ export function PlayerDashboardPage() {
       {/* Tournament score, results & evolution charts */}
       {activeTab === 'tournaments' ? (
         <div className="player-tournaments-stack">
+          {player && (safeFideId || fideProfile || nextMonthForecast.hasAnyGames || tournamentHistory.length > 0) ? (
+            <FideRatingForecastCard forecast={nextMonthForecast} isEs={isEs} locale={locale} />
+          ) : null}
           <PlayerTournamentTools
             player={{ id: player.id, name: player.name }}
             fideId={safeFideId}

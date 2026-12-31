@@ -15578,6 +15578,76 @@ html[data-focus-mode='true'] .trainer-panel {
   gap: 14px;
 }
 
+/* Player Dashboard — Low-Cognitive-Load Layout */
+.player-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.player-nav-row .dash-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-start;
+  padding: 3px 4px;
+}
+
+.player-nav-row__tc {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+.player-pulse-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.stat-card--action {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.stat-card--action:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+
+.player-disclosures {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.player-disclosure .chess-school-summary {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 900px) {
+  .player-pulse-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .player-nav-row {
+    align-items: stretch;
+  }
+
+  .player-nav-row__tc {
+    width: 100%;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+}
+
 .submode-toolbar {
   display: flex;
   align-items: center;
