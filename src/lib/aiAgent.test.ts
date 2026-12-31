@@ -138,12 +138,22 @@ describe('runAiAgentTurn', () => {
     expect(toolStatusLabel('mystery', true)).toContain('Consultando')
   })
 
-  it('appends the mandatory tool policy and schema to every prompt', () => {
+  it('appends the mandatory tool policy, dual-engine methodology, and schema to every prompt', () => {
     const es = buildAssistantToolPolicy(true)
     const en = buildAssistantToolPolicy(false)
     expect(es).toContain('USO OBLIGATORIO')
     expect(es).toContain('v_followed_players')
+    expect(es).toContain('Trim85')
+    expect(es).toContain('Maia-3')
+    expect(es).toContain('saturatedTop')
+    expect(es).toContain('V_prac^sym')
+    expect(es).toContain('Kalman')
     expect(en).toContain('MANDATORY')
     expect(en).toContain('v_game_metrics')
+    expect(en).toContain('Trim85')
+    expect(en).toContain('Maia-3')
+    expect(en).toContain('saturatedTop')
+    expect(en).toContain('V_prac^sym')
+    expect(en).toContain('Kalman')
   })
 })
