@@ -412,3 +412,64 @@ export interface MoveAnalysis {
   tags?: MoveTag[]
   secondBestGap?: number | null
 }
+
+export interface OnlineChatMessage {
+  id: string
+  sender: 'w' | 'b' | 'system' | 'spectator'
+  name: string
+  text: string
+  timestamp: number
+  movePly?: number
+  moveSan?: string
+}
+
+export interface OnlineSessionRecord {
+  id: string
+  gameId: string
+  roomCode: string
+  gameNumber: number
+  playedAt: string
+  whiteName: string
+  blackName: string
+  whitePlayerId: string | null
+  blackPlayerId: string | null
+  myColor: 'w' | 'b' | null
+  result: string
+  termination: string | null
+  timeControlLabel: string
+  unlimited: boolean
+  initialFen: string | null
+  chat: OnlineChatMessage[]
+  notes: string
+  updatedAt: string
+}
+
+export interface OnlineSessionWithMeta extends OnlineSessionRecord {
+  pgn: string
+  timeControl: GameTimeControl
+  openingEco: string | null
+  openingName: string | null
+  analysis: GameAnalysisSummary | null
+  whitePlayer: Player | null
+  blackPlayer: Player | null
+}
+
+export interface SaveOnlineSessionInput {
+  id?: string
+  gameId: string
+  roomCode: string
+  gameNumber: number
+  playedAt: string
+  whiteName: string
+  blackName: string
+  whitePlayerId?: string | null
+  blackPlayerId?: string | null
+  myColor?: 'w' | 'b' | null
+  result: string
+  termination?: string | null
+  timeControlLabel: string
+  unlimited: boolean
+  initialFen?: string | null
+  chat: OnlineChatMessage[]
+  notes?: string
+}
