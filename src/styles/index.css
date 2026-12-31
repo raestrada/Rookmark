@@ -99,6 +99,8 @@
 
 html {
   scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+  overflow-x: clip;
   background: var(--bg);
 }
 
@@ -3735,6 +3737,7 @@ html[data-force-tablet='true'] .settings-nav__meta {
   border-radius: 9px;
   background: var(--forest);
   border: 1px solid rgba(0, 0, 0, 0.18);
+  contain: layout paint;
 }
 
 .eval-bar::after {
@@ -3780,6 +3783,7 @@ html[data-force-tablet='true'] .settings-nav__meta {
   flex: 1;
   min-width: 0;
   max-width: min(100%, 590px);
+  contain: layout;
 }
 
 .chessboard {
@@ -3791,6 +3795,7 @@ html[data-force-tablet='true'] .settings-nav__meta {
   border-radius: 12px;
   box-shadow: 0 22px 60px rgba(23, 42, 36, 0.22);
   border: 6px solid var(--forest);
+  contain: layout paint;
 }
 
 .square {
@@ -3800,6 +3805,7 @@ html[data-force-tablet='true'] .settings-nav__meta {
   justify-content: center;
   aspect-ratio: 1;
   user-select: none;
+  contain: layout paint;
 }
 
 .square--light {
@@ -3827,26 +3833,20 @@ html[data-force-tablet='true'] .settings-nav__meta {
 @keyframes last-move-beacon {
   0% {
     background-image: linear-gradient(rgba(255, 235, 59, 0.9), rgba(255, 235, 59, 0.9));
-    box-shadow:
-      inset 0 0 0 6px rgba(234, 88, 12, 1),
-      0 0 0 0 rgba(255, 193, 7, 0.7);
+    box-shadow: inset 0 0 0 6px rgba(234, 88, 12, 1);
   }
   55% {
-    box-shadow:
-      inset 0 0 0 3px rgba(234, 88, 12, 0.92),
-      0 0 0 7px rgba(255, 193, 7, 0);
+    box-shadow: inset 0 0 0 4px rgba(234, 88, 12, 0.96);
   }
   100% {
     background-image: linear-gradient(rgba(255, 193, 7, 0.66), rgba(255, 193, 7, 0.66));
-    box-shadow:
-      inset 0 0 0 3px rgba(234, 88, 12, 0.92),
-      0 0 0 0 rgba(255, 193, 7, 0);
+    box-shadow: inset 0 0 0 3px rgba(234, 88, 12, 0.92);
   }
 }
 
 @keyframes last-piece-land {
   0% {
-    transform: translateY(-1%) scale(1.16);
+    transform: translateY(-1%) scale(1.05);
   }
   100% {
     transform: translateY(-1%) scale(1);
@@ -3905,7 +3905,7 @@ html[data-force-tablet='true'] .settings-nav__meta {
 @keyframes notation-pop {
   from {
     opacity: 0;
-    transform: scale(0.55);
+    transform: scale(0.92);
   }
 }
 
@@ -12574,6 +12574,8 @@ button.player-id-chip:hover {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .live-sim-toolbar {
@@ -12606,6 +12608,8 @@ button.player-id-chip:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .live-sim-player {
@@ -12692,13 +12696,25 @@ button.player-id-chip:hover {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 10px;
+  min-height: 34px;
+  height: 34px;
+  padding: 5px 10px;
+  overflow: hidden;
+  white-space: nowrap;
   border-radius: 9px;
   border: 1px solid color-mix(in srgb, #f59e0b 58%, var(--line));
   background: color-mix(in srgb, #fbbf24 14%, var(--surface));
   color: var(--ink);
   font-size: 12px;
-  animation: last-move-banner-pop 420ms cubic-bezier(0.2, 0.9, 0.2, 1.1);
+  contain: layout paint;
+  animation: last-move-banner-pop 420ms ease-out;
+}
+
+.live-sim-last-move.is-empty {
+  border-color: var(--line);
+  background: var(--surface-soft);
+  color: var(--muted);
+  animation: none;
 }
 
 .live-sim-last-move__dot {
@@ -12739,14 +12755,12 @@ button.player-id-chip:hover {
 
 @keyframes last-move-banner-pop {
   0% {
-    opacity: 0;
-    transform: translateY(4px) scale(0.97);
     border-color: #ea580c;
     background: color-mix(in srgb, #fbbf24 35%, var(--surface));
   }
   100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    border-color: color-mix(in srgb, #f59e0b 58%, var(--line));
+    background: color-mix(in srgb, #fbbf24 14%, var(--surface));
   }
 }
 
@@ -12754,12 +12768,26 @@ button.player-id-chip:hover {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 7px 10px;
+  min-height: 34px;
+  height: 34px;
+  padding: 5px 10px;
+  overflow: hidden;
   border-radius: 9px;
   border: 1px solid var(--line);
   background: var(--surface-soft);
   font-size: 12px;
   color: var(--ink-soft);
+}
+
+.live-sim-opening-strip svg {
+  flex-shrink: 0;
+}
+
+.live-sim-opening-strip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .live-sim-side-col {
@@ -12917,6 +12945,8 @@ button.player-id-chip:hover {
 .live-sim-moves {
   max-height: 220px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -12969,7 +12999,7 @@ button.player-id-chip:hover {
 
 @media (max-width: 960px) {
   .live-sim-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -12979,16 +13009,52 @@ button.player-id-chip:hover {
   gap: 8px;
 }
 
+@media (min-width: 961px) {
+  .live-sim-card--model {
+    min-height: 215px;
+  }
+}
+
 .live-sim-play-banner {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
+  min-height: 38px;
+  height: 38px;
+  padding: 6px 12px;
+  overflow: hidden;
   border-radius: 9px;
   border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   font-size: 12.5px;
   font-weight: 500;
+  contain: layout paint;
+}
+
+.live-sim-play-banner__text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.live-sim-play-banner svg {
+  flex-shrink: 0;
+}
+
+.live-sim-play-banner span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-sim-play-banner__cta {
+  flex-shrink: 0;
+  min-height: 26px;
+  padding: 0 9px;
 }
 
 .live-sim-scoreboard__scores {
@@ -13922,6 +13988,8 @@ html[data-force-tablet='true'] .board-column .opening-banner {
    of view on short tablet screens. */
 .board-and-eval {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .board-nav-arrow {
@@ -14000,6 +14068,11 @@ html[data-force-tablet='true'] .board-nav-arrow {
    - Analysis, Play vs Clone and Prep Lab fit on screen; only their
      internal analysis panes scroll.
 ------------------------------------------------------------------- */
+
+html[data-focus-mode='true'] {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
 
 html[data-focus-mode='true'] .app-topbar,
 html[data-focus-mode='true'] .bottom-nav,
@@ -14112,7 +14185,7 @@ html[data-focus-mode='true'] .training-sparring-view .live-sim {
 }
 
 html[data-focus-mode='true'] .training-sparring-view .live-sim-grid {
-  --focus-board-max: min(calc(100dvh - 355px), calc(100vw - 440px), 720px);
+  --focus-board-max: min(calc(100dvh - 375px), calc(100vw - 440px), 720px);
 }
 
 .focus-mode-control {
@@ -14231,7 +14304,7 @@ html[data-focus-mode='true'] .analysis-workspace .game-header__actions .button--
 }
 
 html[data-focus-mode='true'] .analysis-workspace .analysis-layout {
-  --focus-board-max: min(calc(100dvh - 240px), calc(100vw - 460px), 780px);
+  --focus-board-max: min(calc(100dvh - 265px), calc(100vw - 460px), 780px);
   flex: 1;
   min-height: 0;
   display: grid;
@@ -14253,6 +14326,7 @@ html[data-focus-mode='true'] .analysis-workspace .board-column {
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
 }
 
 html[data-focus-mode='true'] .analysis-workspace .board-column .board-wrap {
@@ -14300,6 +14374,7 @@ html[data-focus-mode='true'] .analysis-tab-pane {
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
   padding-right: 3px;
 }
 
@@ -14338,7 +14413,7 @@ html[data-focus-mode='true'] .live-sim-toolbar {
 }
 
 html[data-focus-mode='true'] .live-sim-grid {
-  --focus-board-max: min(calc(100dvh - 245px), calc(100vw - 440px), 760px);
+  --focus-board-max: min(calc(100dvh - 265px), calc(100vw - 440px), 760px);
   flex: 1;
   min-height: 0;
   display: grid;
@@ -14358,6 +14433,7 @@ html[data-focus-mode='true'] .live-sim-board-col {
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
 }
 
 html[data-focus-mode='true'] .live-sim-board-col .board-and-eval {
@@ -14385,6 +14461,7 @@ html[data-focus-mode='true'] .live-sim-side-col {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
   padding-right: 3px;
 }
 
@@ -14450,6 +14527,7 @@ html[data-focus-mode='true'] .prep-lab-card .prep-board-col {
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
 }
 
 html[data-focus-mode='true'] .prep-lab-card .prep-panel {
@@ -14458,6 +14536,7 @@ html[data-focus-mode='true'] .prep-lab-card .prep-panel {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
 }
 
 html[data-focus-mode='true'] .prep-lab-card .board-wrap {
@@ -14513,6 +14592,7 @@ html[data-focus-mode='true'] .trainer-board-col {
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
 }
 
 html[data-focus-mode='true'] .trainer-board-col .board-wrap {
@@ -14527,6 +14607,7 @@ html[data-focus-mode='true'] .trainer-panel {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
 }
 
 /* 11" Tablet Portrait (761px - 960px): keep every panel visible & scrollable */
@@ -14621,6 +14702,11 @@ html[data-focus-mode='true'] .trainer-panel {
 
 /* Mobile / Celular (<= 760px): smooth full-page vertical scroll with full-width board */
 @media (max-width: 760px) {
+  html[data-focus-mode='true'] {
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
   .focus-mode-control.is-active {
     top: calc(env(safe-area-inset-top, 0px) + 6px);
     right: calc(env(safe-area-inset-right, 0px) + 8px);
@@ -19029,6 +19115,8 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .training-sparring-bar {
@@ -19653,6 +19741,7 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 36px;
   flex-wrap: wrap;
 }
 
@@ -19704,11 +19793,14 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
 .live-latency-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
+  min-width: 72px;
   padding: 3px 9px;
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   background: var(--surface-soft);
   border: 1px solid var(--line);
 }
@@ -19771,12 +19863,12 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
 @keyframes live-waiting-pulse {
   0%,
   100% {
-    transform: scale(1);
     opacity: 1;
+    box-shadow: 0 0 0 4px var(--accent-soft);
   }
   50% {
-    transform: scale(1.22);
-    opacity: 0.65;
+    opacity: 0.55;
+    box-shadow: 0 0 0 3px var(--accent-soft);
   }
 }
 
@@ -19829,7 +19921,7 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
 
 /* Arena — maximizes board size and laptop viewport usage in both normal and fullscreen modes */
 .live-arena {
-  --live-board-size: clamp(480px, min(calc(100dvh - 245px), calc(100vw - 440px)), 880px);
+  --live-board-size: clamp(480px, min(calc(100dvh - 255px), calc(100vw - 440px)), 880px);
   display: grid;
   grid-template-columns: minmax(0, var(--live-board-size)) minmax(380px, 1fr);
   gap: 20px;
@@ -19862,11 +19954,13 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-height: 48px;
   padding: 6px 12px;
   border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--line);
   min-width: 0;
+  contain: layout paint;
 }
 
 .live-seat-bar.is-turn {
@@ -19964,10 +20058,12 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
 
 @keyframes live-clock-pulse {
   from {
-    transform: scale(1);
+    box-shadow: inset 0 0 0 1px rgba(254, 202, 202, 0.25);
+    filter: brightness(1);
   }
   to {
-    transform: scale(1.03);
+    box-shadow: inset 0 0 0 1px rgba(254, 202, 202, 0.75);
+    filter: brightness(1.12);
   }
 }
 
@@ -19995,6 +20091,7 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 42px;
   flex-wrap: wrap;
   padding: 5px 10px;
   border-radius: 12px;
@@ -20134,7 +20231,7 @@ html[data-focus-mode='true'] .live-room__topbar {
 }
 
 html[data-focus-mode='true'] .live-arena {
-  --live-focus-board: clamp(500px, min(calc(100dvh - 196px), calc(100vw - 420px)), 940px);
+  --live-focus-board: clamp(460px, min(calc(100dvh - 208px), calc(100vw - 420px)), 940px);
   flex: 1;
   min-height: 0;
   grid-template-columns: minmax(0, var(--live-focus-board)) minmax(380px, 1fr);
@@ -20145,10 +20242,12 @@ html[data-focus-mode='true'] .live-arena {
 }
 
 html[data-focus-mode='true'] .live-seat-bar {
+  min-height: 44px;
   padding: 5px 12px;
 }
 
 html[data-focus-mode='true'] .live-controls-bar {
+  min-height: 38px;
   padding: 4px 10px;
 }
 
@@ -20168,6 +20267,8 @@ html[data-focus-mode='true'] .live-arena__side-col {
 .live-chat__messages {
   flex: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
   padding: 12px;
   display: flex;
   flex-direction: column;
@@ -20299,6 +20400,8 @@ html[data-focus-mode='true'] .live-arena__side-col {
 .live-movelist {
   flex: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
   padding: 8px;
   display: flex;
   flex-direction: column;
@@ -20342,6 +20445,8 @@ html[data-focus-mode='true'] .live-arena__side-col {
 .live-review {
   flex: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
