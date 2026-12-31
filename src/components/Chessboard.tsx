@@ -16,6 +16,12 @@ export interface BoardArrow {
   label?: string
 }
 
+interface PremoveSpec {
+  from: string
+  to: string
+  promotion?: string
+}
+
 interface ChessboardProps {
   fen: string
   lastMove?: { from: string; to: string } | null
@@ -29,6 +35,29 @@ interface ChessboardProps {
   onMove?: (from: string, to: string, promotion?: string) => void
   enableDrawing?: boolean
   hintSquare?: string | null
+  /** Optional live-play props (all backwards-compatible). */
+  playerColor?: 'w' | 'b' | null
+  allowPremove?: boolean
+  premove?: PremoveSpec | null
+  onPremoveChange?: (premove: PremoveSpec | null) => void
+  enableDrag?: boolean
+  externalSquares?: Record<string, string>
+  drawColorOverride?: string | null
+  onUserDrawChange?: (draw: { arrows: BoardArrow[]; squares: Record<string, string> }) => void
+  clearDrawSignal?: number
+}
+
+interface DragState {
+  from: string
+  pieceColor: 'w' | 'b'
+  pieceType: string
+  startX: number
+  startY: number
+  x: number
+  y: number
+  active: boolean
+  isPremove: boolean
+  hoverSquare: string | null
 }
 
 function squareToCoords(square: string, flipped: boolean): { x: number; y: number } | null {
@@ -60,7 +89,16 @@ export function Chessboard({
   interactive = false,
   onMove,
   enableDrawing = true,
-  hintSquare = null
+  hintSquare = null,
+  playerColor = null,
+  allowPremove = false,
+  premove = null,
+  onPremoveChange,
+  enableDrag = false,
+  externalSquares,
+  drawColorOverride = null,
+  onUserDrawChange,
+  clearDrawSignal = 0
 }: ChessboardProps) {
   const intl = useIntl()
   const { dir } = useLocale()
@@ -71,7 +109,17 @@ export function Chessboard({
   const [pendingPromotion, setPendingPromotion] = useState<{ from: string; to: string; color: 'w' | 'b' } | null>(null)
   const [userArrows, setUserArrows] = useState<BoardArrow[]>([])
   const [userSquares, setUserSquares] = useState<Record<string, string>>({})
+  const [dragState, setDragState] = useState<DragState | null>(null)
+  const boardRef = useRef<HTMLDivElement>(null)
   const drawStartRef = useRef<string | null>(null)
+  const leftDrawStartRef = useRef<string | null>(null)
+  const suppressClickRef = useRef(false)
+  const userArrowsRef = useRef<BoardArrow[]>([])
+  const userSquaresRef = useRef<Record<string, string>>({})
+  const lastClearSignalRef = useRef(clearDrawSignal)
+
+  userArrowsRef.current = userArrows
+  userSquaresRef.current = userSquares
 
   useEffect(() => setInternalFlipped(orientation === 'black'), [orientation])
 
@@ -80,8 +128,19 @@ export function Chessboard({
     setPendingPromotion(null)
     setUserArrows([])
     setUserSquares({})
+    setDragState(null)
     drawStartRef.current = null
+    leftDrawStartRef.current = null
   }, [fen])
+
+  useEffect(() => {
+    if (clearDrawSignal !== lastClearSignalRef.current) {
+      lastClearSignalRef.current = clearDrawSignal
+      setUserArrows([])
+      setUserSquares({})
+      onUserDrawChange?.({ arrows: [], squares: {} })
+    }
+  }, [clearDrawSignal, onUserDrawChange])
 
   useEffect(() => {
     if (!pendingPromotion) return
@@ -108,9 +167,33 @@ export function Chessboard({
 
   const board = useMemo(() => (chessInstance ? chessInstance.board() : []), [chessInstance])
 
+  const checkSquare = useMemo(() => {
+    if (!chessInstance || !chessInstance.inCheck()) return null
+    const turn = chessInstance.turn()
+    const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+    const ranks = ['8', '7', '6', '5', '4', '3', '2', '1']
+    for (let r = 0; r < 8; r += 1) {
+      for (let f = 0; f < 8; f += 1) {
+        const piece = board[r]?.[f]
+        if (piece && piece.type === 'k' && piece.color === turn) {
+          return `${files[f]}${ranks[r]}`
+        }
+      }
+    }
+    return null
+  }, [chessInstance, board])
+
+  const isMyTurn = useMemo(() => {
+    if (!chessInstance) return false
+    if (!playerColor) return interactive
+    return interactive && chessInstance.turn() === playerColor
+  }, [chessInstance, playerColor, interactive])
+
+  const canPremoveNow = Boolean(allowPremove && playerColor && chessInstance && chessInstance.turn() !== playerColor)
+
   const legalTargets = useMemo(() => {
     const map = new Map<string, { capture: boolean; promotion: boolean }>()
-    if (!interactive || !selectedSquare || !chessInstance) return map
+    if (!isMyTurn || !selectedSquare || !chessInstance) return map
     try {
       const moves = chessInstance.moves({ square: selectedSquare as Square, verbose: true })
       for (const m of moves) {
@@ -120,7 +203,111 @@ export function Chessboard({
       // Ignore invalid square lookup
     }
     return map
-  }, [interactive, selectedSquare, chessInstance])
+  }, [isMyTurn, selectedSquare, chessInstance])
+
+  const emitDrawUpdate = (nextArrows: BoardArrow[], nextSquares: Record<string, string>) => {
+    setUserArrows(nextArrows)
+    setUserSquares(nextSquares)
+    onUserDrawChange?.({ arrows: nextArrows, squares: nextSquares })
+  }
+
+  const toggleDrawSquare = (square: string, color: string) => {
+    const next = { ...userSquaresRef.current }
+    if (next[square] === color) delete next[square]
+    else next[square] = color
+    emitDrawUpdate(userArrowsRef.current, next)
+  }
+
+  const toggleDrawArrow = (from: string, to: string, color: string) => {
+    const prev = userArrowsRef.current
+    const idx = prev.findIndex((a) => a.from === from && a.to === to && a.color === color)
+    const next = idx >= 0 ? prev.filter((_, i) => i !== idx) : [...prev, { from, to, color, opacity: 0.88, width: 15 }]
+    emitDrawUpdate(next, userSquaresRef.current)
+  }
+
+  const squareFromClientPoint = (clientX: number, clientY: number): string | null => {
+    const el = boardRef.current
+    if (!el) return null
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+    const col = Math.floor(((clientX - rect.left) / rect.width) * 8)
+    const row = Math.floor(((clientY - rect.top) / rect.height) * 8)
+    if (col < 0 || col > 7 || row < 0 || row > 7) return null
+    const fileIdx = flipped ? 7 - col : col
+    const rankNum = flipped ? row + 1 : 8 - row
+    return `${String.fromCharCode(97 + fileIdx)}${rankNum}`
+  }
+
+  const tryExecuteOrPremove = (from: string, to: string): boolean => {
+    if (from === to || !chessInstance) return false
+    if (isMyTurn) {
+      let matching: Array<{ promotion?: string }> = []
+      try {
+        matching = chessInstance.moves({ square: from as Square, verbose: true }).filter((m) => m.to === to)
+      } catch {
+        matching = []
+      }
+      if (!matching.length) return false
+      if (matching.some((m) => Boolean(m.promotion))) {
+        setPendingPromotion({
+          from,
+          to,
+          color: chessInstance.turn() === 'b' ? 'b' : 'w'
+        })
+        setSelectedSquare(null)
+        return true
+      }
+      onMove?.(from, to, undefined)
+      setSelectedSquare(null)
+      return true
+    }
+    if (canPremoveNow) {
+      const piece = chessInstance.get(from as Square)
+      if (!piece || piece.color !== playerColor) return false
+      const targetRank = to[1]
+      const autoPromo =
+        piece.type === 'p' &&
+        ((playerColor === 'w' && targetRank === '8') || (playerColor === 'b' && targetRank === '1'))
+          ? 'q'
+          : undefined
+      onPremoveChange?.({ from, to, promotion: autoPromo })
+      setSelectedSquare(null)
+      return true
+    }
+    return false
+  }
+
+  useEffect(() => {
+    if (!dragState) return
+    const onPointerMove = (e: PointerEvent) => {
+      const dx = e.clientX - dragState.startX
+      const dy = e.clientY - dragState.startY
+      const active = dragState.active || Math.hypot(dx, dy) > 5
+      const hoverSquare = active ? squareFromClientPoint(e.clientX, e.clientY) : null
+      setDragState((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY, active, hoverSquare } : null))
+    }
+    const onPointerUp = (e: PointerEvent) => {
+      const current = dragState
+      setDragState(null)
+      if (!current.active) return
+      suppressClickRef.current = true
+      window.setTimeout(() => {
+        suppressClickRef.current = false
+      }, 40)
+      const targetSq = squareFromClientPoint(e.clientX, e.clientY)
+      if (targetSq && targetSq !== current.from) {
+        tryExecuteOrPremove(current.from, targetSq)
+      }
+    }
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerUp)
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerUp)
+    }
+  })
 
   const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
   const ranks = ['8', '7', '6', '5', '4', '3', '2', '1']
@@ -128,11 +315,34 @@ export function Chessboard({
   const displayRanks = flipped ? [...ranks].reverse() : ranks
 
   const handleSquareClick = (square: string, piece: { color: string; type: string } | null | undefined) => {
-    if (!interactive) {
+    if (suppressClickRef.current) return
+    if (drawColorOverride) return
+
+    if (!isMyTurn && !canPremoveNow) {
       if (enableDrawing && (userArrows.length || Object.keys(userSquares).length)) {
-        setUserArrows([])
-        setUserSquares({})
+        emitDrawUpdate([], {})
       }
+      return
+    }
+
+    if (canPremoveNow && !isMyTurn) {
+      if (selectedSquare && selectedSquare !== square) {
+        const executed = tryExecuteOrPremove(selectedSquare, square)
+        if (executed) return
+      }
+      if (premove && !selectedSquare) {
+        onPremoveChange?.(null)
+      }
+      if (selectedSquare === square) {
+        setSelectedSquare(null)
+        return
+      }
+      if (piece && piece.color === playerColor) {
+        setSelectedSquare(square)
+        return
+      }
+      setSelectedSquare(null)
+      onPremoveChange?.(null)
       return
     }
 
@@ -158,19 +368,61 @@ export function Chessboard({
     }
 
     if (piece && chessInstance && piece.color === chessInstance.turn()) {
-      setSelectedSquare(square)
-      return
+      if (!playerColor || piece.color === playerColor) {
+        setSelectedSquare(square)
+        return
+      }
     }
 
     setSelectedSquare(null)
     if (enableDrawing && (userArrows.length || Object.keys(userSquares).length)) {
-      setUserArrows([])
-      setUserSquares({})
+      emitDrawUpdate([], {})
+    }
+  }
+
+  const handleSquarePointerDown = (
+    e: React.PointerEvent,
+    square: string,
+    piece: { color: 'w' | 'b'; type: string } | null | undefined
+  ) => {
+    if (e.button === 0 && drawColorOverride && enableDrawing) {
+      leftDrawStartRef.current = square
+      return
+    }
+    if (e.button !== 0 || !enableDrag || !piece || !chessInstance) return
+    if (drawColorOverride) return
+    const canDragOwnMove =
+      isMyTurn && piece.color === chessInstance.turn() && (!playerColor || piece.color === playerColor)
+    const canDragPremove = canPremoveNow && piece.color === playerColor
+    if (!canDragOwnMove && !canDragPremove) return
+    setSelectedSquare(square)
+    setDragState({
+      from: square,
+      pieceColor: piece.color,
+      pieceType: piece.type,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      active: false,
+      isPremove: canDragPremove && !canDragOwnMove,
+      hoverSquare: null
+    })
+  }
+
+  const handleSquarePointerUp = (e: React.PointerEvent, square: string) => {
+    if (e.button === 0 && drawColorOverride && enableDrawing && leftDrawStartRef.current) {
+      const start = leftDrawStartRef.current
+      leftDrawStartRef.current = null
+      if (start === square) toggleDrawSquare(square, drawColorOverride)
+      else toggleDrawArrow(start, square, drawColorOverride)
     }
   }
 
   const handleSquareMouseDown = (e: React.MouseEvent, square: string) => {
-    if (!enableDrawing || e.button !== 2) return
+    if (e.button !== 2) return
+    if (premove) onPremoveChange?.(null)
+    if (!enableDrawing) return
     drawStartRef.current = square
   }
 
@@ -180,22 +432,12 @@ export function Chessboard({
     drawStartRef.current = null
     if (!start) return
 
-    const color = drawColorFromModifiers(e)
+    const color = drawColorOverride ?? drawColorFromModifiers(e)
     if (start === square) {
-      setUserSquares((prev) => {
-        const next = { ...prev }
-        if (next[square] === color) delete next[square]
-        else next[square] = color
-        return next
-      })
+      toggleDrawSquare(square, color)
       return
     }
-
-    setUserArrows((prev) => {
-      const idx = prev.findIndex((a) => a.from === start && a.to === square && a.color === color)
-      if (idx >= 0) return prev.filter((_, i) => i !== idx)
-      return [...prev, { from: start, to: square, color, opacity: 0.88, width: 15 }]
-    })
+    toggleDrawArrow(start, square, color)
   }
 
   const mergedArrows = useMemo(() => {
@@ -203,15 +445,25 @@ export function Chessboard({
     return base.length || userArrows.length ? [...base, ...userArrows] : []
   }, [arrows, userArrows])
 
+  const mergedSquares = useMemo(() => {
+    if (!externalSquares && !Object.keys(userSquares).length) return {}
+    return { ...(externalSquares ?? {}), ...userSquares }
+  }, [externalSquares, userSquares])
+
   return (
     <div className={cx('board-wrap', dir === 'rtl' && 'board-wrap--rtl')}>
       <div
-        className={cx('chessboard', interactive && 'is-interactive')}
+        ref={boardRef}
+        className={cx(
+          'chessboard',
+          (interactive || canPremoveNow) && !drawColorOverride && 'is-interactive',
+          drawColorOverride && 'is-draw-mode'
+        )}
         role="img"
         aria-label={intl.formatMessage({ id: 'analysis.evaluation' })}
         dir="ltr"
         onContextMenu={(e) => {
-          if (enableDrawing) e.preventDefault()
+          if (enableDrawing || allowPremove) e.preventDefault()
         }}
       >
         {displayRanks.map((rank, displayRankIndex) => {
@@ -222,7 +474,9 @@ export function Chessboard({
             const square = `${file}${rank}`
             const isLight = (actualFileIndex + actualRankIndex) % 2 === 0
             const legal = legalTargets.get(square)
-            const userMarkColor = userSquares[square]
+            const userMarkColor = mergedSquares[square]
+            const isDraggingSource = Boolean(dragState?.active && dragState.from === square)
+            const isDragTarget = Boolean(dragState?.active && dragState.hoverSquare === square)
             return (
               <div
                 key={square}
@@ -234,10 +488,16 @@ export function Chessboard({
                   bestMove?.from === square && 'is-best-from',
                   bestMove?.to === square && 'is-best-to',
                   selectedSquare === square && 'is-selected',
-                  hintSquare === square && 'is-hint'
+                  hintSquare === square && 'is-hint',
+                  checkSquare === square && 'is-check',
+                  premove?.from === square && 'is-premove-from',
+                  premove?.to === square && 'is-premove-to',
+                  isDragTarget && 'is-drag-target'
                 )}
                 data-square={square}
                 onClick={() => handleSquareClick(square, piece)}
+                onPointerDown={(e) => handleSquarePointerDown(e, square, piece)}
+                onPointerUp={(e) => handleSquarePointerUp(e, square)}
                 onMouseDown={(e) => handleSquareMouseDown(e, square)}
                 onMouseUp={(e) => handleSquareMouseUp(e, square)}
               >
@@ -248,7 +508,7 @@ export function Chessboard({
                 {displayFileIndex === 0 ? <span className="coord coord--rank">{rank}</span> : null}
                 {piece ? (
                   <img
-                    className="piece"
+                    className={cx('piece', isDraggingSource && 'is-dragging-origin')}
                     src={asset(`pieces/${piece.color}${piece.type.toUpperCase()}.svg`)}
                     alt=""
                     draggable={false}
@@ -362,6 +622,18 @@ export function Chessboard({
           </div>
         ) : null}
       </div>
+      {dragState?.active ? (
+        <img
+          className="drag-ghost-piece"
+          src={asset(`pieces/${dragState.pieceColor}${dragState.pieceType.toUpperCase()}.svg`)}
+          alt=""
+          draggable={false}
+          style={{
+            left: `${dragState.x}px`,
+            top: `${dragState.y}px`
+          }}
+        />
+      ) : null}
       {showFlipButton ? (
         <button
           type="button"

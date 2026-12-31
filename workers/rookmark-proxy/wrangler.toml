@@ -22,3 +22,13 @@ simple = { limit = 120, period = 60 }
 binding = "FIDE_DB"
 database_name = "rookmark-fide"
 database_id = "78ad75ef-9d7f-467d-a57b-4b528d963075"
+
+# Ephemeral real-time chess rooms (WebSocket Hibernation API + auto-expire alarm).
+# Uses SQLite-backed Durable Objects so it runs on Cloudflare Workers Free Plan.
+[[durable_objects.bindings]]
+name = "LIVE_ROOMS"
+class_name = "LiveRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LiveRoom"]

@@ -12,6 +12,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  Swords,
   Target,
   Upload,
   Users,
@@ -40,6 +41,7 @@ const PRIMARY_NAV: Array<{
   { section: 'tournaments', to: '/tournaments', labelId: 'nav.tournaments', icon: BookOpen },
   { section: 'players', to: '/following', labelId: 'nav.following', icon: Users },
   { section: 'training', to: '/training', labelEs: 'Entrenar', labelEn: 'Train', icon: Target },
+  { section: 'play', to: '/play', labelId: 'nav.play', icon: Swords },
   { section: 'analysis', to: '/analysis', labelId: 'nav.analysis', icon: BarChart3 }
 ]
 

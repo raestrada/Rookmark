@@ -4,7 +4,8 @@ export interface HistoryEntry {
   search: string
 }
 
-export type NavSection = 'home' | 'tournaments' | 'players' | 'training' | 'analysis' | 'assistant' | 'settings'
+export type NavSection =
+  'home' | 'tournaments' | 'players' | 'training' | 'analysis' | 'play' | 'assistant' | 'settings'
 
 const MAX_HISTORY_ENTRIES = 40
 
@@ -14,6 +15,7 @@ export function getNavSection(pathname: string): NavSection {
   if (pathname === '/following' || pathname.startsWith('/following/') || pathname === '/clubs') return 'players'
   if (pathname === '/training' || pathname === '/exercises') return 'training'
   if (pathname === '/analysis') return 'analysis'
+  if (pathname === '/play' || pathname.startsWith('/play/')) return 'play'
   if (pathname === '/assistant') return 'assistant'
   if (pathname === '/settings') return 'settings'
   return 'home'
@@ -66,6 +68,7 @@ export function getRouteBackLabel(pathname: string, search: string, isEs: boolea
     if (params.has('game')) return isEs ? 'Partida anterior' : 'Previous game'
     return isEs ? 'Biblioteca' : 'Library'
   }
+  if (pathname === '/play' || pathname.startsWith('/play/')) return isEs ? 'En línea' : 'Online'
   if (pathname === '/assistant') return isEs ? 'Asistente' : 'Assistant'
   if (pathname === '/settings') return isEs ? 'Ajustes' : 'Settings'
   return isEs ? 'Inicio' : 'Home'

@@ -10,6 +10,7 @@ import {
   Heart,
   Images,
   Sparkles,
+  Swords,
   Upload,
   Users
 } from 'lucide-react'
@@ -138,6 +139,10 @@ export function DashboardPage() {
                 <BarChart3 size={17} />
                 {intl.formatMessage({ id: 'home.analyzeGame' })}
               </button>
+              <button className="button button--outline" onClick={() => navigate('/play')}>
+                <Swords size={17} />
+                {intl.formatMessage({ id: 'home.playOnline' })}
+              </button>
               <button
                 type="button"
                 className={`button ${showShowcase ? 'button--primary' : 'button--ghost'}`}
@@ -175,6 +180,10 @@ export function DashboardPage() {
               <button type="button" className="button button--outline" onClick={() => navigate('/analysis')}>
                 <BarChart3 size={17} />
                 {intl.formatMessage({ id: 'home.analyzeGame' })}
+              </button>
+              <button type="button" className="button button--outline" onClick={() => navigate('/play')}>
+                <Swords size={17} />
+                {intl.formatMessage({ id: 'home.playOnline' })}
               </button>
               <button type="button" className="button button--ghost" onClick={seed} disabled={seeding}>
                 <Sparkles size={17} />

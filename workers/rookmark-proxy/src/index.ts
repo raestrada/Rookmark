@@ -17,6 +17,10 @@
  *   GET  /proxy?url=https://s2.chess-results.com/...  (allow-listed hosts)
  */
 
+import { LiveRoom, type DurableObjectNamespace } from './liveRoom'
+
+export { LiveRoom }
+
 const ALLOWED_HOSTS = new Set([
   'chess-results.com',
   'www.chess-results.com',
@@ -776,6 +780,24 @@ async function handleFidePlayers(request: Request, db?: D1Database): Promise<Res
 interface Env {
   RATE_LIMITER?: RateLimiter
   FIDE_DB?: D1Database
+  LIVE_ROOMS?: DurableObjectNamespace
+}
+
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+function generateRoomCode(): string {
+  const bytes = new Uint8Array(8)
+  crypto.getRandomValues(bytes)
+  let out = ''
+  for (let i = 0; i < 8; i += 1) {
+    out += ROOM_CODE_ALPHABET[bytes[i] % ROOM_CODE_ALPHABET.length]
+  }
+  return out
+}
+
+function normalizeRoomCode(raw: string): string | null {
+  const code = raw.toUpperCase().replace(/[^A-Z2-9]/g, '')
+  return /^[A-Z2-9]{8,12}$/.test(code) ? code : null
 }
 
 /**
@@ -828,12 +850,15 @@ export default {
     if (path !== '/' && path !== '/health') {
       const bucket = path.startsWith('/fide')
         ? 'fide'
-        : path === '/proxy' || path.startsWith('/chess-results')
-          ? 'proxy'
-          : 'general'
+        : path.startsWith('/live')
+          ? 'live'
+          : path === '/proxy' || path.startsWith('/chess-results')
+            ? 'proxy'
+            : 'general'
       const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown'
       const key = `${bucket}:${ip}`
 
+      // Skip HTTP burst limiting on WebSocket upgrades only? No, keep it strict to block spam.
       if (isBurstLimited(key)) return rateLimited(10)
 
       if (env.RATE_LIMITER) {
@@ -844,7 +869,45 @@ export default {
 
     try {
       if (path === '/' || path === '/health') {
-        return json({ ok: true, service: 'rookmark-proxy', version: 1 })
+        return json({ ok: true, service: 'rookmark-proxy', version: 2 })
+      }
+      if (path === '/live/rooms' && request.method === 'POST') {
+        if (!env.LIVE_ROOMS) return json({ error: 'live-rooms-unavailable' }, 503)
+        let body: Record<string, unknown>
+        try {
+          body = (await request.json()) as Record<string, unknown>
+        } catch {
+          return json({ error: 'invalid-json' }, 400)
+        }
+        const roomCode = generateRoomCode()
+        const stub = env.LIVE_ROOMS.get(env.LIVE_ROOMS.idFromName(roomCode))
+        const res = await stub.fetch('https://live.internal/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...body, roomCode })
+        })
+        return withCors(res)
+      }
+      const liveWsMatch = path.match(/^\/live\/rooms\/([A-Za-z0-9]{8,12})\/ws$/)
+      if (liveWsMatch) {
+        if (!env.LIVE_ROOMS) return json({ error: 'live-rooms-unavailable' }, 503)
+        const roomCode = normalizeRoomCode(liveWsMatch[1])
+        if (!roomCode) return json({ error: 'invalid-room-code' }, 400)
+        const stub = env.LIVE_ROOMS.get(env.LIVE_ROOMS.idFromName(roomCode))
+        const target = new URL(`https://live.internal/ws${url.search}`)
+        return stub.fetch(target.toString(), {
+          method: 'GET',
+          headers: request.headers
+        })
+      }
+      const liveInfoMatch = path.match(/^\/live\/rooms\/([A-Za-z0-9]{8,12})$/)
+      if (liveInfoMatch && request.method === 'GET') {
+        if (!env.LIVE_ROOMS) return json({ error: 'live-rooms-unavailable' }, 503)
+        const roomCode = normalizeRoomCode(liveInfoMatch[1])
+        if (!roomCode) return json({ error: 'invalid-room-code' }, 400)
+        const stub = env.LIVE_ROOMS.get(env.LIVE_ROOMS.idFromName(roomCode))
+        const res = await stub.fetch(`https://live.internal/info?code=${encodeURIComponent(roomCode)}`)
+        return withCors(res)
       }
       if (path === '/fide/search') {
         return await handleFideSearch(request, url)

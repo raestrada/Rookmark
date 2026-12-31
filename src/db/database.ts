@@ -13,6 +13,9 @@ import type {
   GameAnalysisSummary,
   GameTimeControl,
   FollowedPlayer,
+  OnlineChatMessage,
+  OnlineSessionRecord,
+  OnlineSessionWithMeta,
   ParsedGame,
   ParsedPairing,
   ParsedPlayer,
@@ -28,6 +31,7 @@ import type {
   PlayerFilters,
   PlayerInfoFilter,
   PlayerPairingHistory,
+  SaveOnlineSessionInput,
   Tournament,
   TournamentPairing,
   TournamentPlayer,
@@ -600,6 +604,29 @@ CREATE TABLE IF NOT EXISTS saved_filters (
   payload TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS online_sessions (
+  id TEXT PRIMARY KEY,
+  game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  room_code TEXT NOT NULL,
+  game_number INTEGER NOT NULL DEFAULT 1,
+  played_at TEXT NOT NULL,
+  white_name TEXT NOT NULL,
+  black_name TEXT NOT NULL,
+  white_player_id TEXT REFERENCES players(id) ON DELETE SET NULL,
+  black_player_id TEXT REFERENCES players(id) ON DELETE SET NULL,
+  my_color TEXT,
+  result TEXT NOT NULL,
+  termination TEXT,
+  time_control_label TEXT NOT NULL,
+  unlimited INTEGER NOT NULL DEFAULT 0,
+  initial_fen TEXT,
+  chat_json TEXT NOT NULL DEFAULT '[]',
+  notes TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_online_sessions_played ON online_sessions(played_at DESC);
+CREATE INDEX IF NOT EXISTS idx_online_sessions_game ON online_sessions(game_id);
+CREATE INDEX IF NOT EXISTS idx_online_sessions_players ON online_sessions(white_player_id, black_player_id);
 `
 
 let idbPromise: Promise<IDBDatabase> | null = null
@@ -975,6 +1002,33 @@ export class RookmarkDatabase {
        )`
     )
     db.run(`CREATE INDEX IF NOT EXISTS idx_player_fide_aliases_player ON player_fide_aliases(player_id)`)
+    db.run(
+      `CREATE TABLE IF NOT EXISTS online_sessions (
+         id TEXT PRIMARY KEY,
+         game_id TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+         room_code TEXT NOT NULL,
+         game_number INTEGER NOT NULL DEFAULT 1,
+         played_at TEXT NOT NULL,
+         white_name TEXT NOT NULL,
+         black_name TEXT NOT NULL,
+         white_player_id TEXT REFERENCES players(id) ON DELETE SET NULL,
+         black_player_id TEXT REFERENCES players(id) ON DELETE SET NULL,
+         my_color TEXT,
+         result TEXT NOT NULL,
+         termination TEXT,
+         time_control_label TEXT NOT NULL,
+         unlimited INTEGER NOT NULL DEFAULT 0,
+         initial_fen TEXT,
+         chat_json TEXT NOT NULL DEFAULT '[]',
+         notes TEXT NOT NULL DEFAULT '',
+         updated_at TEXT NOT NULL
+       )`
+    )
+    db.run(`CREATE INDEX IF NOT EXISTS idx_online_sessions_played ON online_sessions(played_at DESC)`)
+    db.run(`CREATE INDEX IF NOT EXISTS idx_online_sessions_game ON online_sessions(game_id)`)
+    db.run(
+      `CREATE INDEX IF NOT EXISTS idx_online_sessions_players ON online_sessions(white_player_id, black_player_id)`
+    )
   }
 
   static open(onProgress?: (progress: { percent: number; label: string }) => void): Promise<RookmarkDatabase> {
@@ -2523,6 +2577,14 @@ export class RookmarkDatabase {
             }
             this.db.run(`DELETE FROM settings WHERE key = ?`, [`ai_coach_thread:${duplicate.id}`])
           }
+          this.db.run(`UPDATE online_sessions SET white_player_id = ? WHERE white_player_id = ?`, [
+            keeper.id,
+            duplicate.id
+          ])
+          this.db.run(`UPDATE online_sessions SET black_player_id = ? WHERE black_player_id = ?`, [
+            keeper.id,
+            duplicate.id
+          ])
           this.db.run(`DELETE FROM players WHERE id = ?`, [duplicate.id])
           playersRemoved += 1
         }
@@ -4055,6 +4117,7 @@ export class RookmarkDatabase {
   async deleteGame(id: string): Promise<void> {
     this.db.run(`BEGIN TRANSACTION`)
     try {
+      this.db.run(`DELETE FROM online_sessions WHERE game_id = ?`, [id])
       this.db.run(`DELETE FROM game_analyses WHERE game_id = ?`, [id])
       this.db.run(`DELETE FROM game_player_links WHERE game_id = ?`, [id])
       this.db.run(`DELETE FROM games WHERE id = ?`, [id])
@@ -5295,7 +5358,14 @@ export class RookmarkDatabase {
   async removeTournament(id: string): Promise<void> {
     this.db.run(`DELETE FROM tournament_pairings WHERE tournament_id = ?`, [id])
     this.db.run(`DELETE FROM tournaments WHERE id = ?`, [id])
-    this.db.run(`DELETE FROM players WHERE id NOT IN (SELECT DISTINCT player_id FROM tournament_players)`)
+    this.db.run(
+      `DELETE FROM players
+       WHERE id NOT IN (SELECT DISTINCT player_id FROM tournament_players)
+         AND id NOT IN (SELECT DISTINCT player_id FROM game_player_links)
+         AND id NOT IN (SELECT DISTINCT player_id FROM follows)
+         AND id NOT IN (SELECT DISTINCT white_player_id FROM online_sessions WHERE white_player_id IS NOT NULL)
+         AND id NOT IN (SELECT DISTINCT black_player_id FROM online_sessions WHERE black_player_id IS NOT NULL)`
+    )
     this.db.run(`DELETE FROM player_fide_aliases WHERE player_id NOT IN (SELECT id FROM players)`)
     this.db.run(`DELETE FROM player_clubs WHERE player_id NOT IN (SELECT id FROM players)`)
     this.db.run(`DELETE FROM settings WHERE key IN (?, ?, ?)`, [
@@ -5308,7 +5378,7 @@ export class RookmarkDatabase {
 
   async clearAllData(): Promise<void> {
     this.db.exec(
-      `DELETE FROM game_player_links; DELETE FROM player_fide_aliases; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_pairings; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM player_clubs; DELETE FROM players; DELETE FROM saved_filters;`
+      `DELETE FROM online_sessions; DELETE FROM game_player_links; DELETE FROM player_fide_aliases; DELETE FROM game_analyses; DELETE FROM follows; DELETE FROM games; DELETE FROM tournament_pairings; DELETE FROM tournament_snapshots; DELETE FROM tournament_players; DELETE FROM tournaments; DELETE FROM player_clubs; DELETE FROM players; DELETE FROM saved_filters;`
     )
     this.db.exec(
       `DELETE FROM settings WHERE key IN ('primary_favorite_player_id', 'ai_sql_assistant_sessions') OR key LIKE 'player_fide:%' OR key LIKE 'ai_coach_thread:%' OR key LIKE 'ai_compare_thread:%' OR key LIKE 'ai_prep_thread:%' OR key LIKE 'ai_match_prep:%' OR key LIKE 'ai_game_commentary:%' OR key LIKE 'tournament_r1_pairing:%' OR key LIKE 'tournament_prediction:%' OR key LIKE 'tournament_scenario:%' OR key LIKE 'ai_tournament_prediction:%';`
@@ -6151,6 +6221,452 @@ export class RookmarkDatabase {
     }
     await writeStoredDatabase(bytes)
     window.location.reload()
+  }
+
+  private mapOnlineSessionRow(row: {
+    id: string
+    game_id: string
+    room_code: string
+    game_number: number
+    played_at: string
+    white_name: string
+    black_name: string
+    white_player_id: string | null
+    black_player_id: string | null
+    my_color: string | null
+    result: string
+    termination: string | null
+    time_control_label: string
+    unlimited: number
+    initial_fen: string | null
+    chat_json: string
+    notes: string
+    updated_at: string
+  }): OnlineSessionRecord {
+    let chat: OnlineChatMessage[] = []
+    try {
+      const parsed = JSON.parse(row.chat_json)
+      if (Array.isArray(parsed)) chat = parsed as OnlineChatMessage[]
+    } catch {
+      chat = []
+    }
+    return {
+      id: row.id,
+      gameId: row.game_id,
+      roomCode: row.room_code,
+      gameNumber: row.game_number,
+      playedAt: row.played_at,
+      whiteName: row.white_name,
+      blackName: row.black_name,
+      whitePlayerId: row.white_player_id,
+      blackPlayerId: row.black_player_id,
+      myColor: row.my_color === 'w' || row.my_color === 'b' ? row.my_color : null,
+      result: row.result,
+      termination: row.termination,
+      timeControlLabel: row.time_control_label,
+      unlimited: row.unlimited === 1,
+      initialFen: row.initial_fen,
+      chat,
+      notes: row.notes ?? '',
+      updatedAt: row.updated_at
+    }
+  }
+
+  /**
+   * Finds an existing player in the local SQLite directory by normalized name
+   * or creates a lightweight player entry so coaches can organize online games
+   * even for students not yet imported from a tournament.
+   */
+  async ensureLocalPlayer(input: {
+    name: string
+    federation?: string | null
+    club?: string | null
+    follow?: boolean
+  }): Promise<Player> {
+    const clean = input.name.replace(/\s+/g, ' ').trim()
+    if (!clean) throw new Error('Player name is required')
+    const norm = normalizeName(clean)
+    const existing = this.one<PlayerBaseRow>(
+      `SELECT id, fide_id, name, normalized_name, federation, title, sex, birth_year, club
+       FROM players WHERE normalized_name = ? LIMIT 1`,
+      [norm]
+    )
+    if (existing) {
+      if (input.follow) {
+        this.db.run(`INSERT OR IGNORE INTO follows(player_id, note, created_at) VALUES (?, ?, ?)`, [
+          existing.id,
+          null,
+          new Date().toISOString()
+        ])
+        await this.persist()
+      }
+      return {
+        id: existing.id,
+        fideId: existing.fide_id,
+        name: existing.name,
+        normalizedName: existing.normalized_name,
+        federation: existing.federation,
+        title: existing.title,
+        sex: existing.sex,
+        birthYear: existing.birth_year,
+        club: existing.club
+      }
+    }
+    const id = `local-${hashString(`${norm}:${Date.now()}`)}`
+    const federation = input.federation?.trim().toUpperCase() || null
+    const club = input.club?.trim() || null
+    this.db.run(
+      `INSERT INTO players(id, fide_id, name, normalized_name, federation, title, sex, birth_year, club)
+       VALUES (?, NULL, ?, ?, ?, NULL, NULL, NULL, ?)`,
+      [id, clean, norm, federation, club]
+    )
+    if (input.follow) {
+      this.db.run(`INSERT OR IGNORE INTO follows(player_id, note, created_at) VALUES (?, ?, ?)`, [
+        id,
+        null,
+        new Date().toISOString()
+      ])
+    }
+    await this.persist()
+    return {
+      id,
+      fideId: null,
+      name: clean,
+      normalizedName: norm,
+      federation,
+      title: null,
+      sex: null,
+      birthYear: null,
+      club
+    }
+  }
+
+  async saveOnlineSession(input: SaveOnlineSessionInput): Promise<OnlineSessionRecord> {
+    const id = input.id ?? `online-${input.roomCode.toUpperCase()}-g${input.gameNumber}`
+    const now = new Date().toISOString()
+    const chatJson = JSON.stringify(input.chat ?? [])
+    const existing = this.one<{
+      id: string
+      notes: string
+      white_player_id: string | null
+      black_player_id: string | null
+    }>(`SELECT id, notes, white_player_id, black_player_id FROM online_sessions WHERE id = ? OR game_id = ? LIMIT 1`, [
+      id,
+      input.gameId
+    ])
+    const targetId = existing?.id ?? id
+    const whitePlayerId = input.whitePlayerId !== undefined ? input.whitePlayerId : (existing?.white_player_id ?? null)
+    const blackPlayerId = input.blackPlayerId !== undefined ? input.blackPlayerId : (existing?.black_player_id ?? null)
+    const notes = input.notes !== undefined ? input.notes : (existing?.notes ?? '')
+
+    this.db.run(
+      `INSERT INTO online_sessions(
+         id, game_id, room_code, game_number, played_at, white_name, black_name,
+         white_player_id, black_player_id, my_color, result, termination,
+         time_control_label, unlimited, initial_fen, chat_json, notes, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         game_id = excluded.game_id,
+         result = excluded.result,
+         termination = excluded.termination,
+         white_player_id = excluded.white_player_id,
+         black_player_id = excluded.black_player_id,
+         chat_json = excluded.chat_json,
+         notes = excluded.notes,
+         updated_at = excluded.updated_at`,
+      [
+        targetId,
+        input.gameId,
+        input.roomCode.toUpperCase(),
+        input.gameNumber,
+        input.playedAt,
+        input.whiteName,
+        input.blackName,
+        whitePlayerId,
+        blackPlayerId,
+        input.myColor ?? null,
+        input.result,
+        input.termination ?? null,
+        input.timeControlLabel,
+        input.unlimited ? 1 : 0,
+        input.initialFen ?? null,
+        chatJson,
+        notes,
+        now
+      ]
+    )
+
+    if (whitePlayerId) {
+      this.db.run(`INSERT OR IGNORE INTO game_player_links(game_id, player_id, created_at) VALUES (?, ?, ?)`, [
+        input.gameId,
+        whitePlayerId,
+        now
+      ])
+    }
+    if (blackPlayerId) {
+      this.db.run(`INSERT OR IGNORE INTO game_player_links(game_id, player_id, created_at) VALUES (?, ?, ?)`, [
+        input.gameId,
+        blackPlayerId,
+        now
+      ])
+    }
+    await this.persist()
+
+    return {
+      id: targetId,
+      gameId: input.gameId,
+      roomCode: input.roomCode.toUpperCase(),
+      gameNumber: input.gameNumber,
+      playedAt: input.playedAt,
+      whiteName: input.whiteName,
+      blackName: input.blackName,
+      whitePlayerId,
+      blackPlayerId,
+      myColor: input.myColor ?? null,
+      result: input.result,
+      termination: input.termination ?? null,
+      timeControlLabel: input.timeControlLabel,
+      unlimited: input.unlimited,
+      initialFen: input.initialFen ?? null,
+      chat: input.chat ?? [],
+      notes,
+      updatedAt: now
+    }
+  }
+
+  async updateOnlineSessionChat(sessionId: string, chat: OnlineChatMessage[]): Promise<void> {
+    this.db.run(`UPDATE online_sessions SET chat_json = ?, updated_at = ? WHERE id = ?`, [
+      JSON.stringify(chat),
+      new Date().toISOString(),
+      sessionId
+    ])
+    await this.persist()
+  }
+
+  async updateOnlineSessionNotes(sessionId: string, notes: string): Promise<void> {
+    this.db.run(`UPDATE online_sessions SET notes = ?, updated_at = ? WHERE id = ?`, [
+      notes,
+      new Date().toISOString(),
+      sessionId
+    ])
+    await this.persist()
+  }
+
+  async updateOnlineSessionPlayers(
+    sessionId: string,
+    players: { whitePlayerId: string | null; blackPlayerId: string | null }
+  ): Promise<void> {
+    const existing = this.one<{ game_id: string; white_player_id: string | null; black_player_id: string | null }>(
+      `SELECT game_id, white_player_id, black_player_id FROM online_sessions WHERE id = ?`,
+      [sessionId]
+    )
+    if (!existing) return
+    const now = new Date().toISOString()
+    this.db.run(`UPDATE online_sessions SET white_player_id = ?, black_player_id = ?, updated_at = ? WHERE id = ?`, [
+      players.whitePlayerId,
+      players.blackPlayerId,
+      now,
+      sessionId
+    ])
+    if (existing.white_player_id && existing.white_player_id !== players.whitePlayerId) {
+      this.db.run(`DELETE FROM game_player_links WHERE game_id = ? AND player_id = ?`, [
+        existing.game_id,
+        existing.white_player_id
+      ])
+    }
+    if (existing.black_player_id && existing.black_player_id !== players.blackPlayerId) {
+      this.db.run(`DELETE FROM game_player_links WHERE game_id = ? AND player_id = ?`, [
+        existing.game_id,
+        existing.black_player_id
+      ])
+    }
+    if (players.whitePlayerId) {
+      this.db.run(`INSERT OR IGNORE INTO game_player_links(game_id, player_id, created_at) VALUES (?, ?, ?)`, [
+        existing.game_id,
+        players.whitePlayerId,
+        now
+      ])
+    }
+    if (players.blackPlayerId) {
+      this.db.run(`INSERT OR IGNORE INTO game_player_links(game_id, player_id, created_at) VALUES (?, ?, ?)`, [
+        existing.game_id,
+        players.blackPlayerId,
+        now
+      ])
+    }
+    await this.persist()
+  }
+
+  private hydrateOnlineSessions(
+    rows: Array<{
+      id: string
+      game_id: string
+      room_code: string
+      game_number: number
+      played_at: string
+      white_name: string
+      black_name: string
+      white_player_id: string | null
+      black_player_id: string | null
+      my_color: string | null
+      result: string
+      termination: string | null
+      time_control_label: string
+      unlimited: number
+      initial_fen: string | null
+      chat_json: string
+      notes: string
+      updated_at: string
+      pgn: string
+      time_control: string
+    }>
+  ): OnlineSessionWithMeta[] {
+    if (!rows.length) return []
+    const gameIds = rows.map((r) => r.game_id)
+    const summaries = this.getGameAnalysisSummaries(gameIds)
+
+    const playerIds = new Set<string>()
+    for (const r of rows) {
+      if (r.white_player_id) playerIds.add(r.white_player_id)
+      if (r.black_player_id) playerIds.add(r.black_player_id)
+    }
+    const playersById = new Map<string, Player>()
+    if (playerIds.size > 0) {
+      const idsArr = [...playerIds]
+      const placeholders = idsArr.map(() => '?').join(',')
+      const playerRows = this.query<PlayerBaseRow>(
+        `SELECT id, fide_id, name, normalized_name, federation, title, sex, birth_year, club
+         FROM players WHERE id IN (${placeholders})`,
+        idsArr
+      )
+      for (const p of playerRows) {
+        playersById.set(p.id, {
+          id: p.id,
+          fideId: p.fide_id,
+          name: p.name,
+          normalizedName: p.normalized_name,
+          federation: p.federation,
+          title: p.title,
+          sex: p.sex,
+          birthYear: p.birth_year,
+          club: p.club
+        })
+      }
+    }
+
+    return rows.map((row) => {
+      const base = this.mapOnlineSessionRow(row)
+      const summary = summaries.get(row.game_id) ?? null
+      return {
+        ...base,
+        pgn: row.pgn,
+        timeControl:
+          row.time_control === 'blitz' || row.time_control === 'rapid' || row.time_control === 'standard'
+            ? row.time_control
+            : 'standard',
+        openingEco: summary?.openingEco ?? null,
+        openingName: summary?.openingName ?? null,
+        analysis: summary,
+        whitePlayer: base.whitePlayerId ? (playersById.get(base.whitePlayerId) ?? null) : null,
+        blackPlayer: base.blackPlayerId ? (playersById.get(base.blackPlayerId) ?? null) : null
+      }
+    })
+  }
+
+  listOnlineSessions(options?: { playerId?: string; query?: string; limit?: number }): OnlineSessionWithMeta[] {
+    const limit = Math.max(1, Math.min(500, options?.limit ?? 200))
+    const params: SqlValue[] = []
+    const clauses: string[] = []
+    if (options?.playerId) {
+      clauses.push(`(s.white_player_id = ? OR s.black_player_id = ?)`)
+      params.push(options.playerId, options.playerId)
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
+    params.push(limit)
+    const rows = this.query<{
+      id: string
+      game_id: string
+      room_code: string
+      game_number: number
+      played_at: string
+      white_name: string
+      black_name: string
+      white_player_id: string | null
+      black_player_id: string | null
+      my_color: string | null
+      result: string
+      termination: string | null
+      time_control_label: string
+      unlimited: number
+      initial_fen: string | null
+      chat_json: string
+      notes: string
+      updated_at: string
+      pgn: string
+      time_control: string
+    }>(
+      `SELECT s.*, g.pgn, g.time_control
+       FROM online_sessions s
+       JOIN games g ON g.id = s.game_id
+       ${where}
+       ORDER BY s.played_at DESC
+       LIMIT ?`,
+      params
+    )
+    const hydrated = this.hydrateOnlineSessions(rows)
+    const q = normalizeName(options?.query ?? '')
+    if (!q) return hydrated
+    const tokens = q.split(/\s+/).filter(Boolean)
+    return hydrated.filter((item) => {
+      const hay = normalizeName(
+        `${item.whiteName} ${item.blackName} ${item.whitePlayer?.name ?? ''} ${item.blackPlayer?.name ?? ''} ${item.openingEco ?? ''} ${item.openingName ?? ''} ${item.notes} ${item.roomCode}`
+      )
+      return tokens.every((t) => hay.includes(t))
+    })
+  }
+
+  getOnlineSessionByGameId(gameId: string): OnlineSessionWithMeta | null {
+    const rows = this.query<{
+      id: string
+      game_id: string
+      room_code: string
+      game_number: number
+      played_at: string
+      white_name: string
+      black_name: string
+      white_player_id: string | null
+      black_player_id: string | null
+      my_color: string | null
+      result: string
+      termination: string | null
+      time_control_label: string
+      unlimited: number
+      initial_fen: string | null
+      chat_json: string
+      notes: string
+      updated_at: string
+      pgn: string
+      time_control: string
+    }>(
+      `SELECT s.*, g.pgn, g.time_control
+       FROM online_sessions s
+       JOIN games g ON g.id = s.game_id
+       WHERE s.game_id = ?
+       LIMIT 1`,
+      [gameId]
+    )
+    return this.hydrateOnlineSessions(rows)[0] ?? null
+  }
+
+  async deleteOnlineSession(sessionId: string, deleteGame = false): Promise<void> {
+    const existing = this.one<{ game_id: string }>(`SELECT game_id FROM online_sessions WHERE id = ?`, [sessionId])
+    if (!existing) return
+    this.db.run(`DELETE FROM online_sessions WHERE id = ?`, [sessionId])
+    if (deleteGame) {
+      await this.deleteGame(existing.game_id)
+      return
+    }
+    await this.persist()
   }
 
   getAnalysisCacheSize(): number {
