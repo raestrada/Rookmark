@@ -71,7 +71,19 @@ export default defineConfig({
       workbox: {
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,svg}', '**/sql-wasm*.wasm'],
-        globIgnores: ['**/engine/**', '**/spreadsheet-*.js', '**/xlsx-*.js', '**/art/showcase/**', 'icons/**'],
+        globIgnores: [
+          '**/engine/**',
+          '**/spreadsheet-*.js',
+          '**/xlsx-*.js',
+          '**/art/showcase/**',
+          'icons/**',
+          'chess-results-viewer/**',
+          'swiss-tournament-simulator/**',
+          'stockfish-pgn-analyzer/**',
+          'maia-chess-clone/**',
+          'es/**',
+          'guides.css'
+        ],
         runtimeCaching: [
           {
             urlPattern: /engine\/.*\.(?:js|wasm)$/,
