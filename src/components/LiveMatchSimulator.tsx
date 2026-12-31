@@ -56,9 +56,11 @@ import { useLocale } from '../contexts/LocaleContext'
 import { useToast } from '../contexts/ToastContext'
 import { paintFrame } from '../lib/asyncYield'
 import { parsePgnGames } from '../lib/pgn'
+import { materialFromFen } from '../lib/material'
 import { START_FEN, cx } from '../lib/utils'
 import type { FollowedPlayer, EngineEvaluation, Game } from '../types'
 import { Chessboard, EvaluationBar, type BoardArrow } from './Chessboard'
+import { MaterialAdvantage } from './MaterialAdvantage'
 import { FocusModeButton } from './FocusModeButton'
 import { LoadingState } from './LoadingState'
 import { useFocusMode } from '../hooks/useFocusMode'
@@ -92,11 +94,16 @@ interface SimTerminalState {
 type SpeedPreset = '0.5x' | '1x' | '2x' | 'max'
 
 const SPEED_DELAY_MS: Record<SpeedPreset, number> = {
-  '0.5x': 1400,
-  '1x': 750,
-  '2x': 320,
-  max: 35
+  '0.5x': 1600,
+  '1x': 1000,
+  '2x': 500,
+  max: 180
 }
+
+// Series games don't expose the speed selector; keep a visible dwell time so
+// the last-move highlight can be noticed between computer moves.
+const SERIES_MOVE_DELAY_MS = 520
+const CLONE_REPLY_PAUSE_MS = 420
 
 function formatClock(totalSeconds: number): string {
   const s = Math.max(0, Math.round(totalSeconds))
@@ -901,7 +908,7 @@ export function LiveMatchSimulator({
         ended = step.ended
         if (!step.moved && !ended) break
         if (!ended && runningRef.current && runTokenRef.current === token) {
-          await sleep(SPEED_DELAY_MS.max)
+          await sleep(SERIES_MOVE_DELAY_MS)
         }
       }
 
@@ -1068,7 +1075,9 @@ export function LiveMatchSimulator({
       return
     }
 
-    // Clone replies immediately!
+    // Give the human a brief moment to see their move before the clone answers.
+    await sleep(CLONE_REPLY_PAUSE_MS)
+    if (runTokenRef.current !== token) return
     await advanceBotMove(token, whiteModel, blackModel, true)
   }
 
@@ -1171,6 +1180,7 @@ export function LiveMatchSimulator({
   }, [plies, inspectPly])
 
   const displayFen = activeRecord ? activeRecord.fenAfter : START_FEN
+  const material = useMemo(() => materialFromFen(displayFen), [displayFen])
   const displayEvalCp = activeRecord ? activeRecord.evalWhiteCp : 22
   const displayMc = activeRecord ? activeRecord.mc : initialMc
   const displayWhiteClock = activeRecord ? activeRecord.whiteClockSec : timeControl.initialSec
@@ -1322,6 +1332,7 @@ export function LiveMatchSimulator({
             {model.bookPositions > 0 ? ` · ${model.bookPositions} pos. libro` : ''}
           </small>
         </div>
+        <MaterialAdvantage material={material} side={model.side} isEs={isEs} />
       </div>
       <div className={cx('live-sim-clock', clockSec < 60 && 'is-low')}>{formatClock(clockSec)}</div>
     </div>
@@ -1932,6 +1943,25 @@ export function LiveMatchSimulator({
               enableDrawing
             />
           </div>
+
+          {activeRecord ? (
+            <div
+              key={`last-move-${activeRecord.ply}`}
+              className={cx('live-sim-last-move', activeRecord.color === 'b' && 'is-black-move')}
+              role="status"
+              aria-live="polite"
+            >
+              <span className="live-sim-last-move__dot" aria-hidden="true" />
+              <span className="live-sim-last-move__label">{isEs ? 'Última jugada' : 'Last move'}</span>
+              <strong>
+                {activeRecord.moveNumber}
+                {activeRecord.color === 'w' ? '.' : '…'} {activeRecord.san}
+              </strong>
+              <small>
+                {isEs ? 'jugó' : 'played by'} {activeRecord.color === 'w' ? whiteModel.name : blackModel.name}
+              </small>
+            </div>
+          ) : null}
 
           {renderPlayerStrip(bottomPlayer, bottomClock, bottomIsTurn)}
 

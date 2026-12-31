@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { Chess } from 'chess.js'
 import type { MoveAnalysis } from '../types'
 import {
   MAIA_LENS_ELO_GRID,
@@ -9,7 +10,8 @@ import {
   computeTrimmedAcpl85,
   estimateCeilingEloFromTrim85,
   estimateMaiaEloFromLogLikelihood,
-  maiaBlitzToOtbElo
+  maiaBlitzToOtbElo,
+  type HumanGameLens
 } from './humanLens'
 import type { FullGameAnalysis } from './analysis'
 import type { MaiaEvaluation } from './maiaEngine'
@@ -324,5 +326,100 @@ describe('humanLens', () => {
     expect(ins.humanWinPctBefore).toBeCloseTo(85, 0)
     expect(ins.humanWinPctAfter).toBeCloseTo(90, 0)
     expect(ins.bestMoveProb1600).toBeCloseTo(0.7, 2)
+  })
+
+  it('emits partial checkpoints and resumes without re-evaluating completed moves', async () => {
+    const chess = new Chess()
+    const sans = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6']
+    const moves: MoveAnalysis[] = sans.map((san, index) => {
+      const fenBefore = chess.fen()
+      const played = chess.move(san)
+      const fenAfter = chess.fen()
+      const uci = `${played.from}${played.to}${played.promotion ?? ''}`
+      return makeMove({
+        ply: 9 + index,
+        moveNumber: 5 + Math.floor(index / 2),
+        color: index % 2 === 0 ? 'w' : 'b',
+        san: played.san,
+        uci,
+        fenBefore,
+        fenAfter,
+        bestMoveUci: uci,
+        bestMoveSan: played.san,
+        scoreBeforeWhite: 20,
+        scoreAfterWhite: 10,
+        centipawnLoss: 10,
+        winPercentDrop: 1,
+        classification: 'good'
+      })
+    })
+    const full: FullGameAnalysis = {
+      moves,
+      whiteAccuracy: 80,
+      blackAccuracy: 80,
+      whiteAcpl: 20,
+      blackAcpl: 20,
+      whiteBlunders: 0,
+      blackBlunders: 0,
+      whiteMistakes: 0,
+      blackMistakes: 0,
+      whiteInaccuracies: 0,
+      blackInaccuracies: 0,
+      keyMoment: null,
+      depth: 12
+    }
+    const evaluatedFens = new Set<string>()
+    const mockMaia = {
+      evaluateBatch: async (items: Array<{ fen: string }>): Promise<MaiaEvaluation[]> => {
+        for (const item of items) evaluatedFens.add(item.fen)
+        return items.map((item) => {
+          const position = new Chess(item.fen)
+          const legal = position.moves({ verbose: true })
+          return {
+            moves: legal.map((m, index) => ({
+              index,
+              uci: `${m.from}${m.to}${m.promotion ?? ''}`,
+              san: m.san,
+              from: m.from,
+              to: m.to,
+              prob: index === 0 ? 0.5 : 0.5 / Math.max(1, legal.length - 1)
+            })),
+            wdlWhite: { whiteWin: 0.45, draw: 0.2, blackWin: 0.35 }
+          }
+        })
+      }
+    }
+
+    let stop = false
+    let partial: HumanGameLens | null = null
+    await expect(
+      analyzeGameHumanLens(mockMaia, full, {
+        moveChunkSize: 2,
+        shouldStop: () => stop,
+        onPartial: async (lens) => {
+          if (partial) return
+          partial = lens
+          stop = true
+        }
+      })
+    ).rejects.toThrow('human-lens-stopped')
+
+    expect(partial).not.toBeNull()
+    expect(partial!.complete).toBe(false)
+    expect(partial!.moves).toHaveLength(2)
+    expect(partial!.progress).toEqual({ movesDone: 2, movesTotal: moves.length })
+    expect(partial!.resumeKey).toBeTruthy()
+
+    evaluatedFens.clear()
+    const resumed = await analyzeGameHumanLens(mockMaia, full, {
+      moveChunkSize: 2,
+      previousLens: partial!
+    })
+    expect(resumed.complete).toBe(true)
+    expect(resumed.moves).toHaveLength(moves.length)
+    expect(resumed.progress).toEqual({ movesDone: moves.length, movesTotal: moves.length })
+    // Completed moves are skipped; only the boundary FEN shared with the next move may be re-evaluated.
+    expect(evaluatedFens.has(moves[0].fenBefore)).toBe(false)
+    expect(evaluatedFens.size).toBeLessThan(moves.length + 1)
   })
 })
