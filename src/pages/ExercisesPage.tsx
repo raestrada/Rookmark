@@ -301,7 +301,7 @@ export function ExercisesPage() {
     activeExercise?.bestMoveUci
 
   return (
-    <div className="page">
+    <div className="page page--exercises">
       <header className="page-header">
         <div>
           <span className="page-header__kicker">

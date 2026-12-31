@@ -813,7 +813,7 @@ export function FollowingPage() {
     ageFilter !== 'all'
 
   return (
-    <div className="page">
+    <div className="page page--following">
       <header className="page-header">
         <div>
           <span className="kicker">
