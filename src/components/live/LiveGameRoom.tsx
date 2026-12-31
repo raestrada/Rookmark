@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Chess, type Square } from 'chess.js'
 import {
   ArrowLeft,
@@ -141,6 +142,18 @@ export function LiveGameRoom({
   const [postWhiteId, setPostWhiteId] = useState('')
   const [postBlackId, setPostBlackId] = useState('')
   const [newStudentName, setNewStudentName] = useState('')
+  const [isNarrowViewport, setIsNarrowViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 919px)').matches : false
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const mq = window.matchMedia('(max-width: 919px)')
+    const onChange = () => setIsNarrowViewport(mq.matches)
+    onChange()
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
 
   const typingClearRef = useRef<number | null>(null)
   const lastSavedKeyRef = useRef<string>('')
@@ -817,6 +830,108 @@ export function LiveGameRoom({
     snapshot.status === 'playing' && snapshot.takebackOfferBy && snapshot.takebackOfferBy !== myRole
   const incomingRematch =
     snapshot.status === 'finished' && snapshot.rematchOfferBy && snapshot.rematchOfferBy !== myRole
+  const outgoingDraw = snapshot.status === 'playing' && snapshot.drawOfferBy === myRole
+  const outgoingTakeback = snapshot.status === 'playing' && snapshot.takebackOfferBy === myRole
+  const outgoingRematch = snapshot.status === 'finished' && snapshot.rematchOfferBy === myRole
+  const hasOfferDock = Boolean(pendingConfirmMove || incomingDraw || incomingTakeback || incomingRematch)
+  const offerDockNode = hasOfferDock ? (
+    <div className="live-offer-dock" role="region" aria-live="assertive">
+      {pendingConfirmMove ? (
+        <div className="live-offer-banner">
+          <span>
+            {isEs ? `Confirmar jugada: ${pendingConfirmMove.san}` : `Confirm move: ${pendingConfirmMove.san}`}
+          </span>
+          <div className="row-actions">
+            <button
+              type="button"
+              className="button button--primary button--xs"
+              onClick={() =>
+                tryExecuteMove(pendingConfirmMove.from, pendingConfirmMove.to, pendingConfirmMove.promotion, true)
+              }
+            >
+              <Check size={13} />
+              {isEs ? 'Confirmar' : 'Confirm'}
+            </button>
+            <button
+              type="button"
+              className="button button--ghost button--xs"
+              onClick={() => setPendingConfirmMove(null)}
+            >
+              <X size={13} />
+              {isEs ? 'Cancelar' : 'Cancel'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {incomingDraw ? (
+        <div className="live-offer-banner">
+          <span>{isEs ? `${partnerName} ofrece tablas.` : `${partnerName} offers a draw.`}</span>
+          <div className="row-actions">
+            <button
+              type="button"
+              className="button button--primary button--xs"
+              onClick={() => connRef.current?.respondDraw(true)}
+            >
+              {isEs ? 'Aceptar' : 'Accept'}
+            </button>
+            <button
+              type="button"
+              className="button button--outline button--xs"
+              onClick={() => connRef.current?.respondDraw(false)}
+            >
+              {isEs ? 'Rechazar' : 'Decline'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {incomingTakeback ? (
+        <div className="live-offer-banner">
+          <span>{isEs ? `${partnerName} solicita deshacer jugada.` : `${partnerName} requests a takeback.`}</span>
+          <div className="row-actions">
+            <button
+              type="button"
+              className="button button--primary button--xs"
+              onClick={() => connRef.current?.respondTakeback(true)}
+            >
+              {isEs ? 'Aceptar' : 'Accept'}
+            </button>
+            <button
+              type="button"
+              className="button button--outline button--xs"
+              onClick={() => connRef.current?.respondTakeback(false)}
+            >
+              {isEs ? 'Rechazar' : 'Decline'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {incomingRematch ? (
+        <div className="live-offer-banner is-rematch">
+          <span>{isEs ? `${partnerName} quiere la revancha.` : `${partnerName} wants a rematch.`}</span>
+          <div className="row-actions">
+            <button
+              type="button"
+              className="button button--primary button--xs"
+              onClick={() => connRef.current?.respondRematch(true, true)}
+            >
+              <RotateCcw size={13} />
+              {isEs ? 'Aceptar (cambiar color)' : 'Accept (swap colors)'}
+            </button>
+            <button
+              type="button"
+              className="button button--outline button--xs"
+              onClick={() => connRef.current?.respondRematch(false)}
+            >
+              {isEs ? 'No ahora' : 'Decline'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  ) : null
 
   const roomTimeControl =
     snapshot.timeControl.unlimited || snapshot.timeControl.initialMs >= 60 * 60_000
@@ -937,101 +1052,6 @@ export function LiveGameRoom({
 
           {renderSeatBar(bottomColor)}
 
-          {pendingConfirmMove ? (
-            <div className="live-offer-banner">
-              <span>
-                {isEs ? `Confirmar jugada: ${pendingConfirmMove.san}` : `Confirm move: ${pendingConfirmMove.san}`}
-              </span>
-              <div className="row-actions">
-                <button
-                  type="button"
-                  className="button button--primary button--xs"
-                  onClick={() =>
-                    tryExecuteMove(pendingConfirmMove.from, pendingConfirmMove.to, pendingConfirmMove.promotion, true)
-                  }
-                >
-                  <Check size={13} />
-                  {isEs ? 'Confirmar' : 'Confirm'}
-                </button>
-                <button
-                  type="button"
-                  className="button button--ghost button--xs"
-                  onClick={() => setPendingConfirmMove(null)}
-                >
-                  <X size={13} />
-                  {isEs ? 'Cancelar' : 'Cancel'}
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {incomingDraw ? (
-            <div className="live-offer-banner">
-              <span>{isEs ? `${partnerName} ofrece tablas.` : `${partnerName} offers a draw.`}</span>
-              <div className="row-actions">
-                <button
-                  type="button"
-                  className="button button--primary button--xs"
-                  onClick={() => connRef.current?.respondDraw(true)}
-                >
-                  {isEs ? 'Aceptar' : 'Accept'}
-                </button>
-                <button
-                  type="button"
-                  className="button button--outline button--xs"
-                  onClick={() => connRef.current?.respondDraw(false)}
-                >
-                  {isEs ? 'Rechazar' : 'Decline'}
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {incomingTakeback ? (
-            <div className="live-offer-banner">
-              <span>{isEs ? `${partnerName} solicita deshacer jugada.` : `${partnerName} requests a takeback.`}</span>
-              <div className="row-actions">
-                <button
-                  type="button"
-                  className="button button--primary button--xs"
-                  onClick={() => connRef.current?.respondTakeback(true)}
-                >
-                  {isEs ? 'Aceptar' : 'Accept'}
-                </button>
-                <button
-                  type="button"
-                  className="button button--outline button--xs"
-                  onClick={() => connRef.current?.respondTakeback(false)}
-                >
-                  {isEs ? 'Rechazar' : 'Decline'}
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {incomingRematch ? (
-            <div className="live-offer-banner is-rematch">
-              <span>{isEs ? `${partnerName} quiere la revancha.` : `${partnerName} wants a rematch.`}</span>
-              <div className="row-actions">
-                <button
-                  type="button"
-                  className="button button--primary button--xs"
-                  onClick={() => connRef.current?.respondRematch(true, true)}
-                >
-                  <RotateCcw size={13} />
-                  {isEs ? 'Aceptar (cambiar color)' : 'Accept (swap colors)'}
-                </button>
-                <button
-                  type="button"
-                  className="button button--outline button--xs"
-                  onClick={() => connRef.current?.respondRematch(false)}
-                >
-                  {isEs ? 'No ahora' : 'Decline'}
-                </button>
-              </div>
-            </div>
-          ) : null}
-
           {snapshot.status !== 'waiting' ? (
             <div className="live-controls-bar">
               <div className="move-controls" style={{ marginTop: 0 }}>
@@ -1069,9 +1089,18 @@ export function LiveGameRoom({
                   {snapshot.allowTakebacks && snapshot.moves.length > 0 ? (
                     <button
                       type="button"
-                      className="button button--ghost button--xs"
+                      className={cx('button button--xs', outgoingTakeback ? 'button--primary' : 'button--ghost')}
+                      disabled={outgoingTakeback}
                       onClick={() => connRef.current?.offerTakeback()}
-                      title={isEs ? 'Pedir deshacer jugada' : 'Request takeback'}
+                      title={
+                        outgoingTakeback
+                          ? isEs
+                            ? 'Solicitud de deshacer enviada'
+                            : 'Takeback request sent'
+                          : isEs
+                            ? 'Pedir deshacer jugada'
+                            : 'Request takeback'
+                      }
                     >
                       <Undo2 size={14} />
                     </button>
@@ -1118,11 +1147,12 @@ export function LiveGameRoom({
                   </button>
                   <button
                     type="button"
-                    className="button button--outline button--xs"
+                    className={cx('button button--xs', outgoingDraw ? 'button--primary' : 'button--outline')}
+                    disabled={outgoingDraw}
                     onClick={() => connRef.current?.offerDraw()}
                   >
                     <Handshake size={14} />
-                    {isEs ? 'Tablas' : 'Draw'}
+                    {outgoingDraw ? (isEs ? 'Tablas…' : 'Draw sent') : isEs ? 'Tablas' : 'Draw'}
                   </button>
                   {snapshot.moves.length < 2 ? (
                     <button
@@ -1236,10 +1266,11 @@ export function LiveGameRoom({
                       <button
                         type="button"
                         className="button button--primary button--xs"
+                        disabled={outgoingRematch}
                         onClick={() => connRef.current?.offerRematch()}
                       >
                         <RotateCcw size={13} />
-                        {isEs ? 'Revancha' : 'Rematch'}
+                        {outgoingRematch ? (isEs ? 'Revancha…' : 'Rematch sent') : isEs ? 'Revancha' : 'Rematch'}
                       </button>
                     ) : null}
                     {savedSessionId ? (
@@ -1321,6 +1352,8 @@ export function LiveGameRoom({
                   </div>
                 </div>
               ) : null}
+
+              {!isNarrowViewport ? offerDockNode : null}
 
               <div className="live-side-tabs" role="tablist">
                 <button
@@ -1450,6 +1483,7 @@ export function LiveGameRoom({
           )}
         </aside>
       </div>
+      {isNarrowViewport && offerDockNode ? createPortal(offerDockNode, document.body) : null}
     </div>
   )
 }

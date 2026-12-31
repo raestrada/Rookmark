@@ -1434,7 +1434,7 @@ h3 {
 
 .modal {
   width: min(94vw, 590px);
-  max-height: min(90vh, 860px);
+  max-height: min(90dvh, 860px);
   display: flex;
   flex-direction: column;
   border-radius: 21px;
@@ -1457,6 +1457,7 @@ h3 {
 }
 
 .modal__head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1470,11 +1471,14 @@ h3 {
 }
 
 .modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 20px;
   overflow-y: auto;
 }
 
 .modal__foot {
+  flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
@@ -20118,6 +20122,17 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
   }
 }
 
+.live-offer-dock {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  z-index: 4;
+}
+
 .live-offer-banner {
   display: flex;
   align-items: center;
@@ -20130,6 +20145,12 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
   border: 1px solid var(--accent);
   font-size: 13px;
   font-weight: 600;
+}
+
+.live-offer-dock .live-offer-banner {
+  padding: 8px 10px;
+  border-width: 1.5px;
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-raised));
 }
 
 .live-offer-banner.is-rematch {
@@ -20282,7 +20303,7 @@ html[data-focus-mode='true'] .live-room__topbar {
 }
 
 html[data-focus-mode='true'] .live-arena {
-  --live-focus-board: clamp(460px, min(calc(100dvh - 208px), calc(100vw - 420px)), 940px);
+  --live-focus-board: clamp(340px, min(calc(100dvh - 230px), calc(100vw - 420px)), 920px);
   flex: 1;
   min-height: 0;
   grid-template-columns: minmax(0, var(--live-focus-board)) minmax(380px, 1fr);
@@ -20290,6 +20311,15 @@ html[data-focus-mode='true'] .live-arena {
   align-items: stretch;
   align-content: center;
   justify-content: center;
+}
+
+html[data-focus-mode='true'] .live-arena__board-col {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
 }
 
 html[data-focus-mode='true'] .live-seat-bar {
@@ -20999,7 +21029,7 @@ html[data-focus-mode='true'] .live-arena__side-col {
   }
 
   .live-arena {
-    grid-template-columns: minmax(0, min(465px, calc(100dvh - 290px))) minmax(280px, 1fr);
+    grid-template-columns: minmax(0, var(--live-board-size)) minmax(300px, 1fr);
     gap: 14px;
   }
 
@@ -21033,6 +21063,21 @@ html[data-focus-mode='true'] .live-arena__side-col {
 
 /* ===== 11" Tablet Portrait (601px - 919px, e.g. 834x1194) ===== */
 @media (max-width: 919px) {
+  .live-offer-dock {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(66px + env(safe-area-inset-bottom));
+    z-index: 95;
+    border: 1px solid var(--accent);
+    border-radius: 14px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  }
+
+  html[data-focus-mode='true'] .live-offer-dock {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+
   .page--live-room {
     padding-bottom: calc(20px + env(safe-area-inset-bottom));
   }
@@ -21109,6 +21154,19 @@ html[data-focus-mode='true'] .live-arena__side-col {
     padding: 7px 10px;
   }
 
+  .live-room {
+    gap: 6px;
+  }
+
+  .live-arena__board-col {
+    gap: 4px;
+  }
+
+  .live-seat-bar {
+    min-height: 40px;
+    padding: 4px 8px;
+  }
+
   .live-clock {
     font-size: 15.5px;
     min-width: 76px;
@@ -21123,7 +21181,17 @@ html[data-focus-mode='true'] .live-arena__side-col {
   }
 
   .live-controls-bar {
-    padding: 6px 8px;
+    padding: 4px 6px;
+    gap: 4px;
+    min-height: 36px;
+  }
+
+  .live-controls-bar .icon-button {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
   }
 
   .live-history__search,
@@ -21360,10 +21428,54 @@ html[data-focus-mode='true'] .live-arena__side-col {
   }
 
   html:not([data-focus-mode='true']) .live-arena {
-    --live-board-size: clamp(440px, min(calc(100dvh - 236px), calc(100vw - 440px)), 840px);
+    --live-board-size: clamp(320px, min(calc(100dvh - 305px), calc(100vw - 440px)), 820px);
     flex: 1 1 0;
     min-height: 0;
     align-items: stretch;
+  }
+
+  html:not([data-focus-mode='true']) .main:has(.demo-banner) .live-arena {
+    --live-board-size: clamp(320px, min(calc(100dvh - 355px), calc(100vw - 440px)), 760px);
+  }
+
+  html:not([data-focus-mode='true']) .live-arena__board-col {
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+  }
+
+  html:not([data-focus-mode='true']) .live-controls-bar {
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    padding: 4px 7px;
+  }
+
+  html:not([data-focus-mode='true']) .live-controls-bar .move-controls {
+    gap: 2px;
+  }
+
+  html:not([data-focus-mode='true']) .live-controls-bar .icon-button {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+  }
+
+  html:not([data-focus-mode='true']) .live-game-actions {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  html:not([data-focus-mode='true']) .live-game-actions .button--xs {
+    padding: 3px 7px;
+    gap: 3px;
+    font-size: 11.5px;
   }
 
   html:not([data-focus-mode='true']) .live-arena__side-col {
@@ -21483,6 +21595,27 @@ html[data-focus-mode='true'] .live-arena__side-col {
     padding: 5px 12px;
   }
 
+  html:not([data-focus-mode='true']) .coach-card.training-result-banner {
+    flex: 0 0 auto;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px;
+    gap: 10px;
+  }
+
+  html:not([data-focus-mode='true']) .training-sparring-view:has(.training-result-banner) .live-sim-grid {
+    --desk-sim-board: min(calc(100dvh - 465px), calc(100vw - 460px), 580px);
+  }
+
+  html:not([data-focus-mode='true'])
+    .main:has(.demo-banner)
+    .training-sparring-view:has(.training-result-banner)
+    .live-sim-grid {
+    --desk-sim-board: min(calc(100dvh - 520px), calc(100vw - 460px), 520px);
+  }
+
   html:not([data-focus-mode='true']) .training-sparring-view .sim-compact-engine-bar {
     flex: 0 0 auto;
     padding: 4px 10px;
@@ -21578,16 +21711,24 @@ html[data-focus-mode='true'] .live-arena__side-col {
     min-height: 0;
     height: 100%;
     overflow: hidden;
-    gap: 8px;
+    gap: 6px;
+  }
+
+  html:not([data-focus-mode='true']) .page:has(.trainer-shell) > .exercise-origin-card {
+    display: none;
   }
 
   html:not([data-focus-mode='true']) .page:has(.trainer-shell) .exercises-summary .stat-card {
-    padding: 8px 10px;
+    padding: 6px 10px;
   }
 
-  html:not([data-focus-mode='true']) .page:has(.trainer-shell) .exercise-origin-card {
+  html:not([data-focus-mode='true']) .page:has(.trainer-shell) .exercise-library-note {
     flex: 0 0 auto;
-    padding: 8px 12px;
+    margin: 0;
+    font-size: 11.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   html:not([data-focus-mode='true']) .trainer-shell {
@@ -21599,13 +21740,17 @@ html[data-focus-mode='true'] .live-arena__side-col {
   }
 
   html:not([data-focus-mode='true']) .trainer-layout {
-    --desk-trainer-board: min(calc(100dvh - 400px), calc(100vw - 460px), 540px);
+    --desk-trainer-board: min(calc(100dvh - 365px), calc(100vw - 460px), 560px);
     flex: 1 1 0;
     min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, var(--desk-trainer-board)) minmax(320px, 1fr);
     align-items: stretch;
     gap: 14px;
+  }
+
+  html:not([data-focus-mode='true']) .main:has(.demo-banner) .trainer-layout {
+    --desk-trainer-board: min(calc(100dvh - 415px), calc(100vw - 460px), 520px);
   }
 
   html:not([data-focus-mode='true']) .trainer-board-col {
@@ -21830,5 +21975,17 @@ html[data-focus-mode='true'] .live-arena__side-col {
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
     scrollbar-width: thin;
+  }
+}
+
+@media (max-width: 1599px) {
+  .live-game-actions .live-hide-phone {
+    display: none;
+  }
+}
+
+@media (min-width: 920px) and (max-height: 920px) {
+  html:not([data-focus-mode='true']) .page:has(.trainer-shell) .exercises-summary .exercise-stat-note {
+    display: none;
   }
 }
