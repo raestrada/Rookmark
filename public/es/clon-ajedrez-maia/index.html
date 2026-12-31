@@ -6,8 +6,11 @@
     <meta name="theme-color" content="#112a24" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'"
+      content="default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com; connect-src 'self' https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com; object-src 'none'; base-uri 'self'"
     />
+    <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity -- Google Tag Manager loader is dynamic and cannot carry a static SRI hash -->
+    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-NZ6ZKQRX"></script>
+    <script src="/gtag-init.js"></script>
     <title>Jugar contra un clon de ajedrez (Maia ONNX) y simulador en vivo — Rookmark</title>
     <meta
       name="description"
