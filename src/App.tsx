@@ -77,6 +77,7 @@ function ScrollToTop() {
   const location = useLocation()
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
+    document.querySelector<HTMLElement>('.main')?.scrollTo({ top: 0, behavior: 'instant' })
   }, [location.pathname, location.search])
   return null
 }
