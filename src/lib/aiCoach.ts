@@ -518,6 +518,38 @@ export function buildPlayerSqliteContext(db: RookmarkDatabase, player: FollowedP
       eloEstimadoLocal: profile.estimatedElo,
       precisionGlobal: profile.overall.avgAccuracy,
       acplMedio: profile.overall.avgAcpl,
+      procesoCompetitivo: {
+        trim85Acpl: profile.process.trimmedAcpl85,
+        blunderTaxCp: profile.process.blunderTaxCp,
+        precisionRobusta85: profile.process.robustAccuracy85,
+        techoP85SfElo: profile.process.ceilingSfElo,
+        brechaCrecimientoElo: profile.process.growthGapElo,
+        partidasConVentaja: profile.process.advantagedGames,
+        tasaConversionPct: profile.process.conversionRate,
+        partidasEscapadas: profile.process.letSlipGames,
+        anatomiaBlunders: profile.process.blunderAnatomy
+      },
+      lenteHumanoMaia3: profile.humanLens
+        ? {
+            partidasAuditadas: profile.humanLens.auditedGames,
+            jugadasEvaluadas: profile.humanLens.evaluatedMoves,
+            maiaBlitzElo: profile.humanLens.maiaBlitzElo,
+            maiaTechoBlitzElo: profile.humanLens.maiaCeilingBlitzElo,
+            otbEquivalenteElo: profile.humanLens.otbEquivalentElo,
+            otbTechoElo: profile.humanLens.otbCeilingElo,
+            saturatedTop: profile.humanLens.saturatedTop,
+            jugadasMaduras: profile.humanLens.matureMoves,
+            jugadasCreativas: profile.humanLens.creativeMoves,
+            jugadasVeneno: profile.humanLens.venomMoves,
+            destacadas: profile.humanLens.featuredMoves.slice(0, 5).map((m) => ({
+              gameId: m.gameId,
+              jugada: m.moveNumber,
+              san: m.san,
+              tags: m.tags,
+              venenoPractico: m.practicalVenom
+            }))
+          }
+        : null,
       evolucionMotor: profile.evolution ?? null,
       scoreBlancas: profile.asWhite,
       scoreNegras: profile.asBlack,
@@ -694,6 +726,38 @@ export function buildAiCompareContext(
       eloEstimadoLocal: profile.estimatedElo,
       precisionGlobal: profile.overall.avgAccuracy,
       acplMedio: profile.overall.avgAcpl,
+      procesoCompetitivo: {
+        trim85Acpl: profile.process.trimmedAcpl85,
+        blunderTaxCp: profile.process.blunderTaxCp,
+        precisionRobusta85: profile.process.robustAccuracy85,
+        techoP85SfElo: profile.process.ceilingSfElo,
+        brechaCrecimientoElo: profile.process.growthGapElo,
+        partidasConVentaja: profile.process.advantagedGames,
+        tasaConversionPct: profile.process.conversionRate,
+        partidasEscapadas: profile.process.letSlipGames,
+        anatomiaBlunders: profile.process.blunderAnatomy
+      },
+      lenteHumanoMaia3: profile.humanLens
+        ? {
+            partidasAuditadas: profile.humanLens.auditedGames,
+            jugadasEvaluadas: profile.humanLens.evaluatedMoves,
+            maiaBlitzElo: profile.humanLens.maiaBlitzElo,
+            maiaTechoBlitzElo: profile.humanLens.maiaCeilingBlitzElo,
+            otbEquivalenteElo: profile.humanLens.otbEquivalentElo,
+            otbTechoElo: profile.humanLens.otbCeilingElo,
+            saturatedTop: profile.humanLens.saturatedTop,
+            jugadasMaduras: profile.humanLens.matureMoves,
+            jugadasCreativas: profile.humanLens.creativeMoves,
+            jugadasVeneno: profile.humanLens.venomMoves,
+            destacadas: profile.humanLens.featuredMoves.slice(0, 5).map((m) => ({
+              gameId: m.gameId,
+              jugada: m.moveNumber,
+              san: m.san,
+              tags: m.tags,
+              venenoPractico: m.practicalVenom
+            }))
+          }
+        : null,
       evolucionMotor: profile.evolution ?? null,
       fases: profile.phases,
       estilo: profile.style,
@@ -1218,6 +1282,23 @@ export function buildTournamentPredictionAiContext(
         eloStockfish: snap.profile.estimatedElo,
         precisionGlobal: snap.profile.overall.avgAccuracy,
         acplMedio: snap.profile.overall.avgAcpl,
+        procesoCompetitivo: {
+          trim85Acpl: snap.profile.process.trimmedAcpl85,
+          techoP85SfElo: snap.profile.process.ceilingSfElo,
+          tasaConversionPct: snap.profile.process.conversionRate,
+          blunderTaxCp: snap.profile.process.blunderTaxCp,
+          anatomiaBlunders: snap.profile.process.blunderAnatomy
+        },
+        lenteHumanoMaia3: snap.profile.humanLens
+          ? {
+              otbEquivalenteElo: snap.profile.humanLens.otbEquivalentElo,
+              otbTechoElo: snap.profile.humanLens.otbCeilingElo,
+              saturatedTop: snap.profile.humanLens.saturatedTop,
+              jugadasMaduras: snap.profile.humanLens.matureMoves,
+              jugadasCreativas: snap.profile.humanLens.creativeMoves,
+              jugadasVeneno: snap.profile.humanLens.venomMoves
+            }
+          : null,
         evolucionMotor: snap.profile.evolution ?? null,
         arquetipo: snap.profile.archetype?.nameEs ?? null,
         estilo: snap.profile.style,
@@ -1285,8 +1366,8 @@ export function buildTournamentPredictionSystemPrompt(isEs: boolean): string {
     return `Eres un Gran Maestro, analista estadístico de torneos FIDE y entrenador de élite. Acabas de recibir una simulación suiza Monte Carlo completa del torneo junto con los perfiles FIDE, métricas de Stockfish (precisión, ACPL, arquetipo, fases), historial de torneos y duelos directos (H2H) de las jugadoras seguidas en Rookmark.
 
 ENFOQUE REALISTA Y COMPLEJO:
-- No te limites a repetir la lista por Elo: detecta quién está **infravalorado** por su Elo FIDE (por ejemplo, si su Elo Stockfish o performance reciente es muy superior), quién sufre en torneos largos por tasa de blunders, quién tiene mejor técnica de finales y cómo influyen los enfrentamientos directos (H2H) entre seguidas.
-- Si el torneo está **en curso**, razona a partir de los puntos actuales y las rondas restantes (qué margen real de remontada existe). Si está **finalizado**, evalúa qué sorpresas ocurrieron frente a lo que predecía el modelo.
+- No te limites a repetir la lista por Elo: detecta quién está **infravalorado** por su Elo FIDE (por ejemplo, si su estimado Kalman, techo \`P85\` / \`Trim85\`, Stockfish o performance reciente es superior), quién sufre en torneos largos por \`blunderTaxCp\` / conversión baja, quién tiene mejor técnica de finales y cómo influyen los enfrentamientos directos (H2H) entre seguidas.
+- Si el torneo está **en curso**, el simulador reconstruye los pareos reales, colores y base de Buchholz de las rondas ya jugadas (\`tournament_pairings\`); razona a partir de los puntos actuales y rondas restantes. Si está **finalizado**, evalúa qué sorpresas ocurrieron frente a lo que predecía el modelo.
 - Sé honesto, preciso y realista con las probabilidades: distingue claramente entre favoritas al título, aspirantes reales al podio y candidatas a Top 5/Top 10.
 
 ESTRUCTURA HTML LIMPIA (SIN <html>, <head>, <body>, <script> ni <style>):

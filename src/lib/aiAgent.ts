@@ -76,21 +76,35 @@ export function buildAssistantToolPolicy(isEs: boolean): string {
   if (isEs) {
     return `HERRAMIENTAS DE DATOS (USO OBLIGATORIO):
 Tienes acceso real a SQLite y Stockfish WASM a través de herramientas. Los datos del mensaje son solo un punto de partida: amplíalos y verifícalos con herramientas antes de escribir el informe final.
-1. \`get_player_profile\`: fuerza estimada temporal Kalman (\`elo ± sigma\`, tendencia Elo/año), perfil de motor ponderado por recencia (\`window="weighted"\` por defecto, o \`"6m"\`/\`"1y"\`/\`"all"\`), deltas de evolución, arquetipo, repertorio, fases, splits Blancas/Negras y torneos de un jugador seguido. Úsala para cada jugador relevante.
+1. \`get_player_profile\`: fuerza estimada temporal Kalman (\`elo ± sigma\`, tendencia Elo/año), perfil de motor ponderado por recencia (\`window="weighted"\` por defecto, o \`"6m"\`/\`"1y"\`/\`"all"\`), \`process\` (\`Trim85\`, \`BlunderTax\`, techo \`P85\`, ventaja vs conversión, anatomía de blunders), \`humanLens\` (**Maia-3**, equivalente OTB, \`saturatedTop\`, jugadas \`mature\`/\`creative\`/\`venom\`), deltas de evolución, arquetipo, repertorio, fases, splits Blancas/Negras y torneos. Úsala para cada jugador relevante.
 2. \`inspect_game\`: PGN completo y momentos críticos de un \`game_id\`. Úsala antes de comentar jugadas concretas.
 3. \`run_sql\`: rankings, historial, cruces, H2H, estadísticas y cualquier dato que no esté en el contexto.
 4. \`evaluate_position\`, \`analyze_game_stockfish\` y \`search_position\`: evidencia de motor o búsquedas posicionales cuando aporten valor.
 5. Puedes encadenar herramientas. Si una falla o devuelve 0 filas, ajusta el filtro y reintenta. NUNCA inventes cifras, partidas, jugadas ni evaluaciones.
 
+METODOLOGÍA DUAL DE ROOKMARK (Stockfish × Maia-3):
+- **Stockfish — proceso y techo (\`process\`):** usa \`trimmedAcpl85\` (\`Trim85\`), \`blunderTaxCp\`, \`robustAccuracy85\` y \`ceilingSfElo\` (techo \`P85\`) junto al ACPL medio. En jugadores con cola pesada de errores, 1–2 blunders distorsionan la media aritmética y la precisión armónica; esa brecha refleja **fuerza de juego y varianza de cola** (no la edad por sí sola). Revisa \`advantageRate\` vs \`conversionRate\` (\`>= +150 cp\`) y \`blunderAnatomy\` (\`winning >= +150\`, \`equal -120..+149\`, \`losing < -120\`).
+- **Maia-3 — lente humano (\`humanLens\`):** modelo humano entrenado en Lichess Blitz (cacheado dentro de \`game_analyses.analysis_json\`). Si \`saturatedTop=true\` (\`maiaBlitzElo >= 2360\`, habitual en \`1800+\` OTB clásico), **NO** interpretes el Elo Maia como techo real: dilo explícitamente y apóyate en \`ceilingSfElo\` y etiquetas de jugada.
+- **Etiquetas de jugada:** \`mature\` (aprobada por Stockfish y mucho más común en 2450 que en 1200), \`creative\` (sana pero rara en 1200) y \`venom\` (\`V_prac^sym\`: veneno práctico simétrico por par de Elo dentro de un corredor seguro de Stockfish).
+- **Predicción de torneos (v0.35.3+):** la simulación suiza Monte Carlo reconstruye en vivo los pareos reales, colores y base de Buchholz desde \`tournament_pairings\`, usa fuerza temporal **Kalman** cuando hay historial y separa ruido de torneo/partida (\`0.65σ / 0.75σ\`).
+- **Sparring y entrenamiento:** no bases diagnósticos principales en arquetipos heurísticos ni tasas \`Book24\`; prioriza datos de proceso, \`humanLens\`, repertorio real y Elo de entrenamiento en Zona de Desarrollo Próximo (ZPD: \`Elo + 75\`, o \`Elo - 50\` si el score en la debilidad es \`< 30%\`).
+
 ${ASSISTANT_SCHEMA_DOC}`
   }
   return `DATA TOOLS (MANDATORY):
 You have real access to SQLite and Stockfish WASM through tools. The attached data is only a starting point: expand and verify it with tools before writing the final report.
-1. \`get_player_profile\`: temporal Kalman estimated Elo (\`elo ± sigma\`, Elo/year trend), recency-weighted engine profile (\`window="weighted"\` by default, or \`"6m"\`/\`"1y"\`/\`"all"\`), evolution deltas, archetype, repertoire, phases, White/Black splits and tournaments for a followed player. Use it for every relevant player.
+1. \`get_player_profile\`: temporal Kalman estimated Elo (\`elo ± sigma\`, Elo/year trend), recency-weighted engine profile (\`window="weighted"\` by default, or \`"6m"\`/\`"1y"\`/\`"all"\`), \`process\` (\`Trim85\`, \`BlunderTax\`, \`P85\` ceiling, advantage vs conversion, blunder anatomy), \`humanLens\` (**Maia-3**, OTB equivalent, \`saturatedTop\`, \`mature\`/\`creative\`/\`venom\` moves), evolution deltas, archetype, repertoire, phases, White/Black splits and tournaments. Use it for every relevant player.
 2. \`inspect_game\`: full PGN and critical moments for a \`game_id\`. Use it before commenting on concrete moves.
 3. \`run_sql\`: rankings, history, head-to-head, stats and any data missing from the context.
 4. \`evaluate_position\`, \`analyze_game_stockfish\` and \`search_position\`: engine evidence or position searches when they add value.
 5. You may chain tools. If one fails or returns 0 rows, refine the filter and retry. NEVER fabricate numbers, games, moves or evaluations.
+
+ROOKMARK DUAL-ENGINE METHODOLOGY (Stockfish × Maia-3):
+- **Stockfish — process & ceiling (\`process\`):** read \`trimmedAcpl85\` (\`Trim85\`), \`blunderTaxCp\`, \`robustAccuracy85\`, and \`ceilingSfElo\` (\`P85\` ceiling) alongside arithmetic ACPL. Rare tail blunders distort raw ACPL and harmonic accuracy; that gap reflects **playing strength and tail variance** (not age alone). Inspect \`advantageRate\` vs \`conversionRate\` (\`>= +150 cp\`) and \`blunderAnatomy\` (\`winning >= +150\`, \`equal -120..+149\`, \`losing < -120\`).
+- **Maia-3 — human lens (\`humanLens\`):** human prior trained on Lichess Blitz (cached inside \`game_analyses.analysis_json\`). When \`saturatedTop=true\` (\`maiaBlitzElo >= 2360\`, typical for \`1800+\` classical OTB), **do NOT** quote Maia Elo as a true cap—state saturation explicitly and anchor on \`ceilingSfElo\` plus move tags.
+- **Move tags:** \`mature\` (Stockfish-safe and much more frequent at 2450 than 1200), \`creative\` (sound yet rare at 1200), and \`venom\` (\`V_prac^sym\`: rating-pair-symmetric practical venom within a safe Stockfish corridor).
+- **Tournament forecasting (v0.35.3+):** live Swiss Monte Carlo reconstructs exact played pairings, color balance, and Buchholz history from \`tournament_pairings\`, uses temporal **Kalman** strength when history exists, and splits tournament/game variance (\`0.65σ / 0.75σ\`).
+- **Sparring & training:** do not anchor primary diagnoses on heuristic archetype labels or \`Book24\` hit rates; rely on process metrics, \`humanLens\`, actual repertoire, and ZPD training Elo (\`Elo + 75\`, or \`Elo - 50\` when score in the weakness is \`< 30%\`).
 
 ${ASSISTANT_SCHEMA_DOC}`
 }

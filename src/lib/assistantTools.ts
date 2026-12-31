@@ -219,7 +219,7 @@ export const GET_PLAYER_PROFILE_TOOL: OpenRouterToolDefinition = {
   function: {
     name: 'get_player_profile',
     description:
-      'Compute Rookmark temporal Kalman Elo strength (elo, ±sigma, trendEloPerYear, trendDirection, recentTimeline) and recency-weighted Stockfish coaching profile (accuracy, ACPL, archetype, White/Black splits, opening/middlegame/endgame breakdown, repertoire, evolution deltas, and tournament history). Defaults to "weighted" (current recency-weighted form).',
+      'Compute Rookmark temporal Kalman Elo strength (elo, ±sigma, trendEloPerYear, trendDirection, recentTimeline) and recency-weighted Stockfish × Maia-3 coaching profile (accuracy, ACPL, process: Trim85/BlunderTax/P85 ceiling/conversion/blunderAnatomy, humanLens: Maia-3 Elo/OTB equivalent/saturatedTop/mature/creative/venom highlights, archetype, White/Black splits, opening/middlegame/endgame breakdown, repertoire, evolution deltas, and tournament history). Defaults to "weighted" (current recency-weighted form).',
     parameters: {
       type: 'object',
       properties: {
@@ -824,6 +824,49 @@ export async function executeAssistantToolCall(
             mistakes: coach.totalMistakes,
             brilliantMoves: coach.totalBrilliant,
             prophylacticMoves: coach.totalProphylactic,
+            process: {
+              trimmedAcpl85: coach.process.trimmedAcpl85,
+              blunderTaxCp: coach.process.blunderTaxCp,
+              medianCpl: coach.process.medianCpl,
+              cleanMoveRate: coach.process.cleanMoveRate,
+              robustAccuracy85: coach.process.robustAccuracy85,
+              ceilingSfElo: coach.process.ceilingSfElo,
+              growthGapElo: coach.process.growthGapElo,
+              advantagedGames: coach.process.advantagedGames,
+              advantageRate: coach.process.advantageRate,
+              convertedWins: coach.process.convertedWins,
+              conversionRate: coach.process.conversionRate,
+              letSlipGames: coach.process.letSlipGames,
+              blunderAnatomy: coach.process.blunderAnatomy,
+              diagnosis: ctx.isEs ? coach.process.coachDiagnosisEs : coach.process.coachDiagnosisEn
+            },
+            humanLens: coach.humanLens
+              ? {
+                  auditedGames: coach.humanLens.auditedGames,
+                  eligibleGames: coach.humanLens.eligibleGames,
+                  evaluatedMoves: coach.humanLens.evaluatedMoves,
+                  maiaBlitzElo: coach.humanLens.maiaBlitzElo,
+                  maiaCeilingBlitzElo: coach.humanLens.maiaCeilingBlitzElo,
+                  otbEquivalentElo: coach.humanLens.otbEquivalentElo,
+                  otbCeilingElo: coach.humanLens.otbCeilingElo,
+                  saturatedTop: coach.humanLens.saturatedTop,
+                  match1600Pct: coach.humanLens.match1600Pct,
+                  matureMoves: coach.humanLens.matureMoves,
+                  creativeMoves: coach.humanLens.creativeMoves,
+                  venomMoves: coach.humanLens.venomMoves,
+                  matureRate: coach.humanLens.matureRate,
+                  creativeRate: coach.humanLens.creativeRate,
+                  venomRate: coach.humanLens.venomRate,
+                  featuredMoves: coach.humanLens.featuredMoves.slice(0, 5).map((m) => ({
+                    gameId: m.gameId,
+                    moveNumber: m.moveNumber,
+                    san: m.san,
+                    tags: m.tags,
+                    maturityRatio: m.maturityRatio,
+                    practicalVenom: m.practicalVenom
+                  }))
+                }
+              : null,
             topWhiteOpenings: coach.repertoireWhite.slice(0, 6),
             topBlackOpenings: coach.repertoireBlack.slice(0, 6),
             recentGames: coach.games.slice(0, 12).map((g) => ({
