@@ -5,9 +5,25 @@ import { RookmarkDatabase, validateReadOnlySql } from '../db/database'
 import type { StockfishEngine } from '../engine/stockfish'
 import { sanitizeRichHtmlWithSvg } from './aiCoach'
 import { executeAssistantToolCall } from './assistantTools'
-import { compactHistoryContent, ensureNonEmptyAssistantHtml, runSqlAssistantTurn } from './sqlAssistant'
+import {
+  buildSqlAssistantSystemPrompt,
+  compactHistoryContent,
+  ensureNonEmptyAssistantHtml,
+  runSqlAssistantTurn
+} from './sqlAssistant'
 
 describe('validateReadOnlySql', () => {
+  it('includes the shared dual-engine methodology guide in the SQL chat system prompt', () => {
+    const es = buildSqlAssistantSystemPrompt(true)
+    const en = buildSqlAssistantSystemPrompt(false)
+    expect(es).toContain('Trim85')
+    expect(es).toContain('Maia-3')
+    expect(es).toContain('saturatedTop')
+    expect(en).toContain('Trim85')
+    expect(en).toContain('V_prac^sym')
+    expect(en).toContain('Kalman')
+  })
+
   it('allows single SELECT and WITH CTE queries (even with leading comments or trailing semicolon)', () => {
     expect(validateReadOnlySql('  -- comment\nSELECT * FROM players LIMIT 10;  ')).toBe(
       'SELECT * FROM players LIMIT 10'

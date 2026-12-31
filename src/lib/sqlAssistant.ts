@@ -10,7 +10,7 @@ import {
   type AssistantToolLogEntry
 } from './assistantTools'
 import { runOpenRouterToolTurn, type OpenRouterAgentMessage } from './openrouter'
-import { ASSISTANT_SCHEMA_DOC } from './assistantSchema'
+import { ASSISTANT_SCHEMA_DOC, buildDualEngineMethodologyDoc } from './assistantSchema'
 
 export type SqlQueryLogEntry = AssistantToolLogEntry
 export { ASSISTANT_TOOLS, RUN_SQL_TOOL }
@@ -30,6 +30,8 @@ export function buildSqlAssistantSystemPrompt(isEs: boolean): string {
 
 ${schemaDoc}
 
+${buildDualEngineMethodologyDoc(true)}
+
 REGLAS DE EJECUCIÓN:
 1. Usa las herramientas adecuadas antes de responder (puedes encadenarlas: por ejemplo \`run_sql\` para encontrar un \`game_id\`, \`inspect_game\` para ver momentos críticos y \`evaluate_position\` para comprobar variantes concretas con Stockfish WASM). Nunca inventes datos, jugadas ni evaluaciones.
 2. Si una consulta SQL falla o devuelve 0 filas, ajusta el filtro (\`LIKE '%Apellido%'\`) y reintenta. Para análisis individuales usa \`get_player_profile\` o \`inspect_game\`.
@@ -41,6 +43,8 @@ REGLAS DE EJECUCIÓN:
   return `You are Rookmark's SQL & Chess Engine Assistant (SQLite + built-in Stockfish WASM). Always reply in English strictly grounded ONLY in real tool outputs.
 
 ${schemaDoc}
+
+${buildDualEngineMethodologyDoc(false)}
 
 RULES:
 1. Call the right tools before answering (you may chain \`run_sql\` -> \`inspect_game\` -> \`evaluate_position\` / \`analyze_game_stockfish\` / \`search_position\` / \`get_player_profile\`). Never fabricate stats, moves, or engine lines.
