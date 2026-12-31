@@ -202,8 +202,14 @@ export function PlayerPicker({
 
   useEffect(() => {
     if (!open) return
-    const active = listRef.current?.querySelector<HTMLElement>(`[data-option-index="${activeOption}"]`)
-    active?.scrollIntoView({ block: 'nearest' })
+    const list = listRef.current
+    const active = list?.querySelector<HTMLElement>(`[data-option-index="${activeOption}"]`)
+    if (list && active) {
+      const top = active.offsetTop
+      const bottom = top + active.offsetHeight
+      if (top < list.scrollTop) list.scrollTop = top
+      else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight
+    }
   }, [activeOption, open])
 
   const openPicker = () => {

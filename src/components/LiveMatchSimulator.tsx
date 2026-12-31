@@ -529,7 +529,7 @@ export function LiveMatchSimulator({
   pliesRef.current = plies
   const terminalRef = useRef<SimTerminalState | null>(terminal)
   terminalRef.current = terminal
-  const movesEndRef = useRef<HTMLDivElement>(null)
+  const movesListRef = useRef<HTMLDivElement>(null)
 
   const getOrCreateEngine = () => {
     if (!engineRef.current) {
@@ -830,7 +830,8 @@ export function LiveMatchSimulator({
       humanTurnStartedAtRef.current = Date.now()
 
       window.setTimeout(() => {
-        movesEndRef.current?.scrollIntoView({ block: 'nearest' })
+        const list = movesListRef.current
+        if (list) list.scrollTop = list.scrollHeight
       }, 20)
 
       const postEnd = evaluateGameEnd(chess, nextRecords, wModel.name, bModel.name, allowResign)
@@ -1729,24 +1730,6 @@ export function LiveMatchSimulator({
                 </>
               ) : null}
 
-              {(plies.length % 2 === 0 ? 'w' : 'b') !== humanColor && !terminal ? (
-                <button
-                  type="button"
-                  className="button button--primary button--sm"
-                  disabled={thinking}
-                  onClick={() => void startPlayAsBlack()}
-                >
-                  <Play size={14} />{' '}
-                  {plies.length === 0
-                    ? isEs
-                      ? 'Que mueva el Clon'
-                      : 'Let Clone play 1st'
-                    : isEs
-                      ? 'Turno del Clon'
-                      : 'Clone to move'}
-                </button>
-              ) : null}
-
               <button
                 type="button"
                 className="button button--outline button--sm"
@@ -1885,7 +1868,7 @@ export function LiveMatchSimulator({
             </div>
           </details>
 
-          {plies.length > 0 && simMode !== 'series' ? (
+          {simMode !== 'series' ? (
             savedGameId ? (
               <button
                 type="button"
@@ -1898,7 +1881,7 @@ export function LiveMatchSimulator({
               <button
                 type="button"
                 className="button button--outline button--sm"
-                disabled={savingPgn}
+                disabled={savingPgn || plies.length === 0}
                 onClick={() => void saveSimulatedGame()}
               >
                 <Save size={14} /> {isEs ? 'Guardar PGN' : 'Save PGN'}
@@ -1946,7 +1929,6 @@ export function LiveMatchSimulator({
 
           {activeRecord ? (
             <div
-              key={`last-move-${activeRecord.ply}`}
               className={cx('live-sim-last-move', activeRecord.color === 'b' && 'is-black-move')}
               role="status"
               aria-live="polite"
@@ -1961,26 +1943,52 @@ export function LiveMatchSimulator({
                 {isEs ? 'jugó' : 'played by'} {activeRecord.color === 'w' ? whiteModel.name : blackModel.name}
               </small>
             </div>
-          ) : null}
+          ) : (
+            <div className="live-sim-last-move is-empty" role="status" aria-live="polite">
+              <small>
+                {isEs
+                  ? 'Sin jugadas todavía — mueve una pieza en el tablero.'
+                  : 'No moves yet — move a piece on the board.'}
+              </small>
+            </div>
+          )}
 
           {renderPlayerStrip(bottomPlayer, bottomClock, bottomIsTurn)}
 
           {simMode === 'play' && !terminal ? (
             <div className="live-sim-play-banner">
-              <User size={14} />
-              <span>
-                {thinking
-                  ? isEs
-                    ? `Pensando respuesta del clon de ${clonePlayer.name}…`
-                    : `${clonePlayer.name}'s clone is thinking…`
-                  : isHumanTurn
+              <div className="live-sim-play-banner__text">
+                <User size={14} />
+                <span>
+                  {thinking
                     ? isEs
-                      ? `Tu turno (${humanColor === 'w' ? 'Blancas' : 'Negras'}). Haz clic en origen y destino en el tablero.`
-                      : `Your turn (${humanColor === 'w' ? 'White' : 'Black'}). Click origin and destination squares.`
+                      ? `Pensando respuesta del clon de ${clonePlayer.name}…`
+                      : `${clonePlayer.name}'s clone is thinking…`
+                    : isHumanTurn
+                      ? isEs
+                        ? `Tu turno (${humanColor === 'w' ? 'Blancas' : 'Negras'}). Haz clic en origen y destino en el tablero.`
+                        : `Your turn (${humanColor === 'w' ? 'White' : 'Black'}). Click origin and destination squares.`
+                      : isEs
+                        ? 'Haz clic en "Que mueva el Clon" para iniciar con Blancas.'
+                        : 'Click "Let Clone play 1st" to start the game.'}
+                </span>
+              </div>
+              {!thinking && !isHumanTurn ? (
+                <button
+                  type="button"
+                  className="button button--primary button--xs live-sim-play-banner__cta"
+                  onClick={() => void startPlayAsBlack()}
+                >
+                  <Play size={12} />{' '}
+                  {plies.length === 0
+                    ? isEs
+                      ? 'Que mueva el Clon'
+                      : 'Let Clone play 1st'
                     : isEs
-                      ? 'Haz clic en "Que mueva el Clon" para iniciar con Blancas.'
-                      : 'Click "Let Clone play 1st" to start the game.'}
-              </span>
+                      ? 'Turno del Clon'
+                      : 'Clone to move'}
+                </button>
+              ) : null}
             </div>
           ) : null}
 
@@ -2132,7 +2140,7 @@ export function LiveMatchSimulator({
           ) : null}
 
           {!assistHidden ? (
-            <div className="coach-card live-sim-card">
+            <div className="coach-card live-sim-card live-sim-card--model">
               <div className="live-sim-card__head">
                 <strong>
                   <Sparkles size={14} />{' '}
@@ -2292,7 +2300,7 @@ export function LiveMatchSimulator({
                 {isEs ? 'Sin jugadas todavía.' : 'No moves played yet.'}
               </p>
             ) : (
-              <div className="live-sim-moves">
+              <div className="live-sim-moves" ref={movesListRef}>
                 {movePairs.map((pair) => (
                   <div className="live-sim-move-pair" key={pair.moveNumber}>
                     <span className="live-sim-move-num">{pair.moveNumber}.</span>
@@ -2330,7 +2338,6 @@ export function LiveMatchSimulator({
                     )}
                   </div>
                 ))}
-                <div ref={movesEndRef} />
               </div>
             )}
           </div>
