@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BarChart3,
   Brain,
+  Building2,
   ChevronLeft,
   ChevronRight,
   Cpu,
@@ -10,6 +11,7 @@ import {
   Dumbbell,
   GitBranch,
   Maximize2,
+  MessageSquare,
   Sparkles,
   Swords,
   Target,
@@ -68,6 +70,24 @@ export function LandingShowcaseCarousel({
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
   const featureSlides: CarouselSlide[] = [
+    {
+      id: 'play-online',
+      image: asset('art/showcase/play-online.webp'),
+      route: '/play',
+      tabLabel: isEs ? 'Jugar en línea' : 'Play Online',
+      eyebrow: isEs ? 'Salas en vivo · Chat · SQLite local' : 'Live Rooms · Chat · Local SQLite',
+      title: isEs
+        ? 'Juega en línea con chat, reloj y revisión colaborativa para profesores'
+        : 'Play online with live chat, clocks & collaborative coach review',
+      description: isEs
+        ? 'Crea o únete a salas con enlace, mueve con clic o arrastre, conversa en vivo y revisa la partida con Stockfish + Maia-3 sincronizados. Cada sesión queda guardada y organizada por alumno en tu SQLite local.'
+        : 'Create or join rooms via link, move by click or drag, chat live, and review together with synced Stockfish + Maia-3. Every session is archived locally in SQLite and organized by player or student.',
+      ctaLabel: isEs ? 'Abrir Jugar en línea' : 'Open Play Online',
+      highlights: isEs
+        ? ['Chat y relojes en vivo', 'Revisión Stockfish + Maia-3', 'Archivo SQLite por alumno']
+        : ['Live chat & clocks', 'Synced Stockfish + Maia-3', 'Local student archive'],
+      icon: MessageSquare
+    },
     {
       id: 'sim-live',
       image: asset('art/showcase/sim-live.webp'),
@@ -159,21 +179,39 @@ export function LandingShowcaseCarousel({
       icon: Dumbbell
     },
     {
+      id: 'training-hub',
+      image: asset('art/showcase/training-hub.webp'),
+      route: '/training',
+      tabLabel: isEs ? 'Entrenamiento' : 'Training & Sparring',
+      eyebrow: isEs ? 'Plan por debilidades · Sparring vs Clon' : 'Weakness Plans · Clone Sparring',
+      title: isEs
+        ? 'Detecta debilidades reales y practica sparring directo contra un clon'
+        : 'Detect real weaknesses and spar directly against a calibrated clone',
+      description: isEs
+        ? 'Rookmark agrupa los patrones donde pierdes puntos en tus propias partidas y prepara posiciones exactas para jugarlas contra un clon calibrado a tu nivel.'
+        : 'Rookmark detects the recurring patterns costing you points in real games and launches targeted sparring positions against a calibrated clone.',
+      ctaLabel: isEs ? 'Abrir entrenamiento' : 'Open Training Hub',
+      highlights: isEs
+        ? ['Debilidades automáticas', 'Niveles de clon', 'Salto a sparring']
+        : ['Auto-detected weaknesses', 'Clone Elo presets', 'One-click sparring'],
+      icon: Target
+    },
+    {
       id: 'analysis-workbench',
       image: asset('art/showcase/analysis-workbench.webp'),
       route: '/analysis',
       tabLabel: 'Stockfish WASM',
-      eyebrow: isEs ? 'CPU Local · Comentarista GM' : 'Local CPU · GM Commentator',
+      eyebrow: isEs ? 'CPU Local · Maia-3 · Comentarista GM' : 'Local CPU · Maia-3 · GM Commentator',
       title: isEs
-        ? 'Análisis multi-variante, buscador FEN y comentarista didáctico'
-        : 'Multi-PV analysis, FEN position search & GM commentator',
+        ? 'Análisis multi-variante, Compás Maia-3 y comentarista didáctico'
+        : 'Multi-PV analysis, Maia-3 Human Compass & GM commentator',
       description: isEs
-        ? 'Analiza bibliotecas PGN en tu CPU sin subir partidas: Top-3 flechas, libro ECO, brillantes (!!), filtro DGT y búsqueda exacta por posición FEN.'
-        : 'Batch-analyze PGN libraries on your CPU: Top-3 engine arrows, ECO classification, brilliant moves (!!), DGT anomaly filter, and FEN search.',
+        ? 'Analiza bibliotecas PGN en tu CPU sin subir partidas: Top-3 flechas, libro ECO, brillantes (!!), filtro DGT, Compás humano Maia-3 y búsqueda exacta por FEN.'
+        : 'Batch-analyze PGN libraries on your CPU: Top-3 arrows, ECO classification, brilliant moves (!!), DGT anomaly filter, Maia-3 Human Compass, and FEN search.',
       ctaLabel: isEs ? 'Abrir análisis Stockfish' : 'Open Stockfish Lab',
       highlights: isEs
-        ? ['Análisis en lote', 'Buscador FEN', 'Comentarista GM IA']
-        : ['Batch PGN analysis', 'FEN Search', 'Didactic GM AI'],
+        ? ['Análisis en lote', 'Compás Maia-3', 'Comentarista GM IA']
+        : ['Batch PGN analysis', 'Maia-3 Compass', 'Didactic GM AI'],
       icon: Cpu
     },
     {
@@ -211,6 +249,24 @@ export function LandingShowcaseCarousel({
         ? ['Métricas lado a lado', 'Split por fase y estilo', 'Plan pre-partida IA']
         : ['Side-by-side metrics', 'Phase & style split', 'AI Match Prep report'],
       icon: Swords
+    },
+    {
+      id: 'clubs-hub',
+      image: asset('art/showcase/clubs-hub.webp'),
+      route: '/clubs',
+      tabLabel: isEs ? 'Clubes' : 'Clubs',
+      eyebrow: isEs ? 'Ranking de Clubes · Fusión de duplicados' : 'Club Rankings · Roster Dedupe',
+      title: isEs
+        ? 'Rankings de clubes, plantillas y rendimiento agregado por país'
+        : 'Club leaderboards, rosters & aggregate performance by country',
+      description: isEs
+        ? 'Compara academias y clubes por cantidad de jugadores, Elo promedio, titulados y rendimiento en torneos, con detección y fusión limpia de nombres duplicados.'
+        : 'Compare academies and clubs by roster size, average Elo, titled players, and tournament performance, with smart duplicate club merging.',
+      ctaLabel: isEs ? 'Explorar clubes' : 'Explore Clubs',
+      highlights: isEs
+        ? ['Top clubes por Elo', 'Filtros por país', 'Fusión de duplicados']
+        : ['Top clubs by Elo', 'Country filters', 'Duplicate merging'],
+      icon: Building2
     },
     {
       id: 'sql-assistant',
@@ -402,8 +458,8 @@ export function LandingShowcaseCarousel({
                 alt={`${current.tabLabel} — ${current.title}`}
                 loading="eager"
                 decoding="async"
-                width={1024}
-                height={640}
+                width={1280}
+                height={800}
               />
               <span className="hero-carousel__zoom-pill">
                 <Maximize2 size={13} />
@@ -423,18 +479,23 @@ export function LandingShowcaseCarousel({
         </button>
       </div>
 
-      <div className="showcase-dots" aria-label={isEs ? 'Indicador de diapositivas' : 'Slide indicators'}>
-        {slides.map((slide, idx) => (
-          <button
-            key={slide.id}
-            type="button"
-            className={`showcase-dot ${idx === safeIndex ? 'is-active' : ''}`}
-            onClick={() => setActiveIndex(idx)}
-            title={slide.tabLabel}
-            aria-label={slide.tabLabel}
-            aria-current={idx === safeIndex ? 'true' : undefined}
-          />
-        ))}
+      <div className="showcase-footer">
+        <div className="showcase-dots" aria-label={isEs ? 'Indicador de diapositivas' : 'Slide indicators'}>
+          {slides.map((slide, idx) => (
+            <button
+              key={slide.id}
+              type="button"
+              className={`showcase-dot ${idx === safeIndex ? 'is-active' : ''}`}
+              onClick={() => setActiveIndex(idx)}
+              title={slide.tabLabel}
+              aria-label={slide.tabLabel}
+              aria-current={idx === safeIndex ? 'true' : undefined}
+            />
+          ))}
+        </div>
+        <span className="showcase-counter" aria-live="polite">
+          {safeIndex + 1} / {slideCount} · {current.tabLabel}
+        </span>
       </div>
 
       {lightboxOpen && !current.isHero ? (
