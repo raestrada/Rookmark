@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#112a24" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'"
+    />
+    <title>Free Stockfish WASM PGN Analyzer &amp; Mistake Trainer (Offline) — Rookmark</title>
+    <meta
+      name="description"
+      content="Batch-analyze entire PGN libraries offline in your browser with Stockfish 19 Lite WASM. Track opening, middlegame, and endgame accuracy, search positions by FEN, build opening trees, and drill past mistakes with spaced repetition (SRS)."
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://rookmark.app/stockfish-pgn-analyzer/" />
+    <link rel="alternate" hreflang="en" href="https://rookmark.app/stockfish-pgn-analyzer/" />
+    <link rel="alternate" hreflang="es" href="https://rookmark.app/es/analizador-pgn-stockfish/" />
+    <link rel="alternate" hreflang="x-default" href="https://rookmark.app/stockfish-pgn-analyzer/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Rookmark" />
+    <meta property="og:url" content="https://rookmark.app/stockfish-pgn-analyzer/" />
+    <meta property="og:title" content="Free Stockfish WASM PGN Analyzer &amp; Mistake Trainer — Rookmark" />
+    <meta
+      property="og:description"
+      content="Analyze individual games or entire PGN databases with Stockfish WASM without uploading a single move. Offline PWA with SRS Mistake Trainer and FEN search."
+    />
+    <meta property="og:image" content="https://rookmark.app/art/showcase/analysis-workbench.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Free Stockfish WASM PGN Analyzer &amp; Mistake Trainer — Rookmark" />
+    <meta
+      name="twitter:description"
+      content="Run Stockfish 19 Lite WASM locally in your browser: batch PGN analysis, ECO classification, phase accuracy, and spaced-repetition mistake training."
+    />
+    <meta name="twitter:image" content="https://rookmark.app/art/showcase/analysis-workbench.webp" />
+    <link rel="icon" type="image/png" href="/icons/favicon-32.png" />
+    <link rel="stylesheet" href="/guides.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="topbar">
+        <a class="brand" href="/">
+          <img src="/icons/rookmark-192.png" alt="Rookmark" />
+          <span>Rookmark</span>
+        </a>
+        <nav class="topbar-links">
+          <a href="/chess-results-viewer/">Chess-Results</a>
+          <a href="/swiss-tournament-simulator/">Swiss Simulator</a>
+          <a href="/maia-chess-clone/">Maia Clone</a>
+          <a href="/es/analizador-pgn-stockfish/">Español</a>
+        </nav>
+      </header>
+
+      <section class="hero">
+        <span class="eyebrow">Stockfish 19 Lite WASM · Offline · Unlimited</span>
+        <h1>Batch Stockfish PGN analyzer in your browser — no cloud limits</h1>
+        <p class="lead">
+          Drop your PGN files or sync public Lichess and Chess.com games to run Stockfish WASM directly on your device
+          CPU. Measure accuracy and ACPL by game phase, classify ECO openings, search any FEN across your library, and
+          turn your blunders into spaced-repetition training drills.
+        </p>
+        <div class="cta-row">
+          <a class="btn-primary" href="/">Analyze Your PGNs Free</a>
+          <a class="btn-secondary" href="https://github.com/raestrada/Rookmark">View Source on GitHub</a>
+        </div>
+      </section>
+
+      <figure class="showcase">
+        <img
+          src="/art/showcase/analysis-workbench.webp"
+          alt="Rookmark PGN analysis workbench with Stockfish evaluation bar, principal variations, and phase metrics"
+        />
+        <figcaption>
+          Live evaluation bar, 3 principal variations in SAN, phase breakdown, and duplicate detection.
+        </figcaption>
+      </figure>
+
+      <h2>Everything you need for serious game review</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Batch PGN analysis</h3>
+          <p>Queue a whole player library or tournament dump in a local Web Worker without uploading a single move.</p>
+        </article>
+        <article class="card">
+          <h3>Phase &amp; style profiling</h3>
+          <p>Split every game into Opening, Middlegame, and Endgame with accuracy, ACPL, and 8 player archetypes.</p>
+        </article>
+        <article class="card">
+          <h3>SRS Mistake Trainer</h3>
+          <p>Automatically extract your critical errors and review them on a spaced-repetition schedule.</p>
+        </article>
+        <article class="card">
+          <h3>Opening trees &amp; FEN search</h3>
+          <p>Explore your own repertoire frequencies and jump straight to every game reaching any position.</p>
+        </article>
+      </div>
+
+      <h2>Frequently asked questions</h2>
+      <div class="faq-item">
+        <h3>Are my PGN files uploaded to any server?</h3>
+        <p>No. Stockfish runs locally via WebAssembly and your games stay in your browser’s SQLite database.</p>
+      </div>
+      <div class="faq-item">
+        <h3>Is there a daily game analysis limit?</h3>
+        <p>No. Because analysis uses your own CPU, you can batch-analyze as many games as you want for free.</p>
+      </div>
+
+      <section class="cta-box">
+        <h2>Review smarter without rate limits</h2>
+        <p>Open Rookmark and start analyzing your PGN collection offline in seconds.</p>
+        <a class="btn-primary" href="/">Launch Rookmark</a>
+      </section>
+
+      <footer class="foot">
+        <nav>
+          <a href="/">Home</a>
+          <a href="/chess-results-viewer/">Chess-Results Viewer</a>
+          <a href="/swiss-tournament-simulator/">Swiss Tournament Simulator</a>
+          <a href="/maia-chess-clone/">Maia Chess Clone</a>
+          <a href="/es/analizador-pgn-stockfish/">Versión en español</a>
+          <a href="https://github.com/raestrada/Rookmark">GitHub</a>
+        </nav>
+        <p>Rookmark is free and open-source software (AGPL-3.0-or-later).</p>
+      </footer>
+    </main>
+  </body>
+</html>

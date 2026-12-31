@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#112a24" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'"
+    />
+    <title>Analizador PGN con Stockfish WASM gratis y sin conexión — Rookmark</title>
+    <meta
+      name="description"
+      content="Analiza bibliotecas PGN completas en tu navegador con Stockfish 19 Lite WASM sin límites diarios. Mide precisión por fase, busca posiciones por FEN, arma árboles de aperturas y entrena tus errores con SRS."
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://rookmark.app/es/analizador-pgn-stockfish/" />
+    <link rel="alternate" hreflang="es" href="https://rookmark.app/es/analizador-pgn-stockfish/" />
+    <link rel="alternate" hreflang="en" href="https://rookmark.app/stockfish-pgn-analyzer/" />
+    <link rel="alternate" hreflang="x-default" href="https://rookmark.app/stockfish-pgn-analyzer/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Rookmark" />
+    <meta property="og:url" content="https://rookmark.app/es/analizador-pgn-stockfish/" />
+    <meta property="og:title" content="Analizador PGN con Stockfish WASM gratis — Rookmark" />
+    <meta
+      property="og:description"
+      content="Analiza partidas individuales o colecciones PGN enteras con Stockfish WASM en local. PWA offline con entrenador de errores SRS y búsqueda FEN."
+    />
+    <meta property="og:image" content="https://rookmark.app/art/showcase/analysis-workbench.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Analizador PGN con Stockfish WASM gratis — Rookmark" />
+    <meta
+      name="twitter:description"
+      content="Stockfish 19 Lite WASM en tu navegador: análisis masivo PGN, precisión por fase, ECO y repetición espaciada (SRS)."
+    />
+    <meta name="twitter:image" content="https://rookmark.app/art/showcase/analysis-workbench.webp" />
+    <link rel="icon" type="image/png" href="/icons/favicon-32.png" />
+    <link rel="stylesheet" href="/guides.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="topbar">
+        <a class="brand" href="/">
+          <img src="/icons/rookmark-192.png" alt="Rookmark" />
+          <span>Rookmark</span>
+        </a>
+        <nav class="topbar-links">
+          <a href="/es/visor-chess-results/">Chess-Results</a>
+          <a href="/es/simulador-torneo-suizo/">Simulador suizo</a>
+          <a href="/es/clon-ajedrez-maia/">Clon Maia</a>
+          <a href="/stockfish-pgn-analyzer/">English</a>
+        </nav>
+      </header>
+
+      <section class="hero">
+        <span class="eyebrow">Stockfish 19 Lite WASM · Offline · Ilimitado</span>
+        <h1>Analizador PGN masivo con Stockfish en tu navegador y sin límites</h1>
+        <p class="lead">
+          Carga tus archivos PGN o sincroniza partidas públicas de Lichess y Chess.com para correr Stockfish WASM en la
+          CPU de tu equipo. Mide precisión y ACPL por fase, clasifica aperturas ECO, busca cualquier FEN y convierte tus
+          errores en ejercicios de repetición espaciada (SRS).
+        </p>
+        <div class="cta-row">
+          <a class="btn-primary" href="/">Analizar mis PGN gratis</a>
+          <a class="btn-secondary" href="https://github.com/raestrada/Rookmark">Ver código en GitHub</a>
+        </div>
+      </section>
+
+      <figure class="showcase">
+        <img
+          src="/art/showcase/analysis-workbench.webp"
+          alt="Mesa de análisis PGN en Rookmark con barra de evaluación Stockfish y métricas por fase"
+        />
+        <figcaption>Barra de evaluación en vivo, 3 variantes principales en SAN y métricas por fase.</figcaption>
+      </figure>
+
+      <h2>Todo lo necesario para revisar tus partidas en serio</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Análisis masivo por lotes</h3>
+          <p>Encola toda una biblioteca o torneo en un Web Worker local sin subir una sola jugada.</p>
+        </article>
+        <article class="card">
+          <h3>Precisión por fase y estilo</h3>
+          <p>Divide cada partida en apertura, medio juego y final con precisión, ACPL y 8 arquetipos de jugador.</p>
+        </article>
+        <article class="card">
+          <h3>Entrenador de errores SRS</h3>
+          <p>Extrae tus errores críticos automáticamente y repásalos con repetición espaciada.</p>
+        </article>
+        <article class="card">
+          <h3>Árbol de aperturas y FEN</h3>
+          <p>Explora frecuencias reales de tu repertorio y salta directo a cualquier posición en tu base.</p>
+        </article>
+      </div>
+
+      <h2>Preguntas frecuentes</h2>
+      <div class="faq-item">
+        <h3>¿Se suben mis partidas a algún servidor?</h3>
+        <p>No. Stockfish corre en WebAssembly en tu equipo y tu base SQLite vive solo en tu navegador.</p>
+      </div>
+      <div class="faq-item">
+        <h3>¿Hay límite diario de partidas analizadas?</h3>
+        <p>No. Al usar tu propia CPU puedes analizar todas las partidas que quieras gratis.</p>
+      </div>
+
+      <section class="cta-box">
+        <h2>Analiza sin cuotas ni esperas</h2>
+        <p>Abre Rookmark y empieza a revisar tu colección PGN sin conexión.</p>
+        <a class="btn-primary" href="/">Entrar a Rookmark</a>
+      </section>
+
+      <footer class="foot">
+        <nav>
+          <a href="/">Inicio</a>
+          <a href="/es/visor-chess-results/">Visor Chess-Results</a>
+          <a href="/es/simulador-torneo-suizo/">Simulador de torneo suizo</a>
+          <a href="/es/clon-ajedrez-maia/">Clon de ajedrez Maia</a>
+          <a href="/stockfish-pgn-analyzer/">English version</a>
+          <a href="https://github.com/raestrada/Rookmark">GitHub</a>
+        </nav>
+        <p>Rookmark es software libre y de código abierto (AGPL-3.0-or-later).</p>
+      </footer>
+    </main>
+  </body>
+</html>

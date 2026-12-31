@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#112a24" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'"
+    />
+    <title>Jugar contra un clon de ajedrez (Maia ONNX) y simulador en vivo — Rookmark</title>
+    <meta
+      name="description"
+      content="Crea un clon cognitivo humano de cualquier jugador con Maia Neural ONNX y Stockfish MultiPV. Simula partidas jugada a jugada entre clones o entrena directamente contra tu próximo rival en el navegador."
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://rookmark.app/es/clon-ajedrez-maia/" />
+    <link rel="alternate" hreflang="es" href="https://rookmark.app/es/clon-ajedrez-maia/" />
+    <link rel="alternate" hreflang="en" href="https://rookmark.app/maia-chess-clone/" />
+    <link rel="alternate" hreflang="x-default" href="https://rookmark.app/maia-chess-clone/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Rookmark" />
+    <meta property="og:url" content="https://rookmark.app/es/clon-ajedrez-maia/" />
+    <meta property="og:title" content="Jugar contra un clon de ajedrez (Maia ONNX) — Rookmark" />
+    <meta
+      property="og:description"
+      content="Simula partidas en vivo entre clones de jugadores con Maia ONNX + MultiPV Boltzmann y practica contra tu próximo rival."
+    />
+    <meta property="og:image" content="https://rookmark.app/art/showcase/sim-live.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Jugar contra un clon de ajedrez (Maia ONNX) — Rookmark" />
+    <meta
+      name="twitter:description"
+      content="Prepara tu próxima partida jugando o simulando contra un clon realista que corre en local con Maia ONNX."
+    />
+    <meta name="twitter:image" content="https://rookmark.app/art/showcase/sim-live.webp" />
+    <link rel="icon" type="image/png" href="/icons/favicon-32.png" />
+    <link rel="stylesheet" href="/guides.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="topbar">
+        <a class="brand" href="/">
+          <img src="/icons/rookmark-192.png" alt="Rookmark" />
+          <span>Rookmark</span>
+        </a>
+        <nav class="topbar-links">
+          <a href="/es/visor-chess-results/">Chess-Results</a>
+          <a href="/es/simulador-torneo-suizo/">Simulador suizo</a>
+          <a href="/es/analizador-pgn-stockfish/">Stockfish PGN</a>
+          <a href="/maia-chess-clone/">English</a>
+        </nav>
+      </header>
+
+      <section class="hero">
+        <span class="eyebrow">Maia Neural ONNX · MultiPV Boltzmann · Local</span>
+        <h1>Simula partidas en vivo y juega contra el clon de cualquier rival</h1>
+        <p class="lead">
+          Convierte el repertorio de aperturas, la precisión por fase y el estilo de un jugador en un clon cognitivo
+          interactivo. Observa duelos jugada a jugada con curva Monte Carlo en tiempo real, corre series de N partidas o
+          entrena directamente contra tu próximo rival en tu navegador.
+        </p>
+        <div class="cta-row">
+          <a class="btn-primary" href="/">Probar el simulador gratis</a>
+          <a class="btn-secondary" href="https://github.com/raestrada/Rookmark">Ver código en GitHub</a>
+        </div>
+      </section>
+
+      <figure class="showcase">
+        <img
+          src="/art/showcase/sim-live.webp"
+          alt="Simulador en vivo de Rookmark con probabilidades Maia, flechas Stockfish y curva Monte Carlo"
+        />
+        <figcaption>Probabilidades de jugada en vivo, flechas MultiPV y proyección Monte Carlo.</figcaption>
+      </figure>
+
+      <h2>Preparación humana en lugar de motores robóticos</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Maia Neural ONNX en navegador</h3>
+          <p>Descarga opcional única para ejecutar inferencia neuronal humana en local con ONNX Runtime.</p>
+        </article>
+        <article class="card">
+          <h3>Muestreo Boltzmann MultiPV</h3>
+          <p>Combina tendencias de repertorio con selección realista ajustada a la fuerza del jugador.</p>
+        </article>
+        <article class="card">
+          <h3>Juega contra el clon</h3>
+          <p>Practica aperturas y estructuras típicas del medio juego frente a cualquier rival registrado.</p>
+        </article>
+        <article class="card">
+          <h3>Series de N partidas</h3>
+          <p>Enfrenta dos clones durante varias partidas para comparar estilos y marcador esperado.</p>
+        </article>
+      </div>
+
+      <h2>Preguntas frecuentes</h2>
+      <div class="faq-item">
+        <h3>¿Necesito tarjeta gráfica (GPU)?</h3>
+        <p>No. Tanto el modelo opcional Maia ONNX como Stockfish WASM corren en CPU dentro de un navegador común.</p>
+      </div>
+      <div class="faq-item">
+        <h3>¿Puedo crear mi propio clon para detectar debilidades?</h3>
+        <p>Sí. Importa tus partidas de Lichess, Chess.com o archivos PGN y Rookmark arma el clon automáticamente.</p>
+      </div>
+
+      <section class="cta-box">
+        <h2>Enfrenta a tu próximo rival en el tablero</h2>
+        <p>Crea un clon y empieza a entrenar en local con Rookmark.</p>
+        <a class="btn-primary" href="/">Entrar a Rookmark</a>
+      </section>
+
+      <footer class="foot">
+        <nav>
+          <a href="/">Inicio</a>
+          <a href="/es/visor-chess-results/">Visor Chess-Results</a>
+          <a href="/es/simulador-torneo-suizo/">Simulador de torneo suizo</a>
+          <a href="/es/analizador-pgn-stockfish/">Analizador PGN Stockfish</a>
+          <a href="/maia-chess-clone/">English version</a>
+          <a href="https://github.com/raestrada/Rookmark">GitHub</a>
+        </nav>
+        <p>Rookmark es software libre y de código abierto (AGPL-3.0-or-later).</p>
+      </footer>
+    </main>
+  </body>
+</html>

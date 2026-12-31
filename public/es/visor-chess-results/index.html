@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#112a24" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'"
+    />
+    <title>Visor de Chess-Results y analizador Excel/CSV gratis (100% local) — Rookmark</title>
+    <meta
+      name="description"
+      content="Importa planillas XLSX, XLS y CSV de Chess-Results en tu navegador sin subir archivos. Fusiona rondas, filtra por U12–U18 o 2000+, sigue alumnos y sincroniza Elo FIDE gratis y sin cuenta."
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://rookmark.app/es/visor-chess-results/" />
+    <link rel="alternate" hreflang="es" href="https://rookmark.app/es/visor-chess-results/" />
+    <link rel="alternate" hreflang="en" href="https://rookmark.app/chess-results-viewer/" />
+    <link rel="alternate" hreflang="x-default" href="https://rookmark.app/chess-results-viewer/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Rookmark" />
+    <meta property="og:url" content="https://rookmark.app/es/visor-chess-results/" />
+    <meta property="og:title" content="Visor de Chess-Results y analizador Excel/CSV — Rookmark" />
+    <meta
+      property="og:description"
+      content="Convierte exportaciones de Chess-Results en un panel moderno para jugadores, entrenadores y clubes. Todo local en tu navegador."
+    />
+    <meta property="og:image" content="https://rookmark.app/art/showcase/player-profile.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Visor de Chess-Results y analizador Excel/CSV — Rookmark" />
+    <meta
+      name="twitter:description"
+      content="Importa torneos XLSX/XLS/CSV de Chess-Results localmente, filtra categorías y sigue la evolución de tus jugadores."
+    />
+    <meta name="twitter:image" content="https://rookmark.app/art/showcase/player-profile.webp" />
+    <link rel="icon" type="image/png" href="/icons/favicon-32.png" />
+    <link rel="stylesheet" href="/guides.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="topbar">
+        <a class="brand" href="/">
+          <img src="/icons/rookmark-192.png" alt="Rookmark" />
+          <span>Rookmark</span>
+        </a>
+        <nav class="topbar-links">
+          <a href="/es/simulador-torneo-suizo/">Simulador suizo</a>
+          <a href="/es/analizador-pgn-stockfish/">Stockfish PGN</a>
+          <a href="/es/clon-ajedrez-maia/">Clon Maia</a>
+          <a href="/chess-results-viewer/">English</a>
+        </nav>
+      </header>
+
+      <section class="hero">
+        <span class="eyebrow">Gratis · Local · Sin cuenta</span>
+        <h1>Visor moderno de Chess-Results y analizador Excel/CSV en tu navegador</h1>
+        <p class="lead">
+          Convierte las planillas exportadas de Chess-Results (<code>.xlsx</code>, <code>.xls</code>, <code>.csv</code>)
+          en un panel limpio y rápido. Une listas iniciales con rondas intermedias y finales, filtra en un clic y sigue
+          la evolución de tu club o alumnos sin subir un solo dato a ningún servidor.
+        </p>
+        <div class="cta-row">
+          <a class="btn-primary" href="/">Abrir Rookmark gratis</a>
+          <a class="btn-secondary" href="https://github.com/raestrada/Rookmark">Ver código en GitHub</a>
+        </div>
+      </section>
+
+      <figure class="showcase">
+        <img
+          src="/art/showcase/player-profile.webp"
+          alt="Perfil de jugador en Rookmark con historial de torneos, Elo FIDE y precisión Stockfish"
+        />
+        <figcaption>Sigue jugadores entre torneos y cruza sus resultados con Elo FIDE y partidas PGN.</figcaption>
+      </figure>
+
+      <h2>Por qué entrenadores y jugadores usan Rookmark</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Importación multilingüe</h3>
+          <p>Reconoce encabezados de Chess-Results en español, inglés, portugués, francés, alemán y más.</p>
+        </article>
+        <article class="card">
+          <h3>Fusión de rondas</h3>
+          <p>Combina lista de inscritos, clasificaciones intermedias y tabla final sin duplicar jugadores.</p>
+        </article>
+        <article class="card">
+          <h3>Filtros inteligentes</h3>
+          <p>
+            Filtra al instante por <code>U12</code>, <code>U14</code>, <code>U16</code>, <code>U18</code>,
+            <code>2000+</code> o solo jugadores seguidos.
+          </p>
+        </article>
+        <article class="card">
+          <h3>SQLite privado en tu equipo</h3>
+          <p>Todo se guarda en tu navegador con copia de seguridad y restauración <code>.sqlite</code> en un clic.</p>
+        </article>
+      </div>
+
+      <h2>Cómo usarlo en 3 pasos</h2>
+      <ul class="steps">
+        <li>Descarga la tabla XLSX, XLS o CSV desde Chess-Results.</li>
+        <li>Abre <a href="/">Rookmark</a> e importa el archivo localmente desde tu navegador.</li>
+        <li>Destaca a tus jugadores, sincroniza su Elo FIDE o simula las rondas restantes.</li>
+      </ul>
+
+      <h2>Preguntas frecuentes</h2>
+      <div class="faq-item">
+        <h3>¿Necesito crear cuenta o instalar algo?</h3>
+        <p>No. Funciona directo en el navegador y también puede instalarse como PWA para usarlo sin conexión.</p>
+      </div>
+      <div class="faq-item">
+        <h3>¿Rookmark está afiliado a Chess-Results?</h3>
+        <p>No. Es una herramienta independiente de código abierto (AGPL-3.0-or-later) para archivos que tú importas.</p>
+      </div>
+
+      <section class="cta-box">
+        <h2>Lleva el control de todos tus torneos</h2>
+        <p>Abre Rookmark ahora — gratis, privado y listo para tu próximo evento.</p>
+        <a class="btn-primary" href="/">Entrar a Rookmark</a>
+      </section>
+
+      <footer class="foot">
+        <nav>
+          <a href="/">Inicio</a>
+          <a href="/es/simulador-torneo-suizo/">Simulador de torneo suizo</a>
+          <a href="/es/analizador-pgn-stockfish/">Analizador PGN Stockfish</a>
+          <a href="/es/clon-ajedrez-maia/">Clon de ajedrez Maia</a>
+          <a href="/chess-results-viewer/">English version</a>
+          <a href="https://github.com/raestrada/Rookmark">GitHub</a>
+        </nav>
+        <p>Rookmark es software libre y de código abierto (AGPL-3.0-or-later).</p>
+      </footer>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#112a24" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'"
+    />
+    <title>Play Against a Chess Clone &amp; Maia ONNX Live Match Simulator — Rookmark</title>
+    <meta
+      name="description"
+      content="Build a human-like cognitive chess clone of any tracked player using Maia Neural ONNX and Stockfish MultiPV. Simulate live move-by-move matches between two clones or practice directly against your next rival in the browser."
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://rookmark.app/maia-chess-clone/" />
+    <link rel="alternate" hreflang="en" href="https://rookmark.app/maia-chess-clone/" />
+    <link rel="alternate" hreflang="es" href="https://rookmark.app/es/clon-ajedrez-maia/" />
+    <link rel="alternate" hreflang="x-default" href="https://rookmark.app/maia-chess-clone/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Rookmark" />
+    <meta property="og:url" content="https://rookmark.app/maia-chess-clone/" />
+    <meta property="og:title" content="Play Against a Chess Clone &amp; Maia ONNX Simulator — Rookmark" />
+    <meta
+      property="og:description"
+      content="Simulate live games between player clones with Maia Neural ONNX + Boltzmann MultiPV, live Monte Carlo curves, and interactive Play vs Clone training."
+    />
+    <meta property="og:image" content="https://rookmark.app/art/showcase/sim-live.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Play Against a Chess Clone &amp; Maia ONNX Simulator — Rookmark" />
+    <meta
+      name="twitter:description"
+      content="Prepare for your next opponent by simulating or playing against a realistic cognitive clone running locally via Maia ONNX."
+    />
+    <meta name="twitter:image" content="https://rookmark.app/art/showcase/sim-live.webp" />
+    <link rel="icon" type="image/png" href="/icons/favicon-32.png" />
+    <link rel="stylesheet" href="/guides.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="topbar">
+        <a class="brand" href="/">
+          <img src="/icons/rookmark-192.png" alt="Rookmark" />
+          <span>Rookmark</span>
+        </a>
+        <nav class="topbar-links">
+          <a href="/chess-results-viewer/">Chess-Results</a>
+          <a href="/swiss-tournament-simulator/">Swiss Simulator</a>
+          <a href="/stockfish-pgn-analyzer/">Stockfish PGN</a>
+          <a href="/es/clon-ajedrez-maia/">Español</a>
+        </nav>
+      </header>
+
+      <section class="hero">
+        <span class="eyebrow">Maia Neural ONNX · Boltzmann MultiPV · Local</span>
+        <h1>Simulate live chess matches &amp; play against any player clone</h1>
+        <p class="lead">
+          Turn a player’s opening repertoire, phase accuracy, and style profile into an interactive cognitive clone.
+          Watch move-by-move simulated battles with live Monte Carlo win/draw/loss curves, run N-game match series, or
+          spar directly against your next tournament opponent inside your browser.
+        </p>
+        <div class="cta-row">
+          <a class="btn-primary" href="/">Try the Clone Simulator</a>
+          <a class="btn-secondary" href="https://github.com/raestrada/Rookmark">View Source on GitHub</a>
+        </div>
+      </section>
+
+      <figure class="showcase">
+        <img
+          src="/art/showcase/sim-live.webp"
+          alt="Rookmark live match simulator showing Maia move probabilities, Stockfish arrows, and Monte Carlo win curve"
+        />
+        <figcaption>
+          Live move probabilities, Stockfish MultiPV arrows, and real-time Monte Carlo match projection.
+        </figcaption>
+      </figure>
+
+      <h2>Human-like preparation instead of robotic engines</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Maia Neural ONNX in browser</h3>
+          <p>Optional one-time model download runs human-calibrated neural inference locally via ONNX Runtime.</p>
+        </article>
+        <article class="card">
+          <h3>Boltzmann MultiPV sampling</h3>
+          <p>Combines repertoire tendencies with realistic human move selection scaled to the player’s strength.</p>
+        </article>
+        <article class="card">
+          <h3>Play vs Player Clone</h3>
+          <p>Practice openings and typical middlegame structures interactively against any tracked rival.</p>
+        </article>
+        <article class="card">
+          <h3>N-game match series</h3>
+          <p>Run multi-game clone vs clone simulations to compare styles, openings, and expected scores.</p>
+        </article>
+      </div>
+
+      <h2>Frequently asked questions</h2>
+      <div class="faq-item">
+        <h3>Do I need a GPU to run Maia ONNX?</h3>
+        <p>No. Both the optional Maia ONNX model and Stockfish WASM run directly in a standard browser on CPU.</p>
+      </div>
+      <div class="faq-item">
+        <h3>Can I clone myself to test weaknesses?</h3>
+        <p>
+          Yes. Import your PGNs from Lichess, Chess.com, or local files and Rookmark builds your clone automatically.
+        </p>
+      </div>
+
+      <section class="cta-box">
+        <h2>Meet your next opponent on the board</h2>
+        <p>Build a player clone and start practicing locally in Rookmark.</p>
+        <a class="btn-primary" href="/">Launch Rookmark</a>
+      </section>
+
+      <footer class="foot">
+        <nav>
+          <a href="/">Home</a>
+          <a href="/chess-results-viewer/">Chess-Results Viewer</a>
+          <a href="/swiss-tournament-simulator/">Swiss Tournament Simulator</a>
+          <a href="/stockfish-pgn-analyzer/">Stockfish PGN Analyzer</a>
+          <a href="/es/clon-ajedrez-maia/">Versión en español</a>
+          <a href="https://github.com/raestrada/Rookmark">GitHub</a>
+        </nav>
+        <p>Rookmark is free and open-source software (AGPL-3.0-or-later).</p>
+      </footer>
+    </main>
+  </body>
+</html>

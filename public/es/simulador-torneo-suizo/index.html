@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#112a24" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'"
+    />
+    <title>Simulador de torneo suizo de ajedrez (Monte Carlo) — Rookmark</title>
+    <meta
+      name="description"
+      content="Simula torneos suizos de ajedrez con hasta 3.000 iteraciones Monte Carlo directo en tu navegador. Usa Elo FIDE, forma reciente, modelo ternario Davidson (1970) y calibración con Stockfish."
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://rookmark.app/es/simulador-torneo-suizo/" />
+    <link rel="alternate" hreflang="es" href="https://rookmark.app/es/simulador-torneo-suizo/" />
+    <link rel="alternate" hreflang="en" href="https://rookmark.app/swiss-tournament-simulator/" />
+    <link rel="alternate" hreflang="x-default" href="https://rookmark.app/swiss-tournament-simulator/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Rookmark" />
+    <meta property="og:url" content="https://rookmark.app/es/simulador-torneo-suizo/" />
+    <meta property="og:title" content="Simulador de torneo suizo de ajedrez (Monte Carlo) — Rookmark" />
+    <meta
+      property="og:description"
+      content="Calcula probabilidades de podio, puntajes esperados y un escenario realista ronda por ronda para cualquier torneo suizo."
+    />
+    <meta property="og:image" content="https://rookmark.app/art/showcase/tournament-sim.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Simulador de torneo suizo de ajedrez (Monte Carlo) — Rookmark" />
+    <meta
+      name="twitter:description"
+      content="Predictor gratis en el navegador con probabilidades Davidson y simulaciones Monte Carlo calibradas con Stockfish."
+    />
+    <meta name="twitter:image" content="https://rookmark.app/art/showcase/tournament-sim.webp" />
+    <link rel="icon" type="image/png" href="/icons/favicon-32.png" />
+    <link rel="stylesheet" href="/guides.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="topbar">
+        <a class="brand" href="/">
+          <img src="/icons/rookmark-192.png" alt="Rookmark" />
+          <span>Rookmark</span>
+        </a>
+        <nav class="topbar-links">
+          <a href="/es/visor-chess-results/">Chess-Results</a>
+          <a href="/es/analizador-pgn-stockfish/">Stockfish PGN</a>
+          <a href="/es/clon-ajedrez-maia/">Clon Maia</a>
+          <a href="/swiss-tournament-simulator/">English</a>
+        </nav>
+      </header>
+
+      <section class="hero">
+        <span class="eyebrow">Monte Carlo · Davidson (1970) · Gratis</span>
+        <h1>Simulador de torneo suizo de ajedrez y pronósticos Monte Carlo</h1>
+        <p class="lead">
+          Importa la lista inicial o una clasificación intermedia y simula miles de desenlaces en segundos. Calcula
+          probabilidades de podio, top 10 y un escenario realista ronda por ronda con sorpresas, combinando Elo FIDE,
+          forma reciente y fuerza Stockfish.
+        </p>
+        <div class="cta-row">
+          <a class="btn-primary" href="/">Simular un torneo gratis</a>
+          <a class="btn-secondary" href="https://github.com/raestrada/Rookmark">Ver código en GitHub</a>
+        </div>
+      </section>
+
+      <figure class="showcase">
+        <img
+          src="/art/showcase/tournament-sim.webp"
+          alt="Simulador de torneos suizos en Rookmark con probabilidades Monte Carlo y tabla proyectada"
+        />
+        <figcaption>Proyecta puntajes finales, probabilidades de podio y emparejamientos ronda por ronda.</figcaption>
+      </figure>
+
+      <h2>Qué hace distinto al simulador de Rookmark</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Modelo ternario Davidson (1970)</h3>
+          <p>Estima victoria, tablas y derrota con ventaja de blancas y tasa de tablas según la fuerza.</p>
+        </article>
+        <article class="card">
+          <h3>Calibración Stockfish → FIDE</h3>
+          <p>Combina Elo oficial FIDE con desempeño reciente ponderado y análisis Stockfish calibrado por regresión.</p>
+        </article>
+        <article class="card">
+          <h3>Escenario realista</h3>
+          <p>Revisa una ruta verosímil ronda por ronda junto con la distribución de 3.000 simulaciones Monte Carlo.</p>
+        </article>
+        <article class="card">
+          <h3>Pronósticos compartibles</h3>
+          <p>Exporta análisis del torneo o compara dos jugadores cara a cara desde tu base local.</p>
+        </article>
+      </div>
+
+      <h2>Preguntas frecuentes</h2>
+      <div class="faq-item">
+        <h3>¿Puedo simular un torneo que ya empezó?</h3>
+        <p>Sí. Importa la última ronda disputada y Rookmark simula únicamente las rondas restantes.</p>
+      </div>
+      <div class="faq-item">
+        <h3>¿Funciona bien en torneos juveniles o de club?</h3>
+        <p>Sí. La contracción bayesiana estabiliza pronósticos cuando hay jugadores sin Elo o con pocas partidas.</p>
+      </div>
+
+      <section class="cta-box">
+        <h2>Pronostica tu próximo torneo suizo</h2>
+        <p>Sin registro ni esperas en servidor — todo corre directo en tu navegador.</p>
+        <a class="btn-primary" href="/">Entrar a Rookmark</a>
+      </section>
+
+      <footer class="foot">
+        <nav>
+          <a href="/">Inicio</a>
+          <a href="/es/visor-chess-results/">Visor Chess-Results</a>
+          <a href="/es/analizador-pgn-stockfish/">Analizador PGN Stockfish</a>
+          <a href="/es/clon-ajedrez-maia/">Clon de ajedrez Maia</a>
+          <a href="/swiss-tournament-simulator/">English version</a>
+          <a href="https://github.com/raestrada/Rookmark">GitHub</a>
+        </nav>
+        <p>Rookmark es software libre y de código abierto (AGPL-3.0-or-later).</p>
+      </footer>
+    </main>
+  </body>
+</html>

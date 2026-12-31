@@ -2,13 +2,34 @@
 
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/raestrada/Rookmark/badge)](https://securityscorecards.dev/viewer/?uri=github.com/raestrada/Rookmark)
 
-**Your chess. Bookmarked.**
+**Your chess. Bookmarked.** · **[Try Rookmark live → rookmark.app](https://rookmark.app/)**
 
 Rookmark is a modern local-first chess tournament workbench and PGN analyzer for competitive players, coaches, and academies. Import your own Chess-Results spreadsheets, follow players across events, sync official FIDE ratings, batch-analyze PGN libraries with Stockfish WASM, track performance evolution over time, and generate structured HTML coaching reports via OpenRouter — all inside your browser.
 
 No account. Core analysis runs locally in your browser. Optional FIDE/Chess-Results lookup uses the bundled proxy worker when enabled; optional AI coaching uses OpenRouter and optional backup uses Google Drive.
 
 ![Rookmark](public/art/rookmark-hero.webp)
+
+## Feature Guides
+
+- [Chess-Results Viewer & Excel/CSV Analyzer](https://rookmark.app/chess-results-viewer/) ([Español](https://rookmark.app/es/visor-chess-results/))
+- [Swiss Chess Tournament Simulator (Monte Carlo)](https://rookmark.app/swiss-tournament-simulator/) ([Español](https://rookmark.app/es/simulador-torneo-suizo/))
+- [Free Stockfish WASM PGN Analyzer & SRS Trainer](https://rookmark.app/stockfish-pgn-analyzer/) ([Español](https://rookmark.app/es/analizador-pgn-stockfish/))
+- [Play Against a Chess Clone & Maia ONNX Simulator](https://rookmark.app/maia-chess-clone/) ([Español](https://rookmark.app/es/clon-ajedrez-maia/))
+
+## Showcase
+
+| Live Clone Match Simulator (Maia ONNX)                           | Swiss Tournament Simulator (Monte Carlo)                               |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| ![Live Clone Match Simulator](public/art/showcase/sim-live.webp) | ![Swiss Tournament Simulator](public/art/showcase/tournament-sim.webp) |
+
+| Batch Stockfish WASM PGN Analyzer                                  | Player Profile & Evolution                                 |
+| ------------------------------------------------------------------ | ---------------------------------------------------------- |
+| ![Analysis Workbench](public/art/showcase/analysis-workbench.webp) | ![Player Profile](public/art/showcase/player-profile.webp) |
+
+| Opening Tree                                           | SRS Mistake Trainer                                          |
+| ------------------------------------------------------ | ------------------------------------------------------------ |
+| ![Opening Tree](public/art/showcase/opening-tree.webp) | ![Mistake Trainer](public/art/showcase/mistake-trainer.webp) |
 
 ## Key Features
 
