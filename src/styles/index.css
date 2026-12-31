@@ -19224,8 +19224,12 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
 }
 
 .main:has(.live-room) {
-  max-width: 1760px;
-  padding: 10px clamp(16px, 2vw, 28px) 16px;
+  max-width: 1880px;
+  padding: 8px clamp(14px, 2vw, 24px) 10px;
+}
+
+.app-body:has(.live-room) .app-privacy-footer {
+  padding: 6px 16px 8px;
 }
 
 .page--live-room {
@@ -19727,44 +19731,107 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
   text-align: center;
 }
 
-.live-waiting-card {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: 24px;
-  align-items: center;
-  padding: 28px;
-}
-
-.live-waiting-card__body {
+.live-waiting-panel {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   text-align: center;
-  gap: 14px;
+  gap: 16px;
+  padding: 28px 26px;
+}
+
+.live-waiting-panel h2 {
+  font-family: var(--font-display);
+  font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+  line-height: 1.15;
+}
+
+.live-waiting-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-strong);
+}
+
+.live-waiting-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+  animation: live-waiting-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes live-waiting-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0.65;
+  }
 }
 
 .live-waiting-code {
   font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: clamp(26px, 5vw, 42px);
+  font-size: clamp(30px, 4.2vw, 48px);
   font-weight: 900;
-  letter-spacing: 0.16em;
-  padding: 12px 24px;
+  letter-spacing: 0.18em;
+  padding: 16px 32px;
   border-radius: 16px;
   background: var(--forest);
   color: var(--cream);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
+  max-width: 100%;
 }
 
-.live-waiting-card__preview {
-  max-width: 320px;
+.live-waiting-url {
   width: 100%;
-  margin: 0 auto;
+  max-width: 440px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink-soft);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.live-waiting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.live-waiting-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.live-waiting-hint {
+  max-width: 380px;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 /* Arena — maximizes board size and laptop viewport usage in both normal and fullscreen modes */
 .live-arena {
-  --live-board-size: clamp(460px, min(calc(100dvh - 295px), calc(100vw - 460px)), 840px);
+  --live-board-size: clamp(480px, min(calc(100dvh - 245px), calc(100vw - 440px)), 880px);
   display: grid;
-  grid-template-columns: minmax(0, var(--live-board-size)) minmax(360px, 560px);
+  grid-template-columns: minmax(0, var(--live-board-size)) minmax(380px, 1fr);
   gap: 20px;
   align-items: stretch;
   justify-content: center;
@@ -19945,8 +20012,8 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
 .live-arena__side-col {
   display: flex;
   flex-direction: column;
-  height: calc(var(--live-board-size) + 112px);
-  max-height: calc(100dvh - 102px);
+  height: calc(var(--live-board-size) + 104px);
+  max-height: calc(100dvh - 96px);
   overflow: hidden;
   padding: 0;
 }
@@ -20067,10 +20134,10 @@ html[data-focus-mode='true'] .live-room__topbar {
 }
 
 html[data-focus-mode='true'] .live-arena {
-  --live-focus-board: clamp(460px, min(calc(100dvh - 214px), calc(100vw - 440px)), 920px);
+  --live-focus-board: clamp(500px, min(calc(100dvh - 196px), calc(100vw - 420px)), 940px);
   flex: 1;
   min-height: 0;
-  grid-template-columns: minmax(0, var(--live-focus-board)) minmax(360px, 600px);
+  grid-template-columns: minmax(0, var(--live-focus-board)) minmax(380px, 1fr);
   gap: 20px;
   align-items: stretch;
   align-content: center;
@@ -20086,8 +20153,8 @@ html[data-focus-mode='true'] .live-controls-bar {
 }
 
 html[data-focus-mode='true'] .live-arena__side-col {
-  height: calc(100dvh - 58px);
-  max-height: calc(100dvh - 58px);
+  height: calc(100dvh - 54px);
+  max-height: calc(100dvh - 54px);
 }
 
 /* Chat */
@@ -20832,6 +20899,12 @@ html[data-focus-mode='true'] .live-arena__side-col {
     width: 100%;
     max-width: 580px;
     height: 420px;
+  }
+
+  .live-arena--waiting .live-arena__side-col {
+    order: -1;
+    height: auto;
+    max-height: none;
   }
 }
 
