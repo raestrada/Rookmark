@@ -13845,33 +13845,112 @@ html[data-focus-mode='true'] .app-privacy-footer {
   display: none !important;
 }
 
-html[data-focus-mode='true'] .app-body {
-  margin-inline-start: 0 !important;
-}
-
-html[data-focus-mode='true'] .main {
-  height: 100dvh !important;
-  max-width: none !important;
-  padding: 0 !important;
+html[data-focus-mode='true'] .app-shell {
+  height: 100dvh;
+  max-height: 100dvh;
   overflow: hidden;
 }
 
+html[data-focus-mode='true'] .app-body {
+  margin-inline-start: 0 !important;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+html[data-focus-mode='true'] .main,
+html[data-focus-mode='true'] .main:has(.analysis-workspace) {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100% !important;
+  max-height: 100% !important;
+  max-width: none !important;
+  padding: 0 !important;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
 html[data-focus-mode='true'] .main > .demo-banner,
+html[data-focus-mode='true'] .main > .global-activity-bar,
 html[data-focus-mode='true'] .page > .back-bar,
 html[data-focus-mode='true'] .page > .back-link,
 html[data-focus-mode='true'] .page > .page-header,
+html[data-focus-mode='true'] .page > .players-hub-nav,
+html[data-focus-mode='true'] .page > .fide-forecast-card,
+html[data-focus-mode='true'] .page > .time-control-toolbar,
 html[data-focus-mode='true'] .player-hero,
 html[data-focus-mode='true'] .page > .dash-tabs,
 html[data-focus-mode='true'] .compare-picker,
-html[data-focus-mode='true'] .compare-mode-tabs {
+html[data-focus-mode='true'] .compare-mode-tabs,
+html[data-focus-mode='true'] .page > .sim-compact-bar,
+html[data-focus-mode='true'] .page > .exercise-origin-card,
+html[data-focus-mode='true'] .page > .exercises-summary,
+html[data-focus-mode='true'] .prep-hub-stack > .submode-toolbar,
+html[data-focus-mode='true'] .live-sim-engine-picker {
   display: none !important;
 }
 
-html[data-focus-mode='true'] .page {
-  height: 100dvh;
+html[data-focus-mode='true'] .page,
+html[data-focus-mode='true'] .page:has(.analysis-workspace) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: auto;
   max-width: none;
   padding: 0;
   gap: 0;
+  overflow: hidden;
+}
+
+html[data-focus-mode='true'] .prep-hub-stack {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 6px;
+  overflow: hidden;
+}
+
+html[data-focus-mode='true'] .training-sparring-view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 6px;
+  padding: 6px 12px 8px;
+  overflow: hidden;
+}
+
+html[data-focus-mode='true'] .coach-card.training-sparring-bar {
+  flex: 0 0 auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 6px 124px 6px 10px;
+}
+
+html[data-focus-mode='true'] .training-result-banner {
+  flex: 0 0 auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+}
+
+html[data-focus-mode='true'] .training-sparring-view .live-sim {
+  padding: 0;
+}
+
+html[data-focus-mode='true'] .training-sparring-view .live-sim-grid {
+  --focus-board-max: min(calc(100dvh - 355px), calc(100vw - 440px), 720px);
 }
 
 .focus-mode-control {
@@ -13955,20 +14034,22 @@ html[data-focus-mode='true'] .page {
 html[data-focus-mode='true'] .analysis-workspace {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  flex: 1;
+  min-height: 0;
+  height: auto;
   gap: 6px;
-  padding: 6px 10px 8px;
+  padding: 6px 12px 8px;
   overflow: hidden;
 }
 
 html[data-focus-mode='true'] .analysis-workspace .game-header--compact {
   flex: 0 0 auto;
-  padding: 5px 8px;
+  padding: 5px 124px 5px 10px;
   gap: 8px;
 }
 
 html[data-focus-mode='true'] .analysis-workspace .game-header--compact h1 {
-  font-size: clamp(1rem, 1.6vw, 1.3rem);
+  font-size: clamp(1rem, 1.5vw, 1.28rem);
 }
 
 html[data-focus-mode='true'] .analysis-workspace .game-header--compact .meta-row {
@@ -13978,64 +14059,66 @@ html[data-focus-mode='true'] .analysis-workspace .game-header--compact .meta-row
 }
 
 html[data-focus-mode='true'] .analysis-workspace .game-header__actions {
-  gap: 4px;
-}
-
-html[data-focus-mode='true'] .analysis-workspace .game-header__actions > :not(.focus-mode-control) {
-  display: none;
+  gap: 5px;
 }
 
 html[data-focus-mode='true'] .analysis-workspace .game-header__actions .button--sm {
   min-height: 28px;
-  padding: 0 8px;
-  font-size: 11px;
+  padding: 0 9px;
+  font-size: 11.5px;
 }
 
-html[data-focus-mode='true'] .analysis-layout {
-  --focus-board-max: min(calc(100dvh - 260px), 540px);
+html[data-focus-mode='true'] .analysis-workspace .analysis-layout {
+  --focus-board-max: min(calc(100dvh - 240px), calc(100vw - 460px), 780px);
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, calc(var(--focus-board-max) + 46px)) minmax(320px, 420px);
+  grid-template-columns: minmax(0, calc(var(--focus-board-max) + 46px)) minmax(340px, 480px);
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   align-items: stretch;
 }
 
-html[data-focus-mode='true'] .board-column {
+html[data-focus-mode='true'] .analysis-workspace .board-column {
   position: static;
   height: 100%;
+  max-height: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
-html[data-focus-mode='true'] .board-column .board-wrap {
-  max-width: min(100%, calc(100dvh - 220px), 560px);
+html[data-focus-mode='true'] .analysis-workspace .board-column .board-wrap {
+  width: 100%;
+  max-width: min(100%, var(--focus-board-max));
   margin-inline: auto;
 }
 
-html[data-focus-mode='true'] .board-column .board-player-bar {
+html[data-focus-mode='true'] .analysis-workspace .board-column .board-player-bar {
   padding: 3px 8px;
   font-size: 11.5px;
 }
 
-html[data-focus-mode='true'] .board-column .move-controls {
+html[data-focus-mode='true'] .analysis-workspace .board-column .move-controls {
   margin-top: 2px;
   padding: 4px 6px;
   gap: 3px;
 }
 
-html[data-focus-mode='true'] .board-column .opening-banner {
+html[data-focus-mode='true'] .analysis-workspace .board-column .opening-banner {
   margin-top: 0;
   padding: 4px 8px;
   font-size: 11px;
 }
 
-html[data-focus-mode='true'] .analysis-panel {
+html[data-focus-mode='true'] .analysis-workspace .analysis-panel {
   height: 100%;
+  max-height: none;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -14053,6 +14136,8 @@ html[data-focus-mode='true'] .analysis-tab-pane {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   padding-right: 3px;
 }
 
@@ -14065,31 +14150,39 @@ html[data-focus-mode='true'] .analysis-tab-pane .move-sheet__body {
 html[data-focus-mode='true'] .live-sim {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  flex: 1;
+  min-height: 0;
+  height: auto;
   gap: 6px;
-  padding: 6px 10px 8px;
+  padding: 6px 12px 8px;
   overflow: hidden;
 }
 
 html[data-focus-mode='true'] .live-sim-modes,
-html[data-focus-mode='true'] .live-sim-toolbar,
+html[data-focus-mode='true'] .sim-compact-engine-bar,
+html[data-focus-mode='true'] .live-sim-toolbar {
+  flex: 0 0 auto;
+  padding-inline-end: 120px;
+}
+
 html[data-focus-mode='true'] .async-progress-panel {
   flex: 0 0 auto;
 }
 
 html[data-focus-mode='true'] .live-sim-toolbar {
-  padding: 6px 8px;
+  padding-block: 6px;
+  padding-inline-start: 8px;
   gap: 6px;
 }
 
 html[data-focus-mode='true'] .live-sim-grid {
-  --focus-board-max: min(calc(100dvh - 320px), 560px);
+  --focus-board-max: min(calc(100dvh - 245px), calc(100vw - 440px), 760px);
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, calc(var(--focus-board-max) + 46px)) minmax(300px, 380px);
+  grid-template-columns: minmax(0, calc(var(--focus-board-max) + 46px)) minmax(320px, 440px);
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   align-items: stretch;
 }
 
@@ -14099,16 +14192,21 @@ html[data-focus-mode='true'] .live-sim-board-col {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 html[data-focus-mode='true'] .live-sim-board-col .board-and-eval {
   flex: 0 0 auto;
   min-height: 0;
-  align-items: center;
+  align-items: stretch;
 }
 
 html[data-focus-mode='true'] .live-sim-board-col .board-wrap {
-  max-width: min(100%, calc(100dvh - 320px), 560px);
+  width: 100%;
+  max-width: min(100%, var(--focus-board-max));
   margin-inline: auto;
 }
 
@@ -14123,25 +14221,30 @@ html[data-focus-mode='true'] .live-sim-side-col {
   flex-direction: column;
   gap: 8px;
   overflow-y: auto;
-  padding-right: 2px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-right: 3px;
 }
 
 /* Preparation room / lab */
 html[data-focus-mode='true'] .prep-stack {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  flex: 1;
+  min-height: 0;
+  height: auto;
   gap: 6px;
-  padding: 6px 10px 8px;
+  padding: 6px 12px 8px;
   overflow: hidden;
 }
 
 html[data-focus-mode='true'] .prep-header-card {
   flex: 0 0 auto;
-  padding: 8px 10px;
+  padding: 8px 124px 8px 12px;
 }
 
-html[data-focus-mode='true'] .prep-header-card .prep-matchup-strip {
+html[data-focus-mode='true'] .prep-header-card .prep-matchup-strip,
+html[data-focus-mode='true'] .prep-header-card p.muted {
   display: none !important;
 }
 
@@ -14153,62 +14256,86 @@ html[data-focus-mode='true'] .prep-stack > .coach-card:not(.prep-header-card) {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 html[data-focus-mode='true'] .prep-lab-card {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: hidden !important;
+}
+
+html[data-focus-mode='true'] .prep-lab-card > .coach-card__head {
+  flex: 0 0 auto;
 }
 
 html[data-focus-mode='true'] .prep-lab-card .prep-lab-grid {
+  --focus-board-max: min(calc(100dvh - 320px), calc(100vw - 460px), 680px);
   flex: 1;
   min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, calc(var(--focus-board-max) + 28px)) minmax(320px, 1fr);
+  gap: 14px;
   align-items: stretch;
+  margin-top: 8px;
 }
 
 html[data-focus-mode='true'] .prep-lab-card .prep-board-col {
   height: 100%;
   min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 html[data-focus-mode='true'] .prep-lab-card .prep-panel {
   height: 100%;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 html[data-focus-mode='true'] .prep-lab-card .board-wrap {
-  max-width: min(100%, calc(100dvh - 400px), 520px);
+  width: 100%;
+  max-width: min(100%, var(--focus-board-max));
 }
 
-/* Mistake trainer */
+/* Mistake trainer & Exercises */
 html[data-focus-mode='true'] .trainer-shell {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  flex: 1;
+  min-height: 0;
+  height: auto;
   margin: 0;
-  padding: 6px 10px 8px;
+  padding: 6px 12px 8px;
   gap: 6px;
   overflow: hidden;
 }
 
-html[data-focus-mode='true'] .trainer-top {
-  flex: 0 0 auto;
+html[data-focus-mode='true'] .coach-card.trainer-shell {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
-html[data-focus-mode='true'] .trainer-stats {
-  padding-right: 112px;
+html[data-focus-mode='true'] .trainer-top {
+  flex: 0 0 auto;
+  padding-inline-end: 124px;
 }
 
 html[data-focus-mode='true'] .trainer-layout {
-  --focus-board-max: min(calc(100dvh - 220px), 560px);
+  --focus-board-max: min(calc(100dvh - 140px), calc(100vw - 440px), 780px);
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, var(--focus-board-max)) minmax(300px, 400px);
+  grid-template-columns: minmax(0, var(--focus-board-max)) minmax(320px, 460px);
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   align-items: stretch;
 }
 
@@ -14220,10 +14347,15 @@ html[data-focus-mode='true'] .trainer-board-col {
   display: flex;
   align-items: flex-start;
   justify-content: center;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 html[data-focus-mode='true'] .trainer-board-col .board-wrap {
-  max-width: min(100%, calc(100dvh - 220px), 560px);
+  width: 100%;
+  max-width: min(100%, var(--focus-board-max));
   margin: 0 auto;
 }
 
@@ -14231,50 +14363,16 @@ html[data-focus-mode='true'] .trainer-panel {
   height: 100%;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
-@media (max-width: 960px) {
-  html[data-focus-mode='true'] .live-sim-grid {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(0, 1fr);
-  }
-
-  html[data-focus-mode='true'] .live-sim-side-col {
-    display: none;
-  }
-
-  html[data-focus-mode='true'] .live-sim-board-col .board-wrap {
-    max-width: min(100%, calc(100dvh - 300px), 480px);
-  }
-
-  html[data-focus-mode='true'] .live-sim-toolbar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-  }
-
-  html[data-focus-mode='true'] .live-sim-toolbar__group {
-    flex-wrap: nowrap;
-  }
-
-  html[data-focus-mode='true'] .live-sim-opening-strip {
-    display: none;
-  }
-
-  html[data-focus-mode='true'] .analysis-layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(0, 1fr) minmax(0, 34dvh);
-    gap: 6px;
-  }
-
-  html[data-focus-mode='true'] .analysis-workspace {
-    padding: 4px 6px 6px;
-    gap: 4px;
-  }
-
+/* 11" Tablet Portrait (761px - 960px): keep every panel visible & scrollable */
+@media (min-width: 761px) and (max-width: 960px) {
   html[data-focus-mode='true'] .analysis-workspace .game-header--compact {
     flex-direction: column;
     align-items: flex-start;
+    padding: 5px 116px 5px 10px;
   }
 
   html[data-focus-mode='true'] .analysis-workspace .game-header--compact .meta-row {
@@ -14287,50 +14385,248 @@ html[data-focus-mode='true'] .trainer-panel {
     overflow-x: auto;
   }
 
-  html[data-focus-mode='true'] .analysis-workspace .game-header__actions > :not(.focus-mode-control) {
-    display: none;
+  html[data-focus-mode='true'] .analysis-workspace .analysis-layout {
+    --focus-board-max: min(100%, calc(100dvh - 430px), 620px);
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(240px, 1fr);
+    gap: 8px;
   }
 
-  html[data-focus-mode='true'] .board-column .board-wrap {
-    max-width: min(100%, calc(100dvh - 300px), 480px);
-  }
-
-  html[data-focus-mode='true'] .board-column .opening-banner {
-    display: none;
-  }
-
-  html[data-focus-mode='true'] .analysis-command-strip {
-    display: none;
-  }
-
-  html[data-focus-mode='true'] .analysis-panel {
+  html[data-focus-mode='true'] .analysis-workspace .board-column {
     height: auto;
-    max-height: 34dvh;
+    max-height: 62dvh;
   }
 
-  html[data-focus-mode='true'] .prep-lab-card .board-wrap {
-    max-width: min(100%, calc(100dvh - 460px), 440px);
+  html[data-focus-mode='true'] .analysis-workspace .analysis-panel {
+    height: 100%;
+    max-height: none;
+    min-height: 0;
+  }
+
+  html[data-focus-mode='true'] .live-sim-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  html[data-focus-mode='true'] .live-sim-toolbar__group {
+    flex-wrap: nowrap;
+  }
+
+  html[data-focus-mode='true'] .live-sim-grid {
+    --focus-board-max: min(100%, calc(100dvh - 450px), 600px);
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(220px, 1fr);
+    gap: 8px;
+  }
+
+  html[data-focus-mode='true'] .live-sim-board-col {
+    height: auto;
+    max-height: 62dvh;
+  }
+
+  html[data-focus-mode='true'] .live-sim-side-col {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
   }
 
   html[data-focus-mode='true'] .trainer-layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  html[data-focus-mode='true'] .trainer-board-col .board-wrap {
-    max-width: min(100%, calc(100dvh - 360px), 440px);
+    --focus-board-max: min(54vw, calc(100dvh - 150px), 560px);
+    grid-template-columns: minmax(0, var(--focus-board-max)) minmax(260px, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
 
   html[data-focus-mode='true'] .trainer-panel {
-    max-height: 34dvh;
+    height: 100%;
+    max-height: none;
+    overflow-y: auto;
   }
 
-  html[data-focus-mode='true'] .prep-header-card {
-    padding: 6px 8px;
+  html[data-focus-mode='true'] .prep-lab-card .prep-lab-grid {
+    --focus-board-max: min(100%, calc(100dvh - 470px), 560px);
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(220px, 1fr);
+    gap: 8px;
   }
 
-  html[data-focus-mode='true'] .prep-matchup-strip {
-    display: none;
+  html[data-focus-mode='true'] .prep-lab-card .prep-board-col {
+    height: auto;
+    max-height: 60dvh;
+  }
+}
+
+/* Mobile / Celular (<= 760px): smooth full-page vertical scroll with full-width board */
+@media (max-width: 760px) {
+  .focus-mode-control.is-active {
+    top: calc(env(safe-area-inset-top, 0px) + 6px);
+    right: calc(env(safe-area-inset-right, 0px) + 8px);
+  }
+
+  html[data-focus-mode='true'] .app-shell,
+  html[data-focus-mode='true'] .app-body {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  html[data-focus-mode='true'] .main,
+  html[data-focus-mode='true'] .main:has(.analysis-workspace) {
+    flex: 1 0 auto;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 100dvh;
+    overflow-y: visible;
+    overflow-x: hidden;
+  }
+
+  html[data-focus-mode='true'] .page,
+  html[data-focus-mode='true'] .page:has(.analysis-workspace) {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  html[data-focus-mode='true'] .prep-hub-stack,
+  html[data-focus-mode='true'] .training-sparring-view {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  html[data-focus-mode='true'] .training-sparring-view {
+    padding: calc(env(safe-area-inset-top, 0px) + 6px) 8px calc(env(safe-area-inset-bottom, 0px) + 20px);
+  }
+
+  html[data-focus-mode='true'] .analysis-workspace,
+  html[data-focus-mode='true'] .live-sim,
+  html[data-focus-mode='true'] .prep-stack,
+  html[data-focus-mode='true'] .trainer-shell {
+    height: auto;
+    min-height: 100dvh;
+    min-width: 0;
+    max-width: 100%;
+    overflow: visible;
+    padding: calc(env(safe-area-inset-top, 0px) + 6px) 8px calc(env(safe-area-inset-bottom, 0px) + 20px);
+  }
+
+  html[data-focus-mode='true'] .training-sparring-view .live-sim {
+    min-height: 0;
+    padding: 0;
+  }
+
+  html[data-focus-mode='true'] .analysis-workspace .game-header--compact,
+  html[data-focus-mode='true'] .live-sim-modes,
+  html[data-focus-mode='true'] .live-sim-toolbar,
+  html[data-focus-mode='true'] .sim-compact-engine-bar,
+  html[data-focus-mode='true'] .coach-card.training-sparring-bar,
+  html[data-focus-mode='true'] .prep-header-card,
+  html[data-focus-mode='true'] .trainer-top {
+    padding-inline-end: 92px;
+  }
+
+  html[data-focus-mode='true'] .analysis-workspace .game-header--compact {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  html[data-focus-mode='true'] .analysis-workspace .game-header__actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  html[data-focus-mode='true'] .live-sim-modes,
+  html[data-focus-mode='true'] .sim-compact-engine-bar {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  html[data-focus-mode='true'] .live-sim-toolbar {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  html[data-focus-mode='true'] .live-sim-toolbar__group {
+    flex-wrap: nowrap;
+  }
+
+  html[data-focus-mode='true'] .analysis-workspace .analysis-layout,
+  html[data-focus-mode='true'] .live-sim-grid,
+  html[data-focus-mode='true'] .training-sparring-view .live-sim-grid,
+  html[data-focus-mode='true'] .prep-lab-card .prep-lab-grid,
+  html[data-focus-mode='true'] .trainer-layout {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    justify-content: stretch;
+    gap: 10px;
+  }
+
+  html[data-focus-mode='true'] .analysis-workspace .board-column,
+  html[data-focus-mode='true'] .live-sim-board-col,
+  html[data-focus-mode='true'] .prep-lab-card .prep-board-col,
+  html[data-focus-mode='true'] .trainer-board-col {
+    height: auto;
+    max-height: none;
+    min-width: 0;
+    max-width: 100%;
+    overflow: visible;
+  }
+
+  html[data-focus-mode='true'] .live-sim-player,
+  html[data-focus-mode='true'] .live-sim-play-banner,
+  html[data-focus-mode='true'] .live-sim-card {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  html[data-focus-mode='true'] .analysis-workspace .board-column .board-wrap,
+  html[data-focus-mode='true'] .live-sim-board-col .board-wrap,
+  html[data-focus-mode='true'] .prep-lab-card .board-wrap,
+  html[data-focus-mode='true'] .trainer-board-col .board-wrap {
+    width: 100%;
+    max-width: min(100%, calc(100dvh - 160px), 520px);
+    margin-inline: auto;
+  }
+
+  html[data-focus-mode='true'] .analysis-workspace .analysis-panel,
+  html[data-focus-mode='true'] .analysis-tab-pane,
+  html[data-focus-mode='true'] .live-sim-side-col,
+  html[data-focus-mode='true'] .prep-panel,
+  html[data-focus-mode='true'] .trainer-panel,
+  html[data-focus-mode='true'] .prep-stack > .coach-card:not(.prep-header-card),
+  html[data-focus-mode='true'] .prep-lab-card,
+  html[data-focus-mode='true'] .analysis-command-strip {
+    display: flex;
+    height: auto;
+    max-height: none;
+    min-width: 0;
+    max-width: 100%;
+    overflow: visible !important;
+  }
+
+  html[data-focus-mode='true'] .analysis-tab-pane {
+    padding-right: 0;
+  }
+
+  html[data-focus-mode='true'] .prep-lab-card {
+    overflow: visible !important;
+  }
+
+  html[data-focus-mode='true'] .trainer-panel,
+  html[data-focus-mode='true'] .prep-lab-card .prep-panel {
+    display: flex;
+    flex-direction: column;
   }
 }
 
@@ -15148,18 +15444,6 @@ html[data-force-tablet='true'] .desktop-filter-toggle {
   object-fit: contain;
 }
 
-html[data-focus-mode='true'] .live-sim-board-col .board-and-eval {
-  align-items: stretch;
-}
-
-html[data-focus-mode='true'] .live-sim-toolbar {
-  padding-inline-end: 108px;
-}
-
-html[data-focus-mode='true'] .board-column .board-wrap {
-  max-width: min(100%, calc(100dvh - 260px), 540px);
-}
-
 /* Uniform 38px Toolbar Controls & Progressive Filter Disclosures */
 .follow-table__title-line {
   display: inline-flex;
@@ -15327,29 +15611,6 @@ html[data-force-tablet='true'] .clubs-col--hide-tablet {
     max-width: min(45vw, 520px);
   }
 }
-
-/* Fullscreen exercise layout on tablet portrait: keep the panel beside the
-   board instead of pushing the data below it. */
-@media (min-width: 760px) and (max-width: 960px) {
-  html[data-focus-mode='true'] .trainer-layout {
-    --focus-board-max: min(52vw, 560px);
-    grid-template-columns: minmax(0, var(--focus-board-max)) minmax(280px, 38vw);
-    grid-template-rows: minmax(0, 1fr);
-  }
-
-  html[data-focus-mode='true'] .trainer-panel {
-    height: 100%;
-    max-height: none;
-    overflow-y: auto;
-  }
-
-  html[data-focus-mode='true'] .trainer-board-col .board-wrap {
-    max-width: min(100%, calc(100dvh - 220px), 560px);
-  }
-}
-
-/* Fullscreen exercise layout on landscape tablets wider than 960px is already
-   handled by the focus-mode rules above. */
 
 /* Phone (<= 640px) & Touch Layout Fixes */
 @media (max-width: 640px) {
