@@ -158,7 +158,7 @@ export function SqlAssistantPage() {
   const [liveStatus, setLiveStatus] = useState<string>('')
   const [question, setQuestion] = useState('')
   const abortRef = useRef<AbortController | null>(null)
-  const threadEndRef = useRef<HTMLDivElement>(null)
+  const threadRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   const sessionsRef = useRef(sessions)
@@ -326,7 +326,9 @@ export function SqlAssistantPage() {
     abortRef.current = controller
 
     await persistSessions(nextSessionsWithUser)
-    window.setTimeout(() => threadEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60)
+    window.setTimeout(() => {
+      if (threadRef.current) threadRef.current.scrollTop = threadRef.current.scrollHeight
+    }, 60)
 
     try {
       const history = previousTurns
@@ -394,7 +396,9 @@ export function SqlAssistantPage() {
       }))
       setLiveSteps([])
       setLiveStatus('')
-      window.setTimeout(() => threadEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 80)
+      window.setTimeout(() => {
+        if (threadRef.current) threadRef.current.scrollTop = threadRef.current.scrollHeight
+      }, 80)
     } catch (err) {
       const isAbort = (err as Error)?.name === 'AbortError'
       const errMessage = isAbort
@@ -606,7 +610,7 @@ export function SqlAssistantPage() {
               </div>
             </div>
           ) : (
-            <div className="ai-thread">
+            <div className="ai-thread" ref={threadRef}>
               {turns.map((turn) =>
                 turn.role === 'user' ? (
                   <div className="ai-user-bubble" key={turn.id}>
@@ -714,7 +718,6 @@ export function SqlAssistantPage() {
                   </div>
                 </div>
               ) : null}
-              <div ref={threadEndRef} />
             </div>
           )}
 
