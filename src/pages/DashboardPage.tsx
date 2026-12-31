@@ -237,14 +237,29 @@ export function DashboardPage() {
         >
           <article className="pillar-card pillar-card--accent">
             <div className="pillar-card__icon">
+              <Swords size={20} />
+            </div>
+            <span className="kicker">
+              {isEs ? 'Jugar en línea · Chat · Profesores' : 'Play Online · Live Chat · Coaches'}
+            </span>
+            <h2>{isEs ? 'Salas en vivo y revisión colaborativa' : 'Live rooms & collaborative Stockfish review'}</h2>
+            <p>
+              {isEs
+                ? 'Juega con reloj, chat y clic o arrastre; revisa con Stockfish + Maia-3 sincronizados y archiva cada sesión por alumno.'
+                : 'Play with clocks, chat, and click or drag; review with synced Stockfish + Maia-3 and archive sessions by student locally.'}
+            </p>
+          </article>
+
+          <article className="pillar-card">
+            <div className="pillar-card__icon">
               <Brain size={20} />
             </div>
             <span className="kicker">{isEs ? 'Clones Maia ONNX · Preparación' : 'Maia ONNX Clones · Match Prep'}</span>
             <h2>{isEs ? 'Perfiles, clones y simulador Suizo' : 'Player clones, prep & Swiss forecasting'}</h2>
             <p>
               {isEs
-                ? 'Sincroniza FIDE, Lichess y Chess.com, juega contra clones de tu rival con Maia ONNX y proyecta torneos suizos.'
-                : 'Sync FIDE, Lichess & Chess.com, spar against opponent clones with Maia ONNX, and forecast Swiss tournaments.'}
+                ? 'Sincroniza FIDE, Lichess y Chess.com, practica sparring contra clones y proyecta torneos suizos Monte Carlo.'
+                : 'Sync FIDE, Lichess & Chess.com, spar against opponent clones, and forecast Swiss tournaments with Monte Carlo.'}
             </p>
           </article>
 
@@ -252,12 +267,12 @@ export function DashboardPage() {
             <div className="pillar-card__icon">
               <Cpu size={20} />
             </div>
-            <span className="kicker">Stockfish WASM · SRS + FEN</span>
-            <h2>{isEs ? 'Análisis PGN en lote y Mistake Trainer' : 'Batch PGN analysis & Mistake Trainer'}</h2>
+            <span className="kicker">Stockfish WASM · Maia-3 + SRS</span>
+            <h2>{isEs ? 'Análisis PGN en lote y ejercicios reales' : 'Batch PGN analysis & real-game exercises'}</h2>
             <p>
               {isEs
-                ? 'Evalúa partidas localmente en tu navegador con libro ECO, precisión por fase, buscador FEN y repaso SRS.'
-                : 'Analyze PGNs locally in your browser with ECO detection, phase accuracy, FEN position search, and SRS review.'}
+                ? 'Evalúa partidas localmente con libro ECO, Compás Maia-3, buscador FEN y entrenamiento de debilidades con SRS.'
+                : 'Analyze PGNs locally with ECO detection, Maia-3 Human Compass, FEN search, and SRS weakness training.'}
             </p>
           </article>
 
@@ -265,12 +280,14 @@ export function DashboardPage() {
             <div className="pillar-card__icon">
               <Database size={20} />
             </div>
-            <span className="kicker">{isEs ? 'SQLite local · Asistente IA' : 'Local SQLite · AI Assistant'}</span>
-            <h2>{isEs ? 'Torneos filtrables y consultas SQL con IA' : 'Filterable standings & AI SQL queries'}</h2>
+            <span className="kicker">
+              {isEs ? 'SQLite local · Clubes · Asistente IA' : 'Local SQLite · Clubs · AI SQL'}
+            </span>
+            <h2>{isEs ? 'Torneos, clubes y consultas SQL con IA' : 'Standings, clubs & AI SQL queries'}</h2>
             <p>
               {isEs
-                ? 'Todo vive offline en tu dispositivo: importa Excel/CSV de Chess-Results, consulta SQL con IA y exporta en .sqlite.'
-                : 'Everything stays offline on your device: import Chess-Results sheets, query SQL with AI, and export .sqlite backups.'}
+                ? 'Todo vive offline en tu dispositivo: importa Chess-Results, compara clubes, consulta SQL con IA y exporta en .sqlite.'
+                : 'Everything stays offline on your device: import Chess-Results, compare clubs, query SQL with AI, and export .sqlite backups.'}
             </p>
           </article>
         </section>

@@ -13348,11 +13348,26 @@ button.player-id-chip:hover {
   right: 10px;
 }
 
+.showcase-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
 .showcase-dots {
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 7px;
+}
+
+.showcase-counter {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.01em;
 }
 
 .showcase-dot {
@@ -15123,7 +15138,7 @@ html[data-focus-mode='true'] .trainer-panel {
 }
 
 .landing-pillars--compact {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 @media (max-width: 960px) {
@@ -21324,40 +21339,37 @@ html[data-focus-mode='true'] .live-arena__side-col {
 
 /* Zero-scroll desktop workspaces (>= 920px, non-focus mode) */
 @media (min-width: 920px) {
-  /* Home Dashboard */
+  /* Home Dashboard: naturally scrollable landing inside .main (never clipped) */
   html:not([data-focus-mode='true']) .page--home {
-    gap: 8px;
+    flex: 0 0 auto;
+    gap: 16px;
+    padding-bottom: 18px;
   }
 
   html:not([data-focus-mode='true']) .page--home .workspace-banner {
-    min-height: 58px;
+    min-height: 96px;
   }
 
   html:not([data-focus-mode='true']) .page--home .workspace-banner__content {
-    padding: 7px 16px;
-    gap: 4px;
+    padding: 14px 20px;
+    gap: 7px;
   }
 
   html:not([data-focus-mode='true']) .page--home .workspace-banner__art {
-    min-height: 58px;
+    min-height: 96px;
   }
 
   html:not([data-focus-mode='true']) .page--home .exercise-spotlight {
-    padding: 8px 14px;
-    gap: 6px;
+    padding: 16px 20px;
+    gap: 16px;
   }
 
   html:not([data-focus-mode='true']) .page--home .dashboard-grid {
-    gap: 10px;
-  }
-
-  html:not([data-focus-mode='true']) .page--home .dashboard-grid .panel,
-  html:not([data-focus-mode='true']) .page--home .dashboard-grid .card {
-    padding: 12px 14px;
+    gap: 14px;
   }
 
   html:not([data-focus-mode='true']) .page--home .stat-strip .stat-card {
-    padding: 7px 12px;
+    padding: 12px 14px;
   }
 
   /* Play Online Lobby & Archive */
