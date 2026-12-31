@@ -97,8 +97,9 @@ def clamp(val: float, lo: float, hi: float) -> float:
 
 
 def elo_from_acpl(acpl: float) -> int:
-    raw = 2480.0 - 565.0 * math.log(max(6.0, acpl) / 10.0)
-    return int(clamp(round5(raw), 700, 2800))
+    # Paper 01 Eq. 3 / src/engine/strengthModel.ts empirical FIDE OTB-to-ACPL curve
+    raw = 4237.82 - 659.03 * math.log(max(3.0, acpl))
+    return int(clamp(round5(raw), 600, 2900))
 
 
 def ceiling_elo_from_trim85(trim85: float, floor_elo: float | None = None) -> int:
