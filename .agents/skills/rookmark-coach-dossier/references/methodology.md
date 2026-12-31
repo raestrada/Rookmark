@@ -34,9 +34,9 @@ Las métricas clásicas de motor fueron diseñadas para comparar jugadores conso
 
 Calculadas de forma instantánea sobre los análisis Stockfish almacenados en `game_analyses`:
 
-- **Curva base Stockfish OTB (Rookmark):**
-  $$\text{Elo}_{\text{SF}}(\text{ACPL}) = \text{clamp}\big(\text{round}_5(2480 - 565 \ln(\max(6, \text{ACPL}) / 10)),\; 700,\; 2800\big)$$
-- **Limpieza base (`Trim85 ACPL`):** media de los `⌊0.85·N⌋` errores en centipeones más bajos de cada partida (o `⌈0.85·N⌉` si `N < 7`).
+- **Curva base Stockfish OTB (Rookmark / Paper 01 Ec. 3, `src/engine/strengthModel.ts`):**
+  $$\text{Elo}_{\text{SF}}(\text{ACPL}) = \text{clamp}\big(\text{round}_5(4237.82 - 659.03 \ln(\max(3, \text{ACPL}))),\; 600,\; 2900\big)$$
+- **Limpieza base (`Trim85 ACPL`):** media de los `⌊0.85·N⌋` errores en centipeones más bajos de cada partida (o `⌈0.85·N⌉` si `N < 7`). _Matiz empírico (Paper 01):_ la brecha entre `Trim85` y `ACPL` refleja principalmente **fuerza de juego y varianza de cola** (concentración Pareto-like de blunders), no la edad de manera aislada; no atribuir el efecto únicamente a la edad.
 - **Impuesto de cola (`BlunderTax`):** `ACPL medio − Trim85 ACPL` (cuántos centipeones pierde por el peor 15% de desconexiones).
 - **Techo calibrado Stockfish (`sfCeilingElo`):**
   Los jugadores consolidados de baja varianza promedian `ACPL ≈ 2.45 × Trim85`. Se escala antes de aplicar la curva para evitar inflar el rating:
@@ -76,8 +76,9 @@ Maia-3 está entrenada en **Lichess Blitz**, por lo que en partidas clásicas OT
 
 - **`✦ Madura` (`mature`):** `winPercentDrop ≤ 3.0%`, `|scoreBeforeWhite| < 500`, `P(2450) ≥ 0.18` y `P(2450) / max(0.008, P(1200)) ≥ 2.2`. Jugada aprobada por Stockfish que un jugador fuerte elige mucho más seguido que un jugador de club.
 - **`◆ Creativa` (`creative`):** `winPercentDrop ≤ 2.0%`, `|scoreBeforeWhite| < 450` y `P(1200) ≤ 0.06`. Sorpresa sana (estilo Iqbal): idea oculta para la mayoría de humanos de nivel básico/intermedio aunque no exista sacrificio material.
-- **`▲ Veneno práctico` (`venom`):** `winPercentDrop ≤ 6.0%`, `|scoreBeforeWhite| < 400` y `practicalVenom ≥ +12.0%`, donde:
-  $$\text{practicalVenom} = \big(100 \times (1 - E_{\text{Maia 1600}}[\text{rival en fenAfter}])\big) - \text{Win\%}_{\text{SF}}^{\text{jugador}}(\text{fenAfter})$$
+- **`▲ Veneno práctico` (`venom`):** `winPercentDrop ≤ 6.0%`, `|scoreBeforeWhite| < 400` y `practicalVenom ≥ +12.0%`. En `humanLens.ts` y en el **Paper 01**, la formulación validada es la **versión simétrica por par de Elo (`V_prac^sym`)**:
+  $$\text{practicalVenom} = \big(100 \times (1 - E_{\text{Maia}(r_{\text{rival}},\, r_{\text{jugador}})}[\text{rival en fenAfter}])\big) - \text{Win\%}_{\text{SF}}^{\text{jugador}}(\text{fenAfter})$$
+  (El extractor local usa `r = 1600` únicamente como fallback cuando `game_analyses` no trae `humanLens` cacheado.)
   _Nota de implementación:_ la cabeza de valor de `maia3_simplified.onnx` siempre devuelve `[loss, draw, win]` desde la perspectiva del **bando al que le toca mover** (`fenAfter` siempre es turno del rival).
 
 ---
@@ -88,3 +89,4 @@ Maia-3 está entrenada en **Lichess Blitz**, por lo que en partidas clásicas OT
 2. **Distinguir los modos competitivos:** contrastar cómo juega contra pares de su edad (donde suele aparecer ventaja temprana y riesgo de relajación) frente a torneos exigentes o clasificatorios (donde la concentración suele subir y pesan más las transiciones de apertura a medio juego).
 3. **Respetar el estilo natural:** el objetivo nunca es volver pasivo a un jugador creativo, sino añadir un «freno de mano» profiláctico con ventaja y una micro-rutina anti-colgada de 10 segundos en medio juego.
 4. **Privacidad y anonimato:** usar `cohortBenchmark` como referencia agregada y anónima; **nunca incluir nombres de otros menores** dentro del informe.
+5. **Puente accionable con entrenamiento (`/training` y `/exercises`):** en la hoja de ruta (página 3), traducir las debilidades detectadas en **temas concretos de sparring** (apertura por color, fase crítica, conversión o defensa bajo presión) y sugerir el rango de **Elo de clon en Zona de Desarrollo Próximo (ZPD)** alineado con `src/engine/weaknessTrainer.ts`: `learningElo = round₂₅(Elo + 75)` (o `Elo − 50` si el score en esa debilidad es `< 30%`) y `challengeElo` con tope en `Elo + 180`. _Nota:_ no incluir arquetipos heurísticos ni tasas `Book24` como afirmaciones diagnósticas principales en el dossier.
