@@ -13,8 +13,12 @@ export function useFocusMode() {
   const [focusMode, setFocusMode] = useState(false)
 
   useLayoutEffect(() => {
-    if (focusMode) document.documentElement.dataset.focusMode = 'true'
-    else delete document.documentElement.dataset.focusMode
+    if (focusMode) {
+      document.documentElement.dataset.focusMode = 'true'
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    } else {
+      delete document.documentElement.dataset.focusMode
+    }
     return () => {
       delete document.documentElement.dataset.focusMode
     }
