@@ -612,7 +612,7 @@ export function TournamentPage() {
     : ''
 
   return (
-    <div className="page">
+    <div className="page page--tournament">
       <SmartBackLink fallbackTo="/tournaments" fallbackLabel={intl.formatMessage({ id: 'nav.tournaments' })} />
 
       <header className="tournament-hero">
@@ -714,13 +714,6 @@ export function TournamentPage() {
         </div>
       </header>
 
-      <TournamentDataTools
-        players={players}
-        tournamentId={tournament.id}
-        tournamentName={tournament.name}
-        hiddenWhenIdle={activeTab !== 'details'}
-      />
-
       {sourceProgress ? (
         <div className="fide-progress fide-progress--import" role="status" aria-live="polite">
           <div className="fide-progress__head">
@@ -768,69 +761,73 @@ export function TournamentPage() {
         </div>
       ) : null}
 
-      {uniqueSnapshots.length ? (
-        <div className="snapshot-strip">
-          <span className="filter-label">{intl.formatMessage({ id: 'tournament.snapshots' })}</span>
-          <div className="snapshot-chips">
-            {uniqueSnapshots.map((snapshot) => (
+      {players.length >= 2 || hasPublishedPairings || hasRound1Simulator || uniqueSnapshots.length > 0 ? (
+        <div className="tournament-nav-row">
+          {players.length >= 2 || hasPublishedPairings || hasRound1Simulator ? (
+            <nav className="dash-tabs" role="tablist" aria-label={tournament.name}>
               <button
                 type="button"
-                className={`snapshot-chip ${snapshot.isFinal ? 'is-final' : snapshot.round === 0 ? 'is-starting' : ''}`}
-                key={snapshot.id}
-                title={snapshot.lastSourceUpdate ?? snapshot.importedAt}
-                onClick={() => setSnapshotOpen(snapshot)}
+                role="tab"
+                aria-selected={activeTab === 'details'}
+                className={cx('dash-tab', activeTab === 'details' && 'is-active')}
+                onClick={() => setActiveTab('details')}
               >
-                {snapshot.isFinal
-                  ? intl.formatMessage({ id: 'tournament.final' })
-                  : snapshot.round === 0
-                    ? intl.formatMessage({ id: 'tournament.startingList' })
-                    : snapshot.round !== null
-                      ? intl.formatMessage({ id: 'import.roundSnapshot' }, { round: snapshot.round })
-                      : intl.formatMessage({ id: 'common.unknown' })}
+                <Trophy size={15} /> {isEs ? 'Clasificación' : 'Standings'} ({players.length})
               </button>
-            ))}
-          </div>
-          <small className="snapshot-strip__hint">
-            {isEs ? 'Haz clic en un corte para ver el listado.' : 'Click a snapshot to view its standings.'}
-          </small>
-        </div>
-      ) : null}
+              {hasPublishedPairings || hasRound1Simulator ? (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'rounds'}
+                  className={cx('dash-tab', activeTab === 'rounds' && 'is-active')}
+                  onClick={() => setActiveTab('rounds')}
+                >
+                  <Swords size={15} /> {isEs ? 'Emparejamientos' : 'Pairings'} (
+                  {hasPublishedPairings ? pairings.length : r1Pairing ? r1Pairing.boards.length : 'R1'})
+                </button>
+              ) : null}
+              {players.length >= 2 ? (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'prediction'}
+                  className={cx('dash-tab', activeTab === 'prediction' && 'is-active')}
+                  onClick={() => setActiveTab('prediction')}
+                >
+                  <TrendingUp size={15} /> {isEs ? 'Predicción IA' : 'AI Prediction'}
+                </button>
+              ) : null}
+            </nav>
+          ) : null}
 
-      {players.length >= 2 || hasPublishedPairings || hasRound1Simulator ? (
-        <nav className="dash-tabs" role="tablist" aria-label={tournament.name}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'details'}
-            className={cx('dash-tab', activeTab === 'details' && 'is-active')}
-            onClick={() => setActiveTab('details')}
-          >
-            <Trophy size={15} /> {isEs ? 'Clasificación' : 'Standings'} ({players.length})
-          </button>
-          {hasPublishedPairings || hasRound1Simulator ? (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'rounds'}
-              className={cx('dash-tab', activeTab === 'rounds' && 'is-active')}
-              onClick={() => setActiveTab('rounds')}
+          {uniqueSnapshots.length ? (
+            <div
+              className="tournament-nav-row__snapshots"
+              title={isEs ? 'Haz clic en un corte para ver el listado.' : 'Click a snapshot to view its standings.'}
             >
-              <Swords size={15} /> {isEs ? 'Emparejamientos' : 'Pairings'} (
-              {hasPublishedPairings ? pairings.length : r1Pairing ? r1Pairing.boards.length : 'R1'})
-            </button>
+              <span className="filter-label">{intl.formatMessage({ id: 'tournament.snapshots' })}</span>
+              <div className="snapshot-chips">
+                {uniqueSnapshots.map((snapshot) => (
+                  <button
+                    type="button"
+                    className={`snapshot-chip ${snapshot.isFinal ? 'is-final' : snapshot.round === 0 ? 'is-starting' : ''}`}
+                    key={snapshot.id}
+                    title={snapshot.lastSourceUpdate ?? snapshot.importedAt}
+                    onClick={() => setSnapshotOpen(snapshot)}
+                  >
+                    {snapshot.isFinal
+                      ? intl.formatMessage({ id: 'tournament.final' })
+                      : snapshot.round === 0
+                        ? intl.formatMessage({ id: 'tournament.startingList' })
+                        : snapshot.round !== null
+                          ? intl.formatMessage({ id: 'import.roundSnapshot' }, { round: snapshot.round })
+                          : intl.formatMessage({ id: 'common.unknown' })}
+                  </button>
+                ))}
+              </div>
+            </div>
           ) : null}
-          {players.length >= 2 ? (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'prediction'}
-              className={cx('dash-tab', activeTab === 'prediction' && 'is-active')}
-              onClick={() => setActiveTab('prediction')}
-            >
-              <TrendingUp size={15} /> {isEs ? 'Predicción IA' : 'AI Prediction'}
-            </button>
-          ) : null}
-        </nav>
+        </div>
       ) : null}
 
       {activeTab === 'rounds' && hasPublishedPairings && hasRound1Simulator ? (
@@ -1145,9 +1142,21 @@ export function TournamentPage() {
         </section>
       ) : null}
 
+      {activeTab !== 'details' ? (
+        <TournamentDataTools
+          players={players}
+          tournamentId={tournament.id}
+          tournamentName={tournament.name}
+          hiddenWhenIdle
+        />
+      ) : null}
+
       {activeTab === 'details' ? (
         <>
-          <TournamentStatsPanel players={players} isEs={isEs} locale={locale} />
+          <div className="tournament-utility-bar">
+            <TournamentDataTools players={players} tournamentId={tournament.id} tournamentName={tournament.name} />
+            <TournamentStatsPanel players={players} isEs={isEs} locale={locale} />
+          </div>
           <div className={cx('tournament-layout', !showDesktopFilters && 'tournament-layout--no-filters')}>
             <PlayerFiltersPanel
               players={players}
@@ -1190,19 +1199,6 @@ export function TournamentPage() {
 
               {sorted.length ? (
                 <>
-                  <p className="rating-legend">
-                    {isEs ? (
-                      <>
-                        <strong>Elo real</strong> es el que usó en el torneo (FIDE, nacional o estimado por la
-                        organización) · <strong>Elo FIDE</strong> es el oficial de la FIDE.
-                      </>
-                    ) : (
-                      <>
-                        <strong>Real Elo</strong> is the one used in the tournament (FIDE, national, or organizer
-                        estimate) · <strong>FIDE Elo</strong> is the official FIDE rating.
-                      </>
-                    )}
-                  </p>
                   <div className="table-scroll standings-table-wrap">
                     <table className="standings-table">
                       <thead>
@@ -1431,6 +1427,19 @@ export function TournamentPage() {
                     onPageChange={standingsPager.setPage}
                     onPageSizeChange={standingsPager.setPageSize}
                   />
+                  <p className="rating-legend rating-legend--foot">
+                    {isEs ? (
+                      <>
+                        <strong>Elo real</strong> es el que usó en el torneo (FIDE, nacional o estimado por la
+                        organización) · <strong>Elo FIDE</strong> es el oficial de la FIDE.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Real Elo</strong> is the one used in the tournament (FIDE, national, or organizer
+                        estimate) · <strong>FIDE Elo</strong> is the official FIDE rating.
+                      </>
+                    )}
+                  </p>
                 </>
               ) : (
                 <div className="empty-state empty-state--compact">
