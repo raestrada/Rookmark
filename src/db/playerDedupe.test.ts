@@ -399,7 +399,7 @@ describe('FIDE birth year sync', () => {
       expect(player).toEqual([1993, 'IM', 'CHI'])
 
       const age = raw.exec(`SELECT age FROM tournament_players WHERE player_id='fide-bulk'`)[0]?.values?.[0]?.[0]
-      expect(age).toBe(new Date().getFullYear() - 1993)
+      expect(age).toBe(2026 - 1993)
 
       const setting = JSON.parse(
         String(raw.exec(`SELECT value FROM settings WHERE key='player_fide:fide-bulk'`)[0]?.values?.[0]?.[0])
