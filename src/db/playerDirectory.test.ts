@@ -166,16 +166,23 @@ describe('player directory search', () => {
     ).toEqual(['NOR', 'PER', 'USA'])
   })
 
-  it('filters the directory by age category', async () => {
+  it('filters the directory by FIDE birth-year age category', async () => {
     const { db, raw } = await seed()
     const year = new Date().getFullYear()
     raw.run(
       `INSERT INTO players(id, fide_id, name, normalized_name, federation, title, sex, birth_year, club) VALUES
-        ('p-young', NULL, 'Young Player', 'young player', 'CHI', NULL, 'M', ${year - 11}, NULL),
+        ('p-u10-cut', NULL, 'U10 Cutoff Player', 'u10 cutoff player', 'CHI', NULL, 'M', ${year - 10}, NULL),
+        ('p-u12-cut', NULL, 'U12 Cutoff Player', 'u12 cutoff player', 'CHI', NULL, 'M', ${year - 12}, NULL),
         ('p-noage', NULL, 'No Age Player', 'no age player', 'CHI', NULL, 'M', NULL, NULL)`
     )
 
-    expect(db.searchPlayersPage('', { ageGroup: 'u12' }).entries.map((entry) => entry.id)).toEqual(['p-young'])
+    expect(db.searchPlayersPage('', { ageGroup: 'u10' }).entries.map((entry) => entry.id)).toEqual(['p-u10-cut'])
+    expect(
+      db
+        .searchPlayersPage('', { ageGroup: 'u12' })
+        .entries.map((entry) => entry.id)
+        .sort()
+    ).toEqual(['p-u10-cut', 'p-u12-cut'])
     expect(
       db
         .searchPlayersPage('', { ageGroup: 'absolute' })

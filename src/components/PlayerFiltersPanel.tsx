@@ -41,7 +41,8 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
   }
 
   const toggleAgePreset = (maxAge: string) => {
-    const value = String(Number(maxAge) - 1)
+    // FIDE youth rule: U-N includes players born in (year - N) or later (referenceYear - birthYear <= N).
+    const value = String(Number(maxAge))
     if (filters.minAge === '' && filters.maxAge === value) {
       onChange({ ...filters, minAge: '', maxAge: '' })
     } else {
@@ -93,7 +94,7 @@ export function PlayerFiltersPanel({ players, filters, onChange, mobileOpen, onC
 
       <div className="filter-presets" aria-label={intl.formatMessage({ id: 'common.filters' })}>
         {(['8', '10', '12', '14', '16', '18', '20'] as const).map((age) => {
-          const active = filters.minAge === '' && filters.maxAge === String(Number(age) - 1)
+          const active = filters.minAge === '' && filters.maxAge === age
           return (
             <button
               key={age}
